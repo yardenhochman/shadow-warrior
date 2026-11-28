@@ -186,6 +186,8 @@ function updateArenaState(arena) {
     const legacy = { suspended: 'off', idle: 'standby', warming: 'shout' };
     const state = legacy[arena.current_state.toLowerCase()] || arena.current_state.toLowerCase();
     stateText.textContent = state.toUpperCase();
+    currentState = state;
+    tuningDrawMarks();
     stateBadge.className = 'state-badge ' + state;
 
     // Why the arena is OFF: a fault (red / yellow light on the strip) or the schedule.
@@ -1387,13 +1389,27 @@ async function tuningSave() {
     btn.disabled = false;
 }
 
+// The live bar marks show the lo/hi of the pair the meter uses right now: FIGHT keeps
+// shout_meter_lo/hi_db, SHOUT has its own pair, other states have no meter (the SHOUT pair is
+// shown dimmed so it can still be tuned; the live bar stays idle until a player is in SHOUT).
 function tuningDrawMarks() {
     const v = tuningState.values;
     if (v.shout_meter_lo_db === undefined) return;
+    const fight = currentState === 'fight';
+    const lo = fight ? v.shout_meter_lo_db : v.shout_meter_shout_lo_db;
+    const hi = fight ? v.shout_meter_hi_db : v.shout_meter_shout_hi_db;
+    const active = fight || currentState === 'shout';
     const max = tuningState.dbAxisMax;
     const pct = db => Math.max(0, Math.min(100, db / max * 100)) + '%';
-    document.getElementById('tuneLoMark').style.left = pct(v.shout_meter_lo_db);
-    document.getElementById('tuneHiMark').style.left = pct(v.shout_meter_hi_db);
+    document.getElementById('tuneLoMark').style.left = pct(lo);
+    document.getElementById('tuneHiMark').style.left = pct(hi);
+    document.getElementById('tuneAxis').style.opacity = active ? '' : '0.5';
+    const label = document.getElementById('tuneActiveMode');
+    if (label) {
+        label.textContent = fight ? 'FIGHT meter range'
+            : currentState === 'shout' ? 'SHOUT meter range'
+            : `no meter in ${String(currentState).toUpperCase()} (showing SHOUT range)`;
+    }
 }
 
 function tuningOnShoutLevel(d) {

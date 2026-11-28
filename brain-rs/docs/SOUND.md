@@ -80,27 +80,35 @@ late for a live LED meter. `Event::ShoutLevel { level, db_above_floor }` is the 
 local mic and the station stream; it does not touch `ShoutDetected`).
 
 ```
-raw   = clamp((db_above_floor - lo) / (hi - lo), 0, 1)    lo/hi = audio.shout_meter_lo_db / _hi_db
+raw   = clamp((db_above_floor - lo) / (hi - lo), 0, 1)    lo/hi = audio.shout_meter_shout_lo_db / _hi_db in SHOUT,
+                                                           audio.shout_meter_lo_db / _hi_db in FIGHT
         (lo and hi are raised by shout_playback_margin_db while our speakers play)
 gate  = 0.25 + 0.75 * passed/4     passed = voiced, centroid, tilt, flatness checks of the detector
-level = attack: exponential, tau = audio.shout_meter_attack_ms (0 = immediate); release: exponential, tau = audio.shout_meter_release_ms
+level = attack: exponential, tau = audio.shout_meter_shout_attack_ms (SHOUT) / audio.shout_meter_attack_ms (FIGHT), 0 = immediate; release: exponential, tau = audio.shout_meter_release_ms
 ```
 
 - `db_above_floor` is the band-passed level over the adaptive noise floor (the detector's distance
   rejection applies: a far or steady sound hugs the floor and reads 0).
 - The gate makes a loud non-shout (talking, music, a clap) read dim, not zero: all four checks failed
   = 25 %, all passed = 100 %. `audio.shout_meter_gate: false` = level only.
+- The meter runs in **SHOUT and FIGHT only** (it picks the pair by arena state, tracked from `StateChanged`).
+  STANDBY, OFF and COOLDOWN publish no `ShoutLevel` (a final 0 goes out on leaving SHOUT/FIGHT). SHOUT has its own,
+  much lower range so ordinary talking shows; room noise and typing (up to ~37 dB) show there too, accepted.
+  Detection (`ShoutDetected`, energy points) is unchanged. Adaptive sensitivity offsets apply to both pairs.
 - Published at most every 2nd frame (~31 Hz) while the level is above zero, plus one final 0; nothing
   while silent. Frames dropped by the watch channel are credited, so the decay stays in real time.
 - Consumers: the LED `ShoutMeter` layer (docs/LEDS.md) and a small live bar on the dashboard audio card.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `audio.shout_meter_lo_db` | 45 | dB above the floor where the meter starts (reads 0 below) |
-| `audio.shout_meter_hi_db` | 65 | dB above the floor where it is full |
+| `audio.shout_meter_shout_lo_db` | 13 | SHOUT mode: dB above the floor where the meter starts; low so talking (~28 dB) shows |
+| `audio.shout_meter_shout_hi_db` | 50 | SHOUT mode: full (shouts peak ~70 dB, so they saturate) |
+| `audio.shout_meter_shout_attack_ms` | 30 | SHOUT mode attack time constant (talking looks responsive) |
+| `audio.shout_meter_lo_db` | 45 | FIGHT: dB above the floor where the meter starts (reads 0 below) |
+| `audio.shout_meter_hi_db` | 65 | FIGHT: dB above the floor where it is full |
 | `audio.shout_meter_gate` | false | dim frames that do not look like a shout |
 | `audio.shout_meter_release_ms` | 200 | release time constant |
-| `audio.shout_meter_attack_ms` | 50 | attack time constant; filters key clicks and claps (a 30 ms click reaches ~45 %) |
+| `audio.shout_meter_attack_ms` | 50 | FIGHT: attack time constant; filters key clicks and claps (a 30 ms click reaches ~45 %) |
 
 Tuned on the station mic (tune1 recording, 35 shouts): shouts peak ~70 dB above the floor, loud talking ~28 dB, claps ~65 dB.
 With lo 45 / hi 65 / attack 50 ms (first pass was 35/60; room noise and typing still reached 37 dB) talking reads 0, claps ~0.6, shouts 1.0, and a shout crosses 50 % in ~90 ms. The spectral
@@ -110,10 +118,10 @@ Not tuned on recordings yet: use `shout_replay --features-csv` output to pick lo
 
 ## Live tuning
 
-The dashboard Config tab has a "Shout tuning" card: sliders for the meter (`shout_meter_*`) and the detector
+The dashboard Config tab has a "Shout tuning" card: sliders for the meter (`shout_meter_*`, SHOUT-mode pair labelled "(SHOUT mode)", the older pair "(FIGHT)") and the detector
 (`shout_margin_db`, `shout_score_threshold`, `shout_min_duration_sec`, `shout_playback_margin_db`,
 `vad_hangover_frames`, sensitivity, VAD, pitch/centroid/tilt/flatness gates), with the live `ShoutLevel`
-(dB above floor on an axis with the lo/hi marks), the noise floor and a "detected" flash per `ShoutDetected`.
+(dB above floor on an axis with the lo/hi marks of the active state's pair, labelled SHOUT or FIGHT), the noise floor and a "detected" flash per `ShoutDetected`.
 Sliders apply within one audio frame (the meter and detector re-read the shared `AudioConfig` every frame); nothing
 restarts. Values not saved are lost on restart. Save writes to the database, which is the source of truth (config.yaml is only the first-boot seed).
 

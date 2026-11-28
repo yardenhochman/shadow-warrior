@@ -279,7 +279,10 @@ led:
   shout_meter_color: [0, 200, 255]   # RGB 0..255; keep it unlike the energy bar (red to amber)
   shout_meter_fight_scale: 0.5       # fight-scene intensity, 0 = no meter in the fight
 audio:                               # the signal itself: docs/SOUND.md
-  shout_meter_lo_db: 45
+  shout_meter_shout_lo_db: 13    # SHOUT mode range (the meter is silent in STANDBY)
+  shout_meter_shout_hi_db: 50
+  shout_meter_shout_attack_ms: 30
+  shout_meter_lo_db: 45          # FIGHT range
   shout_meter_hi_db: 65
   shout_meter_gate: false
   shout_meter_attack_ms: 50
