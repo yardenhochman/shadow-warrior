@@ -86,8 +86,9 @@ One energy bar, **1000 points**.
 ## Shout meter
 
 - Runs in **SHOUT mode only**. In STANDBY the installation does not respond to shouts at all.
-- SHOUT has its **own bottom threshold**, separate from the fight one, with a default low enough that ordinary
-  talking shows (roughly 12 to 15 dB above the floor; loud talking measures about 28 dB).
+- SHOUT has its **own bottom threshold** `shout_meter_shout_lo_db` (default 13 dB above the floor; loud talking
+  measures about 28 dB, room noise and typing up to ~37 also show), its own full level `shout_meter_shout_hi_db`
+  (50) and attack `shout_meter_shout_attack_ms` (30 ms).
 - In FIGHT the existing `shout_meter_lo_db` (45) still applies, tuned to ignore clicks and typing.
 - Adaptive sensitivity offsets apply to both.
 
