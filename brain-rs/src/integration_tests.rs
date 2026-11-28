@@ -45,9 +45,9 @@ fn plug(name: &str, ip: &str, on_states: &[&str]) -> TasmotaPlug {
 /// address, `uv` and `lights` are Tasmota plug addresses.
 async fn station(wled: &str, uv: &str, lights: &str) -> Station {
     let mut config = Config::default();
-    config.arena.warming_energy_threshold = 100.0;
-    config.arena.shout_energy_multiplier = 100.0; // one full-intensity shout fills the bar
-    config.arena.energy_decay_rate = 0.0;
+    config.arena.energy_bar_size = 100.0;
+    config.arena.shout_points_per_sec = 150.0; // a full-intensity 0.5 s shout (2x) fills the bar, a weak one (1.2x) does not
+    config.arena.energy_decay_per_sec = 0.0;
     config.arena.fight_duration_sec = 60;
     config.arena.fight_inactivity_timeout_sec = 2;
     config.arena.cooldown_duration_sec = 1;
@@ -127,7 +127,8 @@ fn marker(rgb: u8) -> String {
 }
 
 fn shout(intensity: f32) -> Event {
-    Event::shout_detected(intensity, 0.5, -20.0)
+    // intensity 0..1 maps onto 30..65 dB over the floor, the strong-shout range
+    Event::shout_detected_at(intensity, 0.5, -20.0, 30.0 + intensity * 35.0)
 }
 
 #[tokio::test]

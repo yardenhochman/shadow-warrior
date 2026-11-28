@@ -136,7 +136,8 @@ async fn main() -> Result<()> {
             audio_manager.clone(),
             ble_manager.clone(),
         )
-        .with_schedule_gate(schedule_manager.gate()),
+        .with_schedule_gate(schedule_manager.gate())
+        .with_config_store(config_store.clone()),
     );
     info!("Arena manager initialized");
 
@@ -460,6 +461,9 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/arena/reset_stats", post(arena::reset_stats))
         .route("/api/arena/config", get(arena::get_config))
         .route("/api/arena/config", post(arena::update_config))
+        .route("/api/arena/tuning", get(arena::tuning_get).post(arena::tuning_set))
+        .route("/api/arena/tuning/reset", post(arena::tuning_reset))
+        .route("/api/arena/tuning/save", post(arena::tuning_save))
         .route("/api/audio/clip", post(api::audio::record_clip))
         .route("/api/audio/record/start", post(api::audio::record_start))
         .route("/api/audio/record/stop", post(api::audio::record_stop))

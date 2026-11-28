@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 use anyhow::{Context, Result};
 
 use earshot::Detector;
@@ -354,7 +354,7 @@ impl AudioManager {
                     event_bus.publish(Event::ShoutLevel { level: m.level, db_above_floor: m.db_above_floor });
                 }
                 if let Some(d) = det.push(&feat, &cfg) {
-                    event_bus.publish(Event::shout_detected(d.intensity, d.duration_sec, d.level_db));
+                    event_bus.publish(Event::shout_detected_at(d.intensity, d.duration_sec, d.level_db, d.db_above_floor));
                 }
             }
         });
@@ -576,97 +576,6 @@ fn clip_due(enabled: bool, last: Option<Instant>, now: Instant, cooldown_sec: f3
         && last.is_none_or(|l| now.duration_since(l) >= Duration::from_secs_f32(cooldown_sec.max(0.0)))
 }
 
-/// Energy bar tracker for the SHOUT state
-pub struct EnergyBar {
-    current: Arc<RwLock<f32>>,
-    max: Arc<RwLock<f32>>,
-    multiplier: Arc<RwLock<f32>>,
-    decay_rate: Arc<RwLock<f32>>, // Points per second
-    event_bus: SharedEventBus,
-}
-
-impl EnergyBar {
-    pub fn new(max: f32, multiplier: f32, decay_rate: f32, event_bus: SharedEventBus) -> Self {
-        Self {
-            current: Arc::new(RwLock::new(0.0)),
-            max: Arc::new(RwLock::new(max)),
-            multiplier: Arc::new(RwLock::new(multiplier)),
-            decay_rate: Arc::new(RwLock::new(decay_rate)),
-            event_bus,
-        }
-    }
-
-    /// Update parameters dynamically
-    pub async fn update_parameters(&self, max: f32, multiplier: f32, decay_rate: f32) {
-        *self.max.write().await = max;
-        *self.multiplier.write().await = multiplier;
-        *self.decay_rate.write().await = decay_rate;
-    }
-
-    /// Add energy from a shout
-    pub async fn add_energy(&self, intensity: f32) {
-        let mut energy = self.current.write().await;
-        let max = *self.max.read().await;
-        let multiplier = *self.multiplier.read().await;
-        let added = intensity * multiplier;
-        *energy = (*energy + added).min(max);
-
-        debug!("Energy: {:.1}/{:.1} (+{:.1})", *energy, max, added);
-
-        self.event_bus
-            .publish(Event::energy_changed(*energy, max));
-
-        if *energy >= max {
-            self.event_bus.publish(Event::EnergyFull);
-        }
-    }
-
-    /// Decay energy over time
-    pub async fn decay(&self, delta_sec: f32) {
-        let mut energy = self.current.write().await;
-        let max = *self.max.read().await;
-        let decay_rate = *self.decay_rate.read().await;
-        *energy = (*energy - decay_rate * delta_sec).max(0.0);
-
-        self.event_bus
-            .publish(Event::energy_changed(*energy, max));
-    }
-
-    /// Get current energy
-    pub async fn current(&self) -> f32 {
-        *self.current.read().await
-    }
-
-    #[cfg(test)]
-    /// Get energy percentage (0.0 to 1.0)
-    pub async fn percentage(&self) -> f32 {
-        let current = self.current().await;
-        let max = *self.max.read().await;
-        if max > 0.0 {
-            current / max
-        } else {
-            0.0
-        }
-    }
-
-    #[cfg(test)]
-    /// Check if energy bar is full
-    pub async fn is_full(&self) -> bool {
-        let current = self.current().await;
-        let max = *self.max.read().await;
-        current >= max
-    }
-
-    #[cfg(test)]
-    /// Reset energy bar
-    pub async fn reset(&self) {
-        let mut energy = self.current.write().await;
-        let max = *self.max.read().await;
-        *energy = 0.0;
-        self.event_bus.publish(Event::energy_changed(0.0, max));
-    }
-}
-
 // SAFETY: AudioManager is always wrapped in Arc and stream access is synchronized
 unsafe impl Send for AudioManager {}
 unsafe impl Sync for AudioManager {}
@@ -707,12 +616,6 @@ mod tests {
 
     fn tunables(am_cfg: &AudioConfig) -> crate::models::GameTunables {
         crate::models::GameTunables {
-            warming_energy_threshold: 100.0,
-            shout_energy_multiplier: 10.0,
-            energy_decay_rate: 0.5,
-            fight_duration_sec: 180,
-            fight_inactivity_timeout_sec: 30,
-            cooldown_duration_sec: 60,
             shout_sensitivity: am_cfg.shout_sensitivity,
             vad_threshold: am_cfg.vad_threshold,
             shout_margin_db: am_cfg.shout_margin_db,
@@ -814,34 +717,6 @@ mod tests {
         assert!(raw.exists());
         assert!(am.record_clip(&dir, "unit2", 0.5, false).unwrap().raw.is_none());
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[tokio::test]
-    async fn test_energy_bar() {
-        let event_bus = Arc::new(EventBus::new(10));
-        let energy_bar = EnergyBar::new(100.0, 10.0, 0.5, event_bus);
-
-        // Initial state
-        assert_eq!(energy_bar.current().await, 0.0);
-        assert!(!energy_bar.is_full().await);
-
-        // Add energy
-        energy_bar.add_energy(5.0).await; // 5.0 * 10.0 = 50.0
-        assert_eq!(energy_bar.current().await, 50.0);
-        assert_eq!(energy_bar.percentage().await, 0.5);
-
-        // Add more to fill
-        energy_bar.add_energy(10.0).await; // Would add 100, but caps at max
-        assert_eq!(energy_bar.current().await, 100.0);
-        assert!(energy_bar.is_full().await);
-
-        // Decay
-        energy_bar.decay(10.0).await; // 10s * 0.5 = 5.0 decay
-        assert_eq!(energy_bar.current().await, 95.0);
-
-        // Reset
-        energy_bar.reset().await;
-        assert_eq!(energy_bar.current().await, 0.0);
     }
 
     #[tokio::test]

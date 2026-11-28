@@ -30,8 +30,8 @@ struct Api {
 /// (no presence fusion, no hardware) and the router on top of it.
 async fn api() -> Api {
     let mut config = Config::default();
-    config.arena.warming_energy_threshold = 100.0;
-    config.arena.energy_decay_rate = 0.0;
+    config.arena.energy_bar_size = 100.0;
+    config.arena.energy_decay_per_sec = 0.0;
 
     let bus: SharedEventBus = Arc::new(EventBus::new(1000));
     let sm = Arc::new(StateMachine::new(bus.clone()));
@@ -222,9 +222,7 @@ async fn shout_fills_energy_and_starts_fight() {
     api.post("/api/arena/presence", json!({"detected": true}))
         .await;
     api.wait_state("shout").await;
-    let mut t = api.get("/api/arena/config").await["data"].clone();
-    t["shout_energy_multiplier"] = json!(1000.0);
-    api.post("/api/arena/config", t).await;
+    // 1 s of full-strength shouting = 200 points >= the 100-point bar (set above).
     api.post("/api/arena/shout", json!({"intensity": 1.0}))
         .await;
     api.wait_state("fight").await;
@@ -286,15 +284,13 @@ async fn arena_config_round_trip() {
     let v = api.get("/api/arena/config").await;
     assert_eq!(v["success"], true);
     let mut t = v["data"].clone();
-    t["fight_duration_sec"] = json!(123);
-    t["cooldown_duration_sec"] = json!(7);
+    t["punch_threshold"] = json!(3.5);
     let v = api.post("/api/arena/config", t).await;
     assert_eq!(v["success"], true);
     // The update goes through the arena command channel; poll for it.
     for _ in 0..50 {
         let d = api.get("/api/arena/config").await["data"].clone();
-        if d["fight_duration_sec"] == 123 {
-            assert_eq!(d["cooldown_duration_sec"], 7);
+        if d["punch_threshold"] == 3.5 {
             return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

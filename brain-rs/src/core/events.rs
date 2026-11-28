@@ -56,9 +56,18 @@ pub enum Event {
     SessionEnded { timestamp: DateTime<Utc> },
     PresenceDetected { detected: bool },
 
-    // Energy bar events (SHOUT state)
+    // Energy bar events. `EnergyChanged` reports the ACTIVE bar: the SHOUT bar while in SHOUT,
+    // the FIGHT bar while in FIGHT (services/scoring.rs). The LED energy bar follows it.
     EnergyChanged { energy: f32, max_energy: f32 },
+    /// The SHOUT bar reached its size (starts the FIGHT).
     EnergyFull,
+    /// The FIGHT bar reached its size and was reset to 0. `n` = how many times it has filled in
+    /// this fight (1, 2, ...). The LED module cuts to another preset on it.
+    FightBarFull { n: u32 },
+    /// Points awarded for one punch in FIGHT (also added to the FIGHT bar). `intensity` 0..100
+    /// is the awarded points as a share of the strongest possible punch: what the punch pulse
+    /// renders (a normal punch is 20 with the defaults).
+    PunchScored { points: f32, intensity: f32 },
 
     // Fight events
     FightStarted { timestamp: DateTime<Utc> },
@@ -76,6 +85,10 @@ pub enum Event {
         intensity: f32,
         duration_sec: f32,
         level_db: f32,
+        /// Mean dB over the noise floor of the shouty frames in this detection; scores the
+        /// strong-shout modifier. Defaults to 30 (a normal shout, 1x) when a sender has none.
+        #[serde(default = "default_shout_db_above_floor")]
+        db_above_floor: f32,
     },
     AudioLevelChanged { level_db: f32 },
     /// Continuous, low-latency shout level for the LED shout meter (~30 Hz while active, one
@@ -208,6 +221,10 @@ pub struct AccelerationData {
     pub timestamp: DateTime<Utc>,
 }
 
+fn default_shout_db_above_floor() -> f32 {
+    30.0
+}
+
 impl Event {
     /// Create a state changed event
     pub fn state_changed(from: impl Into<String>, to: impl Into<String>) -> Self {
@@ -218,12 +235,19 @@ impl Event {
         }
     }
 
-    /// Create a shout detected event
+    /// Create a shout detected event (normal loudness, 1x)
+    #[cfg(test)]
     pub fn shout_detected(intensity: f32, duration_sec: f32, level_db: f32) -> Self {
+        Self::shout_detected_at(intensity, duration_sec, level_db, default_shout_db_above_floor())
+    }
+
+    /// Create a shout detected event with its level over the noise floor
+    pub fn shout_detected_at(intensity: f32, duration_sec: f32, level_db: f32, db_above_floor: f32) -> Self {
         Event::ShoutDetected {
             intensity,
             duration_sec,
             level_db,
+            db_above_floor,
         }
     }
 
@@ -259,6 +283,8 @@ impl Event {
             Event::PresenceDetected { .. } => "PresenceDetected",
             Event::EnergyChanged { .. } => "EnergyChanged",
             Event::EnergyFull => "EnergyFull",
+            Event::FightBarFull { .. } => "FightBarFull",
+            Event::PunchScored { .. } => "PunchScored",
             Event::FightStarted { .. } => "FightStarted",
             Event::FightEnded { .. } => "FightEnded",
             Event::ActivityTimeout => "ActivityTimeout",

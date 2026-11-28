@@ -20,11 +20,23 @@ use crate::models::{
 
 pub type AppState = Arc<SharedState>;
 
+pub enum TuningOp {
+    Get,
+    Apply(serde_json::Map<String, serde_json::Value>),
+    Reset,
+    Save,
+}
+
 pub enum ArenaCommand {
     GetState(oneshot::Sender<ArenaStateInfo>),
     GetStatistics(oneshot::Sender<Statistics>),
     ResetStatistics,
     GetTunables(oneshot::Sender<GameTunables>),
+    /// Scoring / timing tuning (`/api/arena/tuning`): one writer, the arena manager.
+    Tuning {
+        op: TuningOp,
+        reply: oneshot::Sender<Result<crate::services::arena_tuning::TuningState, String>>,
+    },
     UpdateTunables(GameTunables),
 }
 
@@ -59,6 +71,9 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
         energy: None,
         max_energy: None,
         energy_percentage: None,
+        shout_energy: None,
+        fight_energy: None,
+        fight_bar_fills: None,
         fight_elapsed_sec: None,
         fight_remaining_sec: None,
         time_since_last_activity_sec: None,

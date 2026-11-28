@@ -47,6 +47,9 @@ pub struct ShoutDetection {
     pub duration_sec: f32,
     /// Band level of the triggering frame, dB.
     pub level_db: f32,
+    /// Mean dB over the noise floor of the shouty frames of this run (scores the strong-shout
+    /// modifier, services/scoring.rs).
+    pub db_above_floor: f32,
 }
 
 #[derive(Debug, Default)]
@@ -59,6 +62,8 @@ pub struct ShoutDetector {
     /// Consecutive non-shouty frames since last shouty one.
     gap: u32,
     strength_sum: f32,
+    /// Sum of `db_above_floor` over the shouty frames of the run.
+    db_sum: f32,
 }
 
 impl ShoutDetector {
@@ -149,6 +154,7 @@ impl ShoutDetector {
                 self.gap = 0;
                 self.run_frames += 1;
                 self.strength_sum += strength;
+                self.db_sum += f.db_above_floor;
                 self.score += strength * cfg.shout_sensitivity;
                 let dur = self.run_frames as f32 * FRAME_SECS;
                 if self.score >= cfg.shout_score_threshold && dur >= cfg.shout_min_duration_sec {
@@ -157,6 +163,7 @@ impl ShoutDetector {
                         intensity: (avg * 0.5).clamp(0.25, 1.0),
                         duration_sec: dur,
                         level_db: f.band_db,
+                        db_above_floor: self.db_sum / self.run_frames as f32,
                     };
                     self.reset_run();
                     self.score = 0.0;
@@ -181,6 +188,7 @@ impl ShoutDetector {
         self.run_frames = 0;
         self.gap = 0;
         self.strength_sum = 0.0;
+        self.db_sum = 0.0;
     }
 }
 

@@ -11,7 +11,8 @@ use crate::core::{
     ArenaState, Event, FaultKind, FightEndReason, SharedEventBus, StateMachine, StateHook,
 };
 use crate::models::{ArenaStateInfo, Statistics};
-use crate::services::{AudioManager, BleManager, EnergyBar};
+use crate::services::scoring::{self, Bars};
+use crate::services::{arena_tuning, AudioManager, BleManager};
 
 #[derive(Clone)]
 pub struct ArenaManager {
@@ -21,8 +22,11 @@ pub struct ArenaManager {
     audio_manager: Arc<AudioManager>,
     ble_manager: Arc<BleManager>,
 
-    // State-specific data
-    energy_bar: Arc<RwLock<Option<EnergyBar>>>,
+    // State-specific data: the SHOUT and FIGHT energy bars (services/scoring.rs)
+    bars: Arc<std::sync::Mutex<Bars>>,
+    /// The values `reset` returns to: the defaults, or what was last saved.
+    tuning_base: Arc<std::sync::RwLock<ArenaConfig>>,
+    store: Option<Arc<super::config_store::ConfigStore>>,
     fight_started_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     last_activity_at: Arc<RwLock<DateTime<Utc>>>,
 
@@ -53,12 +57,14 @@ impl ArenaManager {
         ble_manager: Arc<BleManager>,
     ) -> Self {
         Self {
+            tuning_base: Arc::new(std::sync::RwLock::new(config.arena.clone())),
+            store: None,
             config: Arc::new(RwLock::new(config.arena)),
             state_machine,
             event_bus,
             audio_manager,
             ble_manager,
-            energy_bar: Arc::new(RwLock::new(None)),
+            bars: Arc::new(std::sync::Mutex::new(Bars::default())),
             fight_started_at: Arc::new(RwLock::new(None)),
             last_activity_at: Arc::new(RwLock::new(Utc::now())),
             total_sessions: Arc::new(RwLock::new(0)),
@@ -69,6 +75,12 @@ impl ArenaManager {
             present: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             fault: Arc::new(RwLock::new(None)),
         }
+    }
+
+    /// Attach the config database: `tuning_save` persists the `arena` section through it.
+    pub fn with_config_store(mut self, store: Arc<super::config_store::ConfigStore>) -> Self {
+        self.store = Some(store);
+        self
     }
 
     /// Share the schedule gate; presence is ignored while it reads false.
@@ -101,6 +113,9 @@ impl ArenaManager {
                     ArenaCommand::ResetStatistics => {
                         manager_for_commands.reset_statistics().await;
                     }
+                    ArenaCommand::Tuning { op, reply } => {
+                        let _ = reply.send(manager_for_commands.tuning(op).await);
+                    }
                     ArenaCommand::GetTunables(tx) => {
                         let tunables = manager_for_commands.get_tunables().await;
                         let _ = tx.send(tunables);
@@ -118,7 +133,7 @@ impl ArenaManager {
             config: self.config.clone(),
             event_bus: self.event_bus.clone(),
             state_machine: self.state_machine.clone(),
-            energy_bar: self.energy_bar.clone(),
+            bars: self.bars.clone(),
             fight_started_at: self.fight_started_at.clone(),
             last_activity_at: self.last_activity_at.clone(),
             total_sessions: self.total_sessions.clone(),
@@ -164,12 +179,8 @@ impl ArenaManager {
             Event::PresenceDetected { detected } => {
                 self.handle_presence(detected).await;
             }
-            Event::ShoutDetected {
-                intensity,
-                duration_sec: _,
-                level_db: _,
-            } => {
-                self.handle_shout(intensity).await;
+            Event::ShoutDetected { duration_sec, db_above_floor, .. } => {
+                self.handle_shout(duration_sec, db_above_floor).await;
             }
             Event::PunchDetected { power, .. } => {
                 self.handle_punch(power).await;
@@ -265,24 +276,48 @@ impl ArenaManager {
         }
     }
 
-    /// Handle shout detection. Only SHOUT (fills the energy bar) and FIGHT (activity) react;
-    /// STANDBY, COOLDOWN and OFF ignore shouts completely.
-    async fn handle_shout(&self, intensity: f32) {
-        match self.state_machine.current_state().await {
+    /// Publish the active bar's value for the LED energy bar and the dashboard.
+    fn publish_energy(&self, value: f32, size: f32) {
+        self.event_bus.publish(Event::energy_changed(value, size));
+    }
+
+    /// Handle shout detection. SHOUT fills the SHOUT bar (points per shout-second x strong-shout
+    /// modifier); FIGHT adds the same points to the FIGHT bar and counts as activity; STANDBY,
+    /// COOLDOWN and OFF ignore shouts completely.
+    async fn handle_shout(&self, duration_sec: f32, db_above_floor: f32) {
+        let state = self.state_machine.current_state().await;
+        if state != ArenaState::Shout && state != ArenaState::Fight {
+            return;
+        }
+        let cfg = self.config.read().await.clone();
+        let points = scoring::shout_points(&cfg, duration_sec, db_above_floor);
+        match state {
             ArenaState::Shout => {
-                if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
-                    energy_bar.add_energy(intensity).await;
+                let u = self.bars.lock().unwrap().add_shout(&cfg, points);
+                self.publish_energy(u.value, cfg.energy_bar_size);
+                if u.filled {
+                    self.event_bus.publish(Event::EnergyFull);
                 }
             }
-            ArenaState::Fight => {
-                // A shout is activity: restart the inactivity clock.
+            _ => {
                 *self.last_activity_at.write().await = Utc::now();
+                self.add_fight_points(&cfg, points);
             }
-            _ => {}
         }
     }
 
-    /// Handle punch detection
+    /// Add points to the FIGHT bar; a full bar resets to 0 and announces `FightBarFull { n }`.
+    fn add_fight_points(&self, cfg: &ArenaConfig, points: f32) {
+        let u = self.bars.lock().unwrap().add_fight(cfg, points);
+        if u.filled {
+            info!("FIGHT bar full (#{}), reset to 0", u.fills);
+            self.event_bus.publish(Event::FightBarFull { n: u.fills });
+        }
+        self.publish_energy(u.value, cfg.energy_bar_size);
+    }
+
+    /// Handle punch detection: in FIGHT the punch scores points (normal punch x strong-punch
+    /// modifier) that go to the FIGHT bar and to the LED pulse (`PunchScored`).
     async fn handle_punch(&self, power: f32) {
         let current_state = self.state_machine.current_state().await;
 
@@ -294,11 +329,23 @@ impl ArenaManager {
             if power > *max_power {
                 *max_power = power;
             }
+            drop(max_power);
 
             // Update last activity time
             *self.last_activity_at.write().await = Utc::now();
 
-            info!("Punch detected: power={:.1}, total punches={}", power, *self.current_session_punches.read().await);
+            let cfg = self.config.read().await.clone();
+            let points = scoring::punch_points(&cfg, power);
+            self.event_bus.publish(Event::PunchScored {
+                points,
+                intensity: scoring::punch_pulse_intensity(&cfg, points),
+            });
+            self.add_fight_points(&cfg, points);
+
+            info!(
+                "Punch detected: power={:.1}, +{:.1} points, total punches={}",
+                power, points, *self.current_session_punches.read().await
+            );
         }
     }
 
@@ -312,18 +359,25 @@ impl ArenaManager {
         }
     }
 
-    /// Start energy decay task (for SHOUT state)
+    /// Start energy decay task: the SHOUT bar loses `energy_decay_per_sec` (the FIGHT bar never
+    /// decays).
     fn start_energy_decay_task(self: Arc<Self>) {
         tokio::spawn(async move {
+            const TICK: f32 = 0.1;
             let mut ticker = interval(std::time::Duration::from_millis(100)); // 10Hz update
 
             loop {
                 ticker.tick().await;
 
-                let current_state = self.state_machine.current_state().await;
-                if current_state == ArenaState::Shout {
-                    if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
-                        energy_bar.decay(0.1).await; // 0.1 seconds
+                if self.state_machine.current_state().await == ArenaState::Shout {
+                    let cfg = self.config.read().await.clone();
+                    let (before, after) = {
+                        let mut bars = self.bars.lock().unwrap();
+                        let before = bars.shout();
+                        (before, bars.decay_shout(&cfg, TICK))
+                    };
+                    if after != before {
+                        self.publish_energy(after, cfg.energy_bar_size);
                     }
                 }
             }
@@ -395,6 +449,9 @@ impl ArenaManager {
             energy: None,
             max_energy: None,
             energy_percentage: None,
+            shout_energy: None,
+            fight_energy: None,
+            fight_bar_fills: None,
             fight_elapsed_sec: None,
             fight_remaining_sec: None,
             time_since_last_activity_sec: None,
@@ -411,15 +468,22 @@ impl ArenaManager {
                 None => "manual",
             }.to_string());
             info.fault_reason = fault.map(|(_, reason)| reason);
-        } else if current_state == ArenaState::Shout {
-            if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
-                let current = energy_bar.current().await;
-                let max = config.warming_energy_threshold;
-                info.energy = Some(current);
-                info.max_energy = Some(max);
-                info.energy_percentage = Some(current / max);
-            }
-        } else if current_state == ArenaState::Fight {
+        } else if current_state == ArenaState::Shout || current_state == ArenaState::Fight {
+            // Both bars, and the active one (SHOUT bar in SHOUT, FIGHT bar in FIGHT) as `energy`.
+            let (shout, fight, fills) = {
+                let bars = self.bars.lock().unwrap();
+                (bars.shout(), bars.fight(), bars.fills())
+            };
+            let max = config.energy_bar_size;
+            let active = if current_state == ArenaState::Shout { shout } else { fight };
+            info.energy = Some(active);
+            info.max_energy = Some(max);
+            info.energy_percentage = Some(if max > 0.0 { active / max } else { 0.0 });
+            info.shout_energy = Some(shout);
+            info.fight_energy = Some(fight);
+            info.fight_bar_fills = Some(fills);
+        }
+        if current_state == ArenaState::Fight {
             if let Some(started_at) = *self.fight_started_at.read().await {
                 let elapsed = (Utc::now() - started_at).num_milliseconds() as f64 / 1000.0;
                 let remaining = (config.fight_duration_sec as f64 - elapsed).max(0.0);
@@ -455,21 +519,39 @@ impl ArenaManager {
         *self.current_session_max_power.write().await = 0.0;
     }
 
+    /// Live tuning of the scoring and timing (services/arena_tuning.rs). Values are validated and
+    /// clamped, applied to the running config at once and persisted only by `Save`.
+    pub async fn tuning(&self, op: crate::api::status::TuningOp) -> Result<arena_tuning::TuningState, String> {
+        use crate::api::status::TuningOp;
+        match op {
+            TuningOp::Get => {}
+            TuningOp::Apply(updates) => arena_tuning::apply(&mut *self.config.write().await, &updates)?,
+            TuningOp::Reset => {
+                let base = self.tuning_base.read().unwrap().clone();
+                arena_tuning::reset(&mut *self.config.write().await, &base);
+            }
+            TuningOp::Save => {
+                let store = self.store.clone().ok_or("no config database attached")?;
+                let cur = self.config.read().await.clone();
+                store
+                    .update_section("arena", "tuning", |v| arena_tuning::save_into_json(v, &cur))
+                    .await
+                    .map_err(|e| format!("{e:#}"))?;
+                *self.tuning_base.write().unwrap() = cur;
+            }
+        }
+        let cur = self.config.read().await;
+        Ok(arena_tuning::state(&cur, &self.tuning_base.read().unwrap()))
+    }
+
     /// Get current game tunables
     pub async fn get_tunables(&self) -> crate::models::GameTunables {
-        let config = self.config.read().await;
         let audio_config_lock = self.audio_manager.config();
         let audio_config = audio_config_lock.read().await;
         let ble_config_lock = self.ble_manager.config();
         let ble_config = ble_config_lock.read().await;
         
         crate::models::GameTunables {
-            warming_energy_threshold: config.warming_energy_threshold,
-            shout_energy_multiplier: config.shout_energy_multiplier,
-            energy_decay_rate: config.energy_decay_rate,
-            fight_duration_sec: config.fight_duration_sec,
-            fight_inactivity_timeout_sec: config.fight_inactivity_timeout_sec,
-            cooldown_duration_sec: config.cooldown_duration_sec,
             shout_sensitivity: audio_config.shout_sensitivity,
             vad_threshold: audio_config.vad_threshold,
             shout_margin_db: audio_config.shout_margin_db,
@@ -483,26 +565,10 @@ impl ArenaManager {
         }
     }
 
-    /// Update game tunables
+    /// Update the shout detector and punch tunables (the arena scoring / timing tunables are
+    /// `tuning`).
     pub async fn update_tunables(&self, tunables: crate::models::GameTunables) {
         info!("Updating game tunables");
-        let mut config = self.config.write().await;
-        
-        config.warming_energy_threshold = tunables.warming_energy_threshold;
-        config.shout_energy_multiplier = tunables.shout_energy_multiplier;
-        config.energy_decay_rate = tunables.energy_decay_rate;
-        config.fight_duration_sec = tunables.fight_duration_sec;
-        config.fight_inactivity_timeout_sec = tunables.fight_inactivity_timeout_sec;
-        config.cooldown_duration_sec = tunables.cooldown_duration_sec;
-
-        // Update active energy bar if it exists
-        if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
-            energy_bar.update_parameters(
-                tunables.warming_energy_threshold,
-                tunables.shout_energy_multiplier,
-                tunables.energy_decay_rate
-            ).await;
-        }
 
         // Update hardware managers
         self.audio_manager.update_shout_tunables(&tunables).await;
@@ -521,7 +587,7 @@ struct ArenaStateHook {
     config: Arc<RwLock<ArenaConfig>>,
     event_bus: SharedEventBus,
     state_machine: Arc<StateMachine>,
-    energy_bar: Arc<RwLock<Option<EnergyBar>>>,
+    bars: Arc<std::sync::Mutex<Bars>>,
     fight_started_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     last_activity_at: Arc<RwLock<DateTime<Utc>>>,
     total_sessions: Arc<RwLock<u64>>,
@@ -547,18 +613,18 @@ impl StateHook for ArenaStateHook {
                 });
             }
             ArenaState::Shout => {
-                let config = self.config.read().await;
-                let energy_bar = EnergyBar::new(
-                    config.warming_energy_threshold,
-                    config.shout_energy_multiplier,
-                    config.energy_decay_rate,
-                    self.event_bus.clone(),
-                );
-                *self.energy_bar.write().await = Some(energy_bar);
+                // The SHOUT bar starts empty (and the LED energy bar with it).
+                self.bars.lock().unwrap().enter_shout();
+                let size = self.config.read().await.energy_bar_size;
+                self.event_bus.publish(Event::energy_changed(0.0, size));
                 *self.last_activity_at.write().await = Utc::now();
             }
             ArenaState::Fight => {
                 let now = Utc::now();
+                // The FIGHT bar is separate and starts at 0: nothing is carried over.
+                self.bars.lock().unwrap().enter_fight();
+                let size = self.config.read().await.energy_bar_size;
+                self.event_bus.publish(Event::energy_changed(0.0, size));
                 *self.fight_started_at.write().await = Some(now);
                 // Inactivity clock starts with the fight, not at the last punch of
                 // a previous fight (or process start), or the fight ends in 1s.
@@ -606,11 +672,12 @@ impl StateHook for ArenaStateHook {
         match state {
             ArenaState::Shout => {
                 // Clear energy bar
-                *self.energy_bar.write().await = None;
+                self.bars.lock().unwrap().clear();
             }
             ArenaState::Fight => {
-                // Clear fight start time
+                // Clear fight start time and the FIGHT bar
                 *self.fight_started_at.write().await = None;
+                self.bars.lock().unwrap().clear();
             }
             _ => {}
         }
@@ -736,7 +803,7 @@ mod tests {
     /// Shouts fill the SHOUT bar; a full bar starts the FIGHT.
     #[tokio::test]
     async fn shouts_fill_the_bar_and_start_the_fight() {
-        let r = rig(|c| c.arena.warming_energy_threshold = 20.0).await;
+        let r = rig(|c| c.arena.energy_bar_size = 200.0).await;
         present(&r.bus, true);
         assert!(wait_state(&r.sm, ArenaState::Shout).await);
         for _ in 0..10 {
@@ -890,5 +957,237 @@ mod tests {
         present(&r.bus, true);
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(r.sm.current_state().await, ArenaState::Off);
+    }
+
+    // ---- scoring (bead 0da) ----
+
+    /// Events published since `rx` was created.
+    fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
+        let mut v = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            v.push(e);
+        }
+        v
+    }
+
+    fn fills(evs: &[Event]) -> Vec<u32> {
+        evs.iter().filter_map(|e| if let Event::FightBarFull { n } = e { Some(*n) } else { None }).collect()
+    }
+
+    async fn settle() {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+
+    async fn into_shout(r: &Rig) {
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+    }
+
+    async fn into_fight(r: &Rig) {
+        into_shout(r).await;
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        settle().await;
+    }
+
+    /// Shout seconds x amplitude modifier go to the SHOUT bar; the dashboard sees the active bar.
+    #[tokio::test]
+    async fn shout_points_are_seconds_times_amplitude() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 0.0).await;
+        into_shout(&r).await;
+        r.bus.publish(Event::shout_detected_at(0.5, 1.0, -20.0, 30.0)); // 1 s normal: 100
+        settle().await;
+        let i = r.arena.get_state_info().await;
+        assert_eq!((i.energy, i.max_energy, i.shout_energy, i.fight_energy), (Some(100.0), Some(1000.0), Some(100.0), Some(0.0)));
+        r.bus.publish(Event::shout_detected_at(1.0, 0.5, -20.0, 65.0)); // 0.5 s loud: 0.5 * 100 * 2
+        settle().await;
+        assert_eq!(r.arena.get_state_info().await.energy, Some(200.0));
+        assert_eq!(r.sm.current_state().await, ArenaState::Shout);
+    }
+
+    /// Ten seconds of normal shouting fills the bar and starts the fight.
+    #[tokio::test]
+    async fn ten_shout_seconds_start_the_fight() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 0.0).await;
+        into_shout(&r).await;
+        for _ in 0..9 {
+            r.bus.publish(Event::shout_detected_at(0.5, 1.0, -20.0, 30.0));
+        }
+        settle().await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Shout, "9 s is not enough");
+        r.bus.publish(Event::shout_detected_at(0.5, 1.0, -20.0, 30.0));
+        assert!(wait_state(&r.sm, ArenaState::Fight).await);
+    }
+
+    /// The SHOUT bar decays; the rate is the tunable.
+    #[tokio::test]
+    async fn the_shout_bar_decays() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 100.0).await;
+        into_shout(&r).await;
+        r.bus.publish(Event::shout_detected_at(0.5, 3.0, -20.0, 30.0)); // 300
+        settle().await;
+        let e1 = r.arena.get_state_info().await.energy.unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let e2 = r.arena.get_state_info().await.energy.unwrap();
+        assert!(e1 <= 300.0 && e2 < e1 - 40.0, "decays: {e1} -> {e2}");
+    }
+
+    /// FIGHT: starts at 0 (not the full SHOUT bar), punches fill it, no decay, and 30 normal
+    /// punches fill it once: FightBarFull { n: 1 }, bar back at 0; then n counts up.
+    #[tokio::test]
+    async fn fight_bar_starts_empty_has_no_decay_and_fills_with_30_punches() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 500.0).await;
+        into_shout(&r).await;
+        r.bus.publish(Event::shout_detected_at(1.0, 20.0, -20.0, 65.0));
+        assert!(wait_state(&r.sm, ArenaState::Fight).await);
+        settle().await;
+        let i = r.arena.get_state_info().await;
+        assert_eq!((i.energy, i.shout_energy, i.fight_energy, i.fight_bar_fills), (Some(0.0), Some(0.0), Some(0.0), Some(0)), "nothing carried over");
+
+        let mut rx = r.bus.subscribe();
+        for _ in 0..29 {
+            r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        }
+        tokio::time::sleep(Duration::from_millis(900)).await; // 0.9 s at 500 pts/s decay would empty a decaying bar
+        let i = r.arena.get_state_info().await;
+        assert!((i.fight_energy.unwrap() - 29.0 * 1000.0 / 30.0).abs() < 0.5, "no decay: {:?}", i.fight_energy);
+        assert_eq!(i.energy, i.fight_energy, "the active bar is the FIGHT bar");
+        assert!(fills(&drain(&mut rx)).is_empty());
+
+        r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        settle().await;
+        assert_eq!(fills(&drain(&mut rx)), vec![1]);
+        let i = r.arena.get_state_info().await;
+        assert_eq!((i.fight_energy, i.fight_bar_fills), (Some(0.0), Some(1)));
+        assert_eq!(r.sm.current_state().await, ArenaState::Fight, "bar full does not end the fight");
+
+        // Strong punches: power 100 = 5x, so 6 of them fill it again.
+        for _ in 0..6 {
+            r.bus.publish(Event::punch_detected(100.0, 0.0, 0.0, 10.0));
+        }
+        settle().await;
+        assert_eq!(fills(&drain(&mut rx)), vec![2]);
+    }
+
+    /// Punch scoring: the pulse intensity reflects the awarded points and shouts fill the FIGHT bar too.
+    #[tokio::test]
+    async fn punches_publish_their_points_and_shouts_count_in_the_fight() {
+        let r = rig(|_| {}).await;
+        into_fight(&r).await;
+        let mut rx = r.bus.subscribe();
+        r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        r.bus.publish(Event::punch_detected(60.0, 0.0, 0.0, 6.0));
+        settle().await;
+        let scored: Vec<(f32, f32)> = drain(&mut rx)
+            .iter()
+            .filter_map(|e| if let Event::PunchScored { points, intensity } = e { Some((*points, *intensity)) } else { None })
+            .collect();
+        assert_eq!(scored.len(), 2);
+        assert!((scored[0].0 - 33.333).abs() < 0.01 && (scored[0].1 - 20.0).abs() < 0.01, "{scored:?}");
+        assert!((scored[1].0 - 100.0).abs() < 0.01 && (scored[1].1 - 60.0).abs() < 0.01, "3x: {scored:?}");
+        r.bus.publish(Event::shout_detected_at(0.5, 1.0, -20.0, 30.0));
+        settle().await;
+        let e = r.arena.get_state_info().await.fight_energy.unwrap();
+        assert!((e - (33.333 + 100.0 + 100.0)).abs() < 0.05, "{e}");
+    }
+
+    /// The LED energy input follows the active bar: SHOUT bar, then 0 on FIGHT, then the FIGHT bar.
+    #[tokio::test]
+    async fn energy_events_carry_the_active_bar() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 0.0).await;
+        into_shout(&r).await;
+        let mut rx = r.bus.subscribe();
+        r.bus.publish(Event::shout_detected_at(0.5, 5.0, -20.0, 30.0));
+        settle().await;
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        settle().await;
+        r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        settle().await;
+        let energy: Vec<f32> = drain(&mut rx)
+            .iter()
+            .filter_map(|e| {
+                if let Event::EnergyChanged { energy, max_energy } = e {
+                    assert_eq!(*max_energy, 1000.0);
+                    Some(*energy)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(energy.first(), Some(&500.0), "SHOUT bar");
+        assert!(energy.contains(&0.0), "reset when the FIGHT starts: {energy:?}");
+        assert!((energy.last().unwrap() - 33.333).abs() < 0.01, "FIGHT bar: {energy:?}");
+    }
+
+    /// Next round: the bars do not survive COOLDOWN.
+    #[tokio::test]
+    async fn bars_do_not_carry_over_to_the_next_round() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 0.0).await;
+        into_fight(&r).await;
+        r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        settle().await;
+        r.sm.transition(ArenaState::Cooldown).await.unwrap();
+        assert!(wait_state(&r.sm, ArenaState::Shout).await, "cooldown is 0 s in the rig");
+        let i = r.arena.get_state_info().await;
+        assert_eq!((i.shout_energy, i.fight_energy), (Some(0.0), Some(0.0)));
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        settle().await;
+        let i = r.arena.get_state_info().await;
+        assert_eq!((i.fight_energy, i.fight_bar_fills), (Some(0.0), Some(0)));
+    }
+
+    /// Live tuning applies to the very next punch, resets, and saves into the database (the
+    /// next boot loads the saved values).
+    #[tokio::test]
+    async fn tuning_applies_live_resets_and_saves() {
+        use crate::api::status::TuningOp;
+        use crate::services::database_manager::DatabaseManager;
+        let p = std::env::temp_dir().join(format!("arena-tuning-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let url = format!("sqlite:{}", p.display());
+        let db = DatabaseManager::new(&url).await.unwrap();
+
+        let mut config = Config::default();
+        config.arena.cooldown_duration_sec = 0;
+        let bus: SharedEventBus = Arc::new(EventBus::new(256));
+        let sm = Arc::new(StateMachine::new(bus.clone()));
+        let audio = Arc::new(AudioManager::new(config.audio.clone(), bus.clone()));
+        let ble = Arc::new(BleManager::new(config.ble.clone(), bus.clone()));
+        let arena = Arc::new(ArenaManager::new(config, sm.clone(), bus.clone(), audio, ble).with_config_store(db.config()));
+        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        arena.clone().start(rx).await.unwrap();
+        sm.transition(ArenaState::Standby).await.unwrap();
+        sm.transition(ArenaState::Shout).await.unwrap();
+        sm.transition(ArenaState::Fight).await.unwrap();
+        settle().await;
+
+        let upd = |v: serde_json::Value| TuningOp::Apply(v.as_object().unwrap().clone());
+        let st = arena.tuning(upd(serde_json::json!({"punch_points": 100.0, "punch_ref_power": 10.0}))).await.unwrap();
+        assert_eq!(st.modified, vec!["punch_points", "punch_ref_power"]);
+        bus.publish(Event::punch_detected(10.0, 0.0, 0.0, 1.0));
+        settle().await;
+        assert_eq!(arena.get_state_info().await.fight_energy, Some(100.0), "applied to the next punch");
+        assert!(arena.tuning(upd(serde_json::json!({"bogus": 1}))).await.is_err());
+
+        let st = arena.tuning(TuningOp::Reset).await.unwrap();
+        assert!(st.modified.is_empty());
+        assert_eq!(st.values["punch_points"], serde_json::json!(33.333332));
+
+        arena.tuning(upd(serde_json::json!({"fight_duration_sec": 90, "energy_bar_size": 500.0}))).await.unwrap();
+        let st = arena.tuning(TuningOp::Save).await.unwrap();
+        assert!(st.modified.is_empty(), "saved values are the new reset target");
+        drop(arena);
+        drop(db);
+        let db2 = DatabaseManager::new(&url).await.unwrap();
+        let cfg = db2.config().load_config().await.unwrap();
+        assert_eq!((cfg.arena.fight_duration_sec, cfg.arena.energy_bar_size), (90, 500.0));
+        let h = db2.config().history(3).await.unwrap();
+        assert_eq!((h[0].key.as_str(), h[0].source.as_str()), ("arena", "tuning"));
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[tokio::test]
+    async fn tuning_save_without_a_database_is_an_error() {
+        let r = rig(|_| {}).await;
+        assert!(r.arena.tuning(crate::api::status::TuningOp::Save).await.is_err());
     }
 }

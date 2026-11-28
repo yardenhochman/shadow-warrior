@@ -25,6 +25,14 @@ pub struct ArenaStateInfo {
     pub max_energy: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy_percentage: Option<f32>,
+    /// Both bars (in SHOUT and FIGHT; `energy` above is the active one). Size = `max_energy`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shout_energy: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fight_energy: Option<f32>,
+    /// How many times the FIGHT bar has filled in this fight.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fight_bar_fills: Option<u32>,
 
     // Fight timers (for FIGHT state)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,13 +176,9 @@ pub struct StateTransitionRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameTunables {
-    // Arena/Energy
-    pub warming_energy_threshold: f32,
-    pub shout_energy_multiplier: f32,
-    pub energy_decay_rate: f32,
-    pub fight_duration_sec: u64,
-    pub fight_inactivity_timeout_sec: u64,
-    pub cooldown_duration_sec: u64,
+    // The arena scoring and timing tunables (bar size, decay, points, fight / cooldown length)
+    // moved to `/api/arena/tuning` (services/arena_tuning.rs). Old posted bodies that still
+    // carry those keys are accepted: unknown fields are ignored.
     // Shout detector (applied live to the running detector). A legacy
     // `shout_threshold_db` key in posted JSON is ignored; missing fields
     // fall back to the defaults.

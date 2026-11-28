@@ -1,6 +1,7 @@
 use axum::{extract::State, Json};
 
-use crate::api::status::{AppState, ArenaCommand};
+use crate::api::status::{AppState, ArenaCommand, TuningOp};
+use crate::services::arena_tuning::TuningState;
 use crate::core::Event;
 use crate::models::{
     ApiResponse, GameTunables, PresenceRequest, PunchRequest, ShoutRequest, StateTransitionRequest,
@@ -45,11 +46,15 @@ pub async fn shout(
     State(state): State<AppState>,
     Json(payload): Json<ShoutRequest>,
 ) -> Json<ApiResponse<()>> {
-    state.event_bus.publish(Event::ShoutDetected {
-        intensity: payload.intensity,
-        duration_sec: 1.0,
-        level_db: 80.0,
-    });
+    // One second of shouting; the intensity (0..1) maps onto the strong-shout range of the
+    // default tuning: 0 = a normal shout (30 dB over the floor, 1x), 1 = full strength (65 dB, 2x).
+    let intensity = payload.intensity.clamp(0.0, 1.0);
+    state.event_bus.publish(Event::shout_detected_at(
+        payload.intensity,
+        1.0,
+        80.0,
+        30.0 + intensity * 35.0,
+    ));
 
     Json(ApiResponse::<()>::ok())
 }
@@ -101,4 +106,37 @@ pub async fn update_config(
 ) -> Json<ApiResponse<()>> {
     let _ = state.arena_tx.send(ArenaCommand::UpdateTunables(payload));
     Json(ApiResponse::<()>::ok())
+}
+
+async fn tuning(state: &AppState, op: TuningOp) -> Json<ApiResponse<TuningState>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _ = state.arena_tx.send(ArenaCommand::Tuning { op, reply: tx });
+    match rx.await {
+        Ok(Ok(st)) => Json(ApiResponse::success(st)),
+        Ok(Err(e)) => Json(ApiResponse::error(e)),
+        Err(_) => Json(ApiResponse::error("arena manager not running")),
+    }
+}
+
+/// GET /api/arena/tuning - live values, defaults and descriptors of the scoring / timing keys
+pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+    tuning(&state, TuningOp::Get).await
+}
+
+/// POST /api/arena/tuning - partial update `{key: value, ...}`; validated and clamped, applied at once
+pub async fn tuning_set(
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Json<ApiResponse<TuningState>> {
+    tuning(&state, TuningOp::Apply(body)).await
+}
+
+/// POST /api/arena/tuning/reset - back to the saved (or default) values
+pub async fn tuning_reset(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+    tuning(&state, TuningOp::Reset).await
+}
+
+/// POST /api/arena/tuning/save - persist the live values into the `arena` config section in the database
+pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+    tuning(&state, TuningOp::Save).await
 }

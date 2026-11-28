@@ -259,23 +259,117 @@ fn default_health_stale_sec() -> u64 {
     300
 }
 
+/// Game scoring and timing (docs/GAME.md, Scoring / Fight / Tunables). Every numeric key is
+/// live-tunable from the dashboard (services/arena_tuning.rs) and saved in the `arena` section.
+///
+/// Old keys (`warming_energy_threshold`, `energy_decay_rate`) are read as aliases of
+/// `energy_bar_size` / `energy_decay_per_sec`, but only when they differ from their old defaults
+/// (100 and 0.5, which every seeded database stores and which would silently shrink the new
+/// 1000-point bar). `shout_energy_multiplier` has no equivalent (points per event, not per
+/// second) and is ignored, as is `warming_timeout_sec` and any other unknown key.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(from = "ArenaConfigRaw")]
 pub struct ArenaConfig {
-    // Timing configuration
-    // (The old `warming_timeout_sec` is gone: SHOUT only ends when presence is lost. A stored
-    // config that still has it loads fine, unknown keys are ignored.)
     /// A device fault (WLED/station down, audio input or bag lost) must last this many
     /// seconds before the arena goes OFF with the error light (0 = immediately).
-    #[serde(default = "default_fault_grace_sec")]
     pub fault_grace_sec: u64,
-    pub warming_energy_threshold: f32,
+    /// Size of both energy bars, points.
+    pub energy_bar_size: f32,
+    /// SHOUT bar only: points lost per second. The FIGHT bar never decays.
+    pub energy_decay_per_sec: f32,
+    /// Points per second of detected shouting (the detector's shout duration).
+    pub shout_points_per_sec: f32,
+    /// Strong-shout modifier at full loudness: 1x at `shout_strong_ref_db` above the noise
+    /// floor, rising linearly to this at `shout_strong_full_db`.
+    pub shout_strong_max_mult: f32,
+    pub shout_strong_ref_db: f32,
+    pub shout_strong_full_db: f32,
+    /// Points of one normal punch (30 normal punches fill 1000).
+    pub punch_points: f32,
+    /// Strong-punch modifier reached at `punch_ref_power * punch_strong_max_mult` and above.
+    pub punch_strong_max_mult: f32,
+    /// `PunchDetected.power` (0..100) of a normal punch: modifier 1x here and below.
+    pub punch_ref_power: f32,
     pub fight_duration_sec: u64,
     pub fight_inactivity_timeout_sec: u64,
     pub cooldown_duration_sec: u64,
+}
 
-    // Energy bar settings
-    pub shout_energy_multiplier: f32,
-    pub energy_decay_rate: f32, // Points per second
+impl Default for ArenaConfig {
+    fn default() -> Self {
+        ArenaConfigRaw::default().into()
+    }
+}
+
+/// Wire form of [`ArenaConfig`]: defaults for missing keys plus the legacy aliases.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct ArenaConfigRaw {
+    fault_grace_sec: u64,
+    energy_bar_size: f32,
+    energy_decay_per_sec: f32,
+    shout_points_per_sec: f32,
+    shout_strong_max_mult: f32,
+    shout_strong_ref_db: f32,
+    shout_strong_full_db: f32,
+    punch_points: f32,
+    punch_strong_max_mult: f32,
+    punch_ref_power: f32,
+    fight_duration_sec: u64,
+    fight_inactivity_timeout_sec: u64,
+    cooldown_duration_sec: u64,
+    // Legacy (pre-0da) keys.
+    warming_energy_threshold: Option<f32>,
+    energy_decay_rate: Option<f32>,
+}
+
+impl Default for ArenaConfigRaw {
+    fn default() -> Self {
+        Self {
+            fault_grace_sec: default_fault_grace_sec(),
+            energy_bar_size: 1000.0,
+            energy_decay_per_sec: 5.0,
+            shout_points_per_sec: 100.0,
+            shout_strong_max_mult: 2.0,
+            shout_strong_ref_db: 30.0,
+            shout_strong_full_db: 65.0,
+            punch_points: 1000.0 / 30.0,
+            punch_strong_max_mult: 5.0,
+            punch_ref_power: 20.0,
+            fight_duration_sec: 180,
+            fight_inactivity_timeout_sec: 30,
+            cooldown_duration_sec: 60,
+            warming_energy_threshold: None,
+            energy_decay_rate: None,
+        }
+    }
+}
+
+impl From<ArenaConfigRaw> for ArenaConfig {
+    fn from(r: ArenaConfigRaw) -> Self {
+        // A legacy key only counts when the new key is absent (still at its default) and the
+        // legacy value is not the old default.
+        let d = ArenaConfigRaw::default();
+        let legacy = |new: f32, new_default: f32, old: Option<f32>, old_default: f32| match old {
+            Some(v) if new == new_default && v != old_default && v > 0.0 => v,
+            _ => new,
+        };
+        ArenaConfig {
+            fault_grace_sec: r.fault_grace_sec,
+            energy_bar_size: legacy(r.energy_bar_size, d.energy_bar_size, r.warming_energy_threshold, 100.0),
+            energy_decay_per_sec: legacy(r.energy_decay_per_sec, d.energy_decay_per_sec, r.energy_decay_rate, 0.5),
+            shout_points_per_sec: r.shout_points_per_sec,
+            shout_strong_max_mult: r.shout_strong_max_mult,
+            shout_strong_ref_db: r.shout_strong_ref_db,
+            shout_strong_full_db: r.shout_strong_full_db,
+            punch_points: r.punch_points,
+            punch_strong_max_mult: r.punch_strong_max_mult,
+            punch_ref_power: r.punch_ref_power,
+            fight_duration_sec: r.fight_duration_sec,
+            fight_inactivity_timeout_sec: r.fight_inactivity_timeout_sec,
+            cooldown_duration_sec: r.cooldown_duration_sec,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -939,15 +1033,7 @@ impl Default for Config {
                 health_stale_sec: default_health_stale_sec(),
                 mdns_name: default_mdns_name(),
             },
-            arena: ArenaConfig {
-                fault_grace_sec: default_fault_grace_sec(),
-                warming_energy_threshold: 100.0,
-                fight_duration_sec: 180,
-                fight_inactivity_timeout_sec: 30,
-                cooldown_duration_sec: 60,
-                shout_energy_multiplier: 10.0,
-                energy_decay_rate: 0.5,
-            },
+            arena: ArenaConfig::default(),
             ble: BleConfig {
                 auto_connect: true,
                 scan_timeout_sec: 5,
@@ -1110,6 +1196,26 @@ mod load_tests {
         // a configured idle replaces the default overlay and fallback as a whole
         assert!(cfg.wled.effects.standby.segments.is_empty());
         assert!(cfg.wled.effects.standby.fallback.is_none());
+    }
+
+    /// 0da: the new scoring defaults, and the pre-0da keys as aliases (only when customised).
+    #[test]
+    fn arena_defaults_and_legacy_aliases() {
+        let d = ArenaConfig::default();
+        assert_eq!((d.energy_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 5.0, 100.0));
+        assert_eq!((d.shout_strong_max_mult, d.punch_strong_max_mult, d.punch_ref_power), (2.0, 5.0, 20.0));
+        assert!((d.punch_points - 33.333).abs() < 0.01);
+        assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 30, 60));
+
+        // The old seeded defaults must not shrink the new bar.
+        let cfg = load("arena:\n  warming_energy_threshold: 100.0\n  energy_decay_rate: 0.5\n  shout_energy_multiplier: 10.0\n  fight_duration_sec: 120\n").unwrap();
+        assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (1000.0, 5.0));
+        assert_eq!(cfg.arena.fight_duration_sec, 120);
+        // A customised old key still counts, a new key wins over it.
+        let cfg = load("arena:\n  warming_energy_threshold: 400.0\n  energy_decay_rate: 2.0\n").unwrap();
+        assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (400.0, 2.0));
+        let cfg = load("arena:\n  warming_energy_threshold: 400.0\n  energy_bar_size: 800.0\n").unwrap();
+        assert_eq!(cfg.arena.energy_bar_size, 800.0);
     }
 
     /// Config stored before the state rework: `warming_timeout_sec` is ignored, the effects

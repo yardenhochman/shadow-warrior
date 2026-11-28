@@ -1069,7 +1069,9 @@ impl Scene {
                 }
                 Ok(Event::ShoutDetected { intensity, .. }) => inputs.on_shout(intensity),
                 Ok(Event::ShoutLevel { level, .. }) => inputs.on_shout_level(level),
-                Ok(Event::PunchDetected { power, .. }) => inputs.on_punch(power),
+                // The arena scores the punch (services/scoring.rs); the pulse renders the awarded
+                // points as a share of the strongest punch, 0..100.
+                Ok(Event::PunchScored { intensity, .. }) => inputs.on_punch(intensity),
                 Ok(_) | Err(TryRecvError::Lagged(_)) => {}
                 Err(TryRecvError::Empty | TryRecvError::Closed) => break,
             }
@@ -1750,15 +1752,15 @@ mod tests {
             (peak, first)
         };
         drain(&rx);
-        bus.publish(Event::punch_detected(30.0, 0.0, 0.0, 0.0));
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 30.0 });
         let (jab, _) = capture(&rx);
         drain(&rx);
-        bus.publish(Event::punch_detected(95.0, 0.0, 0.0, 0.0));
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0 });
         let (heavy, _) = capture(&rx);
         assert!(heavy[0] > jab[0], "heavy brighter than jab: {jab:?} {heavy:?}");
         // a hook has no whole-strip flash: its arrival time shows the per-column delay
         drain(&rx);
-        bus.publish(Event::punch_detected(60.0, 0.0, 0.0, 0.0));
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0 });
         let (_, first) = capture(&rx);
         let (inner, outer) = (first[0].expect("inner strip lit"), first[1].expect("outer strip lit"));
         assert!(inner < outer, "inner strip first: {inner} vs {outer}");

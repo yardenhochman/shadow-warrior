@@ -1,5 +1,6 @@
 pub mod adaptive;
 pub mod arena_manager;
+pub mod arena_tuning;
 pub mod audio_frontend;
 pub mod audio_manager;
 pub mod audio_tuning;
@@ -21,6 +22,7 @@ pub mod speaker_manager;
 pub mod station_manager;
 pub mod station_provisioner;
 pub mod schedule_manager;
+pub mod scoring;
 pub mod shout_detector;
 pub mod shout_meter;
 pub mod shout_replay;
@@ -29,7 +31,7 @@ pub mod wav_eval;
 pub mod wled_manager;
 
 pub use arena_manager::ArenaManager;
-pub use audio_manager::{AudioManager, EnergyBar};
+pub use audio_manager::AudioManager;
 pub use ble_manager::BleManager;
 pub use music_manager::MusicManager;
 pub use sound_manager::SoundManager;
