@@ -32,8 +32,10 @@ pub async fn presence(
 /// it stays OFF until a state is set (POST /api/arena/state), a fault recovers or the schedule
 /// reopens.
 pub async fn suspend(State(state): State<AppState>) -> Json<ApiResponse<()>> {
-    set_presence(&state, false);
+    // OFF first: the presence-loss event must find the arena already OFF (it would otherwise
+    // race a SHOUT -> STANDBY past the switch-off).
     let _ = state.state_machine.transition(crate::core::ArenaState::Off).await;
+    set_presence(&state, false);
 
     Json(ApiResponse::<()>::ok())
 }
