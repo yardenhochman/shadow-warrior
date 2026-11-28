@@ -13,12 +13,12 @@ use super::audio_source;
 use super::audio_tuning;
 use super::adaptive::{self, AmbientTracker};
 use super::shout_detector::ShoutDetector;
-use super::shout_meter::ShoutMeter;
+use super::shout_meter::{MeterMode, ShoutMeter};
 use super::session_recorder::{disk_free_bytes, sanitize_label, RecordStatus, SessionParams, SessionRecorder};
 use super::audio_frontend::{ClipOutput, ClipRecorder, FrameFeatures, FrontEnd, FrontEndConfig};
 
 use crate::config::AudioConfig;
-use crate::core::{Event, SharedEventBus};
+use crate::core::{ArenaState, Event, SharedEventBus};
 
 pub struct AudioManager {
     config: Arc<RwLock<AudioConfig>>,
@@ -34,6 +34,9 @@ pub struct AudioManager {
     actual_sample_rate: Arc<RwLock<u32>>,
     actual_channels: Arc<RwLock<u16>>,
     recorder: SessionRecorder,
+    /// Arena state as last announced on the bus (selects the meter range; none in STANDBY).
+    arena_state: Arc<std::sync::Mutex<ArenaState>>,
+    arena_follower: AtomicBool,
 }
 
 impl AudioManager {
@@ -54,6 +57,8 @@ impl AudioManager {
             actual_sample_rate: Arc::new(RwLock::new(16000)),
             actual_channels: Arc::new(RwLock::new(1)),
             recorder: SessionRecorder::default(),
+            arena_state: Arc::new(std::sync::Mutex::new(ArenaState::Off)),
+            arena_follower: AtomicBool::new(false),
         }
     }
 
@@ -316,6 +321,8 @@ impl AudioManager {
     /// Spawn the shout detector: consumes `subscribe_features()` and publishes
     /// `AudioLevelChanged` (throttled), `ShoutLevel` (~30 Hz, shout_meter.rs) and `ShoutDetected`.
     fn start_shout_detector(&self) {
+        self.follow_arena_state();
+        let arena_state = self.arena_state.clone();
         let mut rx = self.subscribe_features();
         let config = self.config.clone();
         let event_bus = self.event_bus.clone();
@@ -342,7 +349,8 @@ impl AudioManager {
                     last_level_event = Instant::now();
                 }
                 // Fast meter signal, independent of the detector's score/duration logic.
-                if let Some(m) = meter.push(&feat, &cfg) {
+                let mode = MeterMode::for_state(arena_state.lock().map(|g| *g).unwrap_or(ArenaState::Off));
+                if let Some(m) = meter.push(&feat, &cfg, mode) {
                     event_bus.publish(Event::ShoutLevel { level: m.level, db_above_floor: m.db_above_floor });
                 }
                 if let Some(d) = det.push(&feat, &cfg) {
@@ -350,6 +358,36 @@ impl AudioManager {
                 }
             }
         });
+    }
+
+    /// Track `StateChanged` events once (the task outlives audio restarts) so the meter knows
+    /// whether it runs in SHOUT, FIGHT or not at all.
+    fn follow_arena_state(&self) {
+        if self.arena_follower.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let mut rx = self.event_bus.subscribe();
+        let cell = self.arena_state.clone();
+        tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(Event::StateChanged { to, .. }) => {
+                        if let (Ok(st), Ok(mut g)) = (to.parse::<ArenaState>(), cell.lock()) {
+                            *g = st;
+                        }
+                    }
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// Set the arena state the meter assumes (until the next `StateChanged`).
+    pub fn set_arena_state(&self, state: ArenaState) {
+        if let Ok(mut g) = self.arena_state.lock() {
+            *g = state;
+        }
     }
 
     /// Subscribe to per-frame (16ms) features.

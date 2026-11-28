@@ -394,6 +394,15 @@ pub struct AudioConfig {
     pub shout_meter_lo_db: f32,
     #[serde(default = "d_meter_hi")]
     pub shout_meter_hi_db: f32,
+    /// SHOUT mode has its own range (the meter is silent in STANDBY and runs on the two keys
+    /// above only in FIGHT): low enough that ordinary talking (~28 dB above the floor) shows.
+    #[serde(default = "d_meter_shout_lo")]
+    pub shout_meter_shout_lo_db: f32,
+    #[serde(default = "d_meter_shout_hi")]
+    pub shout_meter_shout_hi_db: f32,
+    /// Attack time constant (ms) in SHOUT mode; short so talking looks responsive.
+    #[serde(default = "d_meter_shout_attack")]
+    pub shout_meter_shout_attack_ms: f32,
     /// Dim the meter for frames that do not look like a shout (voiced / centroid / tilt /
     /// flatness). `false`: level only.
     #[serde(default = "d_true")]
@@ -492,6 +501,9 @@ fn d_gap_frames() -> u32 { 3 }
 fn d_meter_lo() -> f32 { 45.0 }
 fn d_meter_hi() -> f32 { 65.0 }
 fn d_meter_attack() -> f32 { 50.0 }
+fn d_meter_shout_lo() -> f32 { 13.0 }
+fn d_meter_shout_hi() -> f32 { 50.0 }
+fn d_meter_shout_attack() -> f32 { 30.0 }
 fn d_meter_release() -> f32 { 200.0 }
 fn d_adapt_ref() -> f32 { -85.0 }
 fn d_adapt_gain() -> f32 { 0.5 }
@@ -973,6 +985,9 @@ impl Default for Config {
                 shout_gap_frames: d_gap_frames(),
                 shout_meter_lo_db: d_meter_lo(),
                 shout_meter_hi_db: d_meter_hi(),
+                shout_meter_shout_lo_db: d_meter_shout_lo(),
+                shout_meter_shout_hi_db: d_meter_shout_hi(),
+                shout_meter_shout_attack_ms: d_meter_shout_attack(),
                 shout_meter_gate: false,
                 shout_meter_release_ms: d_meter_release(),
                 shout_meter_attack_ms: d_meter_attack(),

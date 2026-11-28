@@ -86,11 +86,17 @@ pub static PARAMS: &[Param] = &[
         "time constant of the ambient estimate"),
     param!(f32, adaptive_slew_db_per_sec, "adaptive", "Slew limit", 0.1, 10.0, 0.1, "dB/s",
         "how fast the offset may change"),
-    param!(f32, shout_meter_lo_db, "meter", "Meter start (lo)", 0.0, 80.0, 0.5, "dB",
+    param!(f32, shout_meter_lo_db, "meter", "Meter start (FIGHT)", 0.0, 80.0, 0.5, "dB",
         "dB above the noise floor where the meter starts; raise to ignore clicks, typing and talking"),
-    param!(f32, shout_meter_hi_db, "meter", "Meter full (hi)", 1.0, 100.0, 0.5, "dB",
+    param!(f32, shout_meter_hi_db, "meter", "Meter full (FIGHT)", 1.0, 100.0, 0.5, "dB",
         "dB above the noise floor where the meter is full; lower so a normal shout reaches 100 %"),
-    param!(f32, shout_meter_attack_ms, "meter", "Attack", 0.0, 500.0, 5.0, "ms",
+    param!(f32, shout_meter_shout_lo_db, "meter", "Meter start (SHOUT mode)", 0.0, 80.0, 0.5, "dB",
+        "SHOUT mode only (no meter in STANDBY): dB above the floor where the meter starts; low so ordinary talking shows (loud talking ~28 dB, typing/room noise up to ~37)"),
+    param!(f32, shout_meter_shout_hi_db, "meter", "Meter full (SHOUT mode)", 1.0, 100.0, 0.5, "dB",
+        "SHOUT mode: dB above the noise floor where the meter is full; a loud shout (~70 dB) should saturate"),
+    param!(f32, shout_meter_shout_attack_ms, "meter", "Attack (SHOUT mode)", 0.0, 500.0, 5.0, "ms",
+        "SHOUT mode rise time; short so talking looks responsive, 0 = immediate"),
+    param!(f32, shout_meter_attack_ms, "meter", "Attack (FIGHT)", 0.0, 500.0, 5.0, "ms",
         "rise time; higher filters key clicks and claps shorter than this, 0 = immediate"),
     param!(f32, shout_meter_release_ms, "meter", "Release", 16.0, 3000.0, 10.0, "ms",
         "fall time; higher holds the meter longer after a shout"),
@@ -190,6 +196,9 @@ pub fn apply(cfg: &mut AudioConfig, updates: &Map<String, Value>) -> Result<(), 
     }
     if cfg.shout_meter_hi_db < cfg.shout_meter_lo_db + 1.0 {
         cfg.shout_meter_hi_db = cfg.shout_meter_lo_db + 1.0;
+    }
+    if cfg.shout_meter_shout_hi_db < cfg.shout_meter_shout_lo_db + 1.0 {
+        cfg.shout_meter_shout_hi_db = cfg.shout_meter_shout_lo_db + 1.0;
     }
     if cfg.shout_f0_max_hz < cfg.shout_f0_min_hz {
         cfg.shout_f0_max_hz = cfg.shout_f0_min_hz;
@@ -330,5 +339,28 @@ mod tests {
         save_into_json(&mut n, &c, &defaults).unwrap();
         assert_eq!(n["shout_margin_db"], json!(20.0));
         assert!(save_into_json(&mut json!(5), &c, &defaults).is_err());
+    }
+
+    #[test]
+    fn shout_mode_meter_keys_apply_clamp_and_save() {
+        let defaults = cfg();
+        assert_eq!(defaults.shout_meter_shout_lo_db, 13.0);
+        assert_eq!(defaults.shout_meter_shout_hi_db, 50.0);
+        assert_eq!(defaults.shout_meter_shout_attack_ms, 30.0);
+        let mut c = defaults.clone();
+        apply(&mut c, &upd(json!({"shout_meter_shout_lo_db": 20.0, "shout_meter_shout_hi_db": 10.0, "shout_meter_shout_attack_ms": 0.0}))).unwrap();
+        assert_eq!(c.shout_meter_shout_lo_db, 20.0);
+        assert!(c.shout_meter_shout_hi_db >= 21.0, "hi kept above lo");
+        assert_eq!(c.shout_meter_shout_attack_ms, 0.0);
+        assert_eq!(c.shout_meter_lo_db, defaults.shout_meter_lo_db, "FIGHT pair untouched");
+        let mut stored = json!({});
+        save_into_json(&mut stored, &c, &defaults).unwrap();
+        assert_eq!(stored["shout_meter_shout_lo_db"], json!(20.0));
+        assert!(stored.get("shout_meter_lo_db").is_none());
+        let mut c2 = defaults.clone();
+        let m: serde_json::Map<String, Value> = stored.as_object().unwrap().clone();
+        apply(&mut c2, &m).unwrap();
+        assert_eq!(c2.shout_meter_shout_lo_db, 20.0, "saved values roundtrip");
+        assert!(PARAMS.iter().any(|p| p.key == "shout_meter_shout_lo_db" && p.group == "meter" && p.label == "Meter start (SHOUT mode)"));
     }
 }

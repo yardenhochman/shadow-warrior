@@ -92,6 +92,9 @@ audio:
   # Live shout meter signal (ShoutLevel events, ~30 Hz; drives the LED shout meter, docs/SOUND.md).
   shout_meter_lo_db: 45.0          # dB above the floor where the meter starts (station mic: talking peaks ~28, shouts ~70)
   shout_meter_hi_db: 65.0          # dB above the floor where it is full
+  shout_meter_shout_lo_db: 13.0    # SHOUT mode only (no meter in STANDBY; FIGHT uses lo/hi above): start; low so ordinary talking shows (loud talking ~28, typing/room noise up to ~37 also shows)
+  shout_meter_shout_hi_db: 50.0    # SHOUT mode: full (shouts ~70 saturate it)
+  shout_meter_shout_attack_ms: 30  # SHOUT mode attack time constant (FIGHT uses shout_meter_attack_ms)
   shout_meter_gate: false          # true: dim frames that fail the spectral checks (floor 25 %); they did not separate shouts from talking on the station mic
   shout_meter_release_ms: 200      # release time constant
   shout_meter_attack_ms: 50        # attack time constant, 0 = immediate; filters key clicks and claps

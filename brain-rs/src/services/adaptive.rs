@@ -16,7 +16,7 @@
 //!           ambient has been collected, and always 0 when adaptive_enabled is false
 //! ```
 //!
-//! The offset is added to `shout_margin_db` and to `shout_meter_lo_db` / `hi_db` by
+//! The offset is added to `shout_margin_db` and to `shout_meter_lo_db` / `hi_db` and the SHOUT-mode pair by
 //! [`apply`], which returns the effective config the detector and meter then use unchanged.
 
 use super::audio_frontend::{FrameFeatures, FRAME_SECS};
@@ -123,6 +123,8 @@ pub fn apply(cfg: &AudioConfig, offset_db: f32) -> AudioConfig {
         c.shout_margin_db = (cfg.shout_margin_db + offset_db).max(MIN_EFFECTIVE_DB);
         c.shout_meter_lo_db = (cfg.shout_meter_lo_db + offset_db).max(MIN_EFFECTIVE_DB);
         c.shout_meter_hi_db = (cfg.shout_meter_hi_db + offset_db).max(c.shout_meter_lo_db + 1.0);
+        c.shout_meter_shout_lo_db = (cfg.shout_meter_shout_lo_db + offset_db).max(MIN_EFFECTIVE_DB);
+        c.shout_meter_shout_hi_db = (cfg.shout_meter_shout_hi_db + offset_db).max(c.shout_meter_shout_lo_db + 1.0);
     }
     c
 }
@@ -259,6 +261,8 @@ mod tests {
         assert_eq!(e.shout_margin_db, c.shout_margin_db - 8.0);
         assert_eq!(e.shout_meter_lo_db, c.shout_meter_lo_db - 8.0);
         assert_eq!(e.shout_meter_hi_db, c.shout_meter_hi_db - 8.0);
+        assert_eq!(e.shout_meter_shout_lo_db, c.shout_meter_shout_lo_db - 8.0);
+        assert_eq!(e.shout_meter_shout_hi_db, c.shout_meter_shout_hi_db - 8.0);
         assert!(apply(&c, -100.0).shout_margin_db >= MIN_EFFECTIVE_DB);
     }
 }
