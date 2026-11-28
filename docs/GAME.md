@@ -1,10 +1,11 @@
 # Game rules and modes
 
 Status: **agreed 2026-11-28. The modes, transitions and error indication are implemented** (bead `11x`, brain-rs
-`ArenaState` Off / Standby / Shout / Fight / Cooldown). **Still pending:** `0da` (scoring, the two bars, tunables),
-`dgl` (effect presets, random preset), `c67` (SHOUT meter threshold). Other beads: `1cz` / `un7` (station UI and
-mDNS), `civ` (bag power). Until `0da` lands there is one energy bar (the SHOUT bar, `warming_energy_threshold`
-points, with decay) and the fight scoring is just a punch counter. `brain-rs/README.md` has a short summary.
+`ArenaState` Off / Standby / Shout / Fight / Cooldown). **Scoring is implemented** (bead `0da`): the two bars, shout and
+punch points with their strong-hit modifiers, the decay, `Event::FightBarFull`, and every number in the Tunables table
+(config section `arena`, dashboard card "Game scoring & timing", `/api/arena/tuning`). **Still pending:** `dgl` (effect
+presets, random preset; it cuts on `FightBarFull`), `c67` (SHOUT meter threshold). Other beads: `1cz` / `un7` (station
+UI and mDNS), `civ` (bag power). `brain-rs/README.md` has a short summary.
 
 Decisions from the 2026-11-28 review are folded in below. Numbers marked **(initial)** are agreed starting values to calibrate on the real installation.
 
@@ -51,6 +52,11 @@ One energy bar, **1000 points**.
 | Decay | energy bar loses points per second | |
 
 - **Calibration:** about **30 normal punches fill the bar**, so a normal punch is about 33 points.
+- **Strong-shout modifier (implemented):** 1x up to 30 dB over the noise floor (`shout_strong_ref_db`, the detector
+  margin), rising linearly to 2x at 65 dB (`shout_strong_full_db`). The loudness is the mean dB over the floor of the
+  shouty frames of one detection. Points of a detection = `shout_points_per_sec` x its seconds x modifier.
+- **Strong-punch modifier (implemented):** `clamp(power / punch_ref_power, 1, 5)` with `PunchDetected.power` 0..100 and
+  `punch_ref_power` 20: a normal punch (power up to 20) is 1x, power 100 is 5x, linear in between.
 - **Shout (initial):** 100 points per shout-second, so about 10 s of normal shouting fills the bar
   and 5 s of loud shouting does. To be checked against how people actually shout.
 - **Decay (initial):** 5 points per second on the **SHOUT bar only**, so an untouched full bar empties in 200 s. The FIGHT bar does **not** decay.
@@ -94,7 +100,10 @@ One energy bar, **1000 points**.
 
 ## Tunables
 
-All go in the SQLite config store and the dashboard tuning UI, like the shout tuning.
+All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`,
+`shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
+`punch_ref_power`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `cooldown_duration_sec`) and the dashboard
+tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
 
 | Tunable | Default | Note |
 |---------|---------|------|
@@ -103,6 +112,8 @@ All go in the SQLite config store and the dashboard tuning UI, like the shout tu
 | shout points per shout-second | 100 **(initial)** | |
 | shout strong modifier (max) | 2x | scales with amplitude |
 | punch points | about 33 | so 30 normal punches fill the bar |
+| punch reference power | 20 **(initial)** | `PunchDetected.power` of a normal punch; 1x here and below |
+| shout loudness range | 30 to 65 dB **(initial)** | dB over the floor: 1x at the first, the strong max at the second |
 | punch strong modifier (max) | 5x | scales with punch power |
 | fight length | 180 s | |
 | fight inactivity | 30 s | |

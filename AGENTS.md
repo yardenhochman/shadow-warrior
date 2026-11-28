@@ -6,7 +6,7 @@ The game arena is a physical space where people can play the game. It is a space
 
 # The Game
 
-**Rules, modes and scoring: see `docs/GAME.md` (agreed 2026-11-28). The brain runs the OFF / STANDBY / SHOUT / FIGHT / COOLDOWN machine (bead `11x`); scoring and tunables (`0da`), effect presets (`dgl`) and the SHOUT meter threshold (`c67`) are still to come.** The paragraphs below are the original description.
+**Rules, modes and scoring: see `docs/GAME.md` (agreed 2026-11-28). The brain runs the OFF / STANDBY / SHOUT / FIGHT / COOLDOWN machine (bead `11x`); scoring and tunables (`0da`) are implemented; effect presets (`dgl`) and the SHOUT meter threshold (`c67`) are still to come.** The paragraphs below are the original description.
 
 When there is no one in the arena the arena is in _idle_ mode, and the leds have a slow breathing effect to attract people.
 

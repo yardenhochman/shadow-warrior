@@ -4,16 +4,24 @@ server:
   log_level: "info"
 
 arena:
-  # Timing configuration
-  warming_energy_threshold: 100.0  # Energy points to trigger FIGHT (SHOUT bar)
+  # Timing
   fault_grace_sec: 30              # a device fault (WLED/station down, mic or bag lost) must last this long before the arena goes OFF with the error light
-  fight_duration_sec: 180          # 3 minutes default
-  fight_inactivity_timeout_sec: 30 # End fight if no activity
+  fight_duration_sec: 180          # 3 minutes default (the fight also ends with the song)
+  fight_inactivity_timeout_sec: 30 # End fight if no punch or shout
   cooldown_duration_sec: 60
 
-  # Energy bar settings
-  shout_energy_multiplier: 10.0
-  energy_decay_rate: 0.5           # Points per second
+  # Scoring (docs/GAME.md). Also tunable live from the dashboard ("Game scoring & timing").
+  energy_bar_size: 1000            # points, both bars (SHOUT bar full starts the fight, FIGHT bar full cuts the effect preset)
+  energy_decay_per_sec: 5          # SHOUT bar only; the FIGHT bar never decays
+  shout_points_per_sec: 100        # points per shout-second at normal loudness
+  shout_strong_max_mult: 2         # loudest shouts, linear from shout_strong_ref_db to shout_strong_full_db above the noise floor
+  shout_strong_ref_db: 30
+  shout_strong_full_db: 65
+  punch_points: 33.3333            # a normal punch: 30 fill the bar
+  punch_strong_max_mult: 5         # hardest punches, linear in power
+  punch_ref_power: 20              # PunchDetected power (0..100) of a normal punch
+  # (old keys warming_energy_threshold / energy_decay_rate are still read as energy_bar_size / energy_decay_per_sec
+  # when they differ from the old defaults 100 / 0.5; shout_energy_multiplier is ignored)
 
 ble:
   auto_connect: true

@@ -292,7 +292,7 @@ On your build machine (podman machine running; `just image` once):
 - [ ] **Punch test:** force a long fight so you do not race the timers (a fight ends after
       5 minutes by default without punches; set 1500/1800 s):
       ```
-      curl -s localhost:8000/api/arena/config            # edit fight_inactivity_timeout_sec / fight_duration_sec, POST back
+      curl -s -XPOST localhost:8000/api/arena/tuning -H 'content-type: application/json' -d '{"fight_inactivity_timeout_sec":600,"fight_duration_sec":1800}'   # live; add /save to keep
       curl -XPOST localhost:8000/api/arena/state -H 'content-type: application/json' -d '{"state":"Shout"}'
       curl -XPOST localhost:8000/api/arena/state -H 'content-type: application/json' -d '{"state":"Fight"}'
       ```

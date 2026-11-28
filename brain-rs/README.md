@@ -47,12 +47,31 @@ bag lost after it was connected, or an explicit internal fault; an error outrank
 never seen are not a fault. `GET /api/state` shows `arena.off_reason` (`error`, `network`, `schedule`, `manual`) and
 `arena.fault_reason`.
 
-Still the old numbers while the rework continues (beads `0da` scoring and tunables, `dgl` effect presets, `c67` shout
-meter threshold): one energy bar, `warming_energy_threshold`, no fight bar, no random presets.
+Scoring and the two energy bars (bead `0da`, `services/scoring.rs`) are in; effect presets (`dgl`) and the SHOUT meter
+threshold (`c67`) are still to come.
+
+**Scoring** (`docs/GAME.md`): both bars are `energy_bar_size` (1000) points.
+- SHOUT bar: every `ShoutDetected` adds `shout_points_per_sec` (100) x its seconds x a loudness modifier. The modifier
+  is 1x up to `shout_strong_ref_db` (30 dB over the noise floor, the detector margin) and rises linearly to
+  `shout_strong_max_mult` (2x) at `shout_strong_full_db` (65 dB); the loudness is the mean dB over the floor of the
+  shouty frames of the detection (`ShoutDetected.db_above_floor`). It loses `energy_decay_per_sec` (5) points/s; full
+  starts the FIGHT. Nothing is carried into the FIGHT.
+- FIGHT bar: starts at 0, filled by punches and shouts, never decays. A punch gives `punch_points` (33.33, so 30 fill
+  the bar) x `clamp(power / punch_ref_power, 1, punch_strong_max_mult)` (`PunchDetected.power` 0..100, reference 20,
+  max 5x). At full it resets to 0 and publishes `Event::FightBarFull { n }` (n = fills so far in this fight); the bar
+  has no other effect (fight length and the end of the fight do not depend on it).
+- Each scored punch publishes `Event::PunchScored { points, intensity }`; `intensity` (0..100) is the points as a
+  share of the strongest punch and is what the LED punch pulse renders (a normal punch is 20).
+- `EnergyChanged { energy, max_energy }` always carries the **active** bar (SHOUT bar in SHOUT, FIGHT bar in FIGHT, 0 on
+  entering either), so the LED energy bar and the dashboard follow it. `GET /api/state` has `arena.energy` /
+  `max_energy` (active bar) plus `shout_energy`, `fight_energy` and `fight_bar_fills`.
+- `POST /api/arena/shout {intensity: 0..1}` simulates one second of shouting: 0 = a normal shout (1x), 1 = full
+  strength (2x). The dashboard card "Game scoring & timing" and `/api/arena/tuning` (below) tune everything live.
 
 ### Web Dashboard
 - Real-time state visualization
-- Energy bar display (SHOUT state), OFF reason (error / network / schedule)
+- Active energy bar with numbers (SHOUT bar in SHOUT, FIGHT bar in FIGHT), OFF reason (error / network / schedule)
+- "Game scoring & timing" tuning card (bars, shout and punch points, fight and cooldown length; reset / save)
 - Fight timer and statistics
 - Hardware connection status
 - Manual controls
@@ -92,12 +111,16 @@ server:
   port: 8000
 
 arena:
-  warming_energy_threshold: 100.0
+  energy_bar_size: 1000
+  energy_decay_per_sec: 5
+  shout_points_per_sec: 100
+  shout_strong_max_mult: 2
+  punch_points: 33.3333
+  punch_strong_max_mult: 5
+  punch_ref_power: 20
   fight_duration_sec: 180
   fight_inactivity_timeout_sec: 30
   cooldown_duration_sec: 60
-  shout_energy_multiplier: 10.0
-  energy_decay_rate: 0.5
 
 ble:
   auto_connect: true
@@ -310,6 +333,15 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
 - `GET /api/stats` - Detailed statistics
 
 ### Control API
+- `GET /api/arena/tuning` - live values, defaults and descriptors of the scoring / timing keys of the `arena` section
+  (`energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_max_mult`, `shout_strong_ref_db`,
+  `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`, `punch_ref_power`, `fight_duration_sec`,
+  `fight_inactivity_timeout_sec`, `cooldown_duration_sec`); `POST` a partial `{key: value}` (validated, clamped, applied
+  to the next shout / punch); `POST /api/arena/tuning/reset` (back to the saved values), `POST /api/arena/tuning/save`
+  (writes the `arena` section through the ConfigStore, same as `/api/audio/tuning/save`). Old config keys
+  `warming_energy_threshold` / `energy_decay_rate` are read as `energy_bar_size` / `energy_decay_per_sec` only when they
+  differ from the old defaults (100 / 0.5); `shout_energy_multiplier` is ignored; saving drops them.
+  `GET/POST /api/arena/config` now only carries the shout detector and punch detector tunables.
 - `POST /api/arena/presence` - Trigger presence detection
   ```json
   {"detected": true}
@@ -330,7 +362,9 @@ brain-rs/
 │   ├── services/
 │   │   ├── arena_manager.rs # Orchestration
 │   │   ├── ble_manager.rs   # BLE communication
-│   │   ├── audio_manager.rs # Audio + energy bar
+│   │   ├── audio_manager.rs # Audio capture, shout detector and meter
+│   │   ├── scoring.rs       # Shout / punch points and the SHOUT and FIGHT energy bars
+│   │   ├── arena_tuning.rs  # Live tuning of the arena scoring / timing keys
 │   │   ├── wled_manager.rs  # LED effects
 │   │   ├── tasmota_manager.rs # Smart plugs
 │   │   └── music_manager.rs # Music playback

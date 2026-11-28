@@ -224,7 +224,8 @@ overlays.
 - `Compositor`: stacks layers with blend modes (`Normal`, `Add`, `Screen`, `Max`), a master
   brightness, and a capped list of one-shot layers (punch flashes). The buffers are reused, so
   memory and CPU stay bounded however many punches land.
-- `Inputs` (filled every frame from the event bus): `energy` (0..1), `shout` (decaying glow per
+- `Inputs` (filled every frame from the event bus): `energy` (0..1, the **active** energy bar: the SHOUT bar in
+  SHOUT, the FIGHT bar in FIGHT, see README Scoring), `shout` (decaying glow per
   `ShoutDetected`), `shout_level` (0..1, live loudness from `ShoutLevel`; held 150 ms, then fades
   if events stop), `punches` (power each).
 - Time is real `dt`, not frame count.
@@ -309,12 +310,15 @@ All colours and timings live in style structs (`EnergyBarStyle`, `ShoutGlowStyle
 - Built and tested: compositor, `EnergyBar`, `ShoutGlow`, `LiveInputs` (event smoothing).
 - **Shout is wired**: `wled_manager`'s realtime loop renders `led::scenes::warming(len)` (the scene function keeps its old name) per
   strip (rebuilt when the device reports a different LED count) at `udp_fps`, using real
-  `dt`. Inputs come from the event bus: `EnergyChanged` -> `energy / max_energy` clamped to 0..1;
+  `dt`. Inputs come from the event bus: `EnergyChanged` -> `energy / max_energy` clamped to 0..1 (it carries the active
+  bar: SHOUT bar, then the FIGHT bar from 0 once the fight starts);
   `ShoutDetected` -> `shout = max(shout, intensity)`, decaying with tau 0.35 s per frame.
   Frames are sent every tick even when nothing changes (WLED realtime timeout is 2 s).
   Verified by tests, the filmstrip and the browser simulator (brain mode); not yet seen on a strip.
 - **Fight is wired**: `Scene::Fight` in `wled_manager` renders one `FightScene` per strip,
-  fed by the same event drain as shout plus `PunchDetected { power }` (0..100). Leaving
+  fed by the same event drain as shout plus `PunchScored { intensity }` (0..100, the awarded points as a share of the
+  strongest punch, published by the arena manager; a normal punch is 20, a power-100 punch 100). `Event::FightBarFull
+  { n }` (FIGHT bar filled and reset) is the cue for the preset cut (bead `dgl`). Leaving
   FIGHT: the next state's effect is an HTTP effect, which stops the realtime task (cooldown's
   built-in Fire takes over). Verified by unit tests, a UDP integration test
   (`fight_punch_pulse_reaches_the_inner_strip_first`), the filmstrip, and by eye in the browser
