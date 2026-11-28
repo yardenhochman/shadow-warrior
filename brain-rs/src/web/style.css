@@ -1097,6 +1097,8 @@ body {
 /* Shout tuning */
 .tune-dirty { font-size: 0.7rem; font-weight: 600; margin-left: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: var(--warning); color: #000; vertical-align: middle; }
 .tune-dirty[hidden] { display: none; }
+.energy-numbers { margin-top: 0.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.tune-intro { margin: 0 0 1rem; font-size: 0.9rem; opacity: 0.8; }
 .tune-live [hidden] { display: none; }
 .tune-live { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 0.75rem 1rem; margin-bottom: 1rem; }
 .tune-axis, .tune-meter { position: relative; height: 22px; background: var(--bg-dark); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }

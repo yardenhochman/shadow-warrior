@@ -56,6 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     startUpdateLoop();
     showTab('arena'); // Default to arena tab
     tuningLoad();
+    arenaTuningLoad();
 });
 
 // Initialize state from API
@@ -115,6 +116,13 @@ function connectEventStream() {
         const payload = JSON.parse(event.data);
         const data = payload.data;
         updateEnergy(data.energy, data.max_energy);
+    });
+
+    // The FIGHT bar filled and was reset to 0 (the LED preset cuts to another one).
+    eventSource.addEventListener('FightBarFull', (event) => {
+        const n = JSON.parse(event.data).data.n;
+        const el = document.getElementById('energyTitle');
+        if (el) { el.textContent = `FIGHT bar (full x${n})`; }
     });
 
     eventSource.addEventListener('PunchDetected', (event) => {
@@ -212,11 +220,16 @@ function updateArenaState(arena) {
     stateTimer.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
 
     // Show/hide state-specific sections
-    energySection.style.display = state === 'shout' ? 'block' : 'none';
+    // One bar at a time: the SHOUT bar in SHOUT, the FIGHT bar in FIGHT (arena.energy is the active one).
+    activeBarState = state;
+    energySection.style.display = (state === 'shout' || state === 'fight') ? 'block' : 'none';
+    document.getElementById('energyTitle').textContent = state === 'fight'
+        ? (arena.fight_bar_fills ? `FIGHT bar (full x${arena.fight_bar_fills})` : 'FIGHT bar')
+        : 'SHOUT bar';
     fightSection.style.display = state === 'fight' ? 'block' : 'none';
 
     // Update energy bar
-    if (state === 'shout' && arena.energy !== undefined) {
+    if ((state === 'shout' || state === 'fight') && arena.energy !== undefined) {
         updateEnergy(arena.energy, arena.max_energy);
     }
 
@@ -236,6 +249,8 @@ function updateArenaState(arena) {
     }
 }
 
+let activeBarState = null;
+
 // Update energy bar
 function updateEnergy(current, max) {
     let percentage = 0;
@@ -249,6 +264,10 @@ function updateEnergy(current, max) {
 
     document.getElementById('energyFill').style.width = percentage + '%';
     document.getElementById('energyText').textContent = Math.round(percentage) + '%';
+    const nums = document.getElementById('energyNumbers');
+    if (nums && typeof current === 'number' && typeof max === 'number') {
+        nums.textContent = `${Math.round(current)} / ${Math.round(max)} points`;
+    }
 }
 
 // Update hardware status
@@ -838,11 +857,6 @@ async function loadConfig() {
 }
 
 function populateConfigForm(tunables) {
-    document.getElementById('confEnergyThreshold').value = tunables.warming_energy_threshold;
-    document.getElementById('confEnergyDecay').value = tunables.energy_decay_rate;
-    document.getElementById('confFightDuration').value = tunables.fight_duration_sec;
-    document.getElementById('confInactivityTimeout').value = tunables.fight_inactivity_timeout_sec;
-    document.getElementById('confCooldownDuration').value = tunables.cooldown_duration_sec;
     document.getElementById('confPunchThreshold').value = tunables.punch_threshold;
     document.getElementById('confPunchAlpha').value = tunables.punch_alpha;
 
@@ -854,18 +868,11 @@ function populateConfigForm(tunables) {
     document.getElementById('confShoutMinFeatures').value = tunables.shout_min_features;
     document.getElementById('confShoutGapFrames').value = tunables.shout_gap_frames;
     document.getElementById('confShoutSensitivity').value = tunables.shout_sensitivity;
-    document.getElementById('confShoutEnergyMultiplier').value = tunables.shout_energy_multiplier;
     document.getElementById('confVadThreshold').value = tunables.vad_threshold;
 }
 
 async function saveConfig() {
     const tunables = {
-        warming_energy_threshold: parseFloat(document.getElementById('confEnergyThreshold').value),
-        shout_energy_multiplier: parseFloat(document.getElementById('confShoutEnergyMultiplier').value),
-        energy_decay_rate: parseFloat(document.getElementById('confEnergyDecay').value),
-        fight_duration_sec: parseInt(document.getElementById('confFightDuration').value),
-        fight_inactivity_timeout_sec: parseInt(document.getElementById('confInactivityTimeout').value),
-        cooldown_duration_sec: parseInt(document.getElementById('confCooldownDuration').value),
         punch_threshold: parseFloat(document.getElementById('confPunchThreshold').value),
         punch_alpha: parseFloat(document.getElementById('confPunchAlpha').value),
 
@@ -1455,3 +1462,108 @@ setInterval(() => {
     const s = Math.round((Date.now() - tuningState.lastAt) / 1000);
     el.textContent = s < 1 ? 'just now' : s + ' s ago';
 }, 500);
+
+
+// ---- Game scoring & timing tuning (arena.* keys; descriptors come from GET /api/arena/tuning) ----
+const arenaTune = { params: [], values: {}, modified: [] };
+let arenaTuneTimer = null;
+let arenaTunePending = {};
+
+async function arenaTuningLoad() {
+    try {
+        arenaTuningAdopt(await tuningCall('/api/arena/tuning'), true);
+    } catch (e) {
+        showMsg('arenaTuneError', 'Could not load game tuning: ' + e.message);
+    }
+}
+
+function arenaTuningAdopt(data, rebuild) {
+    arenaTune.params = data.params;
+    arenaTune.values = data.values;
+    arenaTune.modified = data.modified;
+    const root = document.getElementById('arenaTuneGroups');
+    if (rebuild || !root.querySelector('.tune-row')) {
+        const groups = [['bars', 'Energy bars'], ['shout', 'Shout points'], ['punch', 'Punch points'], ['timing', 'Fight and cooldown']];
+        root.innerHTML = '';
+        for (const [gid, title] of groups) {
+            const ps = arenaTune.params.filter(p => p.group === gid);
+            if (!ps.length) continue;
+            const box = document.createElement('div');
+            box.className = 'config-group';
+            box.innerHTML = `<h3>${title}</h3>`;
+            for (const p of ps) box.appendChild(arenaTuningRow(p));
+            root.appendChild(box);
+        }
+    }
+    for (const p of arenaTune.params) {
+        const row = root.querySelector(`.tune-row[data-key="${p.key}"]`);
+        if (!row) continue;
+        row.classList.toggle('modified', arenaTune.modified.includes(p.key));
+        const range = row.querySelector('input[type=range]');
+        const num = row.querySelector('input[type=number]');
+        if (document.activeElement !== range) range.value = arenaTune.values[p.key];
+        if (document.activeElement !== num) num.value = arenaTune.values[p.key];
+    }
+    document.getElementById('arenaTuneDirty').hidden = arenaTune.modified.length === 0;
+}
+
+function arenaTuningRow(p) {
+    const row = document.createElement('div');
+    row.className = 'tune-row';
+    row.dataset.key = p.key;
+    const unit = p.unit ? ` <span class="tune-unit">${p.unit}</span>` : '';
+    row.innerHTML = `<div class="tune-head"><label for="ar_${p.key}">${p.label}${unit}</label>
+        <input type="number" class="form-input tune-num" min="${p.min}" max="${p.max}" step="${p.step}" inputmode="decimal"></div>
+        <input type="range" id="ar_${p.key}" min="${p.min}" max="${p.max}" step="${p.step}">
+        <div class="tune-help">${p.help}</div>`;
+    const range = row.querySelector('input[type=range]');
+    const num = row.querySelector('input[type=number]');
+    range.addEventListener('input', () => { num.value = range.value; arenaTuningSet(p.key, parseFloat(range.value)); });
+    num.addEventListener('change', () => {
+        const v = parseFloat(num.value);
+        if (!isNaN(v)) { range.value = v; arenaTuningSet(p.key, v); }
+    });
+    return row;
+}
+
+function arenaTuningSet(key, value) {
+    arenaTunePending[key] = value;
+    clearTimeout(arenaTuneTimer);
+    arenaTuneTimer = setTimeout(arenaTuningFlush, 100);
+}
+
+async function arenaTuningFlush() {
+    clearTimeout(arenaTuneTimer);
+    const body = arenaTunePending;
+    arenaTunePending = {};
+    if (!Object.keys(body).length) return;
+    showMsg('arenaTuneError', '');
+    try {
+        arenaTuningAdopt(await tuningCall('/api/arena/tuning', body), false);
+    } catch (e) {
+        showMsg('arenaTuneError', e.message);
+    }
+}
+
+async function arenaTuningReset() {
+    showMsg('arenaTuneOk', '');
+    try {
+        clearTimeout(arenaTuneTimer);
+        arenaTunePending = {};
+        arenaTuningAdopt(await tuningCall('/api/arena/tuning/reset', {}), false);
+        showMsg('arenaTuneOk', 'Reset to the saved values.');
+    } catch (e) { showMsg('arenaTuneError', e.message); }
+}
+
+async function arenaTuningSave() {
+    showMsg('arenaTuneError', '');
+    showMsg('arenaTuneOk', '');
+    const btn = document.getElementById('arenaTuneSave');
+    btn.disabled = true;
+    try {
+        await arenaTuningFlush();
+        arenaTuningAdopt(await tuningCall('/api/arena/tuning/save', {}), false);
+        showMsg('arenaTuneOk', 'Saved to the configuration database (undo: config history / config restore on the brain).');
+    } catch (e) { showMsg('arenaTuneError', e.message); }
+    btn.disabled = false;
+}
