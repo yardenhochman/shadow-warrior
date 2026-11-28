@@ -185,8 +185,8 @@ The current playlist, the exact tracks and the rebuild steps are in [MUSIC.md](M
 
 The arena has 4-5 columns, each one 3 m strip at 60 LEDs/m = **180 LEDs**, normally one WLED
 controller per column. A controller may host 2-4 strips (its LED outputs concatenated, so
-`num_leds = 180 x strips`). Design and rendering: [LEDS.md](LEDS.md). Only idle and cooldown use
-built-in WLED effects; warming and fight are UDP realtime from the brain.
+`num_leds = 180 x strips`). Design and rendering: [LEDS.md](LEDS.md). Only standby and cooldown use
+built-in WLED effects; shout and fight are UDP realtime from the brain.
 
 On each controller (WLED web UI):
 
@@ -197,13 +197,13 @@ On each controller (WLED web UI):
       the strip's PSU rating is **unknown**, check it before raising the limit).
 - [ ] Sync / realtime: "Receive UDP realtime" on (default), port 21324. The brain sends a frame
       every tick, so the 2 s realtime timeout never expires while it runs.
-- [ ] Version: **WLED 16 or newer** (the idle look overlays two segments with a blend mode,
+- [ ] Version: **WLED 16 or newer** (the standby look overlays two segments with a blend mode,
       which 0.15.4 lacks; the brain reads `ver` from `/json/info` and uses the single-segment
-      `fallback` idle on 0.x controllers). Effect and palette ids differ between WLED builds. The
+      `fallback` standby on 0.x controllers). Effect and palette ids differ between WLED builds. The
       brain resolves names against the controller (`/json/eff`, `/json/pal`) and the fallback
       table is for 0.15.4. Use exact names in `config.yaml` (`"Fade"`, `"Fire 2012"`, `"Lava"`).
 - [ ] Gamma 1.8 (a one-off controller setting, the brain does not set it): WLED's default 2.8
-      makes the dark end of the idle breath steppy. `uv run deploy/wled_set_gamma.py <ip>`
+      makes the dark end of the standby breath steppy. `uv run deploy/wled_set_gamma.py <ip>`
       (sends the full `gc` object and reads it back; Settings > LED Preferences > Gamma also works).
 - [ ] An ESP32-C3 rebooted under 4 Hz GET polling: do not poll it hard. The brain polls
       `/json/info` every 30 s (LED count, liveness) and reads `/json/cfg` (LED outputs) once
@@ -238,14 +238,14 @@ wled:
 - Put every controller in `config.yaml`. One found by discovery is added on the lowest free
   column with 180 LEDs (never a taken column; ignored if all `columns` are taken), which is not
   your real layout.
-- The idle/cooldown/warming/fight looks live under `wled.effects`. Defaults equal the chosen
+- The standby/cooldown/shout/fight looks live under `wled.effects`. Defaults equal the chosen
   looks, so on a station with an old config **delete the whole `wled.effects` block** (or copy
   it from the repo `config.yaml`) rather than keeping stale values. `deploy.py --config` would
   replace every section the repo file contains, so edit by hand (`config set wled.effects ...`).
 
 Check the strips before trusting the brain:
 
-- [ ] `uv run deploy/wled_try.py --wled http://<ip> --overlay 180` shows the WLED 16 idle
+- [ ] `uv run deploy/wled_try.py --wled http://<ip> --overlay 180` shows the WLED 16 standby
       (`--fx Fade --sx 40 --col 255,25,0 --col 0,0,0` shows the single-segment look). Stop the
       brain first; this tool never polls.
 - [ ] Without any hardware, `simulator/live/live.py brain --wled none --layout <file>` shows the
@@ -293,18 +293,18 @@ On your build machine (podman machine running; `just image` once):
       5 minutes by default without punches; set 1500/1800 s):
       ```
       curl -s localhost:8000/api/arena/config            # edit fight_inactivity_timeout_sec / fight_duration_sec, POST back
-      curl -XPOST localhost:8000/api/arena/state -H 'content-type: application/json' -d '{"state":"Warming"}'
+      curl -XPOST localhost:8000/api/arena/state -H 'content-type: application/json' -d '{"state":"Shout"}'
       curl -XPOST localhost:8000/api/arena/state -H 'content-type: application/json' -d '{"state":"Fight"}'
       ```
       Shake the bag; the log shows `Punch detected` once per hit (350 ms refractory).
-      Set the state back to `Idle` afterwards.
+      Set the state back to `Standby` afterwards.
 - [ ] **Reconnect test:** `sudo bluetoothctl disconnect <bag address>`; the brain reconnects
       in about 10-30 s and fight mode is restored. Punches must not double (verified).
 - [ ] WLED, per state (**untested on the real strips**, `shadow-warrior-2`; the realtime scenes
-      were checked only in the browser simulator): Idle = slow ember breathing (built-in),
-      Warming = a bar rising from the bottom of every column as shouts add energy, with a
+      were checked only in the browser simulator): Standby = dim slow ember breathing (built-in),
+      Shout = a bar rising from the bottom of every column as shouts add energy, with a
       glow at its head, Fight = dim ember with a shockwave per punch (inner columns first),
-      Cooldown = fire (built-in), Suspended = off. Run
+      Cooldown = fire (built-in), Off = off (a fault shows a red or yellow light in the middle of each strip). Run
       `uv run deploy/wled_walkthrough.py --brain http://<station>:8000 --wled http://<ip>` (single
       controller) and watch every column; a reverse-wired strip must also grow upwards.
 - [ ] Microphone: shout detection and clip recording (**untested**, `shadow-warrior-abr`, `-c6y`).

@@ -108,6 +108,9 @@ function connectEventStream() {
         refreshState();
     });
 
+    // A fault appearing or clearing changes the OFF reason (and the OFF/STANDBY state).
+    eventSource.addEventListener('FaultChanged', () => refreshState());
+
     eventSource.addEventListener('EnergyChanged', (event) => {
         const payload = JSON.parse(event.data);
         const data = payload.data;
@@ -178,10 +181,28 @@ function updateArenaState(arena) {
     const energySection = document.getElementById('energySection');
     const fightSection = document.getElementById('fightSection');
 
-    // Update state badge
-    const state = arena.current_state.toLowerCase();
-    stateText.textContent = arena.current_state;
+    // Update state badge. The API sends OFF / STANDBY / SHOUT / FIGHT / COOLDOWN (names in
+    // the JSON are Off, Standby, ...); the old names are mapped in case an old brain answers.
+    const legacy = { suspended: 'off', idle: 'standby', warming: 'shout' };
+    const state = legacy[arena.current_state.toLowerCase()] || arena.current_state.toLowerCase();
+    stateText.textContent = state.toUpperCase();
     stateBadge.className = 'state-badge ' + state;
+
+    // Why the arena is OFF: a fault (red / yellow light on the strip) or the schedule.
+    const offReason = document.getElementById('offReason');
+    if (state === 'off' && arena.off_reason) {
+        const label = {
+            error: 'Error (red light)',
+            network: 'Network error (yellow light)',
+            schedule: 'Scheduled off',
+            manual: 'Switched off manually',
+        }[arena.off_reason] || arena.off_reason;
+        offReason.textContent = arena.fault_reason ? `${label}: ${arena.fault_reason}` : label;
+        offReason.className = 'off-reason ' + arena.off_reason;
+        offReason.style.display = 'block';
+    } else {
+        offReason.style.display = 'none';
+    }
 
     // Update timer
     const minutes = Math.floor(arena.time_in_state_sec / 60);
@@ -189,11 +210,11 @@ function updateArenaState(arena) {
     stateTimer.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
 
     // Show/hide state-specific sections
-    energySection.style.display = state === 'warming' ? 'block' : 'none';
+    energySection.style.display = state === 'shout' ? 'block' : 'none';
     fightSection.style.display = state === 'fight' ? 'block' : 'none';
 
     // Update energy bar
-    if (state === 'warming' && arena.energy !== undefined) {
+    if (state === 'shout' && arena.energy !== undefined) {
         updateEnergy(arena.energy, arena.max_energy);
     }
 
@@ -817,7 +838,6 @@ async function loadConfig() {
 function populateConfigForm(tunables) {
     document.getElementById('confEnergyThreshold').value = tunables.warming_energy_threshold;
     document.getElementById('confEnergyDecay').value = tunables.energy_decay_rate;
-    document.getElementById('confWarmingTimeout').value = tunables.warming_timeout_sec;
     document.getElementById('confFightDuration').value = tunables.fight_duration_sec;
     document.getElementById('confInactivityTimeout').value = tunables.fight_inactivity_timeout_sec;
     document.getElementById('confCooldownDuration').value = tunables.cooldown_duration_sec;
@@ -841,7 +861,6 @@ async function saveConfig() {
         warming_energy_threshold: parseFloat(document.getElementById('confEnergyThreshold').value),
         shout_energy_multiplier: parseFloat(document.getElementById('confShoutEnergyMultiplier').value),
         energy_decay_rate: parseFloat(document.getElementById('confEnergyDecay').value),
-        warming_timeout_sec: parseInt(document.getElementById('confWarmingTimeout').value),
         fight_duration_sec: parseInt(document.getElementById('confFightDuration').value),
         fight_inactivity_timeout_sec: parseInt(document.getElementById('confInactivityTimeout').value),
         cooldown_duration_sec: parseInt(document.getElementById('confCooldownDuration').value),

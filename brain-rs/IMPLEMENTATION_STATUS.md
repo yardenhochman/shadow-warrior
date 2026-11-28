@@ -12,13 +12,13 @@ The brain is a Tokio daemon. Services talk to each other through a broadcast eve
 (`src/core/events.rs`) and a game state machine (`src/core/state_machine.rs`):
 
 ```
-SUSPENDED <-> IDLE -> WARMING -> FIGHT -> COOLDOWN -> IDLE
+OFF <-> STANDBY <-> SHOUT -> FIGHT -> COOLDOWN -> SHOUT   (anything -> OFF; rules: ../docs/GAME.md)
 ```
 
-- IDLE: LEDs breathe to attract players.
-- WARMING: shouts fill the energy bar.
+- STANDBY: dim ambient light; reacts to presence only.
+- SHOUT: shouts fill the energy bar.
 - FIGHT: bar full; music, fire effects, UV lights; punches score.
-- SUSPENDED: game switched off (manually, or by the schedule).
+- OFF: game switched off (manually, by the schedule, or by a device fault: red / yellow light, `services/fault_monitor.rs`). Fault detection and the error light are unverified on hardware.
 
 All code below is unit-tested without hardware (`cargo test`, `cargo clippy --all-targets`
 are both clean). **"Tested" means synthetic signals and mock HTTP servers, not real devices.**
@@ -38,7 +38,7 @@ are both clean). **"Tested" means synthetic signals and mock HTTP servers, not r
 | Presence | `services/presence.rs` | fused evidence (mic + punches, pluggable `PresenceSource`), enter/leave hysteresis; re-fires on schedule resume; manual API goes through fusion |
 | Schedule | `services/schedule_manager.rs` | daily windows (local time, optional days, overnight), persisted in SQLite |
 | Music | `services/music_manager.rs` | rodio playlist, gapless queue-ahead advance |
-| WLED | `services/wled_manager.rs` (+ `protocol`) | HTTP effects/palettes (idle, cooldown) with device name resolution + cache; UDP realtime (warming, fight) rendered by `src/led/` per column strip, multi-strip controllers; see `docs/LEDS.md` |
+| WLED | `services/wled_manager.rs` (+ `protocol`) | HTTP effects/palettes (standby, cooldown, fault light) with device name resolution + cache; UDP realtime (shout, fight) rendered by `src/led/` per column strip, multi-strip controllers; see `docs/LEDS.md` |
 | Tasmota | `services/tasmota_manager.rs` | per-state plug mapping (`on_states`), concurrent, retry once |
 | BLE status GATT service | `services/ble_status.rs`, `ble_status/bluez.rs` | Read-only, off by default (`ble_status.enabled`). Pure encoding unit-tested; BlueZ glue compiles for aarch64 Linux but is **unverified against real BlueZ/hardware** |
 | BLE punching bag | `services/ble_manager.rs` | Nordic UART via btleplug; optional `ble.adapter` to pick the BlueZ adapter |
@@ -71,7 +71,7 @@ Everything has only run against synthetic inputs. Expect tuning:
 
 - Schedule edits via the API persist in SQLite and override `config.yaml`; an invalid
   `config.yaml` schedule fails startup.
-- Semantics of the schedule (windows, forced SUSPENDED when off) were designed from issue
+- Semantics of the schedule (windows, forced OFF when off) were designed from issue
   titles and still need an owner review.
 - Devices that drop now publish disconnect/error events (BLE stream end, audio stream loss, WLED after 3 consecutive failures), but there is no auto-reconnect yet (BLE `connected` is never reset, audio does not restart).
 - Idle devices (BLE without punches, WLED without polling, audio without level events) show as stale in `hardware.health` after `server.health_stale_sec` (300 s) although connected; there is no keepalive.

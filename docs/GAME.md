@@ -1,10 +1,10 @@
 # Game rules and modes
 
-Status: **target design, agreed 2026-11-28, not implemented yet.** The brain still runs the old machine
-(`SUSPENDED / IDLE / WARMING / FIGHT / COOLDOWN`, see `brain-rs/README.md`). Work is tracked in beads:
-`11x` (states), `0da` (scoring and tunables), `dgl` (effect presets), `c67` (shout meter in SHOUT), `1cz` / `un7`
-(station UI and mDNS), `civ` (bag power). This file is the spec to review; once code matches it, the README
-sections that describe the old states are replaced by a pointer here.
+Status: **agreed 2026-11-28. The modes, transitions and error indication are implemented** (bead `11x`, brain-rs
+`ArenaState` Off / Standby / Shout / Fight / Cooldown). **Still pending:** `0da` (scoring, the two bars, tunables),
+`dgl` (effect presets, random preset), `c67` (SHOUT meter threshold). Other beads: `1cz` / `un7` (station UI and
+mDNS), `civ` (bag power). Until `0da` lands there is one energy bar (the SHOUT bar, `warming_energy_threshold`
+points, with decay) and the fight scoring is just a punch counter. `brain-rs/README.md` has a short summary.
 
 Decisions from the 2026-11-28 review are folded in below. Numbers marked **(initial)** are agreed starting values to calibrate on the real installation.
 

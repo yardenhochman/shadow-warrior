@@ -28,10 +28,10 @@ Per cue: `files` (any format rodio decodes: wav, flac, mp3, ...), `gain` (linear
 
 | Cue | Event |
 | --- | --- |
-| `session_started` | `SessionStarted` (arena back to IDLE) |
+| `session_started` | `SessionStarted` (arena enters STANDBY) |
 | `energy_full` | `EnergyFull` |
 | `fight_started` | `FightStarted` |
-| `fight_ended_time_elapsed`, `fight_ended_inactivity`, `fight_ended_manual` | `FightEnded` by reason; each falls back to `fight_ended` when not configured |
+| `fight_ended_time_elapsed`, `fight_ended_song`, `fight_ended_inactivity`, `fight_ended_manual` | `FightEnded` by reason (`fight_ended_song`: the fight's song ended); each falls back to `fight_ended` when not configured |
 | `punch_jab`, `punch_hook`, `punch_heavy` | `PunchDetected`, tier by power (0..100) |
 
 A cue with several files picks one at random and never the same file twice in a row.

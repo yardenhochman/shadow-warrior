@@ -6,7 +6,7 @@ The game arena is a physical space where people can play the game. It is a space
 
 # The Game
 
-**Rules, modes and scoring: see `docs/GAME.md` (target design, agreed 2026-11-28; the brain still runs the old SUSPENDED/IDLE/WARMING/FIGHT/COOLDOWN machine until bead `11x` lands).** The paragraphs below are the original description.
+**Rules, modes and scoring: see `docs/GAME.md` (agreed 2026-11-28). The brain runs the OFF / STANDBY / SHOUT / FIGHT / COOLDOWN machine (bead `11x`); scoring and tunables (`0da`), effect presets (`dgl`) and the SHOUT meter threshold (`c67`) are still to come.** The paragraphs below are the original description.
 
 When there is no one in the arena the arena is in _idle_ mode, and the leds have a slow breathing effect to attract people.
 
@@ -39,7 +39,7 @@ The punching bag is a physical object that is used to play the game. It is equip
 
 ## The LED Strips
 
-Standard WLED controllers are used for the LED strips. They are connected to the brain via Wi-Fi and are used to display visual feedback to the user. Brain communicates with WLED controllers via HTTP API and UDP realtime API. Only idle and cooldown use built-in WLED effects (HTTP); warming and fight are always UDP realtime, rendered by the brain's `led` module. The arena has 4-5 columns, each a 180-LED strip (3 m, 60/m), usually one controller per column, some controllers host several strips. See `brain-rs/docs/LEDS.md`.
+Standard WLED controllers are used for the LED strips. They are connected to the brain via Wi-Fi and are used to display visual feedback to the user. Brain communicates with WLED controllers via HTTP API and UDP realtime API. Only standby and cooldown use built-in WLED effects (HTTP); shout and fight are always UDP realtime (OFF is dark, or a red / yellow middle light on a fault), rendered by the brain's `led` module. The arena has 4-5 columns, each a 180-LED strip (3 m, 60/m), usually one controller per column, some controllers host several strips. See `brain-rs/docs/LEDS.md`.
 
 ## The Smart Plugs
 

@@ -57,10 +57,11 @@
                     <div class="state-badge" id="stateBadge">
                         <span id="stateText">LOADING</span>
                     </div>
+                    <div class="off-reason" id="offReason" style="display: none;"></div>
                     <div class="state-timer" id="stateTimer">--</div>
                 </section>
 
-                <!-- Energy Bar (Warming State) -->
+                <!-- Energy Bar (Shout State) -->
                 <section class="energy-section" id="energySection" style="display: none;">
                     <h2>Energy Bar</h2>
                     <div class="energy-bar">
@@ -292,7 +293,7 @@
                         <div class="config-group">
                             <h3>Arena & Energy</h3>
                             <div class="form-row">
-                                <label for="confEnergyThreshold">Warming Threshold (Points)</label>
+                                <label for="confEnergyThreshold">Shout Bar Threshold (Points)</label>
                                 <input type="number" id="confEnergyThreshold" step="0.1" class="form-input">
                             </div>
                             <div class="form-row">
@@ -343,10 +344,6 @@
 
                         <div class="config-group">
                             <h3>Fight Logic</h3>
-                            <div class="form-row">
-                                <label for="confWarmingTimeout">Warming Timeout (s, 0 = off)</label>
-                                <input type="number" id="confWarmingTimeout" class="form-input" min="0">
-                            </div>
                             <div class="form-row">
                                 <label for="confFightDuration">Fight Duration (s)</label>
                                 <input type="number" id="confFightDuration" class="form-input">
@@ -468,7 +465,7 @@
                         Leave Arena
                     </button>
                     <button class="btn btn-danger" onclick="suspend()">
-                        Suspend
+                        Switch Off
                     </button>
                 </div>
 
@@ -487,9 +484,9 @@
                 <div class="control-row" style="margin-top: 15px;">
                     <label for="stateSelect">Force State:</label>
                     <select id="stateSelect" class="form-select">
-                        <option value="Suspended">Suspended</option>
-                        <option value="Idle">Idle</option>
-                        <option value="Warming">Warming</option>
+                        <option value="Off">Off</option>
+                        <option value="Standby">Standby</option>
+                        <option value="Shout">Shout</option>
                         <option value="Fight">Fight</option>
                         <option value="Cooldown">Cooldown</option>
                     </select>

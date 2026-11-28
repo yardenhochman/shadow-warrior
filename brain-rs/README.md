@@ -21,26 +21,38 @@ Modern Rust rewrite of the Shadow Warrior training system brain with improved ar
 
 ### Game Logic
 
-> The game is being reworked to OFF / STANDBY / SHOUT / FIGHT / COOLDOWN; the target rules are in `../docs/GAME.md`. What follows is what runs today.
+Rules, modes and scoring: [../docs/GAME.md](../docs/GAME.md). In short:
 
-**States:** `SUSPENDED` ↔ `IDLE` → `WARMING` → `FIGHT` → `COOLDOWN` → `IDLE`
+**States:** `OFF` <-> `STANDBY` <-> `SHOUT` -> `FIGHT` -> `COOLDOWN` -> `SHOUT`; anything -> `OFF`.
 
-1. **SUSPENDED** - System idle, no presence detected
-2. **IDLE** - Waiting for player, breathing LED effect
-3. **WARMING** - Player building energy by shouting
-   - Energy bar fills with shout intensity
-   - Energy decays over time
-   - Transitions to FIGHT when bar is full
-4. **FIGHT** - Active fighting session
-   - Music starts playing from playlist
-   - Tracks punches and activity
-   - Ends after configured duration OR inactivity timeout
-5. **COOLDOWN** - Post-fight recovery period
-   - Automatically transitions back to IDLE
+- **OFF** - schedule closed, a fault, or switched off by hand. Strip dark, or a red (error) / yellow (network error)
+  light in the middle of each strip when a fault caused it. Reacts to nothing.
+- **STANDBY** - nobody there: dim ambient light. Only presence (radar, station, mic, punches, fused) matters; shouts
+  and punches are ignored completely.
+- **SHOUT** - a player is there: shouts fill the energy bar; full bar -> FIGHT. Back to STANDBY only when presence is
+  lost (no silence timeout).
+- **FIGHT** - music plays, punches and shouts count. Ends on the fight time, when the song is over (the song is never
+  changed), or after `fight_inactivity_timeout_sec` (30 s) without a punch or shout.
+- **COOLDOWN** - ignores everything for `cooldown_duration_sec`, then SHOUT (a player who left meanwhile goes on to
+  STANDBY).
+
+The state names in the API are `Off`, `Standby`, `Shout`, `Fight`, `Cooldown`; the old `Suspended`, `Idle`, `Warming`
+are still accepted on input. The public BLE status keeps the word `suspended` for OFF.
+
+**Faults** (`services/fault_monitor.rs`). The monitor reads the hardware health registry once a second and also takes
+`Event::Fault { source, kind, reason }` from any code. A fault must last `arena.fault_grace_sec` (30 s) to count, then
+`Event::FaultChanged` sends the arena OFF, and its end back to STANDBY. *Network* (yellow): every WLED controller that
+ever reported is down, or the sensor station is enabled and not answering. *Error* (red): audio input lost, punching
+bag lost after it was connected, or an explicit internal fault; an error outranks a network fault. Devices that were
+never seen are not a fault. `GET /api/state` shows `arena.off_reason` (`error`, `network`, `schedule`, `manual`) and
+`arena.fault_reason`.
+
+Still the old numbers while the rework continues (beads `0da` scoring and tunables, `dgl` effect presets, `c67` shout
+meter threshold): one energy bar, `warming_energy_threshold`, no fight bar, no random presets.
 
 ### Web Dashboard
 - Real-time state visualization
-- Energy bar display (WARMING state)
+- Energy bar display (SHOUT state), OFF reason (error / network / schedule)
 - Fight timer and statistics
 - Hardware connection status
 - Manual controls
@@ -111,7 +123,7 @@ music:
   volume: 0.8
 ```
 
-LED modes per arena state (idle/cooldown built-in effects, warming/fight UDP realtime): see
+LED modes per arena state (standby/cooldown built-in effects, shout/fight UDP realtime, OFF = dark or error light): see
 [docs/LEDS.md](docs/LEDS.md).
 
 Sensor station (radar presence, remote microphones, levels): see [docs/STATION.md](docs/STATION.md).
@@ -137,7 +149,7 @@ device within tens of meters, through walls. Two flags control exposure:
   Note bluer has no security flag on notifications; verify on hardware that an
   unpaired client cannot subscribe.
 - `expose_activity` (default `false`): with `false` only `on` or `suspended`
-  (the exact arena state is hidden, since warming/fight/cooldown reveal that
+  (`suspended` = OFF; the exact arena state is hidden, since shout/fight/cooldown reveal that
   someone is in the arena), the schedule-active flag and per-device
   connected/stale are published. With `true` the exact state is published and
   the summary also carries presence, uptime, energy %, remaining fight
@@ -170,7 +182,7 @@ dashboard clients; BLE (punching bag, speakers) and the microphone do not use it
   controller is skipped with a warning (`wled_manager::start`); the BLE manager
   retries every `ble.retry_interval_sec`; Tasmota calls use short timeouts and
   one retry and never block the state machine.
-- A 30 s `GET /json/info` poll keeps WLED health current while idle: three
+- A 30 s `GET /json/info` poll keeps WLED health current while standing by: three
   consecutive failures mark a controller disconnected (`WledDisconnected`),
   and the next success reconnects it. A controller skipped at boot gets its
   UDP realtime socket created once the poll sees it alive.
@@ -302,7 +314,7 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
   ```json
   {"detected": true}
   ```
-- `POST /api/arena/suspend` - Force suspend arena
+- `POST /api/arena/suspend` - Switch the arena OFF (reason `manual`); `POST /api/arena/state` brings it back
 
 ## Project Structure
 

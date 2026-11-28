@@ -2,7 +2,10 @@
 // /brain/ (same origin, no CORS). State comes from GET /api/state (polled), events from the
 // SSE stream /api/events, and the page's controls call the brain's manual-control API.
 const toApiState = (s) => s[0] + s.slice(1).toLowerCase(); // 'FIGHT' -> 'Fight' (serde name)
-const fromApiState = (s) => String(s || '').toUpperCase();
+// The brain now says OFF / STANDBY / SHOUT (bead 11x); the simulator page still uses the old
+// SUSPENDED / IDLE / WARMING names internally. The brain accepts the old names on input.
+const SIM_NAME = { OFF: 'SUSPENDED', STANDBY: 'IDLE', SHOUT: 'WARMING' };
+const fromApiState = (s) => { const u = String(s || '').toUpperCase(); return SIM_NAME[u] || u; };
 
 // Event types the page reacts to or logs (brain-rs core/events.rs, serde tag "type").
 const EVENT_TYPES = ['StateChanged', 'PresenceDetected', 'ShoutDetected', 'EnergyFull', 'FightStarted', 'FightEnded',

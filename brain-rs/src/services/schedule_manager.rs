@@ -1,6 +1,6 @@
 //! Schedule service: enables/disables the game by daily time windows.
 //!
-//! While the game is scheduled off the arena is forced to SUSPENDED and
+//! While the game is scheduled off the arena is forced OFF and
 //! presence detection is ignored (via a shared gate). The clock is injectable
 //! so everything is unit-testable without real time.
 

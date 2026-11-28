@@ -1,32 +1,33 @@
 # LED design
 
-Two ways to drive a WLED strip, one per arena state.
+Two ways to drive a WLED strip, one per arena state (states and rules: [../../docs/GAME.md](../../docs/GAME.md)).
 
 | State | Mode | Who animates | Look |
 |-------|------|--------------|------|
-| Suspended | off | - | strip off |
-| Idle | **built-in WLED effects** (HTTP) | the controller | ember breathing to true black, ~6 s: two overlaid segments (WLED 16), single Tri Fade on older firmware |
-| Warming | **UDP realtime** | the brain, 30 fps | energy bar (persistent) + shout meter (live, cyan) + shout glow (live) |
+| Off | HTTP | - | strip off; when the cause is a fault, a **red** (error) or **yellow** (network error) light in the middle of every strip, rest dark (see below) |
+| Standby | **built-in WLED effects** (HTTP) | the controller | minor ambient light: ember breathing to true black, dimmed by `wled.effects.standby_brightness` (default 40/255); two overlaid segments (WLED 16), single Tri Fade on older firmware |
+| Shout | **UDP realtime** | the brain, 30 fps | energy bar (persistent) + shout meter (live, cyan) + shout glow (live) |
 | Fight | **UDP realtime** | the brain, 30 fps | punch pulses, shout effects, music-driven effects, optional energy bar |
 | Cooldown | **built-in WLED effect** (HTTP) | the controller | "Fire 2012", Lava palette |
 
-**Rule:** only idle and cooldown use built-in effects. Warming and fight are always realtime.
+**Rule:** only standby and cooldown use built-in effects. Shout and fight are always realtime. Standby does not react to
+shouts or punches at all (the arena manager drops them, and the HTTP effect has no inputs anyway).
 
 ## Why
 
-- **Idle and cooldown** are slow ambient looks that do not react to anything. One HTTP POST on
+- **Standby and cooldown** are slow ambient looks that do not react to anything. One HTTP POST on
   the state change and the controller animates by itself, so the brain sends nothing and the
   look survives a brain restart or Wi-Fi hiccup. Effects, palettes and presets can be changed
   without reflashing WLED.
-- **Warming and fight** react to live data (shout level, energy, punches, music). They need
+- **Shout and fight** react to live data (shout level, energy, punches, music). They need
   several things drawn on top of each other and changed every frame. WLED segments cannot blend,
   fade a glow around a moving edge, or overlay one-shot punch pulses, and changing segment sizes
   by HTTP many times a second is too much for an ESP32-C3 (one rebooted under 4 Hz GET polling).
   UDP realtime costs the controller almost nothing.
 
-## Idle: the breathing look
+## Standby: the breathing look
 
-**WLED 16+ (two overlaid segments, 2026-11-25).** `wled.effects.idle.segments`, over the strip's
+**WLED 16+ (two overlaid segments, 2026-11-25).** `wled.effects.standby.segments`, over the strip's
 whole LED range (each strip of a multi-strip controller gets its own pair, ids `strip*2`, `strip*2+1`):
 
 | Segment | Effect | Colours | `bri` | Blend (`bm`) |
@@ -55,25 +56,33 @@ setting: `uv run deploy/wled_set_gamma.py <ip>` (sends the whole `gc` object, `{
 - `Sine` (fx 108): the step is `sx / 16` as an integer, so **speed below 16 freezes the animation**.
 - `Breathe` (fx 2) **never reaches black** (it keeps a floor), so it cannot be a clean breath.
 
-**Leaving idle.** Warming and fight are UDP realtime. For cooldown (a single effect) the brain
-sends segment 0 with `bm` 0 plus `{"id":n,"stop":0}` for ids 1..8 (WLED deletes those), otherwise
+**Brightness.** `wled.effects.standby_brightness` (0..255, default 40) is the master brightness the brain sends with the
+standby effect (and with its `fallback`); it replaces any `brightness` set on the effect itself. It is the "minor
+light so the installation can be found": about a sixth of the old idle level. The fallback's Tri Fade is also slower
+(speed 48, a ~9 s cycle).
+
+**Old names.** Stored configs with `wled.effects.idle` / `warming` still load (read as `standby` / `shout`); the
+new names win when both are present.
+
+**Leaving standby.** Shout and fight are UDP realtime. For cooldown (a single effect) the brain
+sends segment 0 with `bm` 0 plus `{"id":n,"stop":0}` for ids 1..15 (WLED deletes those), otherwise
 segment 1 would multiply into the fire. On a multi-strip controller segment 0 is widened back
 over the whole controller.
 
 **Version detection and fallback.** The brain reads `ver` from `GET /json/info` (every 30 s health
-poll; once on demand if idle is applied before the first poll). A `0.x` version has no blend
-modes, so idle uses `wled.effects.idle.fallback`: the old single-segment **Tri Fade** (id 56 on
-0.15.4), speed 96, brightness 44, colours `[[255,25,0],[0,0,0],[0,0,0]]`. Cycle
-`65.536 s / ((speed >> 3) + 1)` (0.15.4 `mode_tricolor_fade`): 5.04 s at speed 96 to 103. An unknown
-or unparsable version counts as new. A configured `idle` (with or without `segments`) replaces the
+poll; once on demand if standby is applied before the first poll). A `0.x` version has no blend
+modes, so standby uses `wled.effects.standby.fallback`: the old single-segment **Tri Fade** (id 56 on
+0.15.4), speed 48 (was 96), brightness 44 (replaced by `standby_brightness`), colours `[[255,25,0],[0,0,0],[0,0,0]]`. Cycle
+`65.536 s / ((speed >> 3) + 1)` (0.15.4 `mode_tricolor_fade`): 5.04 s at speed 96 to 103, 9.4 s at 48 to 55. An unknown
+or unparsable version counts as new. A configured `standby` (with or without `segments`) replaces the
 default as a whole, so list a `fallback` yourself if you keep `segments`.
 
 **Brightness and the power limit.** The controller's power limit (ABL, `maxpwr` 1000 mA) scales
 the whole frame down when the estimate is higher. Full ember on 180 LEDs at brightness 180 would
 be about 2.8 A, so the top of the wave was clipped flat for ~75% of the cycle (measured through
 `/json/info` `leds.pwr`). The fallback's brightness 44 and the overlay's ember `bri` 90 stay under
-the limit. A bigger idle needs a bigger PSU and a higher `maxpwr` (the PSU rating is unknown).
-Warming and fight frames are clipped the same way.
+the limit. A bigger standby needs a bigger PSU and a higher `maxpwr` (the PSU rating is unknown).
+Shout and fight frames are clipped the same way.
 
 The original Tri Fade was chosen on the real strip on 2026-11-19, after comparing Fade (a
 triangle) and Sine. Earlier versions of this doc said Fade was an 11 s cycle (wrong: pre-0.15
@@ -120,7 +129,7 @@ column >= `columns`. The brain renders **one compositor per strip** and concaten
 strips (flipping `reverse` ones) into the controller's frame. Scenes get the strip's
 `led::ColumnLayout` (`column`, `columns_total`, `bag_distance`, `leds`, `reverse`).
 `bag_distance` is 0 at the bag and 1 at the outermost column (5 columns: 1, .5, 0, .5, 1;
-4 columns: 1, 1/3, 1/3, 1), so punch shockwaves can travel inner columns first. Warming is the
+4 columns: 1, 1/3, 1/3, 1), so punch shockwaves can travel inner columns first. Shout is the
 same on every column for now.
 
 Controllers found at runtime by discovery (mDNS) are added with `auto_layout`: one 180-LED strip
@@ -184,7 +193,25 @@ real controller **leave WLED's Reverse off** on every output and use `reverse: t
 Reverse on one output, send a DRGB frame with only LED 0 lit and look which end lights (bd
 issue filed for this).
 
-## Warming and fight: the `led` module (`src/led/`)
+## Off: dark, or the error light
+
+OFF has three causes (`off_reason` in `GET /api/state`): the schedule is closed, a **fault**, or a manual switch-off
+(`POST /api/arena/suspend`). Schedule and manual: `set_power(false)`, the strip is off. A fault (docs/GAME.md, Error
+indication) shows a light in the **middle tenth of every strip** (at least one LED, centred), the rest dark:
+
+| Fault kind | Colour | Meaning |
+|------------|--------|---------|
+| `error` | red `[255,0,0]` | anything but the network: audio input lost, punching bag lost, internal failure |
+| `network` | yellow `[255,160,0]` | no WLED controller answers, or the sensor station does not answer |
+
+It is plain WLED segments, no realtime: per strip a dark segment, a lit Solid (fx 0) segment, a dark segment (ids
+`3*strip .. 3*strip+2`, non-overlapping so it works on every WLED version), segments up to id 15 otherwise removed.
+There is no close WLED equivalent of a simulator look for this, so it is solid. If WLED itself is unreachable nothing
+can be shown (the failure is logged). The wled manager follows `Event::FaultChanged` and `StateChanged`; a fault
+that changes kind while OFF swaps red and yellow in place. Where faults come from and how long they must last:
+`services/fault_monitor.rs` (summary in `README.md`, "Game logic").
+
+## Shout and fight: the `led` module (`src/led/`)
 
 A small compositor renders into one RGB buffer per controller and the realtime loop sends it
 as UDP DRGB (port 21324). No dependency on a rendering crate; ideas come from
@@ -202,7 +229,7 @@ overlays.
 
 Scenes:
 
-- **Warming:** `EnergyBar` (persistent: rises fast, falls slowly, anti-aliased edge, bright head,
+- **Shout:** `EnergyBar` (persistent: rises fast, falls slowly, anti-aliased edge, bright head,
   white flash while full) + `ShoutMeter` + `ShoutGlow` (added around the bar head, wider and
   brighter with a louder shout, nothing in silence).
   - **Bar + meter:** the bar (red to amber) fills slowly as shouts are counted. Over it the
@@ -275,14 +302,14 @@ All colours and timings live in style structs (`EnergyBarStyle`, `ShoutGlowStyle
 ## Status
 
 - Built and tested: compositor, `EnergyBar`, `ShoutGlow`, `LiveInputs` (event smoothing).
-- **Warming is wired**: `wled_manager`'s realtime loop renders `led::scenes::warming(len)` per
+- **Shout is wired**: `wled_manager`'s realtime loop renders `led::scenes::warming(len)` (the scene function keeps its old name) per
   strip (rebuilt when the device reports a different LED count) at `udp_fps`, using real
   `dt`. Inputs come from the event bus: `EnergyChanged` -> `energy / max_energy` clamped to 0..1;
   `ShoutDetected` -> `shout = max(shout, intensity)`, decaying with tau 0.35 s per frame.
   Frames are sent every tick even when nothing changes (WLED realtime timeout is 2 s).
   Verified by tests, the filmstrip and the browser simulator (brain mode); not yet seen on a strip.
 - **Fight is wired**: `Scene::Fight` in `wled_manager` renders one `FightScene` per strip,
-  fed by the same event drain as warming plus `PunchDetected { power }` (0..100). Leaving
+  fed by the same event drain as shout plus `PunchDetected { power }` (0..100). Leaving
   FIGHT: the next state's effect is an HTTP effect, which stops the realtime task (cooldown's
   built-in Fire takes over). Verified by unit tests, a UDP integration test
   (`fight_punch_pulse_reaches_the_inner_strip_first`), the filmstrip, and by eye in the browser

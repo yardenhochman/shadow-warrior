@@ -9,10 +9,10 @@
 //!
 //! Layers are pure functions of `(dt, Inputs)` and draw into one reused buffer, so rendering
 //! does no per-frame allocation and tests are exact. Colours are display-space `f32` (what the
-//! eye should see); WLED applies its own gamma. Idle and cooldown stay WLED built-in effects;
-//! this module is for the states that react live (warming, fight).
+//! eye should see); WLED applies its own gamma. Standby and cooldown stay WLED built-in effects;
+//! this module is for the states that react live (shout, fight).
 //!
-//! Warming and fight are wired into `wled_manager` (shadow-warrior-19b).
+//! Shout and fight are wired into `wled_manager` (shadow-warrior-19b).
 // One-shot layers, extra blend modes and punch inputs are for the fight scene; re-exports
 // are the module's public surface. Drop this once fight uses them.
 #![allow(dead_code, unused_imports)]

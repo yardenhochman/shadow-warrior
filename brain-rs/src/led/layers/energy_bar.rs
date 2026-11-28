@@ -1,4 +1,4 @@
-//! The persistent WARMING energy bar.
+//! The persistent SHOUT energy bar.
 use crate::led::layer::{Ctx, Layer};
 use crate::led::px::{lerp3, Px, Smoother};
 

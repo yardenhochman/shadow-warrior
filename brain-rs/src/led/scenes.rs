@@ -10,7 +10,7 @@ const MAX_ONESHOTS: usize = 32;
 /// Most punch pulses alive at once per strip in a fight; the oldest is dropped beyond this.
 pub const FIGHT_MAX_PULSES: usize = 8;
 
-/// WARMING: the persistent energy bar with the live shout glow added around its head.
+/// SHOUT (this function keeps its old name): the persistent energy bar with the live shout glow added around its head.
 pub fn warming(len: usize) -> Compositor {
     warming_with(len, ShoutMeterStyle::default())
 }

@@ -13,7 +13,7 @@ WLED is receiving realtime UDP (and from which address), and its power estimate.
 watches the strip alongside: this cannot see individual pixels (WLED's /json/live is empty
 without a websocket), so "all N LEDs are lit" is a visual check.
 
-Starts from whatever state the arena is in. It leaves the arena in IDLE.
+Starts from whatever state the arena is in. It leaves the arena in STANDBY.
 """
 import argparse
 import json
@@ -21,13 +21,13 @@ import time
 import urllib.request
 
 STEPS = [  # (state, what the strip should show)
-    ("Cooldown", "fire effect, lava palette"),
-    ("Idle", "slow breathing, ocean palette"),
-    ("Warming", "moving rainbow"),
+    # Valid transitions only: Off -> Standby -> Shout -> Fight -> Cooldown -> Shout -> Standby; anything -> Off.
+    ("Standby", "dim slow ember breathing"),
+    ("Shout", "realtime UDP: energy bar rising"),
     ("Fight", "realtime UDP: all LEDs pulsing red"),
     ("Cooldown", "fire effect, lava palette"),
-    ("Suspended", "strip off"),
-    ("Idle", "slow breathing, ocean palette"),
+    ("Off", "strip off"),
+    ("Standby", "dim slow ember breathing"),
 ]
 
 

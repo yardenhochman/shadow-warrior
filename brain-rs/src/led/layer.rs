@@ -14,7 +14,7 @@ pub struct Punch {
 /// Everything live that layers may react to, refreshed by the caller before each frame.
 #[derive(Clone, Debug, Default)]
 pub struct Inputs {
-    /// Persistent energy bar level, 0..1 (the arena's WARMING energy / threshold).
+    /// Persistent energy bar level, 0..1 (the arena's SHOUT energy / threshold).
     pub energy: f32,
     /// Instantaneous shout level, 0..1 (layers smooth it themselves).
     pub shout: f32,

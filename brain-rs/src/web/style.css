@@ -81,18 +81,18 @@ h2 {
     box-shadow: 0 0 40px var(--primary-glow);
 }
 
-.state-badge.suspended {
+.state-badge.off {
     background: rgba(128, 128, 128, 0.2);
     color: #808080;
     box-shadow: none;
 }
 
-.state-badge.idle {
+.state-badge.standby {
     background: rgba(0, 217, 255, 0.2);
     color: var(--primary);
 }
 
-.state-badge.warming {
+.state-badge.shout {
     background: rgba(255, 170, 0, 0.2);
     color: var(--warning);
 }
@@ -105,6 +105,27 @@ h2 {
 .state-badge.cooldown {
     background: rgba(0, 255, 136, 0.2);
     color: var(--success);
+}
+
+/* Why the arena is OFF: error = red light, network = yellow light, else grey */
+.off-reason {
+    display: inline-block;
+    margin-bottom: 0.5rem;
+    padding: 0.4rem 1rem;
+    border-radius: 8px;
+    font-size: 1rem;
+    background: rgba(128, 128, 128, 0.2);
+    color: #a0a0a0;
+}
+
+.off-reason.error {
+    background: rgba(255, 51, 51, 0.2);
+    color: #ff5555;
+}
+
+.off-reason.network {
+    background: rgba(255, 170, 0, 0.2);
+    color: #ffaa00;
 }
 
 @keyframes pulse {

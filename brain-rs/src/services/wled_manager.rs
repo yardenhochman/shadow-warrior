@@ -25,7 +25,7 @@ mod rediscover;
 use health::LinkHealth;
 use rediscover::{locate, BrowseGate, Locator, MdnsLocator};
 
-/// Idle liveness poll period; well under `server.health_stale_sec`.
+/// Standby liveness poll period; well under `server.health_stale_sec`.
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_secs(30);
 use protocol::{
     add_overlay_cleanup, build_effect_payload, build_fault_payload, build_overlay_payload, fetch_name_list, is_pre_16, post_state, resolve_effect_id,
@@ -1025,7 +1025,7 @@ enum Scene {
         comps: std::collections::HashMap<(usize, usize), Compositor>,
         meter: ShoutMeterStyle,
     },
-    /// Ember base + punch pulses + shout ripple, one scene per strip like warming.
+    /// Ember base + punch pulses + shout ripple, one scene per strip like shout.
     Fight {
         inputs: LiveInputs,
         scenes: std::collections::HashMap<(usize, usize), FightScene>,
