@@ -75,7 +75,8 @@ One energy bar, **1000 points**.
 
 - **Error:** a **red light in the middle of the strip only**, rest dark.
 - **Network error:** the same, in **yellow**.
-- Use the WLED effect that matches the simulator look if one exists. Otherwise a solid red or yellow segment.
+- It is a plain **solid** yellow or red area in the middle of the strip, with every other LED turned off. No
+  simulator look and no WLED effect.
 - **Network error** = the brain has no network, or no WLED controller or station answers. **Error** = anything else
   (audio device lost, bag gone for good, internal failure). If WLED itself is unreachable no light can be shown.
 

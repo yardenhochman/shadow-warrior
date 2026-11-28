@@ -206,7 +206,7 @@ indication) shows a light in the **middle tenth of every strip** (at least one L
 
 It is plain WLED segments, no realtime: per strip a dark segment, a lit Solid (fx 0) segment, a dark segment (ids
 `3*strip .. 3*strip+2`, non-overlapping so it works on every WLED version), segments up to id 15 otherwise removed.
-There is no close WLED equivalent of a simulator look for this, so it is solid. If WLED itself is unreachable nothing
+It is solid on purpose: the error light is not a simulator look or an effect (docs/GAME.md). If WLED itself is unreachable nothing
 can be shown (the failure is logged). The wled manager follows `Event::FaultChanged` and `StateChanged`; a fault
 that changes kind while OFF swaps red and yellow in place. Where faults come from and how long they must last:
 `services/fault_monitor.rs` (summary in `README.md`, "Game logic").
