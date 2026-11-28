@@ -77,6 +77,9 @@ One energy bar, **1000 points**.
 - **Network error:** the same, in **yellow**.
 - It is a plain **solid** yellow or red area in the middle of the strip, with every other LED turned off. No
   simulator look and no WLED effect.
+- The error light **always runs in WLED itself** (stored segments on the controller), never as frames streamed from
+  the brain, so it stays lit when the brain or the network is the thing that failed. If a controller cannot do the
+  mid-strip area, use something simpler that WLED does support, e.g. the **whole strip solid red or yellow**.
 - **Network error** = the brain has no network, or no WLED controller or station answers. **Error** = anything else
   (audio device lost, bag gone for good, internal failure). If WLED itself is unreachable no light can be shown.
 
