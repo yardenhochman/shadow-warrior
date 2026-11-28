@@ -284,6 +284,70 @@ audio:                               # the signal itself: docs/SOUND.md
   shout_meter_release_ms: 200
 ```
 
+### Effect presets (`src/led/presets/`, bead dgl)
+
+SHOUT and FIGHT are drawn by one of five **presets** ported from the browser simulator
+(`simulator/web/js/presets.js`). When SHOUT starts and when FIGHT starts the brain picks a **random** enabled preset
+for that mode (never the one that ran last in that mode); when the FIGHT bar fills (`Event::FightBarFull { n }`) it
+**cuts** to a different random fight preset (instant cut: the scenes are rebuilt, no crossfade). Every change is
+published as `Event::PresetChanged { mode, preset }` (SSE) and is in `GET /api/state` under `led_presets`.
+
+| Preset (`name`) | SHOUT (energy bar look) | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
+|---|---|---|---|---|
+| Neon dojo (`neon_dojo`) | tick meter, colour shift, chasers, double line | chasers, more and faster with rage | blip, dash / slash, bracket / katana, overdrive, neon burst | thin teal lines |
+| Storm (`storm`) | clouds fill, rain, inner flashes, crawling bolts | downpour and flashes grow with rage | drop, spark / gust, rumble / lightning, thunderclap, hail | wind call |
+| Retro arcade (`retro_arcade`) | 12 chunky blocks per column, level-up blink | equalizer bars + scanline | pixel, coin / block runner, combo stack / K.O. flash, pixel blast, fireball | 8-bit ping |
+| Ice / ghost (`ice_ghost`) | frost crawl, crystal spikes, cold-white shimmer | frostbite glow and crystals grow with rage | chip, flake / frost sweep, cold ring / avalanche, glacier, spectre | frost breath |
+| Inferno (`inferno`) | heat gauge: embers, flames, white-hot shimmer | rising lava, embers above | ember, cinder / flame lick, heat ring / eruption, meltdown, firestorm | steam ripple |
+
+All colours are display-space, the same as the sim; punch colours rotate through the preset's accents and stay out of
+the teal band (150 to 200 degrees), which belongs to shouts. The live **shout meter** (cyan) is still screened over
+every preset (SHOUT: full, FIGHT: `led.shout_meter_fight_scale`). A frame is limited to a mean channel level of 0.72
+like the sim.
+
+How the sim maps onto the brain:
+
+- The sim renders four columns in one call; the brain renders **one strip at a time**, so a preset draws only its own
+  column (`Rig::col`, `inner` = nearer the bag) and the column number only varies phases. Hooks sweep across the columns
+  in order, jabs land on one column, LIGHTNING strikes columns in the sim's order 1, 3, 0, 2 (then 4), all by the
+  column's position, so 4 or 5 columns both work.
+- Choices that must agree across strips (which effect a punch is, its hue, height and column, where a shout ripple
+  starts) are pure functions of the punch id / shout counter; the "not the same kind twice in a row" chains advance
+  identically on every strip.
+- `rage` is the sim's (adds `0.08 + 0.4 p^2` per punch, x0.72 per second), `esc` (escalation of heavies) uses a combo
+  counter (punches under 2 s apart) and rage. Shouts come from the rising edge of `Inputs.shout`.
+- Not ported: the idle look (STANDBY is a WLED effect), the fight-start "open" effect, the victory finale, the
+  per-stage Speed / Size / Intensity / Colour-shift tunables, the hit direction (a random side per punch) and
+  shout ripples in SHOUT mode beyond the bar kicks (`ShoutGlow` is not used with presets).
+
+Configuration (`led` section of the config store; `shadow-warrior-brain config set led.fight_presets '["inferno","ice_ghost"]'`):
+
+```yaml
+led:
+  shout_presets: [neon_dojo, storm, retro_arcade, ice_ghost, inferno]   # default: all
+  fight_presets: [neon_dojo, storm, retro_arcade, ice_ghost, inferno]
+```
+
+An **empty list** for a mode keeps the classic look (energy bar / ember fight) for that mode. Names are matched
+loosely (`neon`, `retro`, `ice`, `Ice / ghost`); unknown ones are ignored with a warning.
+
+Debug and dashboard: `GET /api/led/presets`, and `POST /api/led/preset {"mode":"fight","preset":"inferno"}` (or
+`"preset":"next"`, which does what a full fight bar does) forces the preset of a mode; it cuts in on the next frame
+when that mode is showing. The dashboard shows the current preset next to the state badge with a dropdown and a
+`next` button.
+
+Cost: one 5 x 180 frame takes 13 to 33 microseconds on a dev Mac in release
+(`CARGO_PROFILE_RELEASE_STRIP=none cargo test --release presets::tests::render_cost -- --ignored --nocapture`);
+a Pi 3 is roughly 10 to 30 times slower, still far under the 33 ms frame budget.
+
+Preview every preset without hardware (filmstrips: time down, the 5 columns side by side, shout and fight with a
+script of jab, hook, heavy, a flurry and shouts):
+
+```
+LED_PREVIEW_OUT=/tmp/led cargo test presets::tests::render_filmstrips -- --ignored
+uv run deploy/ppm_to_png.py /tmp/led --sheet     # PNGs + sheet_shout.png / sheet_fight.png, all presets in a row
+```
+
 ### Shout meter latency budget (event to strip)
 
 `ShoutLevel` -> bus -> realtime loop is not buffered: the loop drains the bus with `try_recv`
