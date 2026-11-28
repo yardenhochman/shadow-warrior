@@ -21,6 +21,8 @@ Modern Rust rewrite of the Shadow Warrior training system brain with improved ar
 
 ### Game Logic
 
+> The game is being reworked to OFF / STANDBY / SHOUT / FIGHT / COOLDOWN; the target rules are in `../docs/GAME.md`. What follows is what runs today.
+
 **States:** `SUSPENDED` ↔ `IDLE` → `WARMING` → `FIGHT` → `COOLDOWN` → `IDLE`
 
 1. **SUSPENDED** - System idle, no presence detected

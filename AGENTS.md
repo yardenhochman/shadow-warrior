@@ -6,6 +6,8 @@ The game arena is a physical space where people can play the game. It is a space
 
 # The Game
 
+**Rules, modes and scoring: see `docs/GAME.md` (target design, agreed 2026-11-28; the brain still runs the old SUSPENDED/IDLE/WARMING/FIGHT/COOLDOWN machine until bead `11x` lands).** The paragraphs below are the original description.
+
 When there is no one in the arena the arena is in _idle_ mode, and the leds have a slow breathing effect to attract people.
 
 When a player enters the arena, the game starts. The led strips respond to voice and the user fills the led strip based energy bar by shouting. Once the energy bar is full, music starts, led strips show fire and energy pulses effects, uv lights turn on and the user can punch the punching bag. 
