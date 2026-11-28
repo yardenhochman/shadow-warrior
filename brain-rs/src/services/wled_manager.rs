@@ -13,6 +13,7 @@ use crate::config::{columns_total, LedConfig, next_free_column, pin_columns, Str
 use crate::core::{ArenaState, Event, FaultKind, SharedEventBus};
 use crate::led::layout::{append_strip, controller_strips};
 use crate::led::layers::ShoutMeterStyle;
+use crate::led::presets::{Mode as PresetMode, PresetId, PresetSelector};
 use crate::led::scenes::{FightScene, FightStyle};
 use crate::led::{scenes, ColumnLayout, Compositor, Inputs, LiveInputs};
 use crate::models::{WledOutput, WledStatus};
@@ -62,6 +63,9 @@ pub struct WledManager {
     realtime_port: u16,
     /// Look of the brain-rendered scenes (`led:` in config.yaml).
     led: LedConfig,
+    /// Effect preset per mode (SHOUT / FIGHT), see `led::presets`. Classic look until
+    /// `with_led_config` enables the configured presets.
+    presets: Arc<PresetSelector>,
     /// mDNS browse + MAC lookup used to find a controller again after an IP change.
     locator: Arc<dyn Locator>,
     /// Keeps the mDNS browse to once per `MIN_BROWSE_INTERVAL`.
@@ -93,6 +97,7 @@ impl WledManager {
             overlaid: Default::default(),
             realtime_port: REALTIME_PORT,
             led: LedConfig::default(),
+            presets: Arc::new(PresetSelector::classic()),
             locator: Arc::new(MdnsLocator::new()),
             browse_gate: BrowseGate::new(rediscover::MIN_BROWSE_INTERVAL),
         }
@@ -100,8 +105,14 @@ impl WledManager {
 
     /// Set the look of the realtime scenes (shout meter colour / fight scale).
     pub fn with_led_config(mut self, led: LedConfig) -> Self {
+        self.presets = Arc::new(PresetSelector::from_config(&led, Some(self.event_bus.clone())));
         self.led = led;
         self
+    }
+
+    /// The effect preset selector (API, dashboard and tests force or advance presets through it).
+    pub fn presets(&self) -> Arc<PresetSelector> {
+        self.presets.clone()
     }
 
     /// Send realtime frames to `port` instead of 21324, so tests can listen on a free port
@@ -599,6 +610,7 @@ impl WledManager {
         let link = self.link.clone();
         let fps = self.config.udp_fps.max(1);
         let led = self.led.clone();
+        let presets = self.presets.clone();
         // Warming and fight read events; subscribe before spawning so none are missed.
         let mut events = matches!(state, ArenaState::Shout | ArenaState::Fight)
             .then(|| self.event_bus.subscribe());
@@ -606,7 +618,7 @@ impl WledManager {
         let handle = tokio::spawn(async move {
             let mut ticker = interval(Duration::from_millis(1000 / fps as u64));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut scene = Scene::new(state, &led);
+            let mut scene = Scene::with_presets(state, &led, presets);
             let mut last_frame = Instant::now();
             // UDP send errors are reported at most once per second per controller.
             let mut last_report: std::collections::HashMap<std::net::IpAddr, std::time::Instant> =
@@ -1024,12 +1036,17 @@ enum Scene {
         inputs: LiveInputs,
         comps: std::collections::HashMap<(usize, usize), Compositor>,
         meter: ShoutMeterStyle,
+        presets: Option<Arc<PresetSelector>>,
+        /// Preset the compositors were built with; a change cuts to the new one.
+        active: Option<PresetId>,
     },
     /// Ember base + punch pulses + shout ripple, one scene per strip like shout.
     Fight {
         inputs: LiveInputs,
         scenes: std::collections::HashMap<(usize, usize), FightScene>,
         style: FightStyle,
+        presets: Option<Arc<PresetSelector>>,
+        active: Option<PresetId>,
     },
     Dark,
 }
@@ -1041,6 +1058,8 @@ impl Scene {
                 inputs: LiveInputs::default(),
                 comps: Default::default(),
                 meter: ShoutMeterStyle::new(led.shout_meter_color, 1.0),
+                presets: None,
+                active: None,
             },
             ArenaState::Fight => Scene::Fight {
                 inputs: LiveInputs::default(),
@@ -1052,18 +1071,70 @@ impl Scene {
                     )),
                     ..FightStyle::default()
                 },
+                presets: None,
+                active: None,
             },
             _ => Scene::Dark,
         }
     }
 
+    /// Like [`Scene::new`], with effect presets: entering SHOUT / FIGHT picks a random one.
+    fn with_presets(state: ArenaState, led: &LedConfig, sel: Arc<PresetSelector>) -> Self {
+        let mut scene = Self::new(state, led);
+        match &mut scene {
+            Scene::Shout { presets, active, .. } => {
+                *active = sel.enter(PresetMode::Shout);
+                *presets = Some(sel);
+            }
+            Scene::Fight { presets, active, style, .. } => {
+                *active = sel.enter(PresetMode::Fight);
+                style.preset = *active;
+                *presets = Some(sel);
+            }
+            Scene::Dark => {}
+        }
+        scene
+    }
+
+    /// Cut to the selector's current preset when it changed (fight bar full, API, dashboard).
+    fn sync_preset(&mut self) {
+        match self {
+            Scene::Shout { presets: Some(sel), active, comps, .. } => {
+                let cur = sel.current(PresetMode::Shout);
+                if cur != *active {
+                    *active = cur;
+                    comps.clear();
+                }
+            }
+            Scene::Fight { presets: Some(sel), active, scenes, style, .. } => {
+                let cur = sel.current(PresetMode::Fight);
+                if cur != *active {
+                    *active = cur;
+                    style.preset = cur;
+                    scenes.clear();
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Fold queued bus events into the scene's inputs without blocking.
     fn drain_events(&mut self, rx: &mut tokio::sync::broadcast::Receiver<Event>) {
+        let fight_presets = match self {
+            Scene::Fight { presets, .. } => presets.clone(),
+            _ => None,
+        };
         let (Scene::Shout { inputs, .. } | Scene::Fight { inputs, .. }) = self else {
             return;
         };
         loop {
             match rx.try_recv() {
+                // The fight bar filled: cut to a different random fight preset.
+                Ok(Event::FightBarFull { .. }) => {
+                    if let Some(sel) = &fight_presets {
+                        sel.advance(PresetMode::Fight);
+                    }
+                }
                 Ok(Event::EnergyChanged { energy, max_energy }) => {
                     inputs.on_energy(energy, max_energy)
                 }
@@ -1078,6 +1149,7 @@ impl Scene {
 
     /// Advance shared input state by `dt` and return this frame's inputs.
     fn begin_frame(&mut self, dt: f32) -> Inputs {
+        self.sync_preset();
         match self {
             Scene::Shout { inputs, .. } | Scene::Fight { inputs, .. } => inputs.frame(dt),
             _ => Inputs::default(),
@@ -1113,18 +1185,20 @@ impl Scene {
         dt: f32,
     ) -> Vec<u8> {
         match self {
-            Scene::Shout { comps, meter, .. } => {
+            Scene::Shout { comps, meter, active, .. } => {
+                let build = |meter: &ShoutMeterStyle| match *active {
+                    Some(p) => scenes::warming_preset(*layout, meter.clone(), p),
+                    None => scenes::warming_with(layout.leds, meter.clone()),
+                };
                 let comp = match comps.entry((idx, j)) {
                     std::collections::hash_map::Entry::Occupied(e) if e.get().len() == layout.leds => {
                         e.into_mut()
                     }
                     std::collections::hash_map::Entry::Occupied(mut e) => {
-                        e.insert(scenes::warming_with(layout.leds, meter.clone()));
+                        e.insert(build(meter));
                         e.into_mut()
                     }
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        e.insert(scenes::warming_with(layout.leds, meter.clone()))
-                    }
+                    std::collections::hash_map::Entry::Vacant(e) => e.insert(build(meter)),
                 };
                 comp.render(dt, inputs).to_vec()
             }
@@ -1606,6 +1680,49 @@ mod tests {
             scene.drain_events(&mut rx);
             assert_eq!(scene.begin_frame(1.0 / 30.0).shout_level, 0.6);
         }
+    }
+
+    /// SHOUT / FIGHT start with a random enabled preset; FightBarFull cuts to a different one;
+    /// a forced preset replaces the scene on the next frame.
+    #[test]
+    fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
+        let bus = Arc::new(crate::core::EventBus::new(64));
+        let led = LedConfig::default();
+        let sel = Arc::new(PresetSelector::from_config(&led, Some(bus.clone())));
+        let mut rx = bus.subscribe();
+        let mut scene = Scene::with_presets(ArenaState::Fight, &led, sel.clone());
+        let first = sel.current(PresetMode::Fight).expect("picked on entry");
+        let inputs = Inputs::default();
+        let strips = [ColumnLayout::new(0, 4, 60, false)];
+        scene.begin_frame(0.033);
+        assert_eq!(scene.render(0, &strips, &inputs, 0.033).len(), 180);
+        for _ in 0..20 {
+            let before = sel.current(PresetMode::Fight).unwrap();
+            bus.publish(Event::FightBarFull { n: 1 });
+            scene.drain_events(&mut rx);
+            let after = sel.current(PresetMode::Fight).unwrap();
+            assert_ne!(before, after, "bar full cuts to a different preset");
+            scene.begin_frame(0.033);
+            let Scene::Fight { active, .. } = &scene else { unreachable!() };
+            assert_eq!(*active, Some(after), "the scene follows");
+        }
+        let _ = first;
+        sel.force(PresetMode::Fight, PresetId::Inferno);
+        scene.begin_frame(0.033);
+        let Scene::Fight { active, scenes, .. } = &scene else { unreachable!() };
+        assert_eq!(*active, Some(PresetId::Inferno));
+        assert!(scenes.is_empty(), "rebuilt on the next render");
+        // shout: same mechanism
+        let mut sh = Scene::with_presets(ArenaState::Shout, &led, sel.clone());
+        sel.force(PresetMode::Shout, PresetId::Storm);
+        sh.begin_frame(0.033);
+        let Scene::Shout { active, .. } = &sh else { unreachable!() };
+        assert_eq!(*active, Some(PresetId::Storm));
+        // FightBarFull is ignored outside fight
+        let before = sel.current(PresetMode::Fight);
+        bus.publish(Event::FightBarFull { n: 2 });
+        sh.drain_events(&mut rx);
+        assert_eq!(sel.current(PresetMode::Fight), before);
     }
 
     /// A controller that reports a different LED count gets a bar of the new length.

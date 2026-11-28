@@ -38,11 +38,9 @@ async fn api() -> Api {
     let health = Arc::new(StatusRegistry::new());
     health.spawn(&bus);
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
-    let wled = Arc::new(WledManager::new(
-        config.wled.clone(),
-        db.clone(),
-        bus.clone(),
-    ));
+    let wled = Arc::new(
+        WledManager::new(config.wled.clone(), db.clone(), bus.clone()).with_led_config(config.led.clone()),
+    );
     let audio = Arc::new(AudioManager::new(config.audio.clone(), bus.clone()));
     let ble = Arc::new(BleManager::new(config.ble.clone(), bus.clone()));
     let schedule = Arc::new(
@@ -460,4 +458,30 @@ async fn health_reports_speaker_and_output_sink() {
     assert_eq!(h["audio_out"]["route"], "builtin");
     assert_eq!(h["speaker"]["last_error"], "page timeout");
     assert_eq!(h["audio_out"]["volume_pct"], 90);
+}
+
+#[tokio::test]
+async fn led_preset_can_be_forced_and_is_in_the_state() {
+    let api = api().await;
+    let v = api.get("/api/state").await;
+    assert_eq!(v["data"]["led_presets"]["available"].as_array().unwrap().len(), 5);
+    let mut rx = api.state.event_bus.subscribe();
+    let r = api.post("/api/led/preset", json!({"mode": "fight", "preset": "inferno"})).await;
+    assert_eq!(r["success"], true);
+    assert_eq!(r["data"]["fight"], "inferno");
+    let v = api.get("/api/state").await;
+    assert_eq!(v["data"]["led_presets"]["fight"], "inferno");
+    let mut saw = false;
+    while let Ok(e) = rx.try_recv() {
+        if matches!(e, crate::core::Event::PresetChanged { ref mode, ref preset } if mode == "fight" && preset == "inferno") {
+            saw = true;
+        }
+    }
+    assert!(saw, "PresetChanged published");
+    assert_eq!(api.post("/api/led/preset", json!({"mode": "fight", "preset": "bogus"})).await["success"], false);
+    assert_eq!(api.post("/api/led/preset", json!({"mode": "nope", "preset": "storm"})).await["success"], false);
+    let before = api.get("/api/state").await["data"]["led_presets"]["fight"].clone();
+    let r = api.post("/api/led/preset", json!({"mode": "fight", "preset": "next"})).await;
+    assert_eq!(r["success"], true);
+    assert_ne!(r["data"]["fight"], before, "next is a different preset");
 }
