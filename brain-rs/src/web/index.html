@@ -59,6 +59,13 @@
                     </div>
                     <div class="off-reason" id="offReason" style="display: none;"></div>
                     <div class="state-timer" id="stateTimer">--</div>
+                    <div class="preset-box" id="presetBox" title="LED effect preset (docs/LEDS.md)">
+                        <span class="preset-label">LED preset: <b id="presetName">--</b></span>
+                        <select id="presetSelect" onchange="forcePreset(this.value)">
+                            <option value="">force...</option>
+                        </select>
+                        <button type="button" onclick="forcePreset('next')">next</button>
+                    </div>
                 </section>
 
                 <!-- Energy Bar: the SHOUT bar in SHOUT, the FIGHT bar in FIGHT -->

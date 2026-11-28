@@ -3,6 +3,7 @@ use super::layers::{
     Ember, EmberStyle, EnergyBar, EnergyBarStyle, PunchPulse, PunchStyle, ShoutGlow,
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
 };
+use super::presets::{Mode, PresetId, PresetLayer};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
 /// Most one-shot layers alive at once in warming (it spawns none today).
@@ -35,6 +36,28 @@ pub fn warming_with(len: usize, meter: ShoutMeterStyle) -> Compositor {
     c
 }
 
+/// SHOUT drawn by an effect preset (docs/LEDS.md, presets): the preset's energy bar look, then the
+/// live shout meter screened over it. Shout kicks are the preset's own (no `ShoutGlow`).
+pub fn warming_preset(layout: ColumnLayout, meter: ShoutMeterStyle, preset: PresetId) -> Compositor {
+    let mut c = Compositor::new(layout.leds, 0);
+    c.push(
+        Box::new(PresetLayer::new(
+            preset,
+            Mode::Shout,
+            layout.leds,
+            layout.column,
+            layout.columns_total,
+            layout.bag_distance,
+        )),
+        Blend::Normal,
+        1.0,
+    );
+    if meter.intensity > 0.0 {
+        c.push(Box::new(ShoutMeter::new(meter)), Blend::Screen, 1.0);
+    }
+    c
+}
+
 /// Everything tunable about the fight look.
 #[derive(Clone, Debug)]
 pub struct FightStyle {
@@ -50,6 +73,8 @@ pub struct FightStyle {
     /// Live shout meter at the base of the column, under the ripple and the punch pulses.
     /// `None` (the default here) = no meter; the arena config enables it at a reduced intensity.
     pub shout_meter: Option<ShoutMeterStyle>,
+    /// Draw the fight with this effect preset instead of the classic ember + pulses + ripple.
+    pub preset: Option<PresetId>,
 }
 
 impl Default for FightStyle {
@@ -66,6 +91,7 @@ impl Default for FightStyle {
             energy_bar_opacity: 0.5,
             max_pulses: FIGHT_MAX_PULSES,
             shout_meter: None,
+            preset: None,
         }
     }
 }
@@ -84,6 +110,25 @@ pub struct FightScene {
 impl FightScene {
     pub fn new(layout: ColumnLayout, style: FightStyle) -> Self {
         let mut comp = Compositor::new(layout.leds, style.max_pulses);
+        if let Some(preset) = style.preset {
+            // The preset draws ambient, punches and shout ripples itself.
+            comp.push(
+                Box::new(PresetLayer::new(
+                    preset,
+                    Mode::Fight,
+                    layout.leds,
+                    layout.column,
+                    layout.columns_total,
+                    layout.bag_distance,
+                )),
+                Blend::Normal,
+                1.0,
+            );
+            if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
+                comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
+            }
+            return FightScene { comp, layout, style, last_punch: 0 };
+        }
         comp.push(
             Box::new(Ember::new(style.ember.clone())),
             Blend::Normal,
@@ -123,6 +168,11 @@ impl FightScene {
     /// Spawn pulses for punches not seen yet, then render; `len * 3` RGB bytes, LED 0 = bottom.
     pub fn render(&mut self, dt: f32, inputs: &Inputs) -> &[u8] {
         let seen = self.last_punch;
+        if self.style.preset.is_some() {
+            // the preset layer reads the punches itself
+            self.last_punch = inputs.punches.iter().map(|p| p.id).fold(seen, u64::max);
+            return self.comp.render(dt, inputs);
+        }
         for p in inputs.punches.iter().filter(|p| p.id > seen) {
             self.last_punch = self.last_punch.max(p.id);
             let pulse = PunchPulse::new(

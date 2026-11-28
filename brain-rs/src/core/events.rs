@@ -69,6 +69,10 @@ pub enum Event {
     /// renders (a normal punch is 20 with the defaults).
     PunchScored { points: f32, intensity: f32 },
 
+    // LED effect presets (src/led/presets): the preset now showing in a mode. `mode` is
+    // `shout` or `fight`, `preset` a registry name (`inferno`, `ice_ghost`, ...).
+    PresetChanged { mode: String, preset: String },
+
     // Fight events
     FightStarted { timestamp: DateTime<Utc> },
     FightEnded {
@@ -285,6 +289,7 @@ impl Event {
             Event::EnergyFull => "EnergyFull",
             Event::FightBarFull { .. } => "FightBarFull",
             Event::PunchScored { .. } => "PunchScored",
+            Event::PresetChanged { .. } => "PresetChanged",
             Event::FightStarted { .. } => "FightStarted",
             Event::FightEnded { .. } => "FightEnded",
             Event::ActivityTimeout => "ActivityTimeout",

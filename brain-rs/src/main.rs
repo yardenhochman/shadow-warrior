@@ -477,6 +477,9 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/wled/effects", get(api::wled::get_effects))
         .route("/api/wled/palettes", get(api::wled::get_palettes))
         .route("/api/wled/effect", post(api::wled::set_effect))
+        // LED effect presets
+        .route("/api/led/presets", get(api::led::get_presets))
+        .route("/api/led/preset", post(api::led::set_preset))
         // Discovery routes
         .route("/api/discovery/scan", post(api::discovery::scan_hardware))
         .route("/api/devices", get(api::discovery::get_devices))

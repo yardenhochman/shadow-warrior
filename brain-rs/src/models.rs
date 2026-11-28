@@ -9,6 +9,23 @@ pub struct BrainState {
     pub arena: ArenaStateInfo,
     pub hardware: HardwareStatus,
     pub statistics: Statistics,
+    /// Effect preset now showing per mode (docs/LEDS.md, presets).
+    #[serde(default)]
+    pub led_presets: LedPresetsStatus,
+}
+
+/// Effect preset names per mode (`None` = classic look or the mode has not run yet).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LedPresetsStatus {
+    pub shout: Option<String>,
+    pub fight: Option<String>,
+    pub available: Vec<LedPresetInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LedPresetInfo {
+    pub name: String,
+    pub label: String,
 }
 
 /// Arena state information

@@ -112,6 +112,13 @@ function connectEventStream() {
     // A fault appearing or clearing changes the OFF reason (and the OFF/STANDBY state).
     eventSource.addEventListener('FaultChanged', () => refreshState());
 
+    // LED effect preset of a mode changed (random pick, full fight bar, forced from here).
+    eventSource.addEventListener('PresetChanged', (event) => {
+        const d = JSON.parse(event.data).data;
+        presetNow[d.mode] = d.preset;
+        showPreset();
+    });
+
     eventSource.addEventListener('EnergyChanged', (event) => {
         const payload = JSON.parse(event.data);
         const data = payload.data;
@@ -179,6 +186,50 @@ function updateState(state) {
     updateArenaState(state.arena);
     updateHardwareStatus(state.hardware);
     updateStatistics(state.statistics);
+    if (state.led_presets) {
+        presetNow.shout = state.led_presets.shout;
+        presetNow.fight = state.led_presets.fight;
+        presetList = state.led_presets.available || [];
+        currentState = state.arena.current_state.toLowerCase();
+        showPreset();
+    }
+}
+
+// ---- LED effect presets: label near the state badge, dropdown to force one (testing)
+const presetNow = { shout: null, fight: null };
+let presetList = [];
+let currentState = '';
+
+// The mode a preset applies to: FIGHT shows the fight preset, everything else the shout one.
+function presetMode() { return currentState === 'fight' ? 'fight' : 'shout'; }
+
+function showPreset() {
+    const box = document.getElementById('presetBox');
+    if (!box) return;
+    const mode = presetMode();
+    const name = presetNow[mode];
+    const label = (presetList.find((p) => p.name === name) || {}).label || name;
+    document.getElementById('presetName').textContent = label ? `${label} (${mode})` : `classic (${mode})`;
+    const sel = document.getElementById('presetSelect');
+    if (sel.options.length <= 1) {
+        for (const p of presetList) sel.add(new Option(p.label, p.name));
+    }
+}
+
+async function forcePreset(preset) {
+    if (!preset) return;
+    try {
+        const r = await fetch('/api/led/preset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: presetMode(), preset }),
+        });
+        const j = await r.json();
+        if (!j.success) alert(j.error || 'preset change failed');
+    } catch (e) {
+        console.error('preset change failed', e);
+    }
+    document.getElementById('presetSelect').value = '';
 }
 
 // Update arena state display

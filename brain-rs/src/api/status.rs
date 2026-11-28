@@ -129,6 +129,7 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
         arena: arena_state,
         hardware,
         statistics,
+        led_presets: crate::api::led::status(&state.wled.presets()),
     };
 
     Json(ApiResponse::success(brain_state))
