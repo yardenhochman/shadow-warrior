@@ -24,6 +24,7 @@ mod layer;
 pub mod layout;
 pub mod layers;
 mod px;
+pub mod presets;
 pub mod scenes;
 
 #[cfg(test)]

@@ -59,6 +59,13 @@ pub enum Event {
     // Energy bar events (SHOUT state)
     EnergyChanged { energy: f32, max_energy: f32 },
     EnergyFull,
+    /// The FIGHT energy bar filled (it then resets to 0); `n` counts the fills in this fight.
+    /// Makes the LEDs cut to a different random FIGHT preset (bead dgl; defined by 0da too).
+    FightBarFull { n: u32 },
+
+    // LED effect presets (src/led/presets): the preset now showing in a mode. `mode` is
+    // `shout` or `fight`, `preset` a registry name (`inferno`, `ice_ghost`, ...).
+    PresetChanged { mode: String, preset: String },
 
     // Fight events
     FightStarted { timestamp: DateTime<Utc> },
@@ -259,6 +266,8 @@ impl Event {
             Event::PresenceDetected { .. } => "PresenceDetected",
             Event::EnergyChanged { .. } => "EnergyChanged",
             Event::EnergyFull => "EnergyFull",
+            Event::FightBarFull { .. } => "FightBarFull",
+            Event::PresetChanged { .. } => "PresetChanged",
             Event::FightStarted { .. } => "FightStarted",
             Event::FightEnded { .. } => "FightEnded",
             Event::ActivityTimeout => "ActivityTimeout",

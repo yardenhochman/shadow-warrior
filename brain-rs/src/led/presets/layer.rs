@@ -1,0 +1,250 @@
+//! [`PresetLayer`]: renders one preset on one strip, as the bottom layer of a compositor.
+//!
+//! Every strip builds its own layer, but the choices that must agree across strips (which
+//! effect a punch is, on which column a jab lands, where a shout ripple starts) are pure
+//! functions of the punch id / shout counter, and the "not the same twice in a row" chains are
+//! advanced by every strip over the same shared inputs. So all columns draw the same event.
+use super::rig::{clamp01, Fx, Rig, Tier};
+use super::{Look, Mode, PresetId};
+use crate::led::layer::{Ctx, Layer};
+use crate::led::px::Px;
+
+/// Mean channel level cap (the sim's FRAME_CAP): a frame never becomes a white wall.
+const FRAME_CAP: f32 = 0.72;
+const MAX_FX: usize = 16;
+/// Punch tiers (power 0..100).
+const HEAVY_AT: f32 = 75.0;
+const HOOK_AT: f32 = 45.0;
+/// A rising `inputs.shout` by more than this is a new shout.
+const SHOUT_EDGE: f32 = 0.05;
+
+/// Small deterministic generator (splitmix64) so every strip draws the same random choices.
+struct Rng(u64);
+impl Rng {
+    fn seeded(a: u64, salt: u64) -> Self {
+        Rng(a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt.wrapping_mul(0xD1B5_4A32_D192_ED03) ^ 0x1234_5678)
+    }
+    fn next_f32(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        (z >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// Teal / aqua (150..200 deg) is reserved for shouts, so punches never use it.
+fn safe_hue(h: f32) -> f32 {
+    let h = h.rem_euclid(360.0);
+    if (150.0..=200.0).contains(&h) {
+        if h < 175.0 {
+            145.0
+        } else {
+            205.0
+        }
+    } else {
+        h
+    }
+}
+
+fn tier_idx(t: Tier) -> usize {
+    match t {
+        Tier::Jab => 0,
+        Tier::Hook => 1,
+        _ => 2,
+    }
+}
+
+pub struct PresetLayer {
+    look: &'static dyn Look,
+    id: PresetId,
+    mode: Mode,
+    rig: Rig,
+    t: f32,
+    last_punch: u64,
+    prev_shout: f32,
+    shouts: u64,
+    // "never the same twice" chains (advanced identically by every strip)
+    last_kind: [Option<usize>; 3],
+    accent: usize,
+    jab_col: usize,
+    combo: u32,
+    last_punch_t: f32,
+    frame: Vec<[f32; 3]>,
+}
+
+impl PresetLayer {
+    pub fn new(id: PresetId, mode: Mode, leds: usize, column: usize, columns: usize, bag_distance: f32) -> Self {
+        PresetLayer {
+            look: id.look(),
+            id,
+            mode,
+            rig: Rig::new(leds, column, columns, bag_distance),
+            t: 0.0,
+            last_punch: 0,
+            prev_shout: 0.0,
+            shouts: 0,
+            last_kind: [None; 3],
+            accent: 0,
+            jab_col: 1,
+            combo: 0,
+            last_punch_t: -10.0,
+            frame: vec![[0.0; 3]; leds],
+        }
+    }
+
+    pub fn id(&self) -> PresetId {
+        self.id
+    }
+
+    /// Live effects (tests).
+    #[cfg(test)]
+    pub fn fx(&self) -> &[Fx] {
+        &self.rig.fx
+    }
+
+    fn punch(&mut self, power: f32, id: u64) {
+        let p = power / 100.0;
+        let tier = if power >= HEAVY_AT {
+            Tier::Heavy
+        } else if power >= HOOK_AT {
+            Tier::Hook
+        } else {
+            Tier::Jab
+        };
+        let r = &mut self.rig;
+        // combo: punches less than 2 s apart
+        self.combo = if self.t - self.last_punch_t < 2.0 { self.combo + 1 } else { 1 };
+        self.last_punch_t = self.t;
+        let esc = clamp01(0.6 * ((self.combo as f32 - 1.0) / 5.0).min(1.0) + 0.4 * r.rage);
+        r.rage = (r.rage + 0.08 + 0.4 * p * p).min(1.0);
+
+        let mut rng = Rng::seeded(id, self.id as u64 + 1);
+        let kinds = self.look.kinds(tier);
+        let ti = tier_idx(tier);
+        let cand: Vec<usize> = (0..kinds.len()).filter(|&k| kinds.len() < 2 || Some(k) != self.last_kind[ti]).collect();
+        let w: Vec<f32> = cand.iter().map(|&k| if kinds[k].big { 1.0 + 2.0 * esc } else { 1.0 }).collect();
+        let mut x = rng.next_f32() * w.iter().sum::<f32>();
+        let mut kind = *cand.last().unwrap();
+        for (i, &k) in cand.iter().enumerate() {
+            x -= w[i];
+            if x < 0.0 {
+                kind = k;
+                break;
+            }
+        }
+        self.last_kind[ti] = Some(kind);
+
+        let accents = self.look.accents();
+        let mut hue = kinds[kind].hue;
+        if tier != Tier::Heavy {
+            self.accent = (self.accent + 1 + (rng.next_f32() * (accents.len() - 1) as f32) as usize) % accents.len();
+            hue = accents[self.accent];
+        }
+        let cols = r.cols;
+        let mut col = 0;
+        if tier == Tier::Jab {
+            col = (self.jab_col + 1 + (rng.next_f32() * (cols.max(2) - 1) as f32) as usize) % cols;
+            self.jab_col = col;
+        }
+        let dir = if rng.next_f32() < 0.5 { 1.0 } else { -1.0 };
+        let x0 = 0.38 + 0.16 * rng.next_f32();
+        let seed = rng.next_f32() * 1000.0;
+        let dur = kinds[kind].dur * if tier == Tier::Heavy { 1.0 + 0.3 * esc } else { 1.0 };
+        self.spawn(Fx { tier, kind, hue: safe_hue(hue), x0, seed, col, dir, k: p, t0: self.t, dur });
+    }
+
+    fn spawn(&mut self, f: Fx) {
+        if self.rig.fx.len() >= MAX_FX {
+            self.rig.fx.remove(0);
+        }
+        self.rig.fx.push(f);
+    }
+
+    fn shout_fx(&mut self, intensity: f32) {
+        self.shouts += 1;
+        let mut rng = Rng::seeded(self.shouts, 977 + self.id as u64);
+        let kinds = self.look.kinds(Tier::Shout);
+        let dur = kinds[0].dur * (0.8 + 0.4 * intensity);
+        let x0 = 0.25 + 0.5 * rng.next_f32();
+        self.spawn(Fx {
+            tier: Tier::Shout,
+            kind: 0,
+            hue: 172.0,
+            x0,
+            seed: rng.next_f32() * 1000.0,
+            col: 0,
+            dir: 1.0,
+            k: intensity,
+            t0: self.t,
+            dur,
+        });
+    }
+}
+
+impl Layer for PresetLayer {
+    fn name(&self) -> &'static str {
+        "preset"
+    }
+
+    fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
+        let dt = ctx.dt.max(0.0);
+        self.t += dt;
+        let t = self.t;
+        self.rig.now = t;
+        let inp = ctx.inputs;
+
+        // shouts: a rising edge of the decaying glow is a new shout
+        if inp.shout > self.prev_shout + SHOUT_EDGE {
+            match self.mode {
+                Mode::Shout => {
+                    self.rig.shout_waves.push((t, inp.shout));
+                    if self.rig.shout_waves.len() > 12 {
+                        self.rig.shout_waves.remove(0);
+                    }
+                }
+                Mode::Fight => self.shout_fx(inp.shout),
+            }
+        }
+        self.prev_shout = inp.shout;
+
+        self.rig.clear_all();
+        match self.mode {
+            Mode::Shout => self.look.shout(&mut self.rig, t, inp.energy),
+            Mode::Fight => {
+                let seen = self.last_punch;
+                for p in inp.punches.iter().filter(|p| p.id > seen) {
+                    self.last_punch = self.last_punch.max(p.id);
+                    self.punch(p.power, p.id);
+                }
+                self.look.fight(&mut self.rig, t);
+                self.rig.clear_fx();
+                let fxs = std::mem::take(&mut self.rig.fx);
+                for f in &fxs {
+                    let a = t - f.t0;
+                    if a < 0.0 || a > f.dur || (f.tier == Tier::Jab && f.col != self.rig.col) {
+                        continue;
+                    }
+                    self.look.fx(&mut self.rig, f, a);
+                }
+                self.rig.fx = fxs;
+                self.rig.fx.retain(|f| t - f.t0 < f.dur);
+            }
+        }
+        self.rig.shout_waves.retain(|(t0, _)| t - t0 < 1.2);
+        self.rig.rage *= 0.72f32.powf(dt);
+        self.rig.stage_kick *= 0.02f32.powf(dt);
+
+        self.rig.compose(&mut self.frame, self.mode == Mode::Fight);
+        let n = self.frame.len().max(1) as f32;
+        let mean = self.frame.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>() / (3.0 * n);
+        let k = if mean > FRAME_CAP { FRAME_CAP / mean } else { 1.0 };
+        for (o, p) in out.iter_mut().zip(&self.frame) {
+            *o = Px::opaque([clamp01(p[0] * k), clamp01(p[1] * k), clamp01(p[2] * k)]);
+            if !(o.r.is_finite() && o.g.is_finite() && o.b.is_finite()) {
+                *o = Px::opaque([0.0; 3]);
+            }
+        }
+    }
+}

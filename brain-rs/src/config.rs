@@ -38,11 +38,23 @@ pub struct LedConfig {
     pub shout_meter_color: [u8; 3],
     /// Meter intensity in the fight scene relative to shout (0 = no meter in the fight).
     pub shout_meter_fight_scale: f32,
+    /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
+    /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
+    /// energy-bar look.
+    pub shout_presets: Vec<String>,
+    /// Presets that may be picked when FIGHT starts and when the fight bar fills. Default all;
+    /// an empty list keeps the classic ember fight look.
+    pub fight_presets: Vec<String>,
 }
 
 impl Default for LedConfig {
     fn default() -> Self {
-        Self { shout_meter_color: [0, 200, 255], shout_meter_fight_scale: 0.5 }
+        Self {
+            shout_meter_color: [0, 200, 255],
+            shout_meter_fight_scale: 0.5,
+            shout_presets: crate::led::presets::all_names(),
+            fight_presets: crate::led::presets::all_names(),
+        }
     }
 }
 
