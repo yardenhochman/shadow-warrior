@@ -6,7 +6,7 @@ Status: **target design, agreed 2026-11-28, not implemented yet.** The brain sti
 (station UI and mDNS), `civ` (bag power). This file is the spec to review; once code matches it, the README
 sections that describe the old states are replaced by a pointer here.
 
-Items marked **(proposed)** are suggestions, not decisions. Decisions from the 2026-11-28 review are folded in below.
+Decisions from the 2026-11-28 review are folded in below. Numbers marked **(initial)** are agreed starting values to calibrate on the real installation.
 
 ## Modes
 
@@ -51,9 +51,9 @@ One energy bar, **1000 points**.
 | Decay | energy bar loses points per second | |
 
 - **Calibration:** about **30 normal punches fill the bar**, so a normal punch is about 33 points.
-- **Shout (proposed default):** 100 points per shout-second, so about 10 s of normal shouting fills the bar
+- **Shout (initial):** 100 points per shout-second, so about 10 s of normal shouting fills the bar
   and 5 s of loud shouting does. To be checked against how people actually shout.
-- **Decay (proposed default):** 5 points per second, so an untouched full bar empties in 200 s.
+- **Decay (initial):** 5 points per second on the **SHOUT bar only**, so an untouched full bar empties in 200 s. The FIGHT bar does **not** decay.
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
   and is filled by punches and shouts. Nothing is carried over.
@@ -67,7 +67,7 @@ One energy bar, **1000 points**.
 - **Cooldown length:** tunable, default **60 seconds**.
 - **Inactivity:** 30 seconds without a punch or shout ends the fight.
 - **Bar full in FIGHT:** the effect preset switches to a different one (e.g. inferno to ice) and the bar resets to 0,
-  so the user has to fill it again with punches and shouts. The new preset is random, never the one that just ran.
+  so the user has to fill it again with punches and shouts. The new preset is random, never the one that just ran. The change is an **instant cut**, no crossfade.
 - **Effects:** when SHOUT starts and when FIGHT starts, the brain picks a **random effect** from the list for that
   mode. Presets come from the simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**.
 
@@ -76,7 +76,8 @@ One energy bar, **1000 points**.
 - **Error:** a **red light in the middle of the strip only**, rest dark.
 - **Network error:** the same, in **yellow**.
 - Use the WLED effect that matches the simulator look if one exists. Otherwise a solid red or yellow segment.
-- Which failures count as "error" and which as "network error" is decided in bead `11x` (see open question 1).
+- **Network error** = the brain has no network, or no WLED controller or station answers. **Error** = anything else
+  (audio device lost, bag gone for good, internal failure). If WLED itself is unreachable no light can be shown.
 
 ## Shout meter
 
@@ -93,8 +94,8 @@ All go in the SQLite config store and the dashboard tuning UI, like the shout tu
 | Tunable | Default | Note |
 |---------|---------|------|
 | energy bar size | 1000 | both bars |
-| energy decay | 5 pts/s **(proposed)** | both bars |
-| shout points per shout-second | 100 **(proposed)** | |
+| energy decay | 5 pts/s **(initial)** | SHOUT bar only; FIGHT bar has none |
+| shout points per shout-second | 100 **(initial)** | |
 | shout strong modifier (max) | 2x | scales with amplitude |
 | punch points | about 33 | so 30 normal punches fill the bar |
 | punch strong modifier (max) | 5x | scales with punch power |
@@ -116,9 +117,4 @@ All go in the SQLite config store and the dashboard tuning UI, like the shout tu
 
 ## Open questions
 
-1. **Which failures show as error (red) and which as network error (yellow).** Suggestion: network error = the
-   brain has no network, or no WLED controller / station answers; error = anything else (audio device lost, BLE
-   bag gone for good, panic). If WLED itself is unreachable the light cannot be shown at all.
-2. **Does decay apply to the FIGHT bar?** Proposed: yes, same rate, so it takes sustained activity to fill it.
-3. **Scoring defaults** marked proposed above (shout points, decay).
-4. **Preset change in FIGHT:** immediate cut, or a short crossfade (about 1 s)? Proposed: crossfade.
+None. Calibrate the **(initial)** scoring numbers on the installation.
