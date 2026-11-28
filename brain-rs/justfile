@@ -10,7 +10,7 @@ image:
     podman build -t {{image_name}} -f Dockerfile.build .
 
 # Build for Raspberry Pi 3 / Orange Pi Zero 3W (AArch64)
-build-arm64:
+build-arm64: podman-up
     podman run --rm -v "$(pwd)/..":/project -w /project/brain-rs {{image_name}} \
         cargo build --target aarch64-unknown-linux-gnu
 
@@ -19,13 +19,18 @@ clean:
     podman run --rm -v "$(pwd)/..":/project -w /project/brain-rs {{image_name}} cargo clean
 
 # Release build for Raspberry Pi 3 / Orange Pi Zero 3W (AArch64)
-build-arm64-release:
+build-arm64-release: podman-up
     podman run --rm -v "$(pwd)/..":/project -w /project/brain-rs {{image_name}} \
         cargo build --release --target aarch64-unknown-linux-gnu
 
-# Build and install on a station as a systemd service: `just deploy 10.0.0.28 --ssh-opt HostKeyAlias=x` (see deploy/deploy.py)
-deploy host *args:
-    uv run deploy/deploy.py {{host}} {{args}}
+# Start the podman VM if it is not running (macOS)
+podman-up:
+    @podman info >/dev/null 2>&1 || podman machine start
+
+# Install on a station as a systemd service: `just deploy 10.0.0.28 --ssh-opt HostKeyAlias=x` (see deploy/deploy.py).
+# Depends on the release build, which is incremental (cargo no-op when nothing changed); deploy.py itself does not rebuild.
+deploy host *args: build-arm64-release
+    uv run deploy/deploy.py {{host}} --no-build {{args}}
 
 # Record a raw mono WAV for detector tuning: `just record yael` -> clips/yael_N.wav (Enter stops)
 record label="clip" *args:

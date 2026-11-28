@@ -23,6 +23,7 @@
 
 use super::audio_frontend::{FrameFeatures, FRAME_SECS};
 use crate::config::PresenceConfig;
+use crate::core::events::PresenceSourceAge;
 use crate::core::{Event, SharedEventBus};
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,6 +117,8 @@ pub struct PresenceFusion {
     last_update: Duration,
     last_evidence: Duration,
     started: bool,
+    /// Last time each source gave (weighted > 0) evidence.
+    last_by_source: std::collections::BTreeMap<&'static str, Duration>,
 }
 
 impl PresenceFusion {
@@ -142,6 +145,26 @@ impl PresenceFusion {
         self.score = (self.score - cfg.decay_per_sec * dt).max(0.0);
     }
 
+    /// Detail for the dashboard at `now` (see `Event::PresenceStatus`).
+    pub fn status(&self, now: Duration, cfg: &PresenceConfig) -> Event {
+        let leave_in_sec = self
+            .present
+            .then(|| (cfg.leave_timeout_sec - now.saturating_sub(self.last_evidence).as_secs_f32()).max(0.0));
+        Event::PresenceStatus {
+            present: self.present,
+            // Decay since the last update is applied lazily; show the current value.
+            score: (self.score - cfg.decay_per_sec * now.saturating_sub(self.last_update).as_secs_f32()).max(0.0),
+            enter_threshold: cfg.enter_threshold,
+            max_score: cfg.max_score.max(cfg.enter_threshold),
+            leave_in_sec,
+            sources: self
+                .last_by_source
+                .iter()
+                .map(|(k, t)| PresenceSourceAge { source: (*k).to_string(), age_sec: now.saturating_sub(*t).as_secs_f32() })
+                .collect(),
+        }
+    }
+
     /// Add evidence at `now`. Returns the new state if it changed.
     pub fn add(&mut self, now: Duration, ev: &Evidence, cfg: &PresenceConfig) -> Option<bool> {
         self.advance(now, cfg);
@@ -150,6 +173,7 @@ impl PresenceFusion {
             return None;
         }
         self.last_evidence = now;
+        self.last_by_source.insert(ev.source, now);
         self.score = (self.score + units).min(cfg.max_score.max(cfg.enter_threshold));
         if !self.present && self.score >= cfg.enter_threshold {
             self.present = true;
@@ -280,6 +304,7 @@ impl PresenceService {
             let mut radar = RadarSource;
             let mut last_index: Option<u64> = None;
             let mut ticker = tokio::time::interval(Duration::from_millis(250));
+            let mut last_status = tokio::time::Instant::now() - Duration::from_secs(10);
             let mut features_open = true;
             loop {
                 let mut st = Step::default();
@@ -322,9 +347,16 @@ impl PresenceService {
                     Some(p) = manual_rx.recv() => st.force = Some(p),
                     _ = ticker.tick() => {}
                 }
-                for detected in step(&mut fusion, epoch.elapsed(), &cfg, st) {
+                let changes = step(&mut fusion, epoch.elapsed(), &cfg, st);
+                let changed = !changes.is_empty();
+                for detected in changes {
                     info!("Fused presence -> {detected}");
                     self.event_bus.publish(Event::PresenceDetected { detected });
+                }
+                // The dashboard detail: at most once a second, and right after a change.
+                if changed || last_status.elapsed() >= Duration::from_secs(1) {
+                    last_status = tokio::time::Instant::now();
+                    self.event_bus.publish(fusion.status(epoch.elapsed(), &cfg));
                 }
             }
         });
@@ -712,5 +744,30 @@ mod tests {
         bus.publish(Event::ScheduleChanged { active: true });
         settle().await;
         assert!(drain(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn status_reports_score_leave_timer_and_source_ages() {
+        let c = cfg();
+        let mut f = PresenceFusion::new();
+        let t0 = Duration::from_secs(10);
+        let big = Evidence { source: SOURCE_RADAR, units: 100.0 };
+        assert_eq!(f.add(t0, &big, &c), Some(true));
+        let Event::PresenceStatus { present, score, enter_threshold, leave_in_sec, sources, .. } =
+            f.status(t0 + Duration::from_secs(2), &c)
+        else {
+            panic!("not a PresenceStatus")
+        };
+        assert!(present);
+        assert!(score >= enter_threshold - 0.01 - c.decay_per_sec * 2.0);
+        let left = leave_in_sec.expect("present has a leave timer");
+        assert!((left - (c.leave_timeout_sec - 2.0)).abs() < 0.01, "{left}");
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].source, SOURCE_RADAR);
+        assert!((sources[0].age_sec - 2.0).abs() < 0.01);
+        // Absent: no leave timer.
+        let g = PresenceFusion::new();
+        let Event::PresenceStatus { present, leave_in_sec, sources, .. } = g.status(t0, &c) else { panic!() };
+        assert!(!present && leave_in_sec.is_none() && sources.is_empty());
     }
 }

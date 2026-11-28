@@ -68,6 +68,17 @@
                     </div>
                 </section>
 
+                <!-- Presence: fused presence (mic, radar, punches) that moves STANDBY <-> SHOUT -->
+                <section class="presence-section" id="presenceSection">
+                    <h2>Presence <span class="presence-badge" id="presenceBadge">--</span></h2>
+                    <div class="presence-bar" title="Fused evidence score; the mark is the level that counts as present">
+                        <div class="presence-fill" id="presenceFill"></div>
+                        <div class="presence-mark" id="presenceMark"></div>
+                    </div>
+                    <div class="presence-numbers" id="presenceNumbers">no data yet</div>
+                    <div class="presence-sources" id="presenceSources"></div>
+                </section>
+
                 <!-- Energy Bar: the SHOUT bar in SHOUT, the FIGHT bar in FIGHT -->
                 <section class="energy-section" id="energySection" style="display: none;">
                     <h2 id="energyTitle">Energy Bar</h2>

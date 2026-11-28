@@ -36,6 +36,13 @@ impl Default for EventBus {
 }
 
 /// System-wide event types
+/// One presence source and how long ago it last gave evidence (see `Event::PresenceStatus`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresenceSourceAge {
+    pub source: String,
+    pub age_sec: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum Event {
@@ -55,6 +62,18 @@ pub enum Event {
     SessionStarted { timestamp: DateTime<Utc> },
     SessionEnded { timestamp: DateTime<Utc> },
     PresenceDetected { detected: bool },
+    /// Fused presence detail, about once a second (services/presence.rs): for the dashboard.
+    /// `score` / `enter_threshold` / `max_score` are weighted evidence-seconds; `leave_in_sec` is
+    /// the time left before an unrefreshed presence times out; `sources` lists the sources that
+    /// ever gave evidence, with the time since their last evidence.
+    PresenceStatus {
+        present: bool,
+        score: f32,
+        enter_threshold: f32,
+        max_score: f32,
+        leave_in_sec: Option<f32>,
+        sources: Vec<PresenceSourceAge>,
+    },
 
     // Energy bar events. `EnergyChanged` reports the ACTIVE bar: the SHOUT bar while in SHOUT,
     // the FIGHT bar while in FIGHT (services/scoring.rs). The LED energy bar follows it.
@@ -285,6 +304,7 @@ impl Event {
             Event::SessionStarted { .. } => "SessionStarted",
             Event::SessionEnded { .. } => "SessionEnded",
             Event::PresenceDetected { .. } => "PresenceDetected",
+            Event::PresenceStatus { .. } => "PresenceStatus",
             Event::EnergyChanged { .. } => "EnergyChanged",
             Event::EnergyFull => "EnergyFull",
             Event::FightBarFull { .. } => "FightBarFull",

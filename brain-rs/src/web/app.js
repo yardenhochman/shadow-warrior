@@ -119,6 +119,9 @@ function connectEventStream() {
         showPreset();
     });
 
+    // Fused presence detail, about once a second.
+    eventSource.addEventListener('PresenceStatus', (event) => showPresence(JSON.parse(event.data).data));
+
     eventSource.addEventListener('EnergyChanged', (event) => {
         const payload = JSON.parse(event.data);
         const data = payload.data;
@@ -198,7 +201,6 @@ function updateState(state) {
 // ---- LED effect presets: label near the state badge, dropdown to force one (testing)
 const presetNow = { shout: null, fight: null };
 let presetList = [];
-let currentState = '';
 
 // The mode a preset applies to: FIGHT shows the fight preset, everything else the shout one.
 function presetMode() { return currentState === 'fight' ? 'fight' : 'shout'; }
@@ -1617,4 +1619,33 @@ async function arenaTuningSave() {
         showMsg('arenaTuneOk', 'Saved to the configuration database (undo: config history / config restore on the brain).');
     } catch (e) { showMsg('arenaTuneError', e.message); }
     btn.disabled = false;
+}
+
+
+// Presence panel: the fused state, the evidence score against the enter threshold, the time left
+// before it times out, and when each source (mic, radar, punch) last gave evidence.
+function showPresence(p) {
+    const badge = document.getElementById('presenceBadge');
+    if (!badge) { return; }
+    badge.textContent = p.present ? 'PRESENT' : 'NOBODY';
+    badge.className = 'presence-badge ' + (p.present ? 'present' : 'absent');
+    const max = Math.max(p.max_score, 0.001);
+    document.getElementById('presenceFill').style.width = Math.min(100, (p.score / max) * 100) + '%';
+    document.getElementById('presenceMark').style.left = Math.min(100, (p.enter_threshold / max) * 100) + '%';
+    const leave = p.leave_in_sec == null ? '' : ` · leaves in ${Math.ceil(p.leave_in_sec)} s without new evidence`;
+    document.getElementById('presenceNumbers').textContent =
+        `${p.score.toFixed(1)} / ${p.enter_threshold.toFixed(1)} to enter${leave}`;
+    const box = document.getElementById('presenceSources');
+    box.textContent = '';
+    if (!p.sources.length) {
+        box.textContent = 'no source has reported yet';
+        return;
+    }
+    for (const s of p.sources) {
+        const chip = document.createElement('span');
+        const fresh = s.age_sec < 3;
+        chip.className = 'presence-chip' + (fresh ? ' fresh' : '');
+        chip.textContent = `${s.source}: ${fresh ? 'now' : Math.round(s.age_sec) + ' s ago'}`;
+        box.appendChild(chip);
+    }
 }
