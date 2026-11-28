@@ -107,6 +107,8 @@ async fn main() -> Result<()> {
     info!("Tasmota manager initialized");
 
     let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()));
+    // A fight plays the one song it started with; its end ends the fight (docs/GAME.md).
+    music_manager.set_single_track(true);
     info!("Music manager initialized");
 
     // A bad stored schedule must not keep the installation down: run unscheduled and say so.
@@ -144,6 +146,8 @@ async fn main() -> Result<()> {
         std::time::Duration::from_secs(config.server.health_stale_sec),
     ));
     health_registry.spawn(&event_bus);
+    // Turns lasting device faults into OFF + the error light (docs/GAME.md, Error indication).
+    services::fault_monitor::spawn(event_bus.clone(), health_registry.clone(), config.arena.fault_grace_sec);
     ble_manager.start().await?;
     // Keeps the paired Bluetooth speaker (and its A2DP profile) connected; off unless speaker.address is set.
     let _speaker = services::speaker_manager::spawn(config.speaker.clone(), event_bus.clone());
@@ -242,11 +246,11 @@ async fn main() -> Result<()> {
     // Publish startup event
     event_bus.publish(core::Event::SystemStartup);
 
-    // Set initial state to IDLE
+    // OFF -> STANDBY. The fault monitor and the schedule take it back to OFF if needed.
     state_machine
-        .transition(core::ArenaState::Idle)
+        .transition(core::ArenaState::Standby)
         .await?;
-    info!("Initial state set to IDLE");
+    info!("Initial state set to STANDBY");
 
     // Apply the schedule immediately, then keep enforcing it
     schedule_manager.tick().await;
@@ -322,7 +326,7 @@ async fn shutdown_signal() {
 // Serve index.html at root
 
 /// Music ends with the session (COOLDOWN entry) and on any other way out of FIGHT
-/// (FIGHT -> IDLE / SUSPENDED), otherwise it keeps playing with `playback_active` raised.
+/// (FIGHT -> OFF), otherwise it keeps playing with `playback_active` raised.
 fn stops_music(event: &core::Event) -> bool {
     match event {
         core::Event::SessionEnded { .. } => true,
@@ -411,7 +415,7 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
             StatusSnapshot {
                 state: arena
                     .as_ref()
-                    .map(|a| format!("{:?}", a.current_state).to_ascii_lowercase())
+                    .map(|a| ble_state_label(a.current_state))
                     .unwrap_or_else(|| "unknown".into()),
                 energy_pct: arena.as_ref().and_then(|a| a.energy_percentage),
                 fight_remaining_sec: arena.as_ref().and_then(|a| a.fight_remaining_sec),
@@ -425,6 +429,16 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
             }
         })
     })
+}
+
+/// Arena state as the BLE status label. OFF keeps its pre-rework wire word `suspended`
+/// (the only exact state that is public with `expose_activity: false`); the rest are the
+/// lowercase state names.
+fn ble_state_label(state: core::ArenaState) -> String {
+    match state {
+        core::ArenaState::Off => "suspended".to_string(),
+        s => s.to_string().to_ascii_lowercase(),
+    }
 }
 
 /// Build the HTTP router: web UI, static files and all `/api` routes.
@@ -567,11 +581,24 @@ mod music_stop_tests {
     #[test]
     fn music_stops_on_every_exit_from_fight() {
         assert!(stops_music(&core::Event::SessionEnded { timestamp: Utc::now() }));
-        for to in ["COOLDOWN", "IDLE", "SUSPENDED"] {
+        for to in ["COOLDOWN", "STANDBY", "OFF"] {
             assert!(stops_music(&changed("FIGHT", to)), "FIGHT -> {to}");
         }
-        assert!(!stops_music(&changed("WARMING", "FIGHT")));
-        assert!(!stops_music(&changed("IDLE", "WARMING")));
+        assert!(!stops_music(&changed("SHOUT", "FIGHT")));
+        assert!(!stops_music(&changed("STANDBY", "SHOUT")));
         assert!(!stops_music(&core::Event::EnergyFull));
+    }
+}
+
+#[cfg(test)]
+mod ble_label_tests {
+    use super::*;
+
+    #[test]
+    fn off_is_reported_as_suspended_on_the_wire() {
+        assert_eq!(ble_state_label(core::ArenaState::Off), "suspended");
+        assert_eq!(ble_state_label(core::ArenaState::Standby), "standby");
+        assert_eq!(ble_state_label(core::ArenaState::Shout), "shout");
+        assert_eq!(ble_state_label(core::ArenaState::Fight), "fight");
     }
 }

@@ -9,27 +9,35 @@ use tracing::{info, warn};
 
 use super::events::{Event, SharedEventBus};
 
-/// Arena states for the Shadow Warrior system
+/// Arena states for the Shadow Warrior system (see docs/GAME.md).
+///
+/// JSON uses the variant names (`"Off"`, `"Standby"`, ...). The pre-rework names
+/// (`Suspended`, `Idle`, `Warming`) are still accepted on input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ArenaState {
-    /// System suspended, no activity
-    Suspended,
-    /// Waiting for player
-    Idle,
-    /// Player warming up, building energy
-    Warming,
-    /// Active fight session
+    /// Disconnected, scheduled off, or in error: nothing reacts, strip off (or an error light)
+    #[serde(alias = "Suspended", alias = "SUSPENDED", alias = "OFF")]
+    Off,
+    /// No user detected: minor ambient light, reacts to presence only
+    #[serde(alias = "Idle", alias = "IDLE", alias = "STANDBY")]
+    Standby,
+    /// User detected: shouts charge the energy bar
+    #[serde(alias = "Warming", alias = "WARMING", alias = "SHOUT")]
+    Shout,
+    /// Active fight session: punches and shouts score
+    #[serde(alias = "FIGHT")]
     Fight,
     /// Cool down period after fight
+    #[serde(alias = "COOLDOWN")]
     Cooldown,
 }
 
 impl fmt::Display for ArenaState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ArenaState::Suspended => write!(f, "SUSPENDED"),
-            ArenaState::Idle => write!(f, "IDLE"),
-            ArenaState::Warming => write!(f, "WARMING"),
+            ArenaState::Off => write!(f, "OFF"),
+            ArenaState::Standby => write!(f, "STANDBY"),
+            ArenaState::Shout => write!(f, "SHOUT"),
             ArenaState::Fight => write!(f, "FIGHT"),
             ArenaState::Cooldown => write!(f, "COOLDOWN"),
         }
@@ -38,11 +46,13 @@ impl fmt::Display for ArenaState {
 
 impl FromStr for ArenaState {
     type Err = String;
+    /// Case-insensitive. The old names SUSPENDED / IDLE / WARMING are accepted as aliases
+    /// so stored data and old clients keep working; output always uses the new names.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "SUSPENDED" => Ok(ArenaState::Suspended),
-            "IDLE" => Ok(ArenaState::Idle),
-            "WARMING" => Ok(ArenaState::Warming),
+        match s.trim().to_ascii_uppercase().as_str() {
+            "OFF" | "SUSPENDED" => Ok(ArenaState::Off),
+            "STANDBY" | "IDLE" => Ok(ArenaState::Standby),
+            "SHOUT" | "WARMING" => Ok(ArenaState::Shout),
             "FIGHT" => Ok(ArenaState::Fight),
             "COOLDOWN" => Ok(ArenaState::Cooldown),
             _ => Err(format!("Unknown state: {}", s)),
@@ -51,22 +61,15 @@ impl FromStr for ArenaState {
 }
 
 impl ArenaState {
-    /// Check if a transition from this state to another is valid
+    /// Check if a transition from this state to another is valid (docs/GAME.md, Transitions).
     pub fn can_transition_to(&self, to: ArenaState) -> bool {
         use ArenaState::*;
         matches!(
             (self, to),
-            // Suspended can transition to/from Idle
-            (Suspended, Idle) | (Idle, Suspended) |
-            // Normal flow
-            (Idle, Warming) |
-            (Warming, Fight) |
-            (Fight, Cooldown) |
-            (Cooldown, Idle) |
-            // Emergency transitions
-            (Warming, Idle) | // Can abort warming
-            (Fight, Idle) |   // Can end fight early
-            (_, Suspended)    // Can always suspend
+            (Off, Standby) | (Standby, Shout) | (Shout, Standby) |
+            (Shout, Fight) | (Fight, Cooldown) | (Cooldown, Shout) |
+            // Anything can go to Off
+            (_, Off)
         )
     }
 }
@@ -80,10 +83,10 @@ pub struct StateMachine {
 }
 
 impl StateMachine {
-    /// Create a new state machine starting in Suspended state
+    /// Create a new state machine starting in Off state
     pub fn new(event_bus: SharedEventBus) -> Self {
         Self {
-            current_state: Arc::new(RwLock::new(ArenaState::Suspended)),
+            current_state: Arc::new(RwLock::new(ArenaState::Off)),
             state_entered_at: Arc::new(RwLock::new(Utc::now())),
             event_bus,
             hooks: Arc::new(RwLock::new(Vec::new())),
@@ -195,52 +198,103 @@ mod tests {
     use super::*;
     use crate::core::EventBus;
 
+    const ALL: [ArenaState; 5] = [
+        ArenaState::Off,
+        ArenaState::Standby,
+        ArenaState::Shout,
+        ArenaState::Fight,
+        ArenaState::Cooldown,
+    ];
+
     #[tokio::test]
     async fn test_state_machine_transitions() {
         let event_bus = Arc::new(EventBus::new(10));
         let sm = StateMachine::new(event_bus);
-
-        // Start in Suspended
-        assert_eq!(sm.current_state().await, ArenaState::Suspended);
-
-        // Suspended -> Idle
-        sm.transition(ArenaState::Idle).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Idle);
-
-        // Idle -> Warming
-        sm.transition(ArenaState::Warming).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Warming);
-
-        // Warming -> Fight
-        sm.transition(ArenaState::Fight).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Fight);
-
-        // Fight -> Cooldown
-        sm.transition(ArenaState::Cooldown).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Cooldown);
-
-        // Cooldown -> Idle
-        sm.transition(ArenaState::Idle).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Idle);
+        assert_eq!(sm.current_state().await, ArenaState::Off);
+        for next in [
+            ArenaState::Standby,
+            ArenaState::Shout,
+            ArenaState::Fight,
+            ArenaState::Cooldown,
+            ArenaState::Shout,
+            ArenaState::Standby,
+            ArenaState::Off,
+        ] {
+            sm.transition(next).await.unwrap();
+            assert_eq!(sm.current_state().await, next);
+        }
     }
 
     #[tokio::test]
     async fn test_invalid_transitions() {
         let event_bus = Arc::new(EventBus::new(10));
         let sm = StateMachine::new(event_bus);
-
-        sm.transition(ArenaState::Idle).await.unwrap();
-
-        // Invalid: Idle -> Fight (must go through Warming)
-        let result = sm.transition(ArenaState::Fight).await;
-        assert!(result.is_err());
+        sm.transition(ArenaState::Standby).await.unwrap();
+        // Standby -> Fight must go through Shout
+        assert!(sm.transition(ArenaState::Fight).await.is_err());
+        assert_eq!(sm.current_state().await, ArenaState::Standby);
     }
 
-    #[tokio::test]
-    async fn test_can_transition() {
-        assert!(ArenaState::Idle.can_transition_to(ArenaState::Warming));
-        assert!(ArenaState::Warming.can_transition_to(ArenaState::Fight));
-        assert!(!ArenaState::Idle.can_transition_to(ArenaState::Fight));
-        assert!(ArenaState::Fight.can_transition_to(ArenaState::Suspended)); // Emergency
+    #[test]
+    fn transition_table() {
+        use ArenaState::*;
+        let valid = [
+            (Off, Standby),
+            (Standby, Shout),
+            (Shout, Standby),
+            (Shout, Fight),
+            (Fight, Cooldown),
+            (Cooldown, Shout),
+            (Standby, Off),
+            (Shout, Off),
+            (Fight, Off),
+            (Cooldown, Off),
+        ];
+        for from in ALL {
+            for to in ALL {
+                if from == to {
+                    continue;
+                }
+                assert_eq!(
+                    from.can_transition_to(to),
+                    valid.contains(&(from, to)),
+                    "{from} -> {to}"
+                );
+            }
+        }
+        // Off only leads to Standby; a fight never skips COOLDOWN.
+        assert!(!Off.can_transition_to(Shout));
+        assert!(!Fight.can_transition_to(Standby));
+        assert!(!Fight.can_transition_to(Shout));
+        assert!(!Cooldown.can_transition_to(Standby));
+    }
+
+    #[test]
+    fn old_names_parse_as_aliases() {
+        for (old, new) in [
+            ("SUSPENDED", ArenaState::Off),
+            ("suspended", ArenaState::Off),
+            ("IDLE", ArenaState::Standby),
+            ("Idle", ArenaState::Standby),
+            ("WARMING", ArenaState::Shout),
+            ("warming", ArenaState::Shout),
+            ("Fight", ArenaState::Fight),
+        ] {
+            assert_eq!(old.parse::<ArenaState>(), Ok(new), "{old}");
+        }
+        assert!("nonsense".parse::<ArenaState>().is_err());
+        // JSON: old PascalCase and upper-case names deserialize, new names are emitted
+        for (j, new) in [
+            ("\"Suspended\"", ArenaState::Off),
+            ("\"Idle\"", ArenaState::Standby),
+            ("\"Warming\"", ArenaState::Shout),
+            ("\"WARMING\"", ArenaState::Shout),
+        ] {
+            assert_eq!(serde_json::from_str::<ArenaState>(j).unwrap(), new, "{j}");
+        }
+        assert_eq!(serde_json::to_string(&ArenaState::Standby).unwrap(), "\"Standby\"");
+        for s in ALL {
+            assert_eq!(s.to_string().parse::<ArenaState>(), Ok(s));
+        }
     }
 }

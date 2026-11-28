@@ -10,15 +10,15 @@ use crate::core::{ArenaState, Event, SharedEventBus};
 
 /// Desired power for `plug` when the arena enters `state`.
 /// Plugs listing `on_states` are ON in those states and OFF otherwise.
-/// Plugs with no `on_states` are only forced OFF in Idle/Suspended.
+/// Plugs with no `on_states` are only forced OFF in Standby/Off.
 pub fn desired_power(plug: &TasmotaPlug, state: ArenaState) -> Option<bool> {
     if plug.on_states.is_empty() {
-        return matches!(state, ArenaState::Idle | ArenaState::Suspended).then_some(false);
+        return matches!(state, ArenaState::Standby | ArenaState::Off).then_some(false);
     }
     let on = plug
         .on_states
         .iter()
-        .any(|s| s.trim().eq_ignore_ascii_case(&state.to_string()));
+        .any(|s| s.parse::<ArenaState>() == Ok(state));
     Some(on)
 }
 
@@ -47,7 +47,7 @@ impl TasmotaManager {
 
         for p in &config.plugs {
             for st in &p.on_states {
-                if st.to_uppercase().parse::<ArenaState>().is_err() {
+                if st.parse::<ArenaState>().is_err() {
                     warn!("Tasmota plug {}: unknown state '{}' in on_states", p.name, st);
                 }
             }
@@ -203,19 +203,19 @@ mod tests {
     #[test]
     fn mapping_on_states() {
         let p = plug("uv", "x", &["warming", "FIGHT"]);
-        assert_eq!(desired_power(&p, ArenaState::Warming), Some(true));
+        assert_eq!(desired_power(&p, ArenaState::Shout), Some(true));
         assert_eq!(desired_power(&p, ArenaState::Fight), Some(true));
         assert_eq!(desired_power(&p, ArenaState::Cooldown), Some(false));
-        assert_eq!(desired_power(&p, ArenaState::Idle), Some(false));
-        assert_eq!(desired_power(&p, ArenaState::Suspended), Some(false));
+        assert_eq!(desired_power(&p, ArenaState::Standby), Some(false));
+        assert_eq!(desired_power(&p, ArenaState::Off), Some(false));
     }
 
     #[test]
     fn mapping_legacy_plug() {
         let p = plug("p", "x", &[]);
         assert_eq!(desired_power(&p, ArenaState::Fight), None);
-        assert_eq!(desired_power(&p, ArenaState::Idle), Some(false));
-        assert_eq!(desired_power(&p, ArenaState::Suspended), Some(false));
+        assert_eq!(desired_power(&p, ArenaState::Standby), Some(false));
+        assert_eq!(desired_power(&p, ArenaState::Off), Some(false));
     }
 
     /// Mock plug; returns its address and the log of requests received.

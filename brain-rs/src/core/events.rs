@@ -56,7 +56,7 @@ pub enum Event {
     SessionEnded { timestamp: DateTime<Utc> },
     PresenceDetected { detected: bool },
 
-    // Energy bar events (WARMING state)
+    // Energy bar events (SHOUT state)
     EnergyChanged { energy: f32, max_energy: f32 },
     EnergyFull,
 
@@ -145,6 +145,9 @@ pub enum Event {
     // Music events
     MusicStarted { track_name: String },
     MusicStopped,
+    /// The track a fight started with played to its end (single-track mode); the arena
+    /// ends the fight on it.
+    MusicTrackEnded { track_name: String },
     MusicError { error: String },
 
     // WLED events
@@ -157,14 +160,41 @@ pub enum Event {
     // Schedule events
     ScheduleChanged { active: bool },
 
+    // Faults (services/fault_monitor.rs). `Fault` is the input: a source raises (`kind` set) or
+    // clears (`kind` None) its own fault. `FaultChanged` is the output: the aggregate after the
+    // grace period, which makes the arena go OFF and shows the error light.
+    Fault { source: String, kind: Option<FaultKind>, reason: String },
+    FaultChanged { kind: Option<FaultKind>, reason: String },
+
     // Tasmota events
     TasmotaStateChanged { name: String, powered: bool },
     TasmotaError { name: String, error: String },
 }
 
+/// Why the arena is OFF when it is not the schedule (docs/GAME.md, Error indication).
+/// `Network` (yellow light): the brain has no network, or no WLED controller / station answers.
+/// `Error` (red light): anything else (audio device lost, bag gone for good, internal failure).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FaultKind {
+    Error,
+    Network,
+}
+
+impl FaultKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            FaultKind::Error => "error",
+            FaultKind::Network => "network",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FightEndReason {
     TimeElapsed,
+    /// The song the fight started with is over (it is never replaced).
+    SongFinished,
     InactivityTimeout,
     ManualStop,
 }
@@ -262,12 +292,15 @@ impl Event {
             Event::SpeakerBackoff { .. } => "SpeakerBackoff",
             Event::MusicStarted { .. } => "MusicStarted",
             Event::MusicStopped => "MusicStopped",
+            Event::MusicTrackEnded { .. } => "MusicTrackEnded",
             Event::MusicError { .. } => "MusicError",
             Event::WledConnected { .. } => "WledConnected",
             Event::WledDisconnected { .. } => "WledDisconnected",
             Event::WledError { .. } => "WledError",
             Event::WledMoved { .. } => "WledMoved",
             Event::ScheduleChanged { .. } => "ScheduleChanged",
+            Event::Fault { .. } => "Fault",
+            Event::FaultChanged { .. } => "FaultChanged",
             Event::TasmotaStateChanged { .. } => "TasmotaStateChanged",
             Event::TasmotaError { .. } => "TasmotaError",
         }

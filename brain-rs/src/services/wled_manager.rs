@@ -10,7 +10,7 @@ use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 
 use crate::config::{columns_total, LedConfig, next_free_column, pin_columns, StripConfig, DEFAULT_STRIP_LEDS, WledConfig, WledController, WledEffect};
-use crate::core::{ArenaState, Event, SharedEventBus};
+use crate::core::{ArenaState, Event, FaultKind, SharedEventBus};
 use crate::led::layout::{append_strip, controller_strips};
 use crate::led::layers::ShoutMeterStyle;
 use crate::led::scenes::{FightScene, FightStyle};
@@ -28,7 +28,8 @@ use rediscover::{locate, BrowseGate, Locator, MdnsLocator};
 /// Idle liveness poll period; well under `server.health_stale_sec`.
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_secs(30);
 use protocol::{
-    add_overlay_cleanup, build_effect_payload, build_overlay_payload, fetch_name_list, is_pre_16, post_state, resolve_effect_id, resolve_palette_id,
+    add_overlay_cleanup, build_effect_payload, build_fault_payload, build_overlay_payload, fetch_name_list, is_pre_16, post_state, resolve_effect_id,
+    resolve_palette_id, FAULT_RED, FAULT_YELLOW,
 };
 
 /// A controller's connected socket and the strips its frame covers.
@@ -45,6 +46,8 @@ pub struct WledManager {
     udp_sockets: Arc<RwLock<Vec<ControllerSocket>>>,
     realtime_task_handle: Arc<RwLock<Option<tokio::task::JoinHandle<()>>>>,
     current_state: Arc<RwLock<ArenaState>>,
+    /// The fault behind an OFF state (red / yellow light); `None` = OFF is plain dark.
+    fault: Arc<RwLock<Option<FaultKind>>>,
     effect_cache: RwLock<Vec<String>>,
     palette_cache: RwLock<Vec<String>>,
     /// Publishes disconnect/error/reconnect events from call outcomes.
@@ -80,7 +83,8 @@ impl WledManager {
             controllers: Arc::new(RwLock::new(Vec::new())),
             udp_sockets: Arc::new(RwLock::new(Vec::new())),
             realtime_task_handle: Arc::new(RwLock::new(None)),
-            current_state: Arc::new(RwLock::new(ArenaState::Idle)),
+            current_state: Arc::new(RwLock::new(ArenaState::Standby)),
+            fault: Arc::new(RwLock::new(None)),
             effect_cache: RwLock::new(Vec::new()),
             palette_cache: RwLock::new(Vec::new()),
             link: Arc::new(LinkHealth::new(event_bus.clone())),
@@ -244,9 +248,9 @@ impl WledManager {
     async fn reapply_state_effect(&self) {
         let state = *self.current_state.read().await;
         let is_realtime = match state {
-            ArenaState::Suspended => false,
-            ArenaState::Idle => self.config.effects.idle.effect == "realtime",
-            ArenaState::Warming => self.config.effects.warming.effect == "realtime",
+            ArenaState::Off => false,
+            ArenaState::Standby => self.config.effects.standby.effect == "realtime",
+            ArenaState::Shout => self.config.effects.shout.effect == "realtime",
             ArenaState::Fight => self.config.effects.fight.effect == "realtime",
             ArenaState::Cooldown => self.config.effects.cooldown.effect == "realtime",
         };
@@ -302,13 +306,33 @@ impl WledManager {
     /// Set effect for a specific state
     pub async fn set_state_effect(&self, state: ArenaState) -> Result<()> {
         let effect = match state {
-            ArenaState::Suspended => {
-                // Turn off all LEDs
-                self.set_power(false).await?;
+            ArenaState::Off => {
+                self.stop_realtime_mode().await;
+                // A fault shows a red / yellow light in the middle of every strip, any
+                // other reason (schedule, manual) switches the LEDs off.
+                match *self.fault.read().await {
+                    Some(kind) => {
+                        self.set_fault_light(kind).await;
+                    }
+                    None => {
+                        self.set_power(false).await?;
+                    }
+                }
                 return Ok(());
             }
-            ArenaState::Idle => &self.config.effects.idle,
-            ArenaState::Warming => &self.config.effects.warming,
+            ArenaState::Standby => {
+                // Minor ambient light: the standby effect under its own low master brightness.
+                let mut e = self.config.effects.standby.clone();
+                let bri = self.config.effects.standby_brightness;
+                e.brightness = Some(bri);
+                if let Some(f) = e.fallback.as_mut() {
+                    f.brightness = Some(bri);
+                }
+                self.stop_realtime_mode().await;
+                self.set_http_effect(&e).await?;
+                return Ok(());
+            }
+            ArenaState::Shout => &self.config.effects.shout,
             ArenaState::Fight => &self.config.effects.fight,
             ArenaState::Cooldown => &self.config.effects.cooldown,
         };
@@ -324,6 +348,46 @@ impl WledManager {
         }
 
         Ok(())
+    }
+
+    /// The OFF-because-of-a-fault light: solid red (`Error`) or yellow (`Network`) in the middle
+    /// tenth of every strip, the rest dark. Best effort: unreachable controllers are only
+    /// logged (if WLED itself is down nothing can be shown).
+    async fn set_fault_light(&self, kind: FaultKind) {
+        let rgb = match kind {
+            FaultKind::Error => FAULT_RED,
+            FaultKind::Network => FAULT_YELLOW,
+        };
+        let targets: Vec<(String, Vec<StripConfig>)> = self
+            .controllers
+            .read()
+            .await
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.ip.clone(), c.strip_specs(i)))
+            .collect();
+        for (ip, strips) in &targets {
+            let mut start = 0;
+            let ranges: Vec<(usize, usize)> = strips
+                .iter()
+                .map(|s| {
+                    start += s.leds;
+                    (start - s.leds, start)
+                })
+                .collect();
+            // The segments replace whatever layout was set up before.
+            self.overlaid.lock().unwrap().insert(ip.clone());
+            match post_state(&self.http_client, ip, &build_fault_payload(&ranges, rgb)).await {
+                Ok(()) => {
+                    self.link.ok(ip);
+                    info!("Fault light ({}) on {}", kind.as_str(), ip);
+                }
+                Err(e) => {
+                    self.link.fail(ip, &e);
+                    warn!("Fault light on {} failed: {}", ip, e);
+                }
+            }
+        }
     }
 
     /// Apply an arbitrary effect (stops realtime mode first). Used by the API.
@@ -536,7 +600,7 @@ impl WledManager {
         let fps = self.config.udp_fps.max(1);
         let led = self.led.clone();
         // Warming and fight read events; subscribe before spawning so none are missed.
-        let mut events = matches!(state, ArenaState::Warming | ArenaState::Fight)
+        let mut events = matches!(state, ArenaState::Shout | ArenaState::Fight)
             .then(|| self.event_bus.subscribe());
 
         let handle = tokio::spawn(async move {
@@ -910,6 +974,16 @@ impl WledManager {
                             }
                         }
                     }
+                    Ok(Event::FaultChanged { kind, .. }) => {
+                        *self.fault.write().await = kind;
+                        // Already OFF: swap between dark and the red / yellow light.
+                        let state = *self.current_state.read().await;
+                        if state == ArenaState::Off {
+                            if let Err(e) = self.set_state_effect(state).await {
+                                error!("WLED set_state_effect error: {}", e);
+                            }
+                        }
+                    }
                     Ok(Event::WledConnected { ip }) => {
                         if let Err(e) = self.add_controller(ip).await {
                             error!("WLED add_controller error: {}", e);
@@ -946,7 +1020,7 @@ fn realtime_addr(ip: &str, port: u16) -> String {
 enum Scene {
     /// Energy bar + shout glow, one compositor per strip, keyed by (controller, strip) index
     /// (strips may differ in LED count).
-    Warming {
+    Shout {
         inputs: LiveInputs,
         comps: std::collections::HashMap<(usize, usize), Compositor>,
         meter: ShoutMeterStyle,
@@ -963,7 +1037,7 @@ enum Scene {
 impl Scene {
     fn new(state: ArenaState, led: &LedConfig) -> Self {
         match state {
-            ArenaState::Warming => Scene::Warming {
+            ArenaState::Shout => Scene::Shout {
                 inputs: LiveInputs::default(),
                 comps: Default::default(),
                 meter: ShoutMeterStyle::new(led.shout_meter_color, 1.0),
@@ -985,7 +1059,7 @@ impl Scene {
 
     /// Fold queued bus events into the scene's inputs without blocking.
     fn drain_events(&mut self, rx: &mut tokio::sync::broadcast::Receiver<Event>) {
-        let (Scene::Warming { inputs, .. } | Scene::Fight { inputs, .. }) = self else {
+        let (Scene::Shout { inputs, .. } | Scene::Fight { inputs, .. }) = self else {
             return;
         };
         loop {
@@ -1005,7 +1079,7 @@ impl Scene {
     /// Advance shared input state by `dt` and return this frame's inputs.
     fn begin_frame(&mut self, dt: f32) -> Inputs {
         match self {
-            Scene::Warming { inputs, .. } | Scene::Fight { inputs, .. } => inputs.frame(dt),
+            Scene::Shout { inputs, .. } | Scene::Fight { inputs, .. } => inputs.frame(dt),
             _ => Inputs::default(),
         }
     }
@@ -1039,7 +1113,7 @@ impl Scene {
         dt: f32,
     ) -> Vec<u8> {
         match self {
-            Scene::Warming { comps, meter, .. } => {
+            Scene::Shout { comps, meter, .. } => {
                 let comp = match comps.entry((idx, j)) {
                     std::collections::hash_map::Entry::Occupied(e) if e.get().len() == layout.leds => {
                         e.into_mut()
@@ -1224,7 +1298,7 @@ mod tests {
     #[tokio::test]
     async fn idle_posts_overlaid_segments_to_a_wled_16_controller() {
         let (wled, seen) = idle_manager(INFO_16, 0).await;
-        wled.set_state_effect(ArenaState::Idle).await.unwrap();
+        wled.set_state_effect(ArenaState::Standby).await.unwrap();
         let p = last_state_post(&seen).await;
         let seg = p["seg"].as_array().unwrap();
         assert_eq!(seg[0]["fx"], 0);
@@ -1238,10 +1312,10 @@ mod tests {
     #[tokio::test]
     async fn idle_overlay_covers_every_strip_of_a_controller() {
         let (wled, seen) = idle_manager(INFO_16, 2).await;
-        wled.set_state_effect(ArenaState::Idle).await.unwrap();
+        wled.set_state_effect(ArenaState::Standby).await.unwrap();
         let p = last_state_post(&seen).await;
         let seg = p["seg"].as_array().unwrap();
-        assert_eq!(seg.len(), 9, "4 layers + removal of ids 4..=8");
+        assert_eq!(seg.len(), 16, "4 layers + removal of ids 4..=15");
         assert_eq!((seg[2]["id"].as_u64(), seg[2]["start"].as_u64(), seg[2]["stop"].as_u64()), (Some(2), Some(180), Some(360)));
         assert_eq!((seg[3]["id"].as_u64(), seg[3]["bm"].as_u64()), (Some(3), Some(6)));
     }
@@ -1249,12 +1323,12 @@ mod tests {
     #[tokio::test]
     async fn pre_16_controller_gets_the_single_segment_fallback() {
         let (wled, seen) = idle_manager(INFO_0, 0).await;
-        wled.set_state_effect(ArenaState::Idle).await.unwrap();
+        wled.set_state_effect(ArenaState::Standby).await.unwrap();
         let p = last_state_post(&seen).await;
-        assert_eq!(p["bri"], 44);
+        assert_eq!(p["bri"], 40, "standby_brightness overrides the fallback's own");
         let seg = p["seg"].as_array().unwrap();
         let seg0 = seg.iter().find(|s| s["id"] == 0 && s.get("fx").is_some()).unwrap();
-        assert_eq!(seg0["sx"], 96);
+        assert_eq!(seg0["sx"], 48);
         assert!(seg.iter().all(|s| s["bm"] != 6), "no multiply layer on 0.15.4");
         assert!(seg.iter().filter(|s| s["id"] != 0).all(|s| s["stop"] == 0));
     }
@@ -1262,7 +1336,7 @@ mod tests {
     #[tokio::test]
     async fn leaving_idle_for_cooldown_removes_the_multiply_layer() {
         let (wled, seen) = idle_manager(INFO_16, 0).await;
-        wled.set_state_effect(ArenaState::Idle).await.unwrap();
+        wled.set_state_effect(ArenaState::Standby).await.unwrap();
         wled.set_state_effect(ArenaState::Cooldown).await.unwrap();
         let p = last_state_post(&seen).await;
         let seg = p["seg"].as_array().unwrap();
@@ -1465,7 +1539,7 @@ mod tests {
         rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let port = rx.local_addr().unwrap().port();
         let mut config = Config::default();
-        config.wled.effects.warming.effect = "realtime".into();
+        config.wled.effects.shout.effect = "realtime".into();
         let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
         let bus: SharedEventBus = Arc::new(EventBus::new(100));
         let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port));
@@ -1524,7 +1598,7 @@ mod tests {
     /// `ShoutLevel` on the bus reaches the very next frame's inputs (warming and fight).
     #[test]
     fn shout_level_events_feed_the_next_frame() {
-        for state in [ArenaState::Warming, ArenaState::Fight] {
+        for state in [ArenaState::Shout, ArenaState::Fight] {
             let bus = crate::core::EventBus::new(16);
             let mut rx = bus.subscribe();
             let mut scene = Scene::new(state, &LedConfig::default());
@@ -1537,7 +1611,7 @@ mod tests {
     /// A controller that reports a different LED count gets a bar of the new length.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn warming_rebuilds_the_compositor_when_the_led_count_changes() {
-        let mut scene = Scene::new(ArenaState::Warming, &LedConfig::default());
+        let mut scene = Scene::new(ArenaState::Shout, &LedConfig::default());
         let inputs = Inputs {
             energy: 1.0,
             ..Default::default()
@@ -1554,7 +1628,7 @@ mod tests {
     /// own bottom; a `reverse` strip is flipped.
     #[test]
     fn multi_strip_frame_has_an_independent_bar_per_strip() {
-        let mut scene = Scene::new(ArenaState::Warming, &LedConfig::default());
+        let mut scene = Scene::new(ArenaState::Shout, &LedConfig::default());
         let inputs = Inputs {
             energy: 0.5,
             ..Default::default()
@@ -1606,7 +1680,7 @@ mod tests {
             assert_eq!(strips.len(), 2);
             assert_eq!(strips[0].columns_total, 2);
         }
-        wled.start_realtime_mode(ArenaState::Warming).await.unwrap();
+        wled.start_realtime_mode(ArenaState::Shout).await.unwrap();
         bus.publish(Event::energy_changed(50.0, 100.0));
         let frame = last_of(&rx, 40);
         assert_eq!(frame.len(), 120 * 3);

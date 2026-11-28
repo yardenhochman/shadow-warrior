@@ -47,6 +47,7 @@ pub fn cue_for_event(event: &Event, cfg: &SoundConfig) -> Option<String> {
         Event::FightEnded { reason, .. } => {
             let specific = match reason {
                 FightEndReason::TimeElapsed => "fight_ended_time_elapsed",
+                FightEndReason::SongFinished => "fight_ended_song",
                 FightEndReason::InactivityTimeout => "fight_ended_inactivity",
                 FightEndReason::ManualStop => "fight_ended_manual",
             };

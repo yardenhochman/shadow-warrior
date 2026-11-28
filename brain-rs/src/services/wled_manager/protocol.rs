@@ -109,8 +109,9 @@ pub(super) fn is_pre_16(ver: &str) -> bool {
     parse_version(ver).is_some_and(|(major, _)| major == 0)
 }
 
-/// Segment ids removed when leaving an overlay (ids 1.. of up to four overlaid strips).
-const CLEANUP_IDS: std::ops::RangeInclusive<u8> = 1..=8;
+/// Segment ids removed when leaving an overlay or a fault light (ids 1.. of up to four
+/// strips, 3 segments each for the fault light).
+const CLEANUP_IDS: std::ops::RangeInclusive<u8> = 1..=15;
 
 /// Overlay payload: every strip range (`start`, `stop`) gets the effect's layers as
 /// consecutive segment ids (`strip * layers + layer`), bottom layer first. `ids` is the
@@ -151,6 +152,45 @@ pub(super) fn build_overlay_payload(
         "transition": effect.transition.unwrap_or(7),
         "seg": segs,
     })
+}
+
+/// Red (error) and yellow (network) of the OFF fault light.
+pub(super) const FAULT_RED: [u8; 3] = [255, 0, 0];
+pub(super) const FAULT_YELLOW: [u8; 3] = [255, 160, 0];
+
+/// Highest segment id a fault light clears (WLED keeps up to 16 segments on small boards).
+const FAULT_LAST_ID: usize = 15;
+
+/// The middle tenth of a strip `[start, stop)` (at least one LED): `(from, to)`.
+pub(super) fn middle_segment(start: usize, stop: usize) -> (usize, usize) {
+    let len = stop.saturating_sub(start);
+    let mid = (len / 10).max(1).min(len.max(1));
+    let from = start + (len - mid.min(len)) / 2;
+    (from, from + mid.min(len))
+}
+
+/// Fault light payload: per strip range a dark segment, the lit middle (`rgb`, WLED Solid)
+/// and a dark segment, everything else off. Segments are consecutive and do not overlap, so
+/// it works on every WLED version. Strips are drawn bottom segment first, ids 3 per strip.
+pub(super) fn build_fault_payload(ranges: &[(usize, usize)], rgb: [u8; 3]) -> Value {
+    let dark = |id: usize, start: usize, stop: usize| {
+        json!({ "id": id, "start": start, "stop": stop, "on": true, "fx": 0, "bm": 0,
+                "bri": 255, "col": [[0, 0, 0], [0, 0, 0], [0, 0, 0]] })
+    };
+    let mut segs = Vec::new();
+    for (i, (start, stop)) in ranges.iter().enumerate() {
+        let (from, to) = middle_segment(*start, *stop);
+        let id = i * 3;
+        segs.push(dark(id, *start, from));
+        segs.push(json!({ "id": id + 1, "start": from, "stop": to, "on": true, "fx": 0, "bm": 0,
+                          "bri": 255, "col": [rgb, [0, 0, 0], [0, 0, 0]] }));
+        segs.push(dark(id + 2, to, *stop));
+    }
+    // Stale segments of an earlier, larger layout.
+    for id in ranges.len() * 3..=FAULT_LAST_ID {
+        segs.push(json!({ "id": id, "stop": 0 }));
+    }
+    json!({ "on": true, "bri": 255, "transition": 0, "seg": segs })
 }
 
 /// Make a single-effect payload safe after an overlay: remove segments 1.. (they would
@@ -259,7 +299,7 @@ mod tests {
     }
 
     fn overlay_effect() -> WledEffect {
-        crate::config::Config::default().wled.effects.idle
+        crate::config::Config::default().wled.effects.standby
     }
 
     #[test]
@@ -277,9 +317,37 @@ mod tests {
         assert_eq!(seg[2]["id"], 2);
         assert_eq!((seg[2]["start"].as_u64(), seg[2]["stop"].as_u64()), (Some(180), Some(360)));
         assert_eq!(seg[3]["bm"], 6);
-        // ids 4..=8 are removed
+        // ids 4..=15 are removed
         assert_eq!(seg[4], json!({"id": 4, "stop": 0}));
         assert_eq!(p["bri"], 255);
+    }
+
+    #[test]
+    fn middle_segment_is_the_centre_tenth() {
+        assert_eq!(middle_segment(0, 180), (81, 99));
+        assert_eq!(middle_segment(180, 360), (261, 279));
+        assert_eq!(middle_segment(0, 5), (2, 3), "at least one led");
+        assert_eq!(middle_segment(10, 10), (10, 10));
+    }
+
+    #[test]
+    fn fault_payload_lights_only_the_middle_of_each_strip() {
+        let p = build_fault_payload(&[(0, 180), (180, 360)], FAULT_RED);
+        let seg = p["seg"].as_array().unwrap();
+        assert_eq!(p["on"], true);
+        // 3 segments per strip, then 9..=15 removed
+        assert_eq!(seg.len(), 6 + 10);
+        let lit: Vec<_> = seg.iter().filter(|s| s["col"][0] == json!([255, 0, 0])).collect();
+        assert_eq!(lit.len(), 2);
+        assert_eq!((lit[0]["start"].as_u64(), lit[0]["stop"].as_u64()), (Some(81), Some(99)));
+        assert_eq!((lit[1]["start"].as_u64(), lit[1]["stop"].as_u64()), (Some(261), Some(279)));
+        // the dark segments tile the rest of each strip without a gap or overlap
+        assert_eq!((seg[0]["start"].as_u64(), seg[0]["stop"].as_u64()), (Some(0), Some(81)));
+        assert_eq!((seg[2]["start"].as_u64(), seg[2]["stop"].as_u64()), (Some(99), Some(180)));
+        assert_eq!(seg[2]["col"][0], json!([0, 0, 0]));
+        assert_eq!(seg[6], json!({"id": 6, "stop": 0}));
+        let y = build_fault_payload(&[(0, 180)], FAULT_YELLOW);
+        assert_eq!(y["seg"][1]["col"][0], json!([255, 160, 0]));
     }
 
     #[test]
@@ -288,9 +356,9 @@ mod tests {
         let mut p = build_effect_payload(&e, 66, Some(8));
         add_overlay_cleanup(&mut p, Some(360));
         let seg = p["seg"].as_array().unwrap();
-        assert_eq!(seg.len(), 9);
-        assert_eq!(seg[1], json!({"id": 8, "stop": 0}));
-        assert_eq!(seg[8], json!({"id": 1, "stop": 0}));
+        assert_eq!(seg.len(), 16);
+        assert_eq!(seg[1], json!({"id": 15, "stop": 0}));
+        assert_eq!(seg[15], json!({"id": 1, "stop": 0}));
         assert_eq!(seg[0]["id"], 0);
         assert_eq!(seg[0]["fx"], 66);
         assert_eq!(seg[0]["bm"], 0);

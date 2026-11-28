@@ -538,7 +538,7 @@ fn clip_due(enabled: bool, last: Option<Instant>, now: Instant, cooldown_sec: f3
         && last.is_none_or(|l| now.duration_since(l) >= Duration::from_secs_f32(cooldown_sec.max(0.0)))
 }
 
-/// Energy bar tracker for WARMING state
+/// Energy bar tracker for the SHOUT state
 pub struct EnergyBar {
     current: Arc<RwLock<f32>>,
     max: Arc<RwLock<f32>>,
@@ -672,7 +672,6 @@ mod tests {
             warming_energy_threshold: 100.0,
             shout_energy_multiplier: 10.0,
             energy_decay_rate: 0.5,
-            warming_timeout_sec: 120,
             fight_duration_sec: 180,
             fight_inactivity_timeout_sec: 30,
             cooldown_duration_sec: 60,
@@ -742,7 +741,7 @@ mod tests {
         assert_eq!(back.shout_gap_frames, t.shout_gap_frames);
         // Old dashboard payload: legacy key present, new keys absent.
         let old = r#"{"warming_energy_threshold":100,"shout_energy_multiplier":10,"energy_decay_rate":0.5,
-            "fight_duration_sec":180,"fight_inactivity_timeout_sec":30,"cooldown_duration_sec":60,
+            "warming_timeout_sec":120,"fight_duration_sec":180,"fight_inactivity_timeout_sec":30,"cooldown_duration_sec":60,
             "shout_threshold_db":-15.0,"shout_sensitivity":1.0,"vad_threshold":0.5,
             "punch_threshold":1.0,"punch_alpha":0.5}"#;
         let o: crate::models::GameTunables = serde_json::from_str(old).unwrap();

@@ -53,7 +53,7 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
     let _ = state.arena_tx.send(ArenaCommand::GetStatistics(stats_tx));
 
     let arena_state = state_rx.await.unwrap_or_else(|_| ArenaStateInfo {
-        current_state: crate::core::ArenaState::Suspended,
+        current_state: crate::core::ArenaState::Off,
         state_entered_at: chrono::Utc::now(),
         time_in_state_sec: 0.0,
         energy: None,
@@ -62,6 +62,8 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
         fight_elapsed_sec: None,
         fight_remaining_sec: None,
         time_since_last_activity_sec: None,
+        off_reason: None,
+        fault_reason: None,
     });
 
     let statistics = stats_rx.await.unwrap_or_default();

@@ -131,6 +131,11 @@ pub struct MusicManager {
     duck: Arc<RwLock<f32>>,
     /// The track the last session started with (see `reshuffle_for_session`).
     last_first: Arc<RwLock<Option<PathBuf>>>,
+    /// Play only the track the session started with: nothing is queued behind it and its
+    /// end is reported once as `MusicTrackEnded` (the arena ends the fight on it).
+    single_track: std::sync::atomic::AtomicBool,
+    /// `MusicTrackEnded` already published for the current session.
+    track_end_reported: std::sync::atomic::AtomicBool,
 }
 
 impl MusicManager {
@@ -146,7 +151,14 @@ impl MusicManager {
             cursor: Arc::new(RwLock::new(PlaylistCursor::default())),
             duck: Arc::new(RwLock::new(1.0)),
             last_first: Arc::new(RwLock::new(None)),
+            single_track: std::sync::atomic::AtomicBool::new(false),
+            track_end_reported: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Single-track mode (see the field). The brain enables it: a fight never changes songs.
+    pub fn set_single_track(&self, on: bool) {
+        self.single_track.store(on, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Duck the music under a sound cue: `factor` 1.0 restores the configured volume.
@@ -216,6 +228,7 @@ impl MusicManager {
             return Ok(());
         }
 
+        self.track_end_reported.store(false, std::sync::atomic::Ordering::SeqCst);
         // Start from the beginning of the (re)shuffled playlist
         self.cursor.write().await.reset();
         let track_path = playlist[0].clone();
@@ -276,6 +289,17 @@ impl MusicManager {
         };
         let playing = *self.playing.read().await;
         if !playing {
+            return;
+        }
+
+        if self.single_track.load(std::sync::atomic::Ordering::SeqCst) {
+            if player.queued() == 0
+                && !self.track_end_reported.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                let track_name = self.current_track.read().await.clone().unwrap_or_default();
+                info!("Track finished: {}", track_name);
+                self.event_bus.publish(Event::MusicTrackEnded { track_name });
+            }
             return;
         }
 
@@ -584,5 +608,21 @@ mod tests {
         *m.playing.write().await = false;
         m.tick().await;
         assert_eq!(fake.names(), ["a.mp3"]);
+    }
+
+    #[tokio::test]
+    async fn single_track_reports_the_end_once_and_never_queues_more() {
+        let (m, fake) = manager(&["a.mp3", "b.mp3"]).await;
+        m.set_single_track(true);
+        let mut rx = m.event_bus.subscribe();
+        m.tick().await;
+        assert_eq!(fake.names(), ["a.mp3"], "no following track is queued");
+        assert!(rx.try_recv().is_err(), "still playing");
+        fake.finish_current();
+        m.tick().await;
+        m.tick().await;
+        assert!(matches!(rx.try_recv(), Ok(Event::MusicTrackEnded { track_name }) if track_name == "a.mp3"));
+        assert!(rx.try_recv().is_err(), "reported once");
+        assert!(fake.names().is_empty(), "the song is never replaced");
     }
 }

@@ -4,9 +4,9 @@
 //! (`PresenceDetected`, `ShoutDetected`, `PunchDetected`) are published by hand,
 //! exactly as the real services publish them.
 //!
-//! Covers the arena loop end to end: presence -> WARMING (energy from shouts)
-//! -> FIGHT (punches) -> COOLDOWN -> next round -> SUSPENDED, and what each
-//! state does to the LEDs and plugs.
+//! Covers the arena loop end to end: presence -> SHOUT (energy from shouts)
+//! -> FIGHT (punches) -> COOLDOWN -> next round -> STANDBY, a fault -> OFF with the
+//! error light, and what each state does to the LEDs and plugs.
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,8 +19,8 @@ use crate::services::{
 use crate::test_util::{dead_addr, mock_http, Seen};
 
 /// Marker colour per state, so the LED request log shows which effect was sent.
-const IDLE_RGB: u8 = 1;
-const WARMING_RGB: u8 = 2;
+const STANDBY_RGB: u8 = 1;
+const SHOUT_RGB: u8 = 2;
 const FIGHT_RGB: u8 = 3;
 const COOLDOWN_RGB: u8 = 4;
 
@@ -56,13 +56,13 @@ async fn station(wled: &str, uv: &str, lights: &str) -> Station {
         colors: Some(vec![[r, 0, 0]]),
         ..Default::default()
     };
-    config.wled.effects.idle = fx(IDLE_RGB);
-    config.wled.effects.warming = fx(WARMING_RGB);
+    config.wled.effects.standby = fx(STANDBY_RGB);
+    config.wled.effects.shout = fx(SHOUT_RGB);
     config.wled.effects.fight = fx(FIGHT_RGB);
     config.wled.effects.cooldown = fx(COOLDOWN_RGB);
     config.tasmota.plugs = vec![
         plug("uv", uv, &["fight"]),
-        plug("lights", lights, &["warming", "fight", "cooldown"]),
+        plug("lights", lights, &["shout", "fight", "cooldown"]),
     ];
 
     let bus: SharedEventBus = Arc::new(EventBus::new(1000));
@@ -137,23 +137,25 @@ async fn full_round_drives_leds_plugs_and_stats() {
     let (uv, _, uv_seen) = mock_http(&[("*", 200, "{}")]).await;
     let (lights, _, lights_seen) = mock_http(&[("*", 200, "{}")]).await;
     let st = station(&wled, &uv, &lights).await;
-    assert_eq!(st.sm.current_state().await, ArenaState::Suspended);
+    assert_eq!(st.sm.current_state().await, ArenaState::Off);
+    st.sm.transition(ArenaState::Standby).await.unwrap();
+    assert!(saw(&wled_seen, &marker(STANDBY_RGB)).await, "LEDs show the standby light");
 
-    // A player walks in: SUSPENDED -> IDLE -> WARMING (presence fires once).
+    // A player walks in: STANDBY -> SHOUT (presence fires once).
     st.bus.publish(Event::PresenceDetected { detected: true });
-    assert!(wait_state(&st.sm, ArenaState::Warming, 3).await, "presence reaches WARMING");
-    assert!(saw(&wled_seen, &marker(WARMING_RGB)).await, "LEDs show the warming effect");
-    assert!(saw(&lights_seen, "Power%20on").await, "lights plug turned on for warming");
+    assert!(wait_state(&st.sm, ArenaState::Shout, 3).await, "presence reaches SHOUT");
+    assert!(saw(&wled_seen, &marker(SHOUT_RGB)).await, "LEDs show the shout effect");
+    assert!(saw(&lights_seen, "Power%20on").await, "lights plug turned on for shout");
     assert!(saw(&uv_seen, "Power%20off").await, "UV plug is off outside the fight");
 
-    // Punches and a weak shout in WARMING change nothing.
+    // Punches and a weak shout in SHOUT change nothing.
     st.bus.publish(Event::punch_detected(80.0, 0.0, 0.0, 8.0));
     st.bus.publish(shout(0.2));
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(st.sm.current_state().await, ArenaState::Warming);
+    assert_eq!(st.sm.current_state().await, ArenaState::Shout);
     assert_eq!(st.arena.get_statistics().await.current_session_punches, 0, "punches only count in FIGHT");
 
-    // A full-intensity shout fills the energy bar: WARMING -> FIGHT.
+    // A full-intensity shout fills the energy bar: SHOUT -> FIGHT.
     st.bus.publish(shout(1.0));
     assert!(wait_state(&st.sm, ArenaState::Fight, 3).await, "energy full reaches FIGHT");
     assert!(saw(&wled_seen, &marker(FIGHT_RGB)).await, "LEDs show the fight effect");
@@ -173,14 +175,21 @@ async fn full_round_drives_leds_plugs_and_stats() {
     assert!(wait_state(&st.sm, ArenaState::Cooldown, 8).await, "inactivity timeout -> COOLDOWN");
     assert!(saw(&wled_seen, &marker(COOLDOWN_RGB)).await, "LEDs show the cooldown effect");
     // The player is still present, so COOLDOWN rolls into the next round.
-    assert!(wait_state(&st.sm, ArenaState::Warming, 4).await, "present player gets the next round");
+    assert!(wait_state(&st.sm, ArenaState::Shout, 4).await, "present player gets the next round");
 
-    // The player leaves: SUSPENDED and the LEDs are switched off.
+    // The player leaves: SHOUT -> STANDBY, the strip goes back to the ambient light.
+    let before = wled_seen.lock().await.len();
     st.bus.publish(Event::PresenceDetected { detected: false });
-    assert!(wait_state(&st.sm, ArenaState::Suspended, 3).await);
-    assert!(saw(&wled_seen, r#""on":false"#).await, "LEDs switched off when suspended");
+    assert!(wait_state(&st.sm, ArenaState::Standby, 3).await);
+    for _ in 0..100 {
+        if wled_seen.lock().await[before..].iter().any(|r| r.contains(&marker(STANDBY_RGB))) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(wled_seen.lock().await[before..].iter().any(|r| r.contains(&marker(STANDBY_RGB))), "standby light again");
 
-    // UV was on exactly during the fight; the lights stayed on for warming, fight, cooldown.
+    // UV was on exactly during the fight; the lights stayed on for shout, fight, cooldown.
     let uv_cmds = cmnds(&uv_seen).await;
     let on = uv_cmds.iter().position(|c| c == "Power on").expect("UV on");
     assert!(uv_cmds[..on].iter().all(|c| c == "Power off"), "{uv_cmds:?}");
@@ -199,23 +208,23 @@ async fn stray_events_are_ignored_outside_their_state() {
     let (lights, _, _) = mock_http(&[("*", 200, "{}")]).await;
     let st = station(&wled, &uv, &lights).await;
 
-    // SUSPENDED: shouts and punches do nothing (not even a state change).
+    // OFF: shouts and punches do nothing (not even a state change).
     st.bus.publish(shout(1.0));
     st.bus.publish(Event::punch_detected(99.0, 0.0, 0.0, 9.9));
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(st.sm.current_state().await, ArenaState::Suspended);
+    assert_eq!(st.sm.current_state().await, ArenaState::Off);
     assert_eq!(st.arena.get_statistics().await.current_session_punches, 0);
 
-    // IDLE: still no reaction to either (only presence starts a round).
-    st.sm.transition(ArenaState::Idle).await.unwrap();
+    // STANDBY: still no reaction to either (only presence starts a round).
+    st.sm.transition(ArenaState::Standby).await.unwrap();
     st.bus.publish(shout(1.0));
     st.bus.publish(Event::punch_detected(99.0, 0.0, 0.0, 9.9));
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(st.sm.current_state().await, ArenaState::Idle);
+    assert_eq!(st.sm.current_state().await, ArenaState::Standby);
     assert_eq!(st.arena.get_statistics().await.current_session_punches, 0);
 
     // A shout during the fight does not restart the energy bar or end the fight.
-    st.sm.transition(ArenaState::Warming).await.unwrap();
+    st.sm.transition(ArenaState::Shout).await.unwrap();
     st.sm.transition(ArenaState::Fight).await.unwrap();
     st.bus.publish(shout(1.0));
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -228,8 +237,9 @@ async fn dead_devices_never_block_the_game() {
     let (wled, uv, lights) = (dead_addr().await, dead_addr().await, dead_addr().await);
     let st = station(&wled, &uv, &lights).await;
 
+    st.sm.transition(ArenaState::Standby).await.unwrap();
     st.bus.publish(Event::PresenceDetected { detected: true });
-    assert!(wait_state(&st.sm, ArenaState::Warming, 5).await, "WARMING despite dead devices");
+    assert!(wait_state(&st.sm, ArenaState::Shout, 5).await, "SHOUT despite dead devices");
     st.bus.publish(shout(1.0));
     assert!(wait_state(&st.sm, ArenaState::Fight, 5).await, "FIGHT despite dead devices");
     st.bus.publish(Event::punch_detected(50.0, 0.0, 0.0, 5.0));
@@ -248,4 +258,55 @@ async fn dead_devices_never_block_the_game() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("device errors not reported: {:?}", st.registry.snapshot());
+}
+
+/// A fault sends the arena OFF and the WLED gets a red / yellow middle light; scheduled OFF
+/// stays plain dark; recovery returns to the standby light.
+#[tokio::test]
+async fn fault_shows_the_error_light_and_recovery_the_standby_light() {
+    let (wled, _, wled_seen) = mock_http(&[("*", 200, "{}"), ("GET /json/effects", 200, r#"["Solid"]"#)]).await;
+    let (uv, _, _) = mock_http(&[("*", 200, "{}")]).await;
+    let (lights, _, _) = mock_http(&[("*", 200, "{}")]).await;
+    let st = station(&wled, &uv, &lights).await;
+    st.sm.transition(ArenaState::Standby).await.unwrap();
+    st.bus.publish(Event::PresenceDetected { detected: true });
+    assert!(wait_state(&st.sm, ArenaState::Shout, 3).await);
+
+    st.bus.publish(Event::FaultChanged { kind: Some(crate::core::FaultKind::Error), reason: "mic".into() });
+    assert!(wait_state(&st.sm, ArenaState::Off, 3).await);
+    assert!(saw(&wled_seen, r#"[[255,0,0],[0,0,0],[0,0,0]]"#).await, "red middle segment");
+
+    // The fault turns into a network fault while OFF: yellow replaces red.
+    st.bus.publish(Event::FaultChanged { kind: Some(crate::core::FaultKind::Network), reason: "wled".into() });
+    assert!(saw(&wled_seen, r#"[[255,160,0],[0,0,0],[0,0,0]]"#).await, "yellow middle segment");
+
+    // Recovery: STANDBY (the player is still there, so on to SHOUT).
+    let before = wled_seen.lock().await.len();
+    st.bus.publish(Event::FaultChanged { kind: None, reason: String::new() });
+    assert!(wait_state(&st.sm, ArenaState::Shout, 3).await);
+    for _ in 0..100 {
+        if wled_seen.lock().await[before..].iter().any(|r| r.contains(&marker(SHOUT_RGB))) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("shout light after recovery");
+}
+
+/// OFF without a fault (schedule) switches the strip off instead of showing a fault light.
+#[tokio::test]
+async fn scheduled_off_is_plain_dark() {
+    let (wled, _, wled_seen) = mock_http(&[("*", 200, "{}")]).await;
+    let (uv, _, _) = mock_http(&[("*", 200, "{}")]).await;
+    let (lights, _, _) = mock_http(&[("*", 200, "{}")]).await;
+    let st = station(&wled, &uv, &lights).await;
+    st.sm.transition(ArenaState::Standby).await.unwrap();
+    st.sm.transition(ArenaState::Off).await.unwrap();
+    assert!(saw(&wled_seen, r#""on":false"#).await);
+    assert!(!saw_quick(&wled_seen, "255,0,0").await);
+}
+
+async fn saw_quick(seen: &Seen, needle: &str) -> bool {
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    seen.lock().await.iter().any(|r| r.contains(needle))
 }

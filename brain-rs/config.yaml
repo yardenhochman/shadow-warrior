@@ -5,8 +5,8 @@ server:
 
 arena:
   # Timing configuration
-  warming_energy_threshold: 100.0  # Energy points to trigger FIGHT
-  warming_timeout_sec: 120         # WARMING -> IDLE after this long without a shout (0 = never)
+  warming_energy_threshold: 100.0  # Energy points to trigger FIGHT (SHOUT bar)
+  fault_grace_sec: 30              # a device fault (WLED/station down, mic or bag lost) must last this long before the arena goes OFF with the error light
   fight_duration_sec: 180          # 3 minutes default
   fight_inactivity_timeout_sec: 30 # End fight if no activity
   cooldown_duration_sec: 60
@@ -58,7 +58,7 @@ ble_status:
   # Pair the owner's phone out of band (bluetoothctl) and leave this true.
   # false = anyone in range can read (debug with nRF Connect only; logs a warning).
   require_encryption: true
-  # false: only on/suspended (exact arena state hidden), schedule-active and per-device connected/stale are sent.
+  # false: only on/suspended (OFF is reported as "suspended"; the exact arena state is hidden), schedule-active and per-device connected/stale are sent.
   # true also publishes exact arena state, presence, uptime, energy %, fight stats (occupancy/activity leak).
   expose_activity: false
   # Devices appear only as opaque ids (ble, audio, music, wled0, tasmota1...); never IPs/labels.
@@ -121,7 +121,7 @@ audio:
   record_max_session_sec: 14400  # hard cap on session length (4 h)
   record_queue_len: 512          # audio->writer queue (callbacks); overflow drops + counts
 
-led:                               # brain-rendered scenes (warming, fight), docs/LEDS.md
+led:                               # brain-rendered scenes (shout, fight), docs/LEDS.md
   shout_meter_color: [0, 200, 255] # RGB; cyan, unlike the red/amber energy bar
   shout_meter_fight_scale: 0.5     # meter intensity in the fight scene (0 = off there)
 
@@ -179,8 +179,8 @@ wled:
   # Optional per effect: speed, intensity, brightness (0-255), transition (100ms units),
   # colors (up to 3 RGB triples, e.g. [[255,0,0],[0,0,255]]).
   effects:
-    idle:
-      # WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim ember Solid
+    standby:
+      # STANDBY, the minor ambient light. WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim ember Solid
       # underneath, a white Fade on top blended by multiply: the ember breathes to true black
       # (~6 s at speed 0, the slowest Fade). `effect` is ignored while `segments` is set.
       # Needs gamma 1.8 on the controller (deploy/wled_set_gamma.py). Blend: a name (normal,
@@ -200,18 +200,21 @@ wled:
           blend: multiply
       # Controllers older than WLED 16 (no blend modes) get this single-segment look:
       # 2026-11-19 "Tri Fade": ember -> black -> black -> ember, a third of the cycle each, so
-      # a ~5 s breath with a short dark rest. Cycle = 65.536 s / ((speed >> 3) + 1): speed 96-103
-      # give 5.04 s. Brightness 44 keeps the peak under the controller's 1000 mA limit (ABL).
+      # a slow breath with a short dark rest. Cycle = 65.536 s / ((speed >> 3) + 1): speed 48-55
+      # give 9.4 s. Brightness 44 keeps the peak under the controller's 1000 mA limit (ABL).
       fallback:
         effect: "Tri Fade"
-        speed: 96
+        speed: 48
         brightness: 44
         colors: [[255, 25, 0], [0, 0, 0], [0, 0, 0]]
-    # Only idle and cooldown use built-in WLED effects. Warming and fight are always UDP
+    # Master brightness (0-255) of the STANDBY light, applied to the effect above (and its
+    # fallback). Low on purpose: the installation only has to be findable.
+    standby_brightness: 40
+    # Only standby and cooldown use built-in WLED effects. Shout and fight are always UDP
     # realtime, rendered by the brain (docs/LEDS.md). Set them to anything else and the
-    # layered scenes are lost.
-    warming:
-      effect: "realtime"  # energy bar + shout glow (docs/LEDS.md)
+    # layered scenes are lost. (Old names idle / warming for standby / shout still load.)
+    shout:
+      effect: "realtime"  # energy bar + shout meter + glow (docs/LEDS.md)
     fight:
       effect: "realtime"  # punches, shouts, music, optional energy bar
     cooldown:
@@ -220,17 +223,18 @@ wled:
       speed: 150
 
 # Tasmota smart plugs (HTTP). Each plug lists the arena states during which it
-# is ON (suspended, idle, warming, fight, cooldown); it is switched OFF in all
-# other states. A plug with no on_states is only switched off on IDLE/SUSPENDED.
+# is ON (off, standby, shout, fight, cooldown; old names suspended/idle/warming still
+# work); it is switched OFF in all other states. A plug with no on_states is only
+# switched off on STANDBY/OFF.
 # Unreachable plugs are retried once and never block the state machine.
 tasmota:
   plugs: []
   # - name: uv_lights
   #   ip: 192.168.1.50
-  #   on_states: [warming, fight]
+  #   on_states: [shout, fight]
 
 # Daily schedule. When enabled, the game is only active inside these windows
-# (local time, "HH:MM"). Outside them the arena is SUSPENDED and presence is
+# (local time, "HH:MM"). Outside them the arena is OFF and presence is
 # ignored. "days" is optional (mon..sun); omitted = every day. A window whose
 # end <= start wraps past midnight.
 schedule:

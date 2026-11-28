@@ -18,7 +18,7 @@ pub struct ArenaStateInfo {
     pub state_entered_at: DateTime<Utc>,
     pub time_in_state_sec: f64,
 
-    // Energy bar (for WARMING state)
+    // Energy bar (for SHOUT state)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -33,6 +33,14 @@ pub struct ArenaStateInfo {
     pub fight_remaining_sec: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_since_last_activity_sec: Option<f64>,
+
+    /// Why the arena is OFF: `error` | `network` (a fault, red / yellow light), `schedule`
+    /// (scheduled off) or `manual` (API). Only set while OFF.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub off_reason: Option<String>,
+    /// Human readable fault description while `off_reason` is `error` or `network`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub fault_reason: Option<String>,
 }
 
 /// Hardware connection status
@@ -164,8 +172,6 @@ pub struct GameTunables {
     pub warming_energy_threshold: f32,
     pub shout_energy_multiplier: f32,
     pub energy_decay_rate: f32,
-    #[serde(default = "crate::config::default_warming_timeout_sec")]
-    pub warming_timeout_sec: u64,
     pub fight_duration_sec: u64,
     pub fight_inactivity_timeout_sec: u64,
     pub cooldown_duration_sec: u64,

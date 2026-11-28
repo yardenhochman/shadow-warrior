@@ -195,12 +195,12 @@ impl ScheduleManager {
         let current = self.state_machine.current_state().await;
         if active {
             info!("Schedule: game enabled");
-            if previous.is_some() && current == ArenaState::Suspended {
-                let _ = self.state_machine.transition(ArenaState::Idle).await;
+            if previous.is_some() && current == ArenaState::Off {
+                let _ = self.state_machine.transition(ArenaState::Standby).await;
             }
         } else {
             info!("Schedule: game disabled, suspending arena");
-            let _ = self.state_machine.transition(ArenaState::Suspended).await;
+            let _ = self.state_machine.transition(ArenaState::Off).await;
         }
     }
 
@@ -299,7 +299,7 @@ mod tests {
     async fn setup(c: ScheduleConfig, clock: Arc<FakeClock>) -> (Arc<ScheduleManager>, Arc<StateMachine>) {
         let bus = Arc::new(EventBus::new(16));
         let sm = Arc::new(StateMachine::new(bus.clone()));
-        sm.transition(ArenaState::Idle).await.unwrap();
+        sm.transition(ArenaState::Standby).await.unwrap();
         (Arc::new(ScheduleManager::new(c, clock, sm.clone(), bus)), sm)
     }
 
@@ -310,17 +310,17 @@ mod tests {
         let gate = m.gate();
 
         m.tick().await; // off at startup
-        assert_eq!(sm.current_state().await, ArenaState::Suspended);
+        assert_eq!(sm.current_state().await, ArenaState::Off);
         assert!(!gate.load(Ordering::SeqCst));
 
         clock.set(dt(2025, 1, 6, 9, 0));
         m.tick().await;
-        assert_eq!(sm.current_state().await, ArenaState::Idle);
+        assert_eq!(sm.current_state().await, ArenaState::Standby);
         assert!(gate.load(Ordering::SeqCst));
 
         clock.set(dt(2025, 1, 6, 17, 0));
         m.tick().await;
-        assert_eq!(sm.current_state().await, ArenaState::Suspended);
+        assert_eq!(sm.current_state().await, ArenaState::Off);
     }
 
     #[tokio::test]
@@ -328,7 +328,7 @@ mod tests {
         let clock = FakeClock::at(2025, 1, 6, 10, 0);
         let (m, sm) = setup(cfg(vec![win(&[], "09:00", "17:00")]), clock).await;
         m.tick().await;
-        assert_eq!(sm.current_state().await, ArenaState::Idle);
+        assert_eq!(sm.current_state().await, ArenaState::Standby);
     }
 
     #[tokio::test]
@@ -354,13 +354,13 @@ mod tests {
         let clock = FakeClock::at(2025, 1, 6, 8, 0);
         let (m, sm) = setup(ScheduleConfig::default(), clock).await;
         m.tick().await;
-        assert_eq!(sm.current_state().await, ArenaState::Idle);
+        assert_eq!(sm.current_state().await, ArenaState::Standby);
 
         assert!(m.update_config(cfg(vec![win(&[], "bad", "10:00")])).await.is_err());
-        assert_eq!(sm.current_state().await, ArenaState::Idle);
+        assert_eq!(sm.current_state().await, ArenaState::Standby);
 
         m.update_config(cfg(vec![win(&[], "09:00", "17:00")])).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Suspended);
+        assert_eq!(sm.current_state().await, ArenaState::Off);
         assert!(!m.status().await.active);
     }
 

@@ -30,13 +30,13 @@ pub struct Config {
     pub led: LedConfig,
 }
 
-/// Look of the brain-rendered LED scenes (warming, fight; see docs/LEDS.md).
+/// Look of the brain-rendered LED scenes (shout, fight; see docs/LEDS.md).
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct LedConfig {
     /// Shout meter colour, RGB 0..255 (the energy bar is red to amber: keep it different).
     pub shout_meter_color: [u8; 3],
-    /// Meter intensity in the fight scene relative to warming (0 = no meter in the fight).
+    /// Meter intensity in the fight scene relative to shout (0 = no meter in the fight).
     pub shout_meter_fight_scale: f32,
 }
 
@@ -245,8 +245,14 @@ fn default_mdns_name() -> String {
     crate::services::mdns_advert::DEFAULT_NAME.to_string()
 }
 
-pub(crate) fn default_warming_timeout_sec() -> u64 {
-    120
+/// How long a fault must persist before the arena goes OFF (services/fault_monitor.rs).
+pub(crate) fn default_fault_grace_sec() -> u64 {
+    30
+}
+
+/// Master brightness (0..255) of the STANDBY ambient light.
+pub(crate) fn default_standby_brightness() -> u8 {
+    40
 }
 
 fn default_health_stale_sec() -> u64 {
@@ -256,9 +262,12 @@ fn default_health_stale_sec() -> u64 {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ArenaConfig {
     // Timing configuration
-    /// WARMING -> IDLE after this many seconds without a shout (0 = never).
-    #[serde(default = "default_warming_timeout_sec")]
-    pub warming_timeout_sec: u64,
+    // (The old `warming_timeout_sec` is gone: SHOUT only ends when presence is lost. A stored
+    // config that still has it loads fine, unknown keys are ignored.)
+    /// A device fault (WLED/station down, audio input or bag lost) must last this many
+    /// seconds before the arena goes OFF with the error light (0 = immediately).
+    #[serde(default = "default_fault_grace_sec")]
+    pub fault_grace_sec: u64,
     pub warming_energy_threshold: f32,
     pub fight_duration_sec: u64,
     pub fight_inactivity_timeout_sec: u64,
@@ -600,7 +609,7 @@ impl WledConfig {
     /// Fill in `num_leds` of multi-strip controllers and reject layouts that cannot work.
     pub fn normalize(&mut self) -> Result<(), String> {
         let e = &self.effects;
-        for (state, fx) in [("idle", &e.idle), ("warming", &e.warming), ("fight", &e.fight), ("cooldown", &e.cooldown)] {
+        for (state, fx) in [("standby", &e.standby), ("shout", &e.shout), ("fight", &e.fight), ("cooldown", &e.cooldown)] {
             for seg in &fx.segments {
                 if let Some(b) = seg.blend.as_deref().filter(|b| blend_mode_id(b).is_none()) {
                     return Err(format!("wled.effects.{state}: unknown blend mode '{b}' (one of {})", BLEND_MODES.join(", ")));
@@ -674,8 +683,13 @@ pub fn columns_total(controllers: &[WledController], configured: Option<usize>) 
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WledEffects {
-    pub idle: WledEffect,
-    pub warming: WledEffect,
+    /// STANDBY: minor ambient light (built-in WLED effect). Old name: `idle`.
+    pub standby: WledEffect,
+    /// Master brightness (0..255) of the STANDBY light, applied on top of `standby`.
+    #[serde(default = "default_standby_brightness")]
+    pub standby_brightness: u8,
+    /// SHOUT: energy bar + shout meter (UDP realtime). Old name: `warming`.
+    pub shout: WledEffect,
     pub fight: WledEffect,
     pub cooldown: WledEffect,
 }
@@ -762,10 +776,10 @@ pub struct TasmotaConfig {
 pub struct TasmotaPlug {
     pub ip: String,
     pub name: String,
-    /// Arena states (case-insensitive: suspended, idle, warming, fight,
-    /// cooldown) during which this plug is ON; it is OFF in every other
-    /// state. Empty (default) = never turned on by the game; the plug is only
-    /// switched off when the arena goes IDLE/SUSPENDED.
+    /// Arena states (case-insensitive: off, standby, shout, fight, cooldown; the old
+    /// names suspended, idle, warming still work) during which this plug is ON; it is
+    /// OFF in every other state. Empty (default) = never turned on by the game; the plug
+    /// is only switched off when the arena goes STANDBY/OFF.
     #[serde(default)]
     pub on_states: Vec<String>,
 }
@@ -885,14 +899,14 @@ impl Config {
             .merge(user.clone())
             .extract()
             .map_err(Box::new)?;
-        for (key, slot) in [
-            ("idle", &mut cfg.wled.effects.idle),
-            ("warming", &mut cfg.wled.effects.warming),
-            ("fight", &mut cfg.wled.effects.fight),
-            ("cooldown", &mut cfg.wled.effects.cooldown),
+        // `idle` / `warming` are the pre-rework names of `standby` / `shout`.
+        for (keys, slot) in [
+            (&["standby", "idle"][..], &mut cfg.wled.effects.standby),
+            (&["shout", "warming"][..], &mut cfg.wled.effects.shout),
+            (&["fight"][..], &mut cfg.wled.effects.fight),
+            (&["cooldown"][..], &mut cfg.wled.effects.cooldown),
         ] {
-            let path = format!("wled.effects.{key}");
-            if user.find_value(&path).is_ok() {
+            if let Some(path) = keys.iter().map(|k| format!("wled.effects.{k}")).find(|p| user.find_value(p).is_ok()) {
                 *slot = user.extract_inner(&path).map_err(Box::new)?;
             }
         }
@@ -914,7 +928,7 @@ impl Default for Config {
                 mdns_name: default_mdns_name(),
             },
             arena: ArenaConfig {
-                warming_timeout_sec: default_warming_timeout_sec(),
+                fault_grace_sec: default_fault_grace_sec(),
                 warming_energy_threshold: 100.0,
                 fight_duration_sec: 180,
                 fight_inactivity_timeout_sec: 30,
@@ -993,11 +1007,11 @@ impl Default for Config {
                 columns: None,
                 udp_fps: 30,
                 effects: WledEffects {
-                    // Same looks as config.yaml (see docs/LEDS.md): idle and cooldown are
-                    // built-in WLED effects, warming and fight are UDP realtime.
-                    // Idle on WLED 16+: a dim ember Solid under a white Fade (slowest, ~6 s)
+                    // Same looks as config.yaml (see docs/LEDS.md): standby and cooldown are
+                    // built-in WLED effects, shout and fight are UDP realtime.
+                    // Standby on WLED 16+: a dim ember Solid under a white Fade (slowest, ~6 s)
                     // blended by multiply. `fallback` is the single-segment Tri Fade for 0.x.
-                    idle: WledEffect {
+                    standby: WledEffect {
                         effect: "Solid".to_string(),
                         segments: vec![
                             WledSegment {
@@ -1019,14 +1033,15 @@ impl Default for Config {
                         ],
                         fallback: Some(Box::new(WledEffect {
                             effect: "Tri Fade".to_string(),
-                            speed: Some(96), // cycle 5.04 s
+                            speed: Some(48), // slow breathing
                             brightness: Some(44), // keeps the peak under the 1000 mA ABL limit
                             colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
                             ..Default::default()
                         })),
                         ..Default::default()
                     },
-                    warming: WledEffect {
+                    standby_brightness: default_standby_brightness(),
+                    shout: WledEffect {
                         effect: "realtime".to_string(),
                         palette: None,
                         speed: None,
@@ -1067,19 +1082,37 @@ mod load_tests {
     #[test]
     fn configured_effect_replaces_default_not_merges() {
         let cfg = Config::from_sources(Figment::from(Yaml::string(REAL_YAML))).unwrap();
-        let idle = &cfg.wled.effects.idle;
+        let idle = &cfg.wled.effects.standby;
         assert_eq!(idle.segments.len(), 2);
         assert_eq!(idle.fallback.as_ref().unwrap().effect, "Tri Fade");
         assert_eq!(idle.palette, None, "default ocean palette must not leak");
         // config.yaml and the built-in defaults describe the same idle look
-        assert_eq!(*idle, Config::default().wled.effects.idle);
+        assert_eq!(*idle, Config::default().wled.effects.standby);
         // an effect absent from the YAML keeps its default
         let cfg = Config::from_sources(Figment::from(Yaml::string("wled:\n  effects:\n    idle:\n      effect: Fade\n"))).unwrap();
         assert_eq!(cfg.wled.effects.cooldown, Config::default().wled.effects.cooldown);
-        assert_eq!(cfg.wled.effects.idle.palette, None);
+        assert_eq!(cfg.wled.effects.standby.palette, None);
         // a configured idle replaces the default overlay and fallback as a whole
-        assert!(cfg.wled.effects.idle.segments.is_empty());
-        assert!(cfg.wled.effects.idle.fallback.is_none());
+        assert!(cfg.wled.effects.standby.segments.is_empty());
+        assert!(cfg.wled.effects.standby.fallback.is_none());
+    }
+
+    /// Config stored before the state rework: `warming_timeout_sec` is ignored, the effects
+    /// under their old names `idle` / `warming` land in `standby` / `shout`.
+    #[test]
+    fn pre_rework_config_still_loads() {
+        let cfg = load(
+            "arena:\n  warming_timeout_sec: 120\nwled:\n  effects:\n    idle: {effect: Fade}\n    warming: {effect: realtime, speed: 7}\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.wled.effects.standby.effect, "Fade");
+        assert_eq!(cfg.wled.effects.shout.speed, Some(7));
+        assert_eq!(cfg.wled.effects.standby_brightness, default_standby_brightness());
+        assert_eq!(cfg.arena.fault_grace_sec, default_fault_grace_sec());
+        // the new names win when both are present
+        let cfg = load("wled:\n  effects:\n    idle: {effect: Fade}\n    standby: {effect: Solid}\n    standby_brightness: 12\n").unwrap();
+        assert_eq!(cfg.wled.effects.standby.effect, "Solid");
+        assert_eq!(cfg.wled.effects.standby_brightness, 12);
     }
 
     #[test]

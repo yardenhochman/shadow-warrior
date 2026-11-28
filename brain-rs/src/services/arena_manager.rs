@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use crate::config::{ArenaConfig, Config};
 use crate::core::{
-    ArenaState, Event, FightEndReason, SharedEventBus, StateMachine, StateHook,
+    ArenaState, Event, FaultKind, FightEndReason, SharedEventBus, StateMachine, StateHook,
 };
 use crate::models::{ArenaStateInfo, Statistics};
 use crate::services::{AudioManager, BleManager, EnergyBar};
@@ -36,8 +36,12 @@ pub struct ArenaManager {
     schedule_gate: Arc<std::sync::atomic::AtomicBool>,
 
     // Last fused presence. PresenceDetected fires only on change, so a player
-    // who stays through COOLDOWN (or entered while SUSPENDED) needs this to warm up.
+    // who stays through COOLDOWN (or was there when the arena came back from OFF)
+    // needs this to get on to SHOUT.
     present: Arc<std::sync::atomic::AtomicBool>,
+
+    // The confirmed fault that keeps the arena OFF (services/fault_monitor.rs), if any.
+    fault: Arc<RwLock<Option<(FaultKind, String)>>>,
 }
 
 impl ArenaManager {
@@ -63,6 +67,7 @@ impl ArenaManager {
             started_at: Utc::now(),
             schedule_gate: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             present: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            fault: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -172,11 +177,73 @@ impl ArenaManager {
             Event::EnergyFull => {
                 self.handle_energy_full().await;
             }
+            Event::FaultChanged { kind, reason } => {
+                self.handle_fault(kind, reason).await;
+            }
+            Event::MusicTrackEnded { .. } => {
+                // The fight's song is over: the fight is too (it never switches songs).
+                self.end_fight(FightEndReason::SongFinished).await;
+            }
+            Event::StateChanged { to, .. } => {
+                if to.parse::<ArenaState>() == Ok(ArenaState::Standby) {
+                    self.handle_standby_entered().await;
+                }
+            }
             _ => {}
         }
     }
 
-    /// Handle presence detection
+    /// A confirmed fault (red / yellow light) sends the arena OFF; its end brings it back to
+    /// STANDBY unless the schedule is closed.
+    async fn handle_fault(&self, kind: Option<FaultKind>, reason: String) {
+        *self.fault.write().await = kind.map(|k| (k, reason.clone()));
+        let current = self.state_machine.current_state().await;
+        match kind {
+            Some(k) => {
+                if current != ArenaState::Off {
+                    warn!("Fault ({}): {}; arena goes OFF", k.as_str(), reason);
+                    let _ = self.state_machine.transition(ArenaState::Off).await;
+                }
+            }
+            None => {
+                if current == ArenaState::Off && self.schedule_gate.load(std::sync::atomic::Ordering::SeqCst) {
+                    info!("Fault cleared, arena back to STANDBY");
+                    let _ = self.state_machine.transition(ArenaState::Standby).await;
+                }
+            }
+        }
+    }
+
+    /// STANDBY was entered (startup, recovery from OFF, presence loss): keep OFF while a
+    /// fault is active (the schedule opening must not light a broken arena), and send a
+    /// player who is already there on to SHOUT.
+    async fn handle_standby_entered(&self) {
+        if self.fault.read().await.is_some() {
+            let _ = self.state_machine.transition(ArenaState::Off).await;
+            return;
+        }
+        if self.present.load(std::sync::atomic::Ordering::SeqCst)
+            && self.schedule_gate.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            info!("Player already present, STANDBY -> SHOUT");
+            let _ = self.state_machine.transition(ArenaState::Shout).await;
+        }
+    }
+
+    /// End a running fight: publish why and go to COOLDOWN. Nothing happens outside FIGHT.
+    async fn end_fight(&self, reason: FightEndReason) {
+        if self.state_machine.current_state().await != ArenaState::Fight {
+            return;
+        }
+        info!("Fight ended: {:?}", reason);
+        self.event_bus.publish(Event::FightEnded { reason, timestamp: Utc::now() });
+        let _ = self.state_machine.transition(ArenaState::Cooldown).await;
+    }
+
+    /// Handle presence detection. STANDBY <-> SHOUT is driven by presence alone: a player
+    /// arriving wakes STANDBY into SHOUT, losing presence in SHOUT drops back to STANDBY
+    /// (there is no timeout for silence). FIGHT and COOLDOWN run their course; OFF reacts to
+    /// nothing, the flag is only remembered for when the arena comes back.
     async fn handle_presence(&self, detected: bool) {
         if detected && !self.schedule_gate.load(std::sync::atomic::Ordering::SeqCst) {
             info!("Presence ignored: game is scheduled off");
@@ -185,38 +252,33 @@ impl ArenaManager {
         self.present.store(detected, std::sync::atomic::Ordering::SeqCst);
         let current_state = self.state_machine.current_state().await;
 
-        if detected {
-            // Player entered arena. Presence fires once, so go on to WARMING
-            // right away instead of waiting in IDLE for a second event.
-            if current_state == ArenaState::Suspended {
-                info!("Presence detected, transitioning to IDLE then WARMING");
-                if self.state_machine.transition(ArenaState::Idle).await.is_ok() {
-                    let _ = self.state_machine.transition(ArenaState::Warming).await;
-                }
-            } else if current_state == ArenaState::Idle {
-                info!("Presence detected in IDLE, transitioning to WARMING");
-                let _ = self.state_machine.transition(ArenaState::Warming).await;
+        match (detected, current_state) {
+            (true, ArenaState::Standby) => {
+                info!("Presence detected, STANDBY -> SHOUT");
+                let _ = self.state_machine.transition(ArenaState::Shout).await;
             }
-        } else {
-            // Player left arena
-            if current_state != ArenaState::Suspended {
-                info!("Presence lost, transitioning to SUSPENDED");
-                let _ = self.state_machine.transition(ArenaState::Suspended).await;
+            (false, ArenaState::Shout) => {
+                info!("Presence lost, SHOUT -> STANDBY");
+                let _ = self.state_machine.transition(ArenaState::Standby).await;
             }
+            _ => {}
         }
     }
 
-    /// Handle shout detection
+    /// Handle shout detection. Only SHOUT (fills the energy bar) and FIGHT (activity) react;
+    /// STANDBY, COOLDOWN and OFF ignore shouts completely.
     async fn handle_shout(&self, intensity: f32) {
-        let current_state = self.state_machine.current_state().await;
-
-        if current_state == ArenaState::Warming {
-            // A shout is activity: restart the WARMING timeout clock.
-            *self.last_activity_at.write().await = Utc::now();
-            // Add energy to energy bar
-            if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
-                energy_bar.add_energy(intensity).await;
+        match self.state_machine.current_state().await {
+            ArenaState::Shout => {
+                if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
+                    energy_bar.add_energy(intensity).await;
+                }
             }
+            ArenaState::Fight => {
+                // A shout is activity: restart the inactivity clock.
+                *self.last_activity_at.write().await = Utc::now();
+            }
+            _ => {}
         }
     }
 
@@ -244,13 +306,13 @@ impl ArenaManager {
     async fn handle_energy_full(&self) {
         let current_state = self.state_machine.current_state().await;
 
-        if current_state == ArenaState::Warming {
+        if current_state == ArenaState::Shout {
             info!("Energy bar full, transitioning to FIGHT");
             let _ = self.state_machine.transition(ArenaState::Fight).await;
         }
     }
 
-    /// Start energy decay task (for WARMING state)
+    /// Start energy decay task (for SHOUT state)
     fn start_energy_decay_task(self: Arc<Self>) {
         tokio::spawn(async move {
             let mut ticker = interval(std::time::Duration::from_millis(100)); // 10Hz update
@@ -259,7 +321,7 @@ impl ArenaManager {
                 ticker.tick().await;
 
                 let current_state = self.state_machine.current_state().await;
-                if current_state == ArenaState::Warming {
+                if current_state == ArenaState::Shout {
                     if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
                         energy_bar.decay(0.1).await; // 0.1 seconds
                     }
@@ -268,7 +330,7 @@ impl ArenaManager {
         });
     }
 
-    /// Start fight monitor task (check duration and inactivity)
+    /// Start fight monitor task (fight length and inactivity; the song end arrives as an event)
     fn start_fight_monitor_task(self: Arc<Self>) {
         tokio::spawn(async move {
             let mut ticker = interval(std::time::Duration::from_secs(1)); // Check every second
@@ -277,20 +339,6 @@ impl ArenaManager {
                 ticker.tick().await;
 
                 let current_state = self.state_machine.current_state().await;
-                if current_state == ArenaState::Warming {
-                    // WARMING gives up after `warming_timeout_sec` without a shout (timer starts on
-                    // entry and is reset by each shout). The player may still be standing there:
-                    // PresenceDetected fires only on change and only COOLDOWN->IDLE re-arms
-                    // WARMING, so the arena stays in IDLE until presence flips (leave and return)
-                    // instead of bouncing IDLE -> WARMING -> IDLE forever.
-                    let timeout = self.config.read().await.warming_timeout_sec;
-                    let last = *self.last_activity_at.read().await;
-                    if timeout > 0 && (Utc::now() - last).num_seconds() >= timeout as i64 {
-                        info!("Warming timeout ({}s without a shout), back to IDLE", timeout);
-                        let _ = self.state_machine.transition(ArenaState::Idle).await;
-                    }
-                    continue;
-                }
                 if current_state == ArenaState::Fight {
                     let fight_started = self.fight_started_at.read().await;
 
@@ -350,10 +398,20 @@ impl ArenaManager {
             fight_elapsed_sec: None,
             fight_remaining_sec: None,
             time_since_last_activity_sec: None,
+            off_reason: None,
+            fault_reason: None,
         };
 
         // Add state-specific data
-        if current_state == ArenaState::Warming {
+        if current_state == ArenaState::Off {
+            let fault = self.fault.read().await.clone();
+            info.off_reason = Some(match &fault {
+                Some((kind, _)) => kind.as_str(),
+                None if !self.schedule_gate.load(std::sync::atomic::Ordering::SeqCst) => "schedule",
+                None => "manual",
+            }.to_string());
+            info.fault_reason = fault.map(|(_, reason)| reason);
+        } else if current_state == ArenaState::Shout {
             if let Some(energy_bar) = self.energy_bar.read().await.as_ref() {
                 let current = energy_bar.current().await;
                 let max = config.warming_energy_threshold;
@@ -409,7 +467,6 @@ impl ArenaManager {
             warming_energy_threshold: config.warming_energy_threshold,
             shout_energy_multiplier: config.shout_energy_multiplier,
             energy_decay_rate: config.energy_decay_rate,
-            warming_timeout_sec: config.warming_timeout_sec,
             fight_duration_sec: config.fight_duration_sec,
             fight_inactivity_timeout_sec: config.fight_inactivity_timeout_sec,
             cooldown_duration_sec: config.cooldown_duration_sec,
@@ -434,7 +491,6 @@ impl ArenaManager {
         config.warming_energy_threshold = tunables.warming_energy_threshold;
         config.shout_energy_multiplier = tunables.shout_energy_multiplier;
         config.energy_decay_rate = tunables.energy_decay_rate;
-        config.warming_timeout_sec = tunables.warming_timeout_sec;
         config.fight_duration_sec = tunables.fight_duration_sec;
         config.fight_inactivity_timeout_sec = tunables.fight_inactivity_timeout_sec;
         config.cooldown_duration_sec = tunables.cooldown_duration_sec;
@@ -484,13 +540,13 @@ impl StateHook for ArenaStateHook {
         // own event loop reacting to the StateChanged event published by
         // StateMachine after this hook returns.
         match state {
-            ArenaState::Suspended => {}
-            ArenaState::Idle => {
+            ArenaState::Off => {}
+            ArenaState::Standby => {
                 self.event_bus.publish(Event::SessionStarted {
                     timestamp: Utc::now(),
                 });
             }
-            ArenaState::Warming => {
+            ArenaState::Shout => {
                 let config = self.config.read().await;
                 let energy_bar = EnergyBar::new(
                     config.warming_energy_threshold,
@@ -499,7 +555,6 @@ impl StateHook for ArenaStateHook {
                     self.event_bus.clone(),
                 );
                 *self.energy_bar.write().await = Some(energy_bar);
-                // WARMING timeout clock starts on entry (shared with the fight inactivity clock).
                 *self.last_activity_at.write().await = Utc::now();
             }
             ArenaState::Fight => {
@@ -527,14 +582,15 @@ impl StateHook for ArenaStateHook {
                     sleep(std::time::Duration::from_secs(cooldown_duration)).await;
                     let current = state_machine.current_state().await;
                     if current == ArenaState::Cooldown {
-                        info!("Cooldown complete, transitioning to IDLE");
-                        let _ = state_machine.transition(ArenaState::Idle).await;
-                        // A player still standing there gets the next round.
-                        if present.load(std::sync::atomic::Ordering::SeqCst)
-                            && state_machine.current_state().await == ArenaState::Idle
+                        info!("Cooldown complete, transitioning to SHOUT");
+                        let _ = state_machine.transition(ArenaState::Shout).await;
+                        // Presence loss fired once, during the fight or the cooldown; a player
+                        // who left meanwhile takes SHOUT on to STANDBY here.
+                        if !present.load(std::sync::atomic::Ordering::SeqCst)
+                            && state_machine.current_state().await == ArenaState::Shout
                         {
-                            info!("Player still present, transitioning to WARMING");
-                            let _ = state_machine.transition(ArenaState::Warming).await;
+                            info!("Player left during the fight, SHOUT -> STANDBY");
+                            let _ = state_machine.transition(ArenaState::Standby).await;
                         }
                     }
                 });
@@ -548,7 +604,7 @@ impl StateHook for ArenaStateHook {
         info!("Exiting state: {}", state);
 
         match state {
-            ArenaState::Warming => {
+            ArenaState::Shout => {
                 // Clear energy bar
                 *self.energy_bar.write().await = None;
             }
@@ -567,87 +623,38 @@ impl StateHook for ArenaStateHook {
 mod tests {
     use super::*;
     use crate::core::EventBus;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
-    async fn wait_state(sm: &StateMachine, want: ArenaState) -> bool {
-        for _ in 0..100 {
-            if sm.current_state().await == want {
-                return true;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        false
+    struct Rig {
+        bus: SharedEventBus,
+        sm: Arc<StateMachine>,
+        arena: Arc<ArenaManager>,
+        gate: Arc<AtomicBool>,
     }
 
-    /// Issue 9: presence fires only on change, so one "present" must reach
-    /// WARMING from SUSPENDED, and a player who stays gets another round.
-    #[tokio::test]
-    async fn present_player_reaches_warming_and_gets_next_round() {
+    /// Arena manager on a fresh bus, started and moved OFF -> STANDBY like `main` does.
+    async fn rig(tweak: impl FnOnce(&mut Config)) -> Rig {
         let mut config = Config::default();
         config.arena.cooldown_duration_sec = 0;
-        let bus: SharedEventBus = Arc::new(EventBus::new(100));
+        tweak(&mut config);
+        let bus: SharedEventBus = Arc::new(EventBus::new(256));
         let sm = Arc::new(StateMachine::new(bus.clone()));
         let audio = Arc::new(AudioManager::new(config.audio.clone(), bus.clone()));
         let ble = Arc::new(BleManager::new(config.ble.clone(), bus.clone()));
-        let arena = Arc::new(ArenaManager::new(config, sm.clone(), bus.clone(), audio, ble));
+        let gate = Arc::new(AtomicBool::new(true));
+        let arena = Arc::new(
+            ArenaManager::new(config, sm.clone(), bus.clone(), audio, ble).with_schedule_gate(gate.clone()),
+        );
         let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
         arena.clone().start(rx).await.unwrap();
-        assert_eq!(sm.current_state().await, ArenaState::Suspended);
-
-        bus.publish(Event::PresenceDetected { detected: true });
-        assert!(wait_state(&sm, ArenaState::Warming).await, "one presence event reaches WARMING");
-
-        sm.transition(ArenaState::Fight).await.unwrap();
-        sm.transition(ArenaState::Cooldown).await.unwrap();
-        assert!(wait_state(&sm, ArenaState::Warming).await, "still present after COOLDOWN -> WARMING");
-
-        bus.publish(Event::PresenceDetected { detected: false });
-        assert!(wait_state(&sm, ArenaState::Suspended).await);
+        assert_eq!(sm.current_state().await, ArenaState::Off, "the machine starts OFF");
+        sm.transition(ArenaState::Standby).await.unwrap();
+        Rig { bus, sm, arena, gate }
     }
 
-    /// WARMING times out to IDLE without shouts, and a present player is not bounced
-    /// straight back into WARMING.
-    #[tokio::test]
-    async fn warming_times_out_to_idle_and_stays_there() {
-        let mut config = Config::default();
-        config.arena.warming_timeout_sec = 1;
-        let bus: SharedEventBus = Arc::new(EventBus::new(100));
-        let sm = Arc::new(StateMachine::new(bus.clone()));
-        let audio = Arc::new(AudioManager::new(config.audio.clone(), bus.clone()));
-        let ble = Arc::new(BleManager::new(config.ble.clone(), bus.clone()));
-        let arena = Arc::new(ArenaManager::new(config, sm.clone(), bus.clone(), audio, ble));
-        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        arena.clone().start(rx).await.unwrap();
-
-        bus.publish(Event::PresenceDetected { detected: true });
-        assert!(wait_state(&sm, ArenaState::Warming).await);
-        assert!(wait_state_for(&sm, ArenaState::Idle, 4000).await, "times out to IDLE");
-        tokio::time::sleep(Duration::from_millis(2500)).await;
-        assert_eq!(sm.current_state().await, ArenaState::Idle, "present player does not loop back");
-
-        // Presence flipping re-arms it.
-        bus.publish(Event::PresenceDetected { detected: false });
-        assert!(wait_state(&sm, ArenaState::Suspended).await);
-        bus.publish(Event::PresenceDetected { detected: true });
-        assert!(wait_state(&sm, ArenaState::Warming).await);
-    }
-
-    /// 0 disables the timeout.
-    #[tokio::test]
-    async fn warming_timeout_zero_is_off() {
-        let mut config = Config::default();
-        config.arena.warming_timeout_sec = 0;
-        let bus: SharedEventBus = Arc::new(EventBus::new(100));
-        let sm = Arc::new(StateMachine::new(bus.clone()));
-        let audio = Arc::new(AudioManager::new(config.audio.clone(), bus.clone()));
-        let ble = Arc::new(BleManager::new(config.ble.clone(), bus.clone()));
-        let arena = Arc::new(ArenaManager::new(config, sm.clone(), bus.clone(), audio, ble));
-        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        arena.clone().start(rx).await.unwrap();
-        bus.publish(Event::PresenceDetected { detected: true });
-        assert!(wait_state(&sm, ArenaState::Warming).await);
-        tokio::time::sleep(Duration::from_millis(2500)).await;
-        assert_eq!(sm.current_state().await, ArenaState::Warming);
+    async fn wait_state(sm: &StateMachine, want: ArenaState) -> bool {
+        wait_state_for(sm, want, 2000).await
     }
 
     async fn wait_state_for(sm: &StateMachine, want: ArenaState, ms: u64) -> bool {
@@ -658,5 +665,230 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         false
+    }
+
+    fn present(bus: &SharedEventBus, detected: bool) {
+        bus.publish(Event::PresenceDetected { detected });
+    }
+
+    /// Presence fires only on change: one "present" reaches SHOUT, a player who stays gets
+    /// another round after COOLDOWN, and leaving takes SHOUT back to STANDBY.
+    #[tokio::test]
+    async fn presence_drives_standby_shout_and_the_next_round() {
+        let r = rig(|_| {}).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await, "STANDBY -> SHOUT on presence");
+
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        r.sm.transition(ArenaState::Cooldown).await.unwrap();
+        assert!(wait_state(&r.sm, ArenaState::Shout).await, "COOLDOWN -> SHOUT after the cooldown");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Shout, "player still there");
+
+        present(&r.bus, false);
+        assert!(wait_state(&r.sm, ArenaState::Standby).await, "presence lost: SHOUT -> STANDBY");
+    }
+
+    /// A player who left during the fight takes SHOUT on to STANDBY after the cooldown.
+    #[tokio::test]
+    async fn player_who_left_during_the_fight_ends_in_standby() {
+        let r = rig(|_| {}).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        present(&r.bus, false);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Fight, "presence loss does not stop a fight");
+        r.sm.transition(ArenaState::Cooldown).await.unwrap();
+        assert!(wait_state(&r.sm, ArenaState::Standby).await);
+    }
+
+    /// No timeout in SHOUT: silence alone never sends the player back to STANDBY.
+    #[tokio::test]
+    async fn shout_has_no_silence_timeout() {
+        let r = rig(|_| {}).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Shout);
+    }
+
+    /// STANDBY ignores shouts and punches completely: no energy, no state change.
+    #[tokio::test]
+    async fn standby_ignores_shouts_and_punches() {
+        let r = rig(|_| {}).await;
+        for _ in 0..30 {
+            r.bus.publish(Event::shout_detected(1.0, 1.0, 80.0));
+            r.bus.publish(Event::punch_detected(5.0, 0.0, 0.0, 5.0));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Standby);
+        let info = r.arena.get_state_info().await;
+        assert!(info.energy.is_none(), "no energy bar in STANDBY");
+        assert_eq!(r.arena.get_statistics().await.current_session_punches, 0);
+
+        // SHOUT starts from an empty bar: the earlier shouts left nothing behind.
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        assert_eq!(r.arena.get_state_info().await.energy, Some(0.0));
+    }
+
+    /// Shouts fill the SHOUT bar; a full bar starts the FIGHT.
+    #[tokio::test]
+    async fn shouts_fill_the_bar_and_start_the_fight() {
+        let r = rig(|c| c.arena.warming_energy_threshold = 20.0).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        for _ in 0..10 {
+            r.bus.publish(Event::shout_detected(1.0, 1.0, 80.0));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(wait_state(&r.sm, ArenaState::Fight).await);
+    }
+
+    #[tokio::test]
+    async fn fight_ends_after_the_inactivity_timeout() {
+        let r = rig(|c| {
+            c.arena.fight_inactivity_timeout_sec = 1;
+            c.arena.cooldown_duration_sec = 60;
+        })
+        .await;
+        let mut rx = r.bus.subscribe();
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await);
+        let mut reason = None;
+        while let Ok(e) = rx.try_recv() {
+            if let Event::FightEnded { reason: why, .. } = e {
+                reason = Some(why);
+            }
+        }
+        assert!(matches!(reason, Some(FightEndReason::InactivityTimeout)));
+    }
+
+    /// Punches and shouts both count as activity in FIGHT.
+    #[tokio::test]
+    async fn punches_and_shouts_keep_a_fight_alive() {
+        let r = rig(|c| {
+            c.arena.fight_inactivity_timeout_sec = 2;
+            c.arena.cooldown_duration_sec = 60;
+        })
+        .await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        for i in 0..8 {
+            if i % 2 == 0 {
+                r.bus.publish(Event::shout_detected(0.5, 0.5, 70.0));
+            } else {
+                r.bus.publish(Event::punch_detected(2.0, 0.0, 0.0, 2.0));
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert_eq!(r.sm.current_state().await, ArenaState::Fight, "4 s of activity, 2 s timeout");
+        assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await, "then silence ends it");
+    }
+
+    #[tokio::test]
+    async fn fight_ends_when_its_time_is_up() {
+        let r = rig(|c| {
+            c.arena.fight_duration_sec = 1;
+            c.arena.cooldown_duration_sec = 60;
+        })
+        .await;
+        let mut rx = r.bus.subscribe();
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await);
+        let mut reason = None;
+        while let Ok(e) = rx.try_recv() {
+            if let Event::FightEnded { reason: why, .. } = e {
+                reason = Some(why);
+            }
+        }
+        assert!(matches!(reason, Some(FightEndReason::TimeElapsed)));
+    }
+
+    /// The song ending ends the fight, long before the fight time; outside FIGHT it is ignored.
+    #[tokio::test]
+    async fn fight_ends_when_the_song_ends() {
+        let r = rig(|c| c.arena.cooldown_duration_sec = 60).await;
+        let mut rx = r.bus.subscribe();
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.bus.publish(Event::MusicTrackEnded { track_name: "x.mp3".into() });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Shout, "no fight, nothing to end");
+
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        r.bus.publish(Event::MusicTrackEnded { track_name: "x.mp3".into() });
+        assert!(wait_state(&r.sm, ArenaState::Cooldown).await);
+        let mut reason = None;
+        while let Ok(e) = rx.try_recv() {
+            if let Event::FightEnded { reason: why, .. } = e {
+                reason = Some(why);
+            }
+        }
+        assert!(matches!(reason, Some(FightEndReason::SongFinished)));
+    }
+
+    /// A confirmed fault sends the arena OFF with its kind; recovery goes back to STANDBY
+    /// (and on to SHOUT for a player who is there).
+    #[tokio::test]
+    async fn fault_goes_off_with_the_right_kind_and_recovery_returns_to_standby() {
+        let r = rig(|_| {}).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+
+        r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Network), reason: "no WLED".into() });
+        assert!(wait_state(&r.sm, ArenaState::Off).await, "fault in SHOUT: OFF");
+        let info = r.arena.get_state_info().await;
+        assert_eq!(info.off_reason.as_deref(), Some("network"));
+        assert_eq!(info.fault_reason.as_deref(), Some("no WLED"));
+
+        // Escalates to an error while OFF; presence does nothing while OFF.
+        r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Error), reason: "mic lost".into() });
+        present(&r.bus, false);
+        present(&r.bus, true);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Off);
+        assert_eq!(r.arena.get_state_info().await.off_reason.as_deref(), Some("error"));
+
+        r.bus.publish(Event::FaultChanged { kind: None, reason: String::new() });
+        assert!(wait_state(&r.sm, ArenaState::Shout).await, "recovered: STANDBY, and the waiting player on to SHOUT");
+        assert!(r.arena.get_state_info().await.off_reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn recovery_waits_for_the_schedule_and_a_fault_outranks_it() {
+        let r = rig(|_| {}).await;
+        // Schedule closes (the schedule service does this part), then the fault clears: still OFF.
+        r.gate.store(false, Ordering::SeqCst);
+        r.sm.transition(ArenaState::Off).await.unwrap();
+        r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Error), reason: "bag".into() });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(r.arena.get_state_info().await.off_reason.as_deref(), Some("error"), "the fault is reported first");
+        r.bus.publish(Event::FaultChanged { kind: None, reason: String::new() });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Off, "schedule still closed");
+        assert_eq!(r.arena.get_state_info().await.off_reason.as_deref(), Some("schedule"));
+
+        // Schedule opens while a fault is active: the arena does not light up.
+        r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Network), reason: "wled".into() });
+        r.gate.store(true, Ordering::SeqCst);
+        r.sm.transition(ArenaState::Standby).await.unwrap();
+        assert!(wait_state(&r.sm, ArenaState::Off).await, "fault still active");
+    }
+
+    #[tokio::test]
+    async fn presence_is_ignored_while_scheduled_off() {
+        let r = rig(|_| {}).await;
+        r.gate.store(false, Ordering::SeqCst);
+        r.sm.transition(ArenaState::Off).await.unwrap();
+        present(&r.bus, true);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Off);
     }
 }

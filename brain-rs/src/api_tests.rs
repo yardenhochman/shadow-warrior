@@ -65,7 +65,7 @@ async fn api() -> Api {
     ));
     let (arena_tx, arena_rx) = tokio::sync::mpsc::unbounded_channel();
     arena.clone().start(arena_rx).await.unwrap();
-    sm.transition(crate::core::ArenaState::Idle).await.unwrap();
+    sm.transition(crate::core::ArenaState::Standby).await.unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let state = Arc::new(SharedState {
@@ -141,38 +141,55 @@ impl Api {
 }
 
 #[tokio::test]
-async fn get_state_reports_idle_arena() {
+async fn get_state_reports_standby_arena() {
     let api = api().await;
     let v = api.get("/api/state").await;
     assert_eq!(v["success"], true);
     assert!(v["data"]["arena"]["current_state"]
         .as_str()
         .unwrap()
-        .eq_ignore_ascii_case("idle"));
+        .eq_ignore_ascii_case("standby"));
     assert!(v["data"]["hardware"].is_object());
     assert!(v["data"]["statistics"].is_object());
 }
 
 #[tokio::test]
-async fn presence_moves_idle_to_warming() {
+async fn presence_moves_standby_to_shout() {
     let api = api().await;
     let v = api
         .post("/api/arena/presence", json!({"detected": true}))
         .await;
     assert_eq!(v["success"], true);
-    api.wait_state("warming").await;
+    api.wait_state("shout").await;
 }
 
 #[tokio::test]
-async fn suspend_endpoint_suspends_a_warming_arena() {
+async fn presence_loss_moves_shout_back_to_standby() {
+    let api = api().await;
+    api.post("/api/arena/presence", json!({"detected": true})).await;
+    api.wait_state("shout").await;
+    api.post("/api/arena/presence", json!({"detected": false})).await;
+    api.wait_state("standby").await;
+}
+
+#[tokio::test]
+async fn suspend_endpoint_turns_the_arena_off() {
     let api = api().await;
     api.post("/api/arena/presence", json!({"detected": true}))
         .await;
-    api.wait_state("warming").await;
-    // Behaviour note: /suspend only publishes presence=false, which moves WARMING to SUSPENDED.
+    api.wait_state("shout").await;
+    // /suspend clears presence and forces the arena OFF; it stays OFF (reason `manual`)
+    // until a state is set again, presence does not wake it.
     let v = api.post("/api/arena/suspend", json!({})).await;
     assert_eq!(v["success"], true);
-    api.wait_state("suspended").await;
+    api.wait_state("off").await;
+    api.post("/api/arena/presence", json!({"detected": true})).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(api.arena_state().await.eq_ignore_ascii_case("off"));
+    let v = api.get("/api/state").await;
+    assert_eq!(v["data"]["arena"]["off_reason"], "manual");
+    let v = api.post("/api/arena/state", json!({"state": "Standby"})).await;
+    assert_eq!(v["success"], true, "{v}");
 }
 
 #[tokio::test]
@@ -204,7 +221,7 @@ async fn shout_fills_energy_and_starts_fight() {
     let api = api().await;
     api.post("/api/arena/presence", json!({"detected": true}))
         .await;
-    api.wait_state("warming").await;
+    api.wait_state("shout").await;
     let mut t = api.get("/api/arena/config").await["data"].clone();
     t["shout_energy_multiplier"] = json!(1000.0);
     api.post("/api/arena/config", t).await;
@@ -217,12 +234,12 @@ async fn shout_fills_energy_and_starts_fight() {
 async fn set_state_valid_and_invalid() {
     let api = api().await;
     let v = api
-        .post("/api/arena/state", json!({"state": "Warming"}))
+        .post("/api/arena/state", json!({"state": "Shout"}))
         .await;
     assert_eq!(v["success"], true, "{v}");
-    assert!(api.arena_state().await.eq_ignore_ascii_case("warming"));
+    assert!(api.arena_state().await.eq_ignore_ascii_case("shout"));
 
-    // Warming -> Cooldown is not an allowed transition.
+    // Shout -> Cooldown is not an allowed transition.
     let v = api
         .post("/api/arena/state", json!({"state": "Cooldown"}))
         .await;
@@ -235,7 +252,15 @@ async fn set_state_valid_and_invalid() {
             .contains("invalid"),
         "{v}"
     );
-    assert!(api.arena_state().await.eq_ignore_ascii_case("warming"));
+    assert!(api.arena_state().await.eq_ignore_ascii_case("shout"));
+
+    // The pre-rework names are still accepted (old dashboards, scripts).
+    let v = api.post("/api/arena/state", json!({"state": "Idle"})).await;
+    assert_eq!(v["success"], true, "{v}");
+    assert!(api.arena_state().await.eq_ignore_ascii_case("standby"));
+    let v = api.post("/api/arena/state", json!({"state": "Suspended"})).await;
+    assert_eq!(v["success"], true, "{v}");
+    assert!(api.arena_state().await.eq_ignore_ascii_case("off"));
 }
 
 #[tokio::test]

@@ -28,9 +28,12 @@ pub async fn presence(
     Json(ApiResponse::<()>::ok())
 }
 
-/// POST /api/arena/suspend - Force suspend the arena
+/// POST /api/arena/suspend - Force the arena OFF (reason `manual`). Presence is cleared too;
+/// it stays OFF until a state is set (POST /api/arena/state), a fault recovers or the schedule
+/// reopens.
 pub async fn suspend(State(state): State<AppState>) -> Json<ApiResponse<()>> {
     set_presence(&state, false);
+    let _ = state.state_machine.transition(crate::core::ArenaState::Off).await;
 
     Json(ApiResponse::<()>::ok())
 }

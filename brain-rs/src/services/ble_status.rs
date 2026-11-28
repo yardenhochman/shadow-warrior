@@ -115,7 +115,7 @@ struct DeviceOut<'a> {
 /// (arena state, energy bar, fight stats, schedule, presence, status registry).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StatusSnapshot {
-    /// Lowercase arena state: suspended / idle / warming / fight / cooldown.
+    /// Lowercase arena state: suspended (= OFF, kept for compatibility) / standby / shout / fight / cooldown.
     pub state: String,
     pub energy_pct: Option<f32>,
     pub fight_remaining_sec: Option<f64>,
@@ -170,7 +170,7 @@ pub fn diff(prev: Option<&Encoded>, new: &Encoded) -> Changed {
     }
 }
 
-/// The state label that may go over BLE. The exact arena state (warming, fight,
+/// The state label that may go over BLE. The exact arena state (shout, fight,
 /// cooldown) reveals whether someone is in the arena, so unless `expose_activity`
 /// is set everything except `suspended` and `unknown` collapses to `on`.
 fn public_state(s: &StatusSnapshot, expose_activity: bool) -> &str {
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn privacy_mode_collapses_arena_state() {
-        for st in ["idle", "warming", "fight", "cooldown", "Fight"] {
+        for st in ["standby", "shout", "fight", "cooldown", "Fight"] {
             let mut x = snap();
             x.state = st.into();
             assert_eq!(encode_state(&x, false), b"on", "{st}");
