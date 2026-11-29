@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#0a0e1a">
     <meta name="description" content="Shadow Warrior Brain - Control panel for the Shadow Warrior arena game">
+    <link rel="icon" href="data:,">
     <title>Shadow Warrior Brain</title>
     <link rel="stylesheet" href="/static/style.css">
     <style>
@@ -41,6 +42,8 @@
             <div class="uptime">Uptime: <span id="uptime">--</span></div>
         </header>
 
+        <div class="stale-notice" id="staleNotice" role="status" hidden></div>
+
         <nav class="tabs">
             <button class="tab-btn active" onclick="showTab('arena')">Arena</button>
             <button class="tab-btn" onclick="showTab('hardware')">Hardware</button>
@@ -57,14 +60,15 @@
                     <div class="state-badge" id="stateBadge">
                         <span id="stateText">LOADING</span>
                     </div>
+                    <div class="state-request" id="stateRequest" hidden aria-live="polite"></div>
                     <div class="off-reason" id="offReason" style="display: none;"></div>
                     <div class="state-timer" id="stateTimer">--</div>
                     <div class="preset-box" id="presetBox" title="LED effect preset (docs/LEDS.md)">
                         <span class="preset-label">LED preset: <b id="presetName">--</b></span>
-                        <select id="presetSelect" onchange="forcePreset(this.value)">
+                        <select id="presetSelect" onchange="forcePreset(this.value, this)">
                             <option value="">force...</option>
                         </select>
-                        <button type="button" onclick="forcePreset('next')">next</button>
+                        <button type="button" id="presetNext" onclick="forcePreset('next', this)">next</button>
                     </div>
                 </section>
 
@@ -192,7 +196,7 @@
                             <input type="text" id="devHost" placeholder="Host/IP (or BLE Address)" class="form-input" style="min-height: 44px;">
                             <input type="number" id="devPort" value="80" class="form-input" style="min-height: 44px;">
                         </div>
-                        <button class="btn btn-small btn-primary" style="margin-top: 10px;" onclick="saveDevice()">Save
+                        <button class="btn btn-small btn-primary" style="margin-top: 10px;" onclick="saveDevice(this)">Save
                             Device</button>
                     </div>
 
@@ -209,7 +213,7 @@
                 <section class="config-section">
                     <h2>Game Schedule</h2>
                     <div class="schedule-status" id="scheduleStatus">--</div>
-                    <form id="scheduleForm" onsubmit="event.preventDefault(); saveSchedule();">
+                    <form id="scheduleForm" onsubmit="event.preventDefault(); saveSchedule(event);">
                         <div class="form-row">
                             <label><input type="checkbox" id="schedEnabled"> Schedule enabled (game runs only inside windows)</label>
                         </div>
@@ -227,7 +231,7 @@
             <div id="lightsTab" class="tab-content">
                 <section class="config-section">
                     <h2>WLED Effect</h2>
-                    <form id="effectForm" onsubmit="event.preventDefault(); applyEffect();">
+                    <form id="effectForm" onsubmit="event.preventDefault(); applyEffect(event);">
                         <div class="config-group">
                             <div class="form-row">
                                 <label for="fxEffect">Effect</label>
@@ -300,8 +304,8 @@
                     </div>
                     <div id="tuneGroups"></div>
                     <div class="config-actions">
-                        <button type="button" class="btn" id="tuneReset" onclick="tuningReset()">Reset</button>
-                        <button type="button" class="btn btn-primary" id="tuneSave" onclick="tuningSave()">Save to config</button>
+                        <button type="button" class="btn" id="tuneReset" onclick="audioTuner.reset(this)">Reset</button>
+                        <button type="button" class="btn btn-primary" id="tuneSave" onclick="audioTuner.save(this)">Save to config</button>
                     </div>
                     <div class="form-error" id="tuneError" role="alert"></div>
                     <div class="form-ok" id="tuneOk"></div>
@@ -312,8 +316,8 @@
                     <p class="tune-intro">Energy bars (1000 points), shout and punch points, fight and cooldown length. Changes apply at once; <b>Save to config</b> keeps them across restarts.</p>
                     <div id="arenaTuneGroups"></div>
                     <div class="config-actions">
-                        <button type="button" class="btn" id="arenaTuneReset" onclick="arenaTuningReset()">Reset</button>
-                        <button type="button" class="btn btn-primary" id="arenaTuneSave" onclick="arenaTuningSave()">Save to config</button>
+                        <button type="button" class="btn" id="arenaTuneReset" onclick="arenaTuner.reset(this)">Reset</button>
+                        <button type="button" class="btn btn-primary" id="arenaTuneSave" onclick="arenaTuner.save(this)">Save to config</button>
                     </div>
                     <div class="form-error" id="arenaTuneError" role="alert"></div>
                     <div class="form-ok" id="arenaTuneOk"></div>
@@ -321,7 +325,7 @@
 
                 <section class="config-section">
                     <h2>Game Tunables</h2>
-                    <form id="configForm" onsubmit="event.preventDefault(); saveConfig();">
+                    <form id="configForm" onsubmit="event.preventDefault(); saveConfig(event);">
                         <div class="config-group">
                             <h3>Shout Detection</h3>
                             <div class="form-row">
@@ -380,7 +384,7 @@
                 <section class="config-section">
                     <h2>Record Audio Clip</h2>
                     <p class="form-hint">Saves the last few seconds of microphone audio and features to the clip directory.</p>
-                    <form id="clipForm" onsubmit="event.preventDefault(); recordClip();">
+                    <form id="clipForm" onsubmit="event.preventDefault(); recordClip(event);">
                         <div class="config-group">
                             <div class="form-row">
                                 <label for="clipReason">Reason</label>
@@ -405,7 +409,7 @@
                 <section class="config-section" id="recordSection">
                     <h2>Record Session</h2>
                     <p class="form-hint">Long recording for on-site data collection: raw audio in rotating WAV chunks plus a per-frame feature log, in a new folder under the clip directory.</p>
-                    <form id="recordForm" onsubmit="event.preventDefault(); toggleRecording();">
+                    <form id="recordForm" onsubmit="event.preventDefault(); toggleRecording(event);">
                         <div class="config-group">
                             <div class="form-row">
                                 <label for="recLabel">Label</label>
@@ -458,25 +462,25 @@
             <section class="controls-section">
                 <h2>Manual Controls</h2>
                 <div class="button-group">
-                    <button class="btn btn-primary" onclick="triggerPresence(true)">
+                    <button class="btn btn-primary" onclick="triggerPresence(true, this)">
                         Enter Arena
                     </button>
-                    <button class="btn btn-secondary" onclick="triggerPresence(false)">
+                    <button class="btn btn-secondary" onclick="triggerPresence(false, this)">
                         Leave Arena
                     </button>
-                    <button class="btn btn-danger" onclick="suspend()">
+                    <button class="btn btn-danger" onclick="suspend(this)">
                         Switch Off
                     </button>
                 </div>
 
                 <div class="button-group" style="margin-top: 10px;">
-                    <button class="btn" onclick="simulateShout()">
+                    <button class="btn" onclick="simulateShout(this)">
                         Simulate Shout
                     </button>
-                    <button class="btn" onclick="simulatePunch()">
+                    <button class="btn" onclick="simulatePunch(this)">
                         Simulate Punch
                     </button>
-                    <button class="btn btn-warning" onclick="resetStats()">
+                    <button class="btn btn-warning" onclick="resetStats(this)">
                         Reset Stats
                     </button>
                 </div>
@@ -490,7 +494,7 @@
                         <option value="Fight">Fight</option>
                         <option value="Cooldown">Cooldown</option>
                     </select>
-                    <button class="btn btn-small" onclick="forceState()">Apply</button>
+                    <button class="btn btn-small" onclick="forceState(this)">Apply</button>
                 </div>
             </section>
         </main>
@@ -500,8 +504,14 @@
                 <span id="connectionStatus" class="status-dot"></span>
                 <span id="connectionText">Connecting...</span>
             </div>
+            <div class="connection-status">
+                <span id="logStatus" class="status-dot"></span>
+                <span id="logText">Logs: Connecting...</span>
+            </div>
         </footer>
     </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
 
     <script src="/static/app.js"></script>
 </body>

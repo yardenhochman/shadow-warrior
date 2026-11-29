@@ -1,15 +1,125 @@
 // Shadow Warrior Brain - Web UI
 
-let eventSource = null;
-let reconnectAttempts = 0;
-const MAX_RECONNECT_ATTEMPTS = 10;
-let logEventSource = null;
 const MAX_LOG_LINES = 500;
+const STALE_AFTER_MS = 10000;      // no SSE event and no successful poll for this long = stale
+const RECONNECT_CAP_MS = 30000;    // SSE reconnect backoff cap; retries never stop
 
 // Initial state and UI elements
 let currentState = 'LOADING';
 let devices = [];
 let currentTunables = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---- One API helper -----------------------------------------------------------------
+// Resolves with the payload (`data` of the {success,data,error} envelope; the raw JSON for
+// /api/devices, which answers {status}/{error} or a bare array). Throws an Error whose message
+// is the server's error text on network failure, HTTP !ok, success:false or {error}.
+async function api(method, path, body) {
+    const opts = { method };
+    if (body !== undefined) {
+        opts.headers = { 'Content-Type': 'application/json' };
+        opts.body = JSON.stringify(body);
+    }
+    let res;
+    try {
+        res = await fetch(path, opts);
+    } catch (e) {
+        throw new Error('network error: the brain is unreachable');
+    }
+    let j = null;
+    try { j = await res.json(); } catch (e) { /* not JSON */ }
+    if (j && typeof j === 'object' && !Array.isArray(j)) {
+        if ('success' in j) {
+            if (!j.success) throw new Error(j.error || `HTTP ${res.status}`);
+            return j.data;
+        }
+        if (j.error) throw new Error(j.error);
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (j === null) throw new Error(`HTTP ${res.status}: answer is not JSON`);
+    return j;
+}
+
+// ---- Shared notice area (toasts) ----------------------------------------------------
+function dismissToast(key) {
+    document.querySelectorAll('#toasts .toast').forEach((t) => { if (t.dataset.key === key) t.remove(); });
+}
+
+function toast(message, opts = {}) {
+    const kind = opts.kind || 'error';
+    const box = $('toasts');
+    if (!box) { console.error(message); return; }
+    if (opts.key) dismissToast(opts.key);
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    if (opts.key) el.dataset.key = opts.key;
+    const text = document.createElement('span');
+    text.textContent = message;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'toast-close';
+    close.setAttribute('aria-label', 'Dismiss');
+    close.textContent = '×';
+    close.addEventListener('click', () => el.remove());
+    el.append(text, close);
+    box.appendChild(el);
+    while (box.children.length > 4) box.firstChild.remove();
+    const ttl = opts.ttl !== undefined ? opts.ttl : (kind === 'error' ? 10000 : 2500);
+    if (ttl) setTimeout(() => el.remove(), ttl);
+}
+
+// ---- One action wrapper -------------------------------------------------------------
+// control: the element(s) that show the pending state (class "pending", aria-busy) and are
+// disabled while the request runs; opts.lock: more elements disabled without the pending look.
+// opts.optimistic() runs first and may return a snapshot that opts.revert(snapshot, error)
+// gets on failure. A control that is already busy ignores a second submit.
+async function runAction(control, fn, opts = {}) {
+    const els = (Array.isArray(control) ? control : [control]).filter(Boolean);
+    const locked = [...els, ...(opts.lock || []).filter(Boolean)];
+    if (els.some((e) => e.getAttribute('aria-busy') === 'true')) return { ok: false, busy: true };
+    const was = locked.map((e) => e.disabled);
+    els.forEach((e) => { e.classList.add('pending'); e.setAttribute('aria-busy', 'true'); });
+    locked.forEach((e) => { e.disabled = true; });
+    let snapshot;
+    let value;
+    let error = null;
+    try {
+        if (opts.optimistic) snapshot = opts.optimistic();
+        value = await fn();
+    } catch (e) {
+        error = e;
+        console.warn(opts.label || 'action failed', e.message);
+        if (opts.revert) {
+            try { opts.revert(snapshot, e); } catch (re) { console.error('revert failed', re); }
+        }
+    } finally {
+        els.forEach((e) => { e.classList.remove('pending'); e.removeAttribute('aria-busy'); });
+        locked.forEach((e, i) => { e.disabled = was[i]; });
+        if (opts.finally) opts.finally();
+    }
+    if (error) {
+        const msg = opts.label ? `${opts.label}: ${error.message}` : error.message;
+        toast(msg, { key: opts.key });
+        if (opts.inline) showMsg(opts.inline, msg);
+        return { ok: false, error };
+    }
+    try {
+        if (opts.success) opts.success(value);
+    } catch (e) {
+        console.error('success handler failed', e);
+    }
+    if (opts.okMsg) toast(opts.okMsg, { kind: 'ok', key: opts.key });
+    return { ok: true, value };
+}
+
+// Form submit handlers get the submitting button from the event.
+function btnOf(ev) {
+    return (ev && (ev.submitter || ev.target.querySelector('[type=submit]'))) || null;
+}
 
 // Tab management
 function showTab(tabId) {
@@ -17,14 +127,6 @@ function showTab(tabId) {
     document.querySelectorAll('.tab-btn').forEach(btn => {
         btn.classList.remove('active');
         if (btn.textContent.toLowerCase() === tabId) {
-            btn.classList.add('active');
-        } else if (tabId === 'arena' && btn.textContent === 'Arena') {
-            btn.classList.add('active');
-        } else if (tabId === 'hardware' && btn.textContent === 'Hardware') {
-            btn.classList.add('active');
-        } else if (tabId === 'config' && btn.textContent === 'Config') {
-            btn.classList.add('active');
-        } else if (tabId === 'logs' && btn.textContent === 'Logs') {
             btn.classList.add('active');
         }
     });
@@ -50,137 +152,175 @@ function showTab(tabId) {
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
     console.log('Shadow Warrior Brain initializing...');
-    initializeState();
+    renderLoading(false);
+    renderConnection();
+    refreshState();
     connectEventStream();
     connectLogStream();
     startUpdateLoop();
     showTab('arena'); // Default to arena tab
-    tuningLoad();
-    arenaTuningLoad();
+    audioTuner.load();
+    arenaTuner.load();
 });
 
-// Initialize state from API
-async function initializeState() {
-    try {
-        const response = await fetch('/api/state');
-        const data = await response.json();
+// The first paint, before any state arrived (or when it cannot be reached).
+function renderLoading(failed) {
+    $('stateBadge').className = 'state-badge loading';
+    $('stateText').textContent = failed ? 'NO DATA' : 'LOADING';
+    $('stateTimer').textContent = '--';
+}
 
-        if (data.success) {
-            updateState(data.data);
-        }
-    } catch (error) {
-        console.error('Failed to initialize state:', error);
+// ---- Freshness: any SSE event or successful poll counts as "alive" ------------------
+let lastAlive = Date.now();
+function alive() { lastAlive = Date.now(); }
+
+// ---- Connection indicators (events + logs) ------------------------------------------
+const conn = {
+    events: { state: 'connecting', attempt: 0, dot: 'connectionStatus', text: 'connectionText', label: '' },
+    logs: { state: 'connecting', attempt: 0, dot: 'logStatus', text: 'logText', label: 'Logs: ' },
+};
+let staleSec = 0;
+
+function renderConnection() {
+    for (const c of Object.values(conn)) {
+        const dot = $(c.dot), text = $(c.text);
+        if (!dot || !text) continue;
+        const stale = c === conn.events && c.state === 'connected' && staleSec > 0;
+        dot.classList.toggle('connected', c.state === 'connected' && !stale);
+        dot.classList.toggle('reconnecting', c.state === 'reconnecting' || stale);
+        text.textContent = c.label + (
+            stale ? `Connected, no data for ${staleSec}s`
+            : c.state === 'connected' ? 'Connected'
+            : c.state === 'reconnecting' ? `Reconnecting (attempt ${c.attempt})`
+            : 'Connecting...');
     }
+}
+
+setInterval(() => {
+    const age = Date.now() - lastAlive;
+    const stale = age > STALE_AFTER_MS;
+    staleSec = stale ? Math.round(age / 1000) : 0;
+    document.body.classList.toggle('stale', stale);
+    const note = $('staleNotice');
+    if (note) {
+        note.hidden = !stale;
+        if (stale) note.textContent = `Data is stale: nothing received for ${staleSec} s. Showing the last known values.`;
+    }
+    renderConnection();
+}, 1000);
+
+// An EventSource that is re-created forever with a capped backoff.
+function openStream(name, url, bind, onOpen) {
+    const c = conn[name];
+    let es = null;
+    function connect() {
+        if (es) es.close();
+        es = new EventSource(url);
+        es.onopen = () => {
+            console.log(`${name} stream connected`);
+            c.attempt = 0;
+            c.state = 'connected';
+            renderConnection();
+            if (onOpen) onOpen();
+        };
+        es.onerror = () => {
+            es.close();
+            c.attempt++;
+            c.state = 'reconnecting';
+            renderConnection();
+            const delay = Math.min(1000 * Math.pow(2, c.attempt - 1), RECONNECT_CAP_MS);
+            console.log(`${name} stream down, attempt ${c.attempt} in ${delay} ms`);
+            setTimeout(connect, delay);
+        };
+        bind(es);
+    }
+    connect();
 }
 
 // Connect to SSE event stream
 function connectEventStream() {
-    if (eventSource) {
-        eventSource.close();
-    }
+    openStream('events', '/api/events', bindEvents, () => {
+        alive();
+        refreshState();                 // whatever was missed while the stream was down
+        if (!audioTuner.s.params.length) audioTuner.load();
+        if (!arenaTuner.s.params.length) arenaTuner.load();
+        if (!devicesLoaded) loadDevices();
+    });
+}
 
-    eventSource = new EventSource('/api/events');
-
-    eventSource.onopen = () => {
-        console.log('Event stream connected');
-        reconnectAttempts = 0;
-        updateConnectionStatus(true);
-    };
-
-    eventSource.onerror = (error) => {
-        console.error('Event stream error:', error);
-        updateConnectionStatus(false);
-
-        eventSource.close();
-
-        if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-            reconnectAttempts++;
-            const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
-            console.log(`Reconnecting in ${delay}ms...`);
-            setTimeout(connectEventStream, delay);
-        }
-    };
-
-    // Listen for specific event types
-    eventSource.addEventListener('StateChanged', (event) => {
-        const payload = JSON.parse(event.data);
-        const data = payload.data;
-        console.log('State changed:', data);
-        refreshState();
+function bindEvents(es) {
+    // Every event proves the brain is alive; JSON data is parsed once.
+    const on = (name, fn) => es.addEventListener(name, (event) => {
+        alive();
+        fn(event.data ? JSON.parse(event.data).data : undefined);
     });
 
+    on('StateChanged', () => refreshState());
+
     // A fault appearing or clearing changes the OFF reason (and the OFF/STANDBY state).
-    eventSource.addEventListener('FaultChanged', () => refreshState());
+    on('FaultChanged', () => refreshState());
 
     // LED effect preset of a mode changed (random pick, full fight bar, forced from here).
-    eventSource.addEventListener('PresetChanged', (event) => {
-        const d = JSON.parse(event.data).data;
+    on('PresetChanged', (d) => {
         presetNow[d.mode] = d.preset;
         showPreset();
     });
 
     // Fused presence detail, about once a second.
-    eventSource.addEventListener('PresenceStatus', (event) => showPresence(JSON.parse(event.data).data));
+    on('PresenceStatus', (d) => showPresence(d));
 
-    eventSource.addEventListener('EnergyChanged', (event) => {
-        const payload = JSON.parse(event.data);
-        const data = payload.data;
-        updateEnergy(data.energy, data.max_energy);
-    });
+    on('EnergyChanged', (d) => updateEnergy(d.energy, d.max_energy));
 
     // The FIGHT bar filled and was reset to 0 (the LED preset cuts to another one).
-    eventSource.addEventListener('FightBarFull', (event) => {
-        const n = JSON.parse(event.data).data.n;
-        const el = document.getElementById('energyTitle');
-        if (el) { el.textContent = `FIGHT bar (full x${n})`; }
+    on('FightBarFull', (d) => {
+        const el = $('energyTitle');
+        if (el) { el.textContent = `FIGHT bar (full x${d.n})`; }
     });
 
-    eventSource.addEventListener('PunchDetected', (event) => {
-        const payload = JSON.parse(event.data);
-        const data = payload.data;
-        console.log('Punch detected:', data);
-        animatePunch();
+    on('PunchDetected', () => animatePunch());
+
+    on('AudioLevelChanged', (d) => {
+        updateAudioLevel(d.level_db);
+        tuningState.bandDb = d.level_db;
     });
 
-    eventSource.addEventListener('AudioLevelChanged', (event) => {
-        const payload = JSON.parse(event.data);
-        const data = payload.data;
-        updateAudioLevel(data.level_db);
-        tuningState.bandDb = data.level_db;
+    on('ShoutLevel', (d) => {
+        $('shoutMeter').style.width = Math.round(d.level * 100) + '%';
+        tuningOnShoutLevel(d);
     });
 
-    eventSource.addEventListener('ShoutLevel', (event) => {
-        const data = JSON.parse(event.data).data;
-        document.getElementById('shoutMeter').style.width = Math.round(data.level * 100) + '%';
-        tuningOnShoutLevel(data);
-    });
+    on('ShoutDetected', () => tuningOnShout());
 
-    eventSource.addEventListener('ShoutDetected', () => tuningOnShout());
+    on('AdaptiveSensitivity', (d) => tuningOnAdaptive(d));
 
-    eventSource.addEventListener('AdaptiveSensitivity', (event) => tuningOnAdaptive(JSON.parse(event.data).data));
+    on('MusicStarted', (d) => updateMusicStatus(true, d.track_name));
 
-    eventSource.addEventListener('MusicStarted', (event) => {
-        const payload = JSON.parse(event.data);
-        const data = payload.data;
-        updateMusicStatus(true, data.track_name);
-    });
-
-    eventSource.addEventListener('MusicStopped', () => {
-        updateMusicStatus(false, null);
-    });
+    on('MusicStopped', () => updateMusicStatus(false, null));
 }
 
-// Refresh complete state
-async function refreshState() {
-    try {
-        const response = await fetch('/api/state');
-        const data = await response.json();
+// ---- State refresh: only the newest response is applied -----------------------------
+let stateSeq = 0;
+let stateApplied = 0;
+let stateLoaded = false;
+let pollFailing = false;
 
-        if (data.success) {
-            updateState(data.data);
-        }
+async function refreshState() {
+    const seq = ++stateSeq;
+    try {
+        const state = await api('GET', '/api/state');
+        if (seq < stateApplied) return;       // a newer response was already applied
+        stateApplied = seq;
+        alive();
+        updateState(state);
+        stateLoaded = true;
+        if (pollFailing) { pollFailing = false; dismissToast('poll'); }
     } catch (error) {
         console.error('Failed to refresh state:', error);
+        if (!pollFailing) {
+            pollFailing = true;
+            toast(`State refresh failed: ${error.message}`, { key: 'poll', ttl: 0 });
+        }
+        if (!stateLoaded) renderLoading(true);
     }
 }
 
@@ -193,9 +333,30 @@ function updateState(state) {
         presetNow.shout = state.led_presets.shout;
         presetNow.fight = state.led_presets.fight;
         presetList = state.led_presets.available || [];
-        currentState = state.arena.current_state.toLowerCase();
         showPreset();
     }
+}
+
+// ---- Requested state: "requested -> X" until the server state shows X ---------------
+let requestedState = null;
+
+function requestState(state) {
+    const token = {};
+    requestedState = { state: state.toLowerCase(), token };
+    renderRequested();
+    // Fall back to what the server says if it never confirms.
+    setTimeout(() => {
+        if (requestedState && requestedState.token === token) { clearRequested(); refreshState(); }
+    }, 8000);
+}
+
+function clearRequested() { requestedState = null; renderRequested(); }
+
+function renderRequested() {
+    const el = $('stateRequest');
+    if (!el) return;
+    el.hidden = !requestedState;
+    el.textContent = requestedState ? `requested → ${requestedState.state.toUpperCase()}…` : '';
 }
 
 // ---- LED effect presets: label near the state badge, dropdown to force one (testing)
@@ -205,33 +366,40 @@ let presetList = [];
 // The mode a preset applies to: FIGHT shows the fight preset, everything else the shout one.
 function presetMode() { return currentState === 'fight' ? 'fight' : 'shout'; }
 
+function presetLabel(name) {
+    return (presetList.find((p) => p.name === name) || {}).label || name;
+}
+
 function showPreset() {
-    const box = document.getElementById('presetBox');
+    const box = $('presetBox');
     if (!box) return;
     const mode = presetMode();
-    const name = presetNow[mode];
-    const label = (presetList.find((p) => p.name === name) || {}).label || name;
-    document.getElementById('presetName').textContent = label ? `${label} (${mode})` : `classic (${mode})`;
-    const sel = document.getElementById('presetSelect');
+    const label = presetLabel(presetNow[mode]);
+    $('presetName').textContent = label ? `${label} (${mode})` : `classic (${mode})`;
+    const sel = $('presetSelect');
     if (sel.options.length <= 1) {
         for (const p of presetList) sel.add(new Option(p.label, p.name));
     }
 }
 
-async function forcePreset(preset) {
-    if (!preset) return;
-    try {
-        const r = await fetch('/api/led/preset', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: presetMode(), preset }),
-        });
-        const j = await r.json();
-        if (!j.success) alert(j.error || 'preset change failed');
-    } catch (e) {
-        console.error('preset change failed', e);
-    }
-    document.getElementById('presetSelect').value = '';
+function forcePreset(preset, ctl) {
+    if (!preset) return Promise.resolve();
+    const sel = $('presetSelect');
+    const mode = presetMode();
+    return runAction([ctl || sel], () => api('POST', '/api/led/preset', { mode, preset }), {
+        label: 'LED preset change failed',
+        key: 'preset',
+        lock: [sel, $('presetNext')],
+        // "next" is a random pick: nothing to show before the server answers.
+        optimistic: preset === 'next' ? null : () => {
+            const prev = $('presetName').textContent;
+            $('presetName').textContent = `${presetLabel(preset)} (${mode})…`;
+            return prev;
+        },
+        revert: (prev) => { if (prev !== undefined) $('presetName').textContent = prev; },
+        success: () => { if (preset !== 'next') presetNow[mode] = preset; showPreset(); },
+        finally: () => { sel.value = ''; },
+    });
 }
 
 // Update arena state display
@@ -248,6 +416,7 @@ function updateArenaState(arena) {
     const state = legacy[arena.current_state.toLowerCase()] || arena.current_state.toLowerCase();
     stateText.textContent = state.toUpperCase();
     currentState = state;
+    if (requestedState && requestedState.state === state) clearRequested();
     tuningDrawMarks();
     stateBadge.className = 'state-badge ' + state;
 
@@ -664,20 +833,6 @@ function updateMusicStatus(playing, track) {
     }
 }
 
-// Update connection status indicator
-function updateConnectionStatus(connected) {
-    const statusDot = document.getElementById('connectionStatus');
-    const statusText = document.getElementById('connectionText');
-
-    if (connected) {
-        statusDot.classList.add('connected');
-        statusText.textContent = 'Connected';
-    } else {
-        statusDot.classList.remove('connected');
-        statusText.textContent = 'Disconnected';
-    }
-}
-
 // Animate punch effect
 function animatePunch() {
     const stateBadge = document.getElementById('stateBadge');
@@ -689,118 +844,122 @@ function animatePunch() {
 
 // Hardware Discovery & Management
 async function scanHardware() {
-    const scanBtn = document.getElementById('scanBtn');
+    const scanBtn = $('scanBtn');
+    const { ok } = await runAction(scanBtn, () => api('POST', '/api/discovery/scan'), {
+        label: 'Scan failed', key: 'scan',
+    });
+    if (!ok) return;
     scanBtn.disabled = true;
     scanBtn.textContent = 'Scanning...';
-
-    try {
-        const response = await fetch('/api/discovery/scan', { method: 'POST' });
-        const result = await response.json();
-        if (result.success) {
-            // Poll device list every 2s for 16s (covers mDNS 5s + SSDP 5s + BLE 5s)
-            let polls = 0;
-            const pollInterval = setInterval(async () => {
-                await loadDevices();
-                polls++;
-                if (polls >= 8) clearInterval(pollInterval);
-            }, 2000);
-        }
-    } catch (error) {
-        console.error('Scan failed:', error);
-    } finally {
-        setTimeout(() => {
-            scanBtn.disabled = false;
-            scanBtn.textContent = 'Scan Hardware (mDNS/SSDP/BLE)';
-        }, 16000);
-    }
+    // Poll device list every 2s for 16s (covers mDNS 5s + SSDP 5s + BLE 5s)
+    let polls = 0;
+    const pollInterval = setInterval(async () => {
+        await loadDevices();
+        polls++;
+        if (polls >= 8) clearInterval(pollInterval);
+    }, 2000);
+    setTimeout(() => {
+        scanBtn.disabled = false;
+        scanBtn.textContent = 'Scan Hardware (mDNS/SSDP/BLE)';
+    }, 16000);
 }
+
+let devicesLoaded = false;
 
 async function loadDevices() {
     try {
-        const response = await fetch('/api/devices');
-        const devices = await response.json();
-        renderDevices(devices);
+        renderDevices(await api('GET', '/api/devices'));
+        devicesLoaded = true;
+        dismissToast('devices');
     } catch (e) {
         console.error('Failed to load devices:', e);
+        toast(`Could not load devices: ${e.message}`, { key: 'devices' });
+        if (!devicesLoaded) {
+            const c = $('deviceListContainer');
+            if (c) c.textContent = `Could not load devices: ${e.message}`;
+        }
     }
 }
 
-function renderDevices(devices) {
-    const container = document.getElementById('deviceListContainer');
-    if (devices.length === 0) {
-        container.innerHTML = '<p>No devices configured.</p>';
+function renderDevices(list) {
+    devices = list;
+    const container = $('deviceListContainer');
+    container.replaceChildren();
+    if (list.length === 0) {
+        const p = document.createElement('p');
+        p.textContent = 'No devices configured.';
+        container.appendChild(p);
         return;
     }
-
-    container.innerHTML = `
-        <table class="table" style="width: 100%; border-collapse: collapse; margin-top: 10px;">
-            <thead>
-                <tr style="text-align: left; border-bottom: 1px solid #444;">
-                    <th style="padding: 8px;">Name</th>
-                    <th style="padding: 8px;">Type</th>
-                    <th style="padding: 8px;">Address</th>
-                    <th style="padding: 8px;">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                ${devices.map(dev => `
-                    <tr style="border-bottom: 1px solid #333;">
-                        <td style="padding: 8px;">${dev.name}</td>
-                        <td style="padding: 8px;"><span class="badge ${dev.device_type}">${dev.device_type}</span></td>
-                        <td style="padding: 8px;">${dev.host}${dev.port > 0 ? ':' + dev.port : ''}</td>
-                        <td style="padding: 8px;">
-                            <button class="btn btn-small btn-danger" onclick="deleteDevice(${dev.id})">Remove</button>
-                        </td>
-                    </tr>
-                `).join('')}
-            </tbody>
-        </table>
-    `;
+    const mk = (tag, style, text) => {
+        const n = document.createElement(tag);
+        if (style) n.style.cssText = style;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    };
+    const table = mk('table', 'width: 100%; border-collapse: collapse; margin-top: 10px;');
+    table.className = 'table';
+    const head = mk('tr', 'text-align: left; border-bottom: 1px solid #444;');
+    for (const h of ['Name', 'Type', 'Address', 'Actions']) head.appendChild(mk('th', 'padding: 8px;', h));
+    table.appendChild(mk('thead')).appendChild(head);
+    const body = table.appendChild(mk('tbody'));
+    for (const dev of list) {
+        const tr = mk('tr', 'border-bottom: 1px solid #333;');
+        tr.dataset.id = dev.id;
+        tr.appendChild(mk('td', 'padding: 8px;', dev.name));
+        const typeTd = mk('td', 'padding: 8px;');
+        const badge = mk('span', '', dev.device_type);
+        badge.className = 'badge ' + String(dev.device_type).replace(/[^\w-]/g, '');
+        typeTd.appendChild(badge);
+        tr.appendChild(typeTd);
+        tr.appendChild(mk('td', 'padding: 8px;', `${dev.host}${dev.port > 0 ? ':' + dev.port : ''}`));
+        const act = mk('td', 'padding: 8px;');
+        const btn = mk('button', '', 'Remove');
+        btn.type = 'button';
+        btn.className = 'btn btn-small btn-danger';
+        btn.addEventListener('click', () => deleteDevice(dev.id, btn));
+        act.appendChild(btn);
+        tr.appendChild(act);
+        body.appendChild(tr);
+    }
+    container.appendChild(table);
 }
 
 function toggleAddDeviceForm() {
-    const form = document.getElementById('addDeviceForm');
+    const form = $('addDeviceForm');
     form.style.display = form.style.display === 'none' ? 'block' : 'none';
 }
 
-async function saveDevice() {
+async function saveDevice(btn) {
     const payload = {
-        name: document.getElementById('devName').value,
-        device_type: document.getElementById('devType').value,
-        host: document.getElementById('devHost').value,
-        port: parseInt(document.getElementById('devPort').value) || 0,
+        name: $('devName').value,
+        device_type: $('devType').value,
+        host: $('devHost').value,
+        port: parseInt($('devPort').value) || 0,
         metadata: null
     };
 
     if (!payload.name || !payload.host) {
-        alert('Name and Host are required');
+        toast('Name and Host are required', { key: 'device-form' });
         return;
     }
 
-    try {
-        const response = await fetch('/api/devices', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await response.json();
-        if (data.status === 'success') {
-            loadDevices();
-            toggleAddDeviceForm();
-        }
-    } catch (e) {
-        console.error('Save failed:', e);
-    }
+    await runAction(btn, () => api('POST', '/api/devices', payload), {
+        label: 'Could not save the device', key: 'device-form',
+        success: () => { loadDevices(); toggleAddDeviceForm(); },
+        okMsg: 'Device saved',
+    });
 }
 
-async function deleteDevice(id) {
+async function deleteDevice(id, btn) {
     if (!confirm('Remove this device?')) return;
-    try {
-        await fetch(`/api/devices/${id}`, { method: 'POST' }); // Using POST for delete as per route
-        loadDevices();
-    } catch (e) {
-        console.error('Delete failed:', e);
-    }
+    const row = btn && btn.closest('tr');
+    await runAction(btn, () => api('POST', `/api/devices/${id}`), { // POST for delete, as per the route
+        label: 'Could not remove the device', key: 'device-delete',
+        optimistic: () => { if (row) row.classList.add('removing'); },
+        revert: () => { if (row) row.classList.remove('removing'); },
+        success: () => loadDevices(),
+    });
 }
 
 // Start periodic update loop (fallback)
@@ -809,182 +968,148 @@ function startUpdateLoop() {
     loadDevices(); // Initial load
 }
 
-// API Actions
-async function triggerPresence(detected) {
-    try {
-        const response = await fetch('/api/arena/presence', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ detected })
-        });
+// ---- Manual controls ----------------------------------------------------------------
+// Presence: the badge flips at once ("requested"); the next PresenceStatus (about 1 s)
+// is the authority, and a failure puts the last real value back.
+let lastPresence = null;
+let presenceRequested = null;
 
-        const data = await response.json();
-        if (!data.success) {
-            console.error('Failed to trigger presence:', data.error);
-        }
-    } catch (error) {
-        console.error('Failed to trigger presence:', error);
-    }
+function renderPresenceRequested(detected) {
+    const badge = $('presenceBadge');
+    if (!badge) return;
+    badge.textContent = (detected ? 'PRESENT' : 'NOBODY') + ' (requested)';
+    badge.className = 'presence-badge pending ' + (detected ? 'present' : 'absent');
+    const token = {};
+    presenceRequested = token;
+    setTimeout(() => {            // no PresenceStatus came: show what we last knew
+        if (presenceRequested === token) restorePresence();
+    }, 4000);
 }
 
-async function suspend() {
-    try {
-        const response = await fetch('/api/arena/suspend', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' }
-        });
-
-        const data = await response.json();
-        if (!data.success) {
-            console.error('Failed to suspend:', data.error);
-        }
-    } catch (error) {
-        console.error('Failed to suspend:', error);
-    }
+function restorePresence() {
+    presenceRequested = null;
+    if (lastPresence) { showPresence(lastPresence); return; }
+    const badge = $('presenceBadge');
+    badge.textContent = '--';
+    badge.className = 'presence-badge';
 }
 
-async function simulateShout() {
-    try {
-        await fetch('/api/arena/shout', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ intensity: 0.5 })
-        });
-    } catch (error) {
-        console.error('Failed to simulate shout:', error);
-    }
+function groupOf(btn) {
+    return btn ? Array.from(btn.closest('.button-group').querySelectorAll('button')).filter((b) => b !== btn) : [];
 }
 
-async function simulatePunch() {
-    try {
-        await fetch('/api/arena/punch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ power: 50.0 })
-        });
-    } catch (error) {
-        console.error('Failed to simulate punch:', error);
-    }
+function triggerPresence(detected, btn) {
+    return runAction(btn, () => api('POST', '/api/arena/presence', { detected }), {
+        label: 'Presence change failed', key: 'presence',
+        lock: groupOf(btn),
+        optimistic: () => renderPresenceRequested(detected),
+        revert: restorePresence,
+    });
 }
 
-async function resetStats() {
-    if (!confirm('Are you sure you want to reset statistics?')) return;
-    try {
-        await fetch('/api/arena/reset_stats', {
-            method: 'POST'
-        });
-        refreshState();
-    } catch (error) {
-        console.error('Failed to reset stats:', error);
-    }
+function suspend(btn) {
+    return runAction(btn, () => api('POST', '/api/arena/suspend'), {
+        label: 'Switch off failed', key: 'suspend',
+        lock: groupOf(btn),
+        optimistic: () => requestState('off'),
+        revert: () => { clearRequested(); refreshState(); },
+        success: () => refreshState(),
+    });
 }
 
-async function forceState() {
-    const state = document.getElementById('stateSelect').value;
-    try {
-        const response = await fetch('/api/arena/state', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ state })
-        });
-        const data = await response.json();
-        if (!data.success) {
-            alert('Failed to change state: ' + data.error);
-        }
-    } catch (error) {
-        console.error('Failed to force state:', error);
-    }
+function simulateShout(btn) {
+    return runAction(btn, () => api('POST', '/api/arena/shout', { intensity: 0.5 }), {
+        label: 'Simulated shout failed', key: 'simulate', okMsg: 'Shout sent',
+    });
 }
+
+function simulatePunch(btn) {
+    return runAction(btn, () => api('POST', '/api/arena/punch', { power: 50.0 }), {
+        label: 'Simulated punch failed', key: 'simulate', okMsg: 'Punch sent',
+    });
+}
+
+function resetStats(btn) {
+    if (!confirm('Are you sure you want to reset statistics?')) return Promise.resolve();
+    return runAction(btn, () => api('POST', '/api/arena/reset_stats'), {
+        label: 'Reset stats failed', key: 'reset-stats', okMsg: 'Statistics reset',
+        success: () => refreshState(),
+    });
+}
+
+function forceState(btn) {
+    const sel = $('stateSelect');
+    const state = sel.value;
+    return runAction(btn, () => api('POST', '/api/arena/state', { state }), {
+        label: 'Failed to change state', key: 'force-state',
+        lock: [sel],
+        optimistic: () => requestState(state),
+        revert: () => { clearRequested(); refreshState(); },
+        success: () => refreshState(),
+    });
+}
+
 // Config Management
 async function loadConfig() {
     try {
-        const response = await fetch('/api/arena/config');
-        const result = await response.json();
-        if (result.success) {
-            currentTunables = result.data;
-            populateConfigForm(currentTunables);
-        }
+        currentTunables = await api('GET', '/api/arena/config');
+        populateConfigForm(currentTunables);
+        dismissToast('config-load');
     } catch (error) {
         console.error('Failed to load config:', error);
+        toast(`Could not load the configuration: ${error.message}`, { key: 'config-load' });
     }
 }
 
 function populateConfigForm(tunables) {
-    document.getElementById('confPunchThreshold').value = tunables.punch_threshold;
-    document.getElementById('confPunchAlpha').value = tunables.punch_alpha;
+    $('confPunchThreshold').value = tunables.punch_threshold;
+    $('confPunchAlpha').value = tunables.punch_alpha;
 
     // New shout fields
-    document.getElementById('confShoutMargin').value = tunables.shout_margin_db;
-    document.getElementById('confShoutPlaybackMargin').value = tunables.shout_playback_margin_db;
-    document.getElementById('confShoutMinDuration').value = tunables.shout_min_duration_sec;
-    document.getElementById('confShoutScoreThreshold').value = tunables.shout_score_threshold;
-    document.getElementById('confShoutMinFeatures').value = tunables.shout_min_features;
-    document.getElementById('confShoutGapFrames').value = tunables.shout_gap_frames;
-    document.getElementById('confShoutSensitivity').value = tunables.shout_sensitivity;
-    document.getElementById('confVadThreshold').value = tunables.vad_threshold;
+    $('confShoutMargin').value = tunables.shout_margin_db;
+    $('confShoutPlaybackMargin').value = tunables.shout_playback_margin_db;
+    $('confShoutMinDuration').value = tunables.shout_min_duration_sec;
+    $('confShoutScoreThreshold').value = tunables.shout_score_threshold;
+    $('confShoutMinFeatures').value = tunables.shout_min_features;
+    $('confShoutGapFrames').value = tunables.shout_gap_frames;
+    $('confShoutSensitivity').value = tunables.shout_sensitivity;
+    $('confVadThreshold').value = tunables.vad_threshold;
 }
 
-async function saveConfig() {
+function saveConfig(ev) {
     const tunables = {
-        punch_threshold: parseFloat(document.getElementById('confPunchThreshold').value),
-        punch_alpha: parseFloat(document.getElementById('confPunchAlpha').value),
+        punch_threshold: parseFloat($('confPunchThreshold').value),
+        punch_alpha: parseFloat($('confPunchAlpha').value),
 
         // New shout fields
-        shout_margin_db: parseFloat(document.getElementById('confShoutMargin').value),
-        shout_playback_margin_db: parseFloat(document.getElementById('confShoutPlaybackMargin').value),
-        shout_min_duration_sec: parseFloat(document.getElementById('confShoutMinDuration').value),
-        shout_score_threshold: parseFloat(document.getElementById('confShoutScoreThreshold').value),
-        shout_min_features: parseInt(document.getElementById('confShoutMinFeatures').value),
-        shout_gap_frames: parseInt(document.getElementById('confShoutGapFrames').value),
-        shout_sensitivity: parseFloat(document.getElementById('confShoutSensitivity').value),
-        vad_threshold: parseFloat(document.getElementById('confVadThreshold').value)
+        shout_margin_db: parseFloat($('confShoutMargin').value),
+        shout_playback_margin_db: parseFloat($('confShoutPlaybackMargin').value),
+        shout_min_duration_sec: parseFloat($('confShoutMinDuration').value),
+        shout_score_threshold: parseFloat($('confShoutScoreThreshold').value),
+        shout_min_features: parseInt($('confShoutMinFeatures').value),
+        shout_gap_frames: parseInt($('confShoutGapFrames').value),
+        shout_sensitivity: parseFloat($('confShoutSensitivity').value),
+        vad_threshold: parseFloat($('confVadThreshold').value)
     };
 
-    try {
-        const response = await fetch('/api/arena/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(tunables)
-        });
-        const result = await response.json();
-        if (result.success) {
-            alert('Configuration saved successfully!');
-            currentTunables = tunables;
-        } else {
-            alert('Failed to save configuration: ' + result.error);
-        }
-    } catch (error) {
-        console.error('Failed to save config:', error);
-        alert('Failed to save configuration.');
-    }
+    return runAction(btnOf(ev), () => api('POST', '/api/arena/config', tunables), {
+        label: 'Failed to save configuration', key: 'config-save',
+        success: () => { currentTunables = tunables; },
+        okMsg: 'Configuration saved',
+    });
 }
 
-async function recordClip() {
+function recordClip(ev) {
     showMsg('clipError', '');
     showMsg('clipOk', '');
-    const body = { reason: document.getElementById('clipReason').value.trim() || 'manual' };
-    body.raw = document.getElementById('clipRaw').checked;
-    const secs = document.getElementById('clipSeconds').value;
+    const body = { reason: $('clipReason').value.trim() || 'manual' };
+    body.raw = $('clipRaw').checked;
+    const secs = $('clipSeconds').value;
     if (secs !== '') body.seconds = parseFloat(secs);
-    const btn = document.getElementById('clipBtn');
-    btn.disabled = true;
-    try {
-        const response = await fetch('/api/audio/clip', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        });
-        const result = await response.json();
-        if (result.success) {
-            showMsg('clipOk', 'Saved: ' + result.data.path + (result.data.raw_path ? ' (+ raw)' : ''));
-        } else {
-            showMsg('clipError', 'Clip failed: ' + result.error);
-        }
-    } catch (e) {
-        showMsg('clipError', 'Clip failed: ' + e.message);
-    } finally {
-        btn.disabled = false;
-    }
+    return runAction(btnOf(ev) || $('clipBtn'), () => api('POST', '/api/audio/clip', body), {
+        label: 'Clip failed', key: 'clip', inline: 'clipError',
+        success: (d) => showMsg('clipOk', 'Saved: ' + d.path + (d.raw_path ? ' (+ raw)' : '')),
+    });
 }
 
 // ---- Record session (long recording) ----
@@ -1020,10 +1145,10 @@ function renderRecordStatus(st) {
     showMsg('recError', st.error ? 'Recording ended: ' + st.error : '');
 }
 
+
 async function pollRecordStatus() {
     try {
-        const r = await (await fetch('/api/audio/record/status')).json();
-        if (r.success) renderRecordStatus(r.data);
+        renderRecordStatus(await api('GET', '/api/audio/record/status'));
     } catch (e) {
         showMsg('recError', 'Status failed: ' + e.message);
     }
@@ -1039,50 +1164,21 @@ function stopRecordPolling() {
     if (recTimer) { clearInterval(recTimer); recTimer = null; }
 }
 
-async function toggleRecording() {
+function toggleRecording(ev) {
     showMsg('recError', '');
-    const btn = document.getElementById('recBtn');
-    btn.disabled = true;
-    try {
-        const url = recActive ? '/api/audio/record/stop' : '/api/audio/record/start';
-        const body = recActive ? {} : { label: document.getElementById('recLabel').value.trim() || 'session' };
-        const r = await (await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        })).json();
-        if (r.success) renderRecordStatus(r.data);
-        else showMsg('recError', 'Failed: ' + r.error);
-    } catch (e) {
-        showMsg('recError', 'Failed: ' + e.message);
-    } finally {
-        btn.disabled = false;
-    }
+    const url = recActive ? '/api/audio/record/stop' : '/api/audio/record/start';
+    const body = recActive ? {} : { label: $('recLabel').value.trim() || 'session' };
+    return runAction(btnOf(ev) || $('recBtn'), () => api('POST', url, body), {
+        label: 'Recording failed', key: 'record', inline: 'recError',
+        success: renderRecordStatus,
+    });
 }
 
 // Connect to logs SSE stream
 function connectLogStream() {
-    if (logEventSource) {
-        logEventSource.close();
-    }
-
-    logEventSource = new EventSource('/api/logs');
-
-    logEventSource.onopen = () => {
-        console.log('Logs stream connected');
-    };
-
-    logEventSource.onerror = (error) => {
-        console.error('Logs stream error:', error);
-        logEventSource.close();
-        
-        // Reconnect after 5 seconds on error
-        setTimeout(connectLogStream, 5000);
-    };
-
-    logEventSource.onmessage = (event) => {
-        addLogLine(event.data);
-    };
+    openStream('logs', '/api/logs', (es) => {
+        es.onmessage = (event) => addLogLine(event.data);
+    });
 }
 
 function addLogLine(text) {
@@ -1162,20 +1258,6 @@ function clearLogs() {
 // ---- Schedule ----
 const SCHEDULE_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-async function apiJson(url, options) {
-    const response = await fetch(url, options);
-    let result;
-    try {
-        result = await response.json();
-    } catch (e) {
-        throw new Error(`HTTP ${response.status}`);
-    }
-    if (!result.success) {
-        throw new Error(result.error || 'Request failed');
-    }
-    return result.data;
-}
-
 function showMsg(id, text) {
     const el = document.getElementById(id);
     if (el) el.textContent = text || '';
@@ -1219,30 +1301,25 @@ function renderSchedule(status) {
 async function loadSchedule() {
     showMsg('scheduleError', '');
     try {
-        renderSchedule(await apiJson('/api/schedule'));
+        renderSchedule(await api('GET', '/api/schedule'));
     } catch (e) {
         showMsg('scheduleError', 'Failed to load schedule: ' + e.message);
     }
 }
 
-async function saveSchedule() {
+function saveSchedule(ev) {
     const windows = Array.from(document.querySelectorAll('#scheduleWindows .schedule-window')).map(div => ({
         days: Array.from(div.querySelectorAll('.sw-day:checked')).map(c => c.value),
         start: div.querySelector('.sw-start').value,
         end: div.querySelector('.sw-end').value,
         enabled: div.querySelector('.sw-enabled').checked
     }));
-    const body = { enabled: document.getElementById('schedEnabled').checked, windows };
+    const body = { enabled: $('schedEnabled').checked, windows };
     showMsg('scheduleError', '');
-    try {
-        renderSchedule(await apiJson('/api/schedule', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        }));
-    } catch (e) {
-        showMsg('scheduleError', 'Failed to save schedule: ' + e.message);
-    }
+    return runAction(btnOf(ev), () => api('POST', '/api/schedule', body), {
+        label: 'Failed to save schedule', key: 'schedule', inline: 'scheduleError',
+        success: renderSchedule, okMsg: 'Schedule saved',
+    });
 }
 
 // ---- WLED effects ----
@@ -1250,9 +1327,9 @@ async function loadWledLists() {
     showMsg('effectError', '');
     const errors = [];
     for (const [path, listId] of [['effects', 'fxEffectList'], ['palettes', 'fxPaletteList']]) {
-        const list = document.getElementById(listId);
+        const list = $(listId);
         try {
-            const data = await apiJson('/api/wled/' + path);
+            const data = await api('GET', '/api/wled/' + path);
             list.innerHTML = '';
             data.names.forEach(n => {
                 const o = document.createElement('option');
@@ -1271,36 +1348,30 @@ function toggleEffectColors() {
     for (let i = 0; i < 3; i++) document.getElementById('fxColor' + i).disabled = !on;
 }
 
-async function applyEffect() {
-    const num = id => parseInt(document.getElementById(id).value, 10);
+function applyEffect(ev) {
+    const num = id => parseInt($(id).value, 10);
     const effect = {
-        effect: document.getElementById('fxEffect').value.trim(),
+        effect: $('fxEffect').value.trim(),
         speed: num('fxSpeed'),
         intensity: num('fxIntensity'),
         brightness: num('fxBrightness')
     };
-    const palette = document.getElementById('fxPalette').value.trim();
+    const palette = $('fxPalette').value.trim();
     if (palette) effect.palette = palette;
-    const tr = document.getElementById('fxTransition').value;
+    const tr = $('fxTransition').value;
     if (tr !== '') effect.transition = parseInt(tr, 10);
-    if (document.getElementById('fxUseColors').checked) {
+    if ($('fxUseColors').checked) {
         effect.colors = [0, 1, 2].map(i => {
-            const v = document.getElementById('fxColor' + i).value;
+            const v = $('fxColor' + i).value;
             return [1, 3, 5].map(p => parseInt(v.slice(p, p + 2), 16));
         });
     }
     showMsg('effectError', '');
     showMsg('effectOk', '');
-    try {
-        const r = await apiJson('/api/wled/effect', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(effect)
-        });
-        showMsg('effectOk', `Applied to ${r.controllers_updated} controller(s)`);
-    } catch (e) {
-        showMsg('effectError', 'Failed to apply effect: ' + e.message);
-    }
+    return runAction(btnOf(ev), () => api('POST', '/api/wled/effect', effect), {
+        label: 'Failed to apply effect', key: 'effect', inline: 'effectError',
+        success: (r) => showMsg('effectOk', `Applied to ${r.controllers_updated} controller(s)`),
+    });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1313,141 +1384,230 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 
-// ---- Shout tuning (live audio.* keys; descriptors come from GET /api/audio/tuning) ----
-const tuningState = { params: [], values: {}, defaults: {}, modified: [], bandDb: null, count: 0, lastAt: null, dbAxisMax: 100 };
-let tuningTimer = null;
-let tuningPending = {};
-let tuningFlashTimer = null;
-
-async function tuningCall(path, body) {
-    const opts = body === undefined ? {} : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    };
-    const r = await fetch(path, opts);
-    const j = await r.json();
-    if (!j.success) throw new Error(j.error || 'request failed');
-    return j.data;
-}
-
-async function tuningLoad() {
-    try {
-        tuningAdopt(await tuningCall('/api/audio/tuning'), true);
-    } catch (e) {
-        showMsg('tuneError', 'Could not load tuning: ' + e.message);
+// ---- Live tuning (audio.* and arena.* keys): one implementation, two endpoints ---------
+// Each slider/number/checkbox edit is applied locally at once (optimistic), sent in a debounced
+// partial update (~100 ms) and marked pending until the answer. A rejected edit is reverted to
+// the last value the server confirmed and the row is marked failed. Sends are serialised and
+// numbered, so an older answer never resets inputs changed since; Save waits for them and fails
+// if the last change was rejected.
+class Tuner {
+    constructor(c) {
+        this.c = c;
+        this.s = c.state;
+        this.pending = {};        // edits not yet sent
+        this.inflight = {};       // key -> sends queued or running for it
+        this.timer = null;
+        this.seq = 0;             // numbers every flush; only the latest may rebuild the inputs
+        this.confirmedSeq = 0;
+        this.confirmed = null;    // values the server last confirmed
+        this.tail = null;         // promise of the last queued send
     }
-}
 
-// Take a server state. `rebuild` re-creates the rows; otherwise only values are refreshed.
-function tuningAdopt(data, rebuild) {
-    tuningState.params = data.params;
-    tuningState.values = data.values;
-    tuningState.defaults = data.defaults;
-    tuningState.modified = data.modified;
-    if (rebuild || !document.querySelector('.tune-row')) tuningBuild();
-    tuningSyncInputs();
-    tuningDrawMarks();
-}
+    root() { return $(this.c.rootId); }
 
-function tuningBuild() {
-    const groups = [['meter', 'LED meter'], ['detector', 'Shout detector (energy)'], ['adaptive', 'Adaptive sensitivity']];
-    const root = document.getElementById('tuneGroups');
-    root.innerHTML = '';
-    for (const [gid, title] of groups) {
-        const ps = tuningState.params.filter(p => p.group === gid);
-        if (!ps.length) continue;
-        const box = document.createElement('div');
-        box.className = 'config-group';
-        box.innerHTML = `<h3>${title}</h3>`;
-        for (const p of ps) box.appendChild(tuningRow(p));
-        root.appendChild(box);
+    async load() {
+        try {
+            const data = await api('GET', this.c.base);
+            this.accept(data);
+            this.adopt(data, true);
+        } catch (e) {
+            showMsg(this.c.errId, `Could not load ${this.c.name}: ${e.message}`);
+        }
     }
-}
 
-function tuningRow(p) {
-    const row = document.createElement('div');
-    row.className = 'tune-row';
-    row.dataset.key = p.key;
-    const unit = p.unit ? ` <span class="tune-unit">${p.unit}</span>` : '';
-    if (p.kind === 'bool') {
-        row.innerHTML = `<label class="inline-check"><input type="checkbox"> <b>${p.label}</b></label>
-            <div class="tune-help">${p.help}</div>`;
-        row.querySelector('input').addEventListener('change', e => tuningSet(p.key, e.target.checked));
-        return row;
+    accept(data) { this.confirmed = { ...data.values }; }
+
+    // Take a server state. `rebuild` re-creates the rows; otherwise only values are refreshed.
+    adopt(data, rebuild) {
+        const s = this.s;
+        s.params = data.params;
+        s.values = data.values;
+        if (data.defaults) s.defaults = data.defaults;
+        s.modified = data.modified;
+        const root = this.root();
+        if (rebuild || !root.querySelector('.tune-row')) this.build(root);
+        this.sync([]);
+        if (this.c.onChange) this.c.onChange();
     }
-    row.innerHTML = `<div class="tune-head"><label for="tr_${p.key}">${p.label}${unit}</label>
-        <input type="number" class="form-input tune-num" id="tn_${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" inputmode="decimal"></div>
-        <input type="range" id="tr_${p.key}" min="${p.min}" max="${p.max}" step="${p.step}">
-        <div class="tune-help">${p.help}</div>`;
-    const range = row.querySelector('input[type=range]');
-    const num = row.querySelector('input[type=number]');
-    range.addEventListener('input', () => { num.value = range.value; tuningSet(p.key, parseFloat(range.value)); });
-    num.addEventListener('change', () => {
-        const v = parseFloat(num.value);
-        if (!isNaN(v)) { range.value = v; tuningSet(p.key, v); }
-    });
-    return row;
-}
 
-function tuningSyncInputs() {
-    for (const p of tuningState.params) {
-        const v = tuningState.values[p.key];
-        const row = document.querySelector(`.tune-row[data-key="${p.key}"]`);
-        if (!row) continue;
-        row.classList.toggle('modified', tuningState.modified.includes(p.key));
-        if (p.kind === 'bool') { row.querySelector('input').checked = !!v; continue; }
+    build(root) {
+        root.innerHTML = '';
+        for (const [gid, title] of this.c.groups) {
+            const ps = this.s.params.filter(p => p.group === gid);
+            if (!ps.length) continue;
+            const box = document.createElement('div');
+            box.className = 'config-group';
+            const h = document.createElement('h3');
+            h.textContent = title;
+            box.appendChild(h);
+            for (const p of ps) box.appendChild(this.row(p));
+            root.appendChild(box);
+        }
+    }
+
+    row(p) {
+        const [rid, nid] = this.c.ids;
+        const row = document.createElement('div');
+        row.className = 'tune-row';
+        row.dataset.key = p.key;
+        const unit = p.unit ? ` <span class="tune-unit">${esc(p.unit)}</span>` : '';
+        if (p.kind === 'bool') {
+            row.innerHTML = `<label class="inline-check"><input type="checkbox"> <b>${esc(p.label)}</b></label>
+                <div class="tune-help">${esc(p.help)}</div><div class="tune-state" aria-live="polite"></div>`;
+            row.querySelector('input').addEventListener('change', e => this.set(p.key, e.target.checked));
+            return row;
+        }
+        const lim = `min="${esc(p.min)}" max="${esc(p.max)}" step="${esc(p.step)}"`;
+        row.innerHTML = `<div class="tune-head"><label for="${rid}${esc(p.key)}">${esc(p.label)}${unit}</label>
+            <input type="number" class="form-input tune-num" id="${nid}${esc(p.key)}" ${lim} inputmode="decimal"></div>
+            <input type="range" id="${rid}${esc(p.key)}" ${lim}>
+            <div class="tune-help">${esc(p.help)}</div><div class="tune-state" aria-live="polite"></div>`;
         const range = row.querySelector('input[type=range]');
         const num = row.querySelector('input[type=number]');
-        // Do not fight the user while they drag or type.
-        if (document.activeElement !== range) range.value = v;
-        if (document.activeElement !== num) num.value = v;
+        range.addEventListener('input', () => { num.value = range.value; this.set(p.key, parseFloat(range.value)); });
+        num.addEventListener('change', () => {
+            const v = parseFloat(num.value);
+            if (!isNaN(v)) { range.value = v; this.set(p.key, v); }
+        });
+        return row;
     }
-    document.getElementById('tuneDirty').hidden = tuningState.modified.length === 0;
-}
 
-// Debounced (~100 ms) partial update; the server answer carries the clamped values.
-function tuningSet(key, value) {
-    tuningState.values[key] = value;
-    tuningPending[key] = value;
-    tuningDrawMarks();
-    clearTimeout(tuningTimer);
-    tuningTimer = setTimeout(tuningFlush, 100);
-}
+    rowOf(key) { return this.root().querySelector(`.tune-row[data-key="${key}"]`); }
 
-async function tuningFlush() {
-    clearTimeout(tuningTimer);
-    const body = tuningPending;
-    tuningPending = {};
-    if (!Object.keys(body).length) return;
-    showMsg('tuneError', '');
-    try {
-        tuningAdopt(await tuningCall('/api/audio/tuning', body), false);
-    } catch (e) {
-        showMsg('tuneError', e.message);
+    // Refresh the inputs from this.s.values; `force` keys are written even if focused (revert).
+    sync(force) {
+        for (const p of this.s.params) {
+            const row = this.rowOf(p.key);
+            if (!row) continue;
+            row.classList.toggle('modified', this.s.modified.includes(p.key));
+            const v = this.s.values[p.key];
+            if (p.kind === 'bool') { row.querySelector('input').checked = !!v; continue; }
+            const range = row.querySelector('input[type=range]');
+            const num = row.querySelector('input[type=number]');
+            const f = force.includes(p.key);
+            // Do not fight the user while they drag or type.
+            if (f || document.activeElement !== range) range.value = v;
+            if (f || document.activeElement !== num) num.value = v;
+        }
+        $(this.c.dirtyId).hidden = this.s.modified.length === 0;
+    }
+
+    mark(keys) {
+        for (const k of keys) {
+            const row = this.rowOf(k);
+            if (!row) continue;
+            const busy = this.pending[k] !== undefined || this.inflight[k] > 0;
+            row.classList.toggle('pending', busy);
+            if (busy) row.setAttribute('aria-busy', 'true'); else row.removeAttribute('aria-busy');
+        }
+    }
+
+    fail(k, on, text) {
+        const row = this.rowOf(k);
+        if (!row) return;
+        row.classList.toggle('failed', on);
+        const st = row.querySelector('.tune-state');
+        if (st) st.textContent = on ? text : '';
+    }
+
+    set(key, value) {
+        this.s.values[key] = value;
+        this.pending[key] = value;
+        this.fail(key, false);
+        this.mark([key]);
+        if (this.c.onChange) this.c.onChange();
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.flush().catch(() => {}), 100);
+    }
+
+    // Moves the pending edits into a numbered, queued send. Resolves when the last queued send
+    // is done (rejects if it failed); nothing queued resolves at once.
+    flush() {
+        clearTimeout(this.timer);
+        const body = this.pending;
+        this.pending = {};
+        const keys = Object.keys(body);
+        if (keys.length) {
+            const seq = ++this.seq;
+            keys.forEach(k => { this.inflight[k] = (this.inflight[k] || 0) + 1; });
+            this.mark(keys);
+            const prev = this.tail || Promise.resolve();
+            const p = prev.catch(() => {}).then(() => this.send(body, keys, seq));
+            this.tail = p;
+            const clear = () => { if (this.tail === p) this.tail = null; };
+            p.then(clear, clear);
+        }
+        return this.tail || Promise.resolve();
+    }
+
+    async send(body, keys, seq) {
+        showMsg(this.c.errId, '');
+        try {
+            const data = await api('POST', this.c.base, body);
+            if (seq > this.confirmedSeq) { this.confirmedSeq = seq; this.confirmed = { ...data.values }; }
+            keys.forEach(k => this.fail(k, false));
+            // Only the newest answer rebuilds the inputs, and never over edits made since.
+            if (seq === this.seq && !Object.keys(this.pending).length) this.adopt(data, false);
+        } catch (e) {
+            const reverted = [];
+            for (const k of keys) {
+                if (this.pending[k] !== undefined || this.inflight[k] > 1) continue; // edited again since
+                if (this.confirmed && k in this.confirmed) this.s.values[k] = this.confirmed[k];
+                this.fail(k, true, `rejected: ${e.message}`);
+                reverted.push(k);
+            }
+            this.sync(reverted);
+            if (this.c.onChange) this.c.onChange();
+            showMsg(this.c.errId, e.message);
+            toast(`${this.c.name}: ${e.message}`, { key: 'tune-' + this.c.base });
+            throw e;
+        } finally {
+            keys.forEach(k => { this.inflight[k]--; });
+            this.mark(keys);
+        }
+    }
+
+    reset(btn) {
+        return runAction(btn, async () => {
+            showMsg(this.c.errId, '');
+            showMsg(this.c.okId, '');
+            clearTimeout(this.timer);
+            this.pending = {};
+            if (this.tail) await this.tail.catch(() => {});
+            const data = await api('POST', this.c.base + '/reset', {});
+            this.seq++; this.confirmedSeq = this.seq;
+            this.accept(data);
+            this.adopt(data, false);
+            this.s.params.forEach(p => this.fail(p.key, false));
+            showMsg(this.c.okId, this.c.resetOk);
+        }, { label: `${this.c.name}: reset failed`, key: 'tune-' + this.c.base, inline: this.c.errId });
+    }
+
+    save(btn) {
+        return runAction(btn, async () => {
+            showMsg(this.c.errId, '');
+            showMsg(this.c.okId, '');
+            await this.flush();      // rejects if the last change was refused: never "Saved" then
+            const data = await api('POST', this.c.base + '/save', {});
+            this.seq++; this.confirmedSeq = this.seq;
+            this.accept(data);
+            this.adopt(data, false);
+            showMsg(this.c.okId, 'Saved to the configuration database (undo: config history / config restore on the brain).');
+        }, { label: `${this.c.name}: save failed`, key: 'tune-' + this.c.base, inline: this.c.errId });
     }
 }
 
-async function tuningReset() {
-    showMsg('tuneOk', '');
-    try {
-        clearTimeout(tuningTimer);
-        tuningPending = {};
-        tuningAdopt(await tuningCall('/api/audio/tuning/reset', {}), false);
-        showMsg('tuneOk', 'Reset to config defaults.');
-    } catch (e) { showMsg('tuneError', e.message); }
-}
+// ---- Shout tuning (live audio.* keys; descriptors come from GET /api/audio/tuning) ----
+const tuningState = { params: [], values: {}, defaults: {}, modified: [], bandDb: null, count: 0, lastAt: null, dbAxisMax: 100 };
+let tuningFlashTimer = null;
 
-async function tuningSave() {
-    showMsg('tuneError', '');
-    showMsg('tuneOk', '');
-    const btn = document.getElementById('tuneSave');
-    btn.disabled = true;
-    try {
-        await tuningFlush();
-        tuningAdopt(await tuningCall('/api/audio/tuning/save', {}), false);
-        showMsg('tuneOk', 'Saved to the configuration database (undo: config history / config restore on the brain).');
-    } catch (e) { showMsg('tuneError', e.message); }
-    btn.disabled = false;
-}
+const audioTuner = new Tuner({
+    name: 'Shout tuning', base: '/api/audio/tuning', state: tuningState, ids: ['tr_', 'tn_'],
+    rootId: 'tuneGroups', dirtyId: 'tuneDirty', errId: 'tuneError', okId: 'tuneOk',
+    groups: [['meter', 'LED meter'], ['detector', 'Shout detector (energy)'], ['adaptive', 'Adaptive sensitivity']],
+    resetOk: 'Reset to config defaults.',
+    onChange: () => tuningDrawMarks(),
+});
 
 // The live bar marks show the lo/hi of the pair the meter uses right now: FIGHT keeps
 // shout_meter_lo/hi_db, SHOUT has its own pair, other states have no meter (the SHOUT pair is
@@ -1519,114 +1679,21 @@ setInterval(() => {
 
 // ---- Game scoring & timing tuning (arena.* keys; descriptors come from GET /api/arena/tuning) ----
 const arenaTune = { params: [], values: {}, modified: [] };
-let arenaTuneTimer = null;
-let arenaTunePending = {};
 
-async function arenaTuningLoad() {
-    try {
-        arenaTuningAdopt(await tuningCall('/api/arena/tuning'), true);
-    } catch (e) {
-        showMsg('arenaTuneError', 'Could not load game tuning: ' + e.message);
-    }
-}
-
-function arenaTuningAdopt(data, rebuild) {
-    arenaTune.params = data.params;
-    arenaTune.values = data.values;
-    arenaTune.modified = data.modified;
-    const root = document.getElementById('arenaTuneGroups');
-    if (rebuild || !root.querySelector('.tune-row')) {
-        const groups = [['bars', 'Energy bars'], ['shout', 'Shout points'], ['punch', 'Punch points'], ['timing', 'Fight and cooldown']];
-        root.innerHTML = '';
-        for (const [gid, title] of groups) {
-            const ps = arenaTune.params.filter(p => p.group === gid);
-            if (!ps.length) continue;
-            const box = document.createElement('div');
-            box.className = 'config-group';
-            box.innerHTML = `<h3>${title}</h3>`;
-            for (const p of ps) box.appendChild(arenaTuningRow(p));
-            root.appendChild(box);
-        }
-    }
-    for (const p of arenaTune.params) {
-        const row = root.querySelector(`.tune-row[data-key="${p.key}"]`);
-        if (!row) continue;
-        row.classList.toggle('modified', arenaTune.modified.includes(p.key));
-        const range = row.querySelector('input[type=range]');
-        const num = row.querySelector('input[type=number]');
-        if (document.activeElement !== range) range.value = arenaTune.values[p.key];
-        if (document.activeElement !== num) num.value = arenaTune.values[p.key];
-    }
-    document.getElementById('arenaTuneDirty').hidden = arenaTune.modified.length === 0;
-}
-
-function arenaTuningRow(p) {
-    const row = document.createElement('div');
-    row.className = 'tune-row';
-    row.dataset.key = p.key;
-    const unit = p.unit ? ` <span class="tune-unit">${p.unit}</span>` : '';
-    row.innerHTML = `<div class="tune-head"><label for="ar_${p.key}">${p.label}${unit}</label>
-        <input type="number" class="form-input tune-num" min="${p.min}" max="${p.max}" step="${p.step}" inputmode="decimal"></div>
-        <input type="range" id="ar_${p.key}" min="${p.min}" max="${p.max}" step="${p.step}">
-        <div class="tune-help">${p.help}</div>`;
-    const range = row.querySelector('input[type=range]');
-    const num = row.querySelector('input[type=number]');
-    range.addEventListener('input', () => { num.value = range.value; arenaTuningSet(p.key, parseFloat(range.value)); });
-    num.addEventListener('change', () => {
-        const v = parseFloat(num.value);
-        if (!isNaN(v)) { range.value = v; arenaTuningSet(p.key, v); }
-    });
-    return row;
-}
-
-function arenaTuningSet(key, value) {
-    arenaTunePending[key] = value;
-    clearTimeout(arenaTuneTimer);
-    arenaTuneTimer = setTimeout(arenaTuningFlush, 100);
-}
-
-async function arenaTuningFlush() {
-    clearTimeout(arenaTuneTimer);
-    const body = arenaTunePending;
-    arenaTunePending = {};
-    if (!Object.keys(body).length) return;
-    showMsg('arenaTuneError', '');
-    try {
-        arenaTuningAdopt(await tuningCall('/api/arena/tuning', body), false);
-    } catch (e) {
-        showMsg('arenaTuneError', e.message);
-    }
-}
-
-async function arenaTuningReset() {
-    showMsg('arenaTuneOk', '');
-    try {
-        clearTimeout(arenaTuneTimer);
-        arenaTunePending = {};
-        arenaTuningAdopt(await tuningCall('/api/arena/tuning/reset', {}), false);
-        showMsg('arenaTuneOk', 'Reset to the saved values.');
-    } catch (e) { showMsg('arenaTuneError', e.message); }
-}
-
-async function arenaTuningSave() {
-    showMsg('arenaTuneError', '');
-    showMsg('arenaTuneOk', '');
-    const btn = document.getElementById('arenaTuneSave');
-    btn.disabled = true;
-    try {
-        await arenaTuningFlush();
-        arenaTuningAdopt(await tuningCall('/api/arena/tuning/save', {}), false);
-        showMsg('arenaTuneOk', 'Saved to the configuration database (undo: config history / config restore on the brain).');
-    } catch (e) { showMsg('arenaTuneError', e.message); }
-    btn.disabled = false;
-}
-
+const arenaTuner = new Tuner({
+    name: 'Game tuning', base: '/api/arena/tuning', state: arenaTune, ids: ['ar_', 'an_'],
+    rootId: 'arenaTuneGroups', dirtyId: 'arenaTuneDirty', errId: 'arenaTuneError', okId: 'arenaTuneOk',
+    groups: [['bars', 'Energy bars'], ['shout', 'Shout points'], ['punch', 'Punch points'], ['timing', 'Fight and cooldown']],
+    resetOk: 'Reset to the saved values.',
+});
 
 // Presence panel: the fused state, the evidence score against the enter threshold, the time left
 // before it times out, and when each source (mic, radar, punch) last gave evidence.
 function showPresence(p) {
     const badge = document.getElementById('presenceBadge');
     if (!badge) { return; }
+    lastPresence = p;
+    presenceRequested = null;
     badge.textContent = p.present ? 'PRESENT' : 'NOBODY';
     badge.className = 'presence-badge ' + (p.present ? 'present' : 'absent');
     const max = Math.max(p.max_score, 0.001);

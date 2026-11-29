@@ -1142,3 +1142,74 @@ body {
 .presence-sources { margin-top: 0.4rem; display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.8rem; }
 .presence-chip { padding: 0.1rem 0.5rem; border-radius: 999px; background: rgba(128,128,128,0.25); }
 .presence-chip.fresh { background: #1f8a4c; color: #fff; }
+
+/* ---- Async feedback: pending, failed, stale, reconnecting, toasts ---- */
+.pending { opacity: 0.65; cursor: progress; position: relative; }
+button.pending::after {
+    content: '';
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin-left: 0.5em;
+    vertical-align: -0.1em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+button:disabled { cursor: not-allowed; }
+
+.presence-badge.pending { opacity: 0.7; animation: blink 1s ease-in-out infinite; }
+.state-badge.loading { background: rgba(128, 128, 128, 0.2); color: var(--text-secondary); box-shadow: none; }
+.state-request { color: var(--warning); font-size: 0.95rem; margin-bottom: 0.5rem; }
+.state-request[hidden] { display: none; }
+
+.tune-row.pending { opacity: 1; border-left: 3px solid var(--primary); padding-left: 0.6rem; }
+.tune-row.pending .tune-head label::after { content: ' (sending...)'; color: var(--primary); font-size: 0.8rem; }
+.tune-row.failed { border-left: 3px solid var(--danger); padding-left: 0.6rem; }
+.tune-state { color: var(--danger); font-size: 0.8rem; word-break: break-word; }
+.tune-state:empty { display: none; }
+tr.removing { opacity: 0.4; text-decoration: line-through; }
+
+.status-dot.reconnecting { background: var(--warning); animation: blink 1s ease-in-out infinite; }
+footer .connection-status { margin: 0 0.75rem; }
+
+.stale-notice {
+    margin: 0 0 1rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--warning);
+    border-radius: 8px;
+    background: rgba(255, 170, 0, 0.12);
+    color: var(--warning);
+    text-align: center;
+}
+.stale-notice[hidden] { display: none; }
+body.stale #arenaTab section { opacity: 0.45; filter: grayscale(0.6); transition: opacity 0.3s; }
+
+.toasts {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-width: min(28rem, calc(100vw - 2rem));
+}
+.toast {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    background: var(--bg-card-hover);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--primary);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    word-break: break-word;
+}
+.toast.error { border-left-color: var(--danger); }
+.toast.ok { border-left-color: var(--success); }
+.toast span { flex: 1; }
+.toast-close { background: none; border: 0; color: var(--text-secondary); font-size: 1.2rem; cursor: pointer; min-height: 0; min-width: 0; padding: 0 0.25rem; }
