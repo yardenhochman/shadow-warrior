@@ -1,6 +1,7 @@
 use axum::{extract::State, Json};
 
-use crate::api::status::{AppState, ArenaCommand, TuningOp};
+use crate::api::status::AppState;
+use crate::services::arena_manager::{ArenaCommand, TuningOp};
 use crate::services::arena_tuning::TuningState;
 use crate::core::Event;
 use crate::models::{

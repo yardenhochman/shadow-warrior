@@ -1,4 +1,3 @@
-use crate::models::GameTunables;
 use axum::{
     extract::State,
     response::sse::{Event, KeepAlive, Sse},
@@ -10,7 +9,9 @@ use std::sync::Arc;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
-use tokio::sync::{oneshot, mpsc::UnboundedSender};
+use tokio::sync::{mpsc::UnboundedSender, oneshot};
+
+use crate::services::arena_manager::ArenaCommand;
 
 use crate::core::SharedEventBus;
 use crate::models::{
@@ -19,26 +20,6 @@ use crate::models::{
 };
 
 pub type AppState = Arc<SharedState>;
-
-pub enum TuningOp {
-    Get,
-    Apply(serde_json::Map<String, serde_json::Value>),
-    Reset,
-    Save,
-}
-
-pub enum ArenaCommand {
-    GetState(oneshot::Sender<ArenaStateInfo>),
-    GetStatistics(oneshot::Sender<Statistics>),
-    ResetStatistics,
-    GetTunables(oneshot::Sender<GameTunables>),
-    /// Scoring / timing tuning (`/api/arena/tuning`): one writer, the arena manager.
-    Tuning {
-        op: TuningOp,
-        reply: oneshot::Sender<Result<crate::services::arena_tuning::TuningState, String>>,
-    },
-    UpdateTunables(GameTunables),
-}
 
 pub struct SharedState {
     pub event_bus: SharedEventBus,

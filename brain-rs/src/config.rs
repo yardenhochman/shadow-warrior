@@ -253,8 +253,11 @@ pub struct ServerConfig {
     pub mdns_name: String,
 }
 
+/// Default mDNS instance / host name of the brain (`shadow-brain.local`).
+pub const DEFAULT_MDNS_NAME: &str = "shadow-brain";
+
 fn default_mdns_name() -> String {
-    crate::services::mdns_advert::DEFAULT_NAME.to_string()
+    DEFAULT_MDNS_NAME.to_string()
 }
 
 /// How long a fault must persist before the arena goes OFF (services/fault_monitor.rs).

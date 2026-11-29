@@ -2,7 +2,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{oneshot, RwLock};
 use tokio::time::{interval, sleep};
 use tracing::{info, warn};
 
@@ -10,9 +10,32 @@ use crate::config::{ArenaConfig, Config};
 use crate::core::{
     ArenaState, Event, FaultKind, FightEndReason, SharedEventBus, StateMachine, StateHook,
 };
-use crate::models::{ArenaStateInfo, Statistics};
+use crate::models::{ArenaStateInfo, GameTunables, Statistics};
 use crate::services::scoring::{self, Bars};
 use crate::services::{arena_tuning, AudioManager, BleManager};
+
+/// Live scoring / timing tuning operations (`/api/arena/tuning`).
+pub enum TuningOp {
+    Get,
+    Apply(serde_json::Map<String, serde_json::Value>),
+    Reset,
+    Save,
+}
+
+/// Requests to the arena manager, the single owner of game state and statistics. The API (and the
+/// BLE status snapshot) send these over a channel; `ArenaManager::start` answers them.
+pub enum ArenaCommand {
+    GetState(oneshot::Sender<ArenaStateInfo>),
+    GetStatistics(oneshot::Sender<Statistics>),
+    ResetStatistics,
+    GetTunables(oneshot::Sender<GameTunables>),
+    /// Scoring / timing tuning: one writer, the arena manager.
+    Tuning {
+        op: TuningOp,
+        reply: oneshot::Sender<Result<arena_tuning::TuningState, String>>,
+    },
+    UpdateTunables(GameTunables),
+}
 
 #[derive(Clone)]
 pub struct ArenaManager {
@@ -92,7 +115,7 @@ impl ArenaManager {
     /// Start the arena manager
     pub async fn start(
         self: Arc<Self>,
-        mut command_rx: tokio::sync::mpsc::UnboundedReceiver<crate::api::status::ArenaCommand>,
+        mut command_rx: tokio::sync::mpsc::UnboundedReceiver<ArenaCommand>,
     ) -> Result<()> {
         info!("Starting arena manager");
 
@@ -100,7 +123,6 @@ impl ArenaManager {
         let manager_for_commands = self.clone();
         tokio::spawn(async move {
             while let Some(cmd) = command_rx.recv().await {
-                use crate::api::status::ArenaCommand;
                 match cmd {
                     ArenaCommand::GetState(tx) => {
                         let state = manager_for_commands.get_state_info().await;
@@ -514,8 +536,7 @@ impl ArenaManager {
 
     /// Live tuning of the scoring and timing (services/arena_tuning.rs). Values are validated and
     /// clamped, applied to the running config at once and persisted only by `Save`.
-    pub async fn tuning(&self, op: crate::api::status::TuningOp) -> Result<arena_tuning::TuningState, String> {
-        use crate::api::status::TuningOp;
+    pub async fn tuning(&self, op: TuningOp) -> Result<arena_tuning::TuningState, String> {
         match op {
             TuningOp::Get => {}
             TuningOp::Apply(updates) => arena_tuning::apply(&mut *self.config.write().await, &updates)?,
@@ -1132,7 +1153,6 @@ mod tests {
     /// next boot loads the saved values).
     #[tokio::test]
     async fn tuning_applies_live_resets_and_saves() {
-        use crate::api::status::TuningOp;
         use crate::services::database_manager::DatabaseManager;
         let p = std::env::temp_dir().join(format!("arena-tuning-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&p);
@@ -1181,6 +1201,6 @@ mod tests {
     #[tokio::test]
     async fn tuning_save_without_a_database_is_an_error() {
         let r = rig(|_| {}).await;
-        assert!(r.arena.tuning(crate::api::status::TuningOp::Save).await.is_err());
+        assert!(r.arena.tuning(TuningOp::Save).await.is_err());
     }
 }

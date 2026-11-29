@@ -1,4 +1,4 @@
-//! Offline shout detector tuning on labelled recordings (`shout_replay` bin, docs/SOUND.md
+//! Offline shout detector tuning on labelled recordings (`shout-replay` subcommand, docs/SOUND.md
 //! "Tuning on recordings").
 //!
 //! Runs the live code path unchanged: `FrontEnd` (band-pass, resample, 256-sample frames,

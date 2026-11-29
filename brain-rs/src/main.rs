@@ -39,7 +39,11 @@ async fn main() -> Result<()> {
 
     // Offline shout detector tuning on labelled recordings (docs/SOUND.md, "Tuning on recordings").
     if args.get(1).map(String::as_str) == Some("shout-replay") {
-        return services::shout_replay::cli(&args[2..]);
+        if let Err(e) = services::shout_replay::cli(&args[2..]) {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
+        return Ok(());
     }
 
     if args.get(1).map(String::as_str) == Some("config") {
@@ -372,7 +376,7 @@ fn spawn_music_event_loop(
 /// Gather the BLE status snapshot from the same sources as `/api/state`
 /// plus presence (tracked from events) and the schedule gate.
 fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::SnapshotFn {
-    use crate::api::status::ArenaCommand;
+    use crate::services::arena_manager::ArenaCommand;
     use crate::services::ble_status::{DeviceFlag, DeviceKind, StatusSnapshot};
     use std::sync::atomic::{AtomicBool, Ordering};
 

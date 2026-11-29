@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use tracing::{info, warn};
 
 pub const SERVICE_TYPE: &str = "_shadow-brain._tcp.local.";
-pub const DEFAULT_NAME: &str = "shadow-brain";
 
 /// TXT properties: pure so a test can pin them.
 pub fn txt(station_udp_port: Option<u16>) -> HashMap<String, String> {
@@ -63,6 +62,6 @@ mod tests {
 
     #[test]
     fn service_info_is_valid() {
-        ServiceInfo::new(SERVICE_TYPE, DEFAULT_NAME, "shadow-brain.local.", "", 8000, txt(Some(4210))).unwrap();
+        ServiceInfo::new(SERVICE_TYPE, crate::config::DEFAULT_MDNS_NAME, "shadow-brain.local.", "", 8000, txt(Some(4210))).unwrap();
     }
 }

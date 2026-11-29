@@ -30,7 +30,7 @@ struct Station {
     arena: Arc<ArenaManager>,
     registry: Arc<StatusRegistry>,
     // Keeps the API command channel open for the arena manager.
-    _api_tx: tokio::sync::mpsc::UnboundedSender<crate::api::status::ArenaCommand>,
+    _api_tx: tokio::sync::mpsc::UnboundedSender<crate::services::arena_manager::ArenaCommand>,
 }
 
 fn plug(name: &str, ip: &str, on_states: &[&str]) -> TasmotaPlug {
