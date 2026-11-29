@@ -114,7 +114,7 @@ Tuned on the station mic (tune1 recording, 35 shouts): shouts peak ~70 dB above 
 With lo 45 / hi 65 / attack 50 ms (first pass was 35/60; room noise and typing still reached 37 dB) talking reads 0, claps ~0.6, shouts 1.0, and a shout crosses 50 % in ~90 ms. The spectral
 gate did not separate the classes on this mic (all pass ~3 of 4 checks), so it is off. Retune these per mic gain.
 
-Not tuned on recordings yet: use `shout_replay --features-csv` output to pick lo/hi for the I2S mics.
+Not tuned on recordings yet: use `shout-replay --features-csv` output to pick lo/hi for the I2S mics.
 
 ## Live tuning
 
@@ -179,7 +179,7 @@ quiet room after changing the mic or its gain and set the reference to it. Radar
 extra input (skipped: it adds a second moving part for little, and the VAD/transient exclusion already
 keeps people from raising the estimate).
 
-Offline check on tune1 (station_1.wav, 35 shout cues, config.yaml; `shout_replay --gain-db G --set adaptive_enabled=B`, `--gain-db` scales the whole recording, clipped to full scale):
+Offline check on tune1 (station_1.wav, 35 shout cues, config.yaml; `shout-replay --gain-db G --set adaptive_enabled=B`, `--gain-db` scales the whole recording, clipped to full scale):
 
 | gain | adaptive | hits | false positives | median latency | final ambient / offset |
 | --- | --- | --- | --- | --- | --- |
@@ -197,7 +197,7 @@ is a quiet shout the digital floor of the scaled file also hides).
 
 ## Tuning on recordings
 
-`shout_replay` (`src/bin/shout_replay.rs`, logic in `services/shout_replay.rs`) replays a WAV through
+`shout-replay` (a subcommand of the brain binary, logic in `services/shout_replay.rs`; `just replay ...`) replays a WAV through
 the same front-end and `ShoutDetector` the brain runs and scores the detections against a labels
 file. Use it to tune the detector for the I2S microphones (ICS-43434 via a station; the detector was
 first tuned on a USB mic). A debug build is fine; it runs far faster than real time and reports audio
@@ -215,11 +215,11 @@ Recording workflow:
 3. Replay from `brain-rs/` (stereo is mixed `(l+r)/2` like `station_manager::on_chunk`):
 
 ```bash
-cargo run --bin shout_replay -- clips/dual/<rec>/station_1.wav --labels clips/dual/<rec>/cues.json \
+cargo run -- shout-replay clips/dual/<rec>/station_1.wav --labels clips/dual/<rec>/cues.json \
     --features-csv /tmp/features.csv
 # other options: --config config.yaml  --set shout_margin_db=10 (repeatable)  --offset 0.2  --onset-db 10
 # grid search, sorted by hit rate desc, false positives asc, median latency asc:
-cargo run --bin shout_replay -- clips/dual/<rec>/station_1.wav --labels clips/dual/<rec>/cues.json \
+cargo run -- shout-replay clips/dual/<rec>/station_1.wav --labels clips/dual/<rec>/cues.json \
     --sweep shout_margin_db=8,10,12,15 --sweep shout_min_features=2,3 --sweep vad_hangover_frames=6,10 --top 10
 ```
 

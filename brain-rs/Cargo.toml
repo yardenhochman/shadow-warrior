@@ -3,11 +3,6 @@ name = "shadow-warrior-brain"
 version = "0.1.0"
 edition = "2021"
 
-[lib]
-path = "src/lib.rs"
-test = false
-doctest = false
-
 [[bin]]
 name = "shadow-warrior-brain"
 path = "src/main.rs"

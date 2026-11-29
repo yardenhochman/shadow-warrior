@@ -32,14 +32,11 @@ pub struct Inputs {
 pub struct Ctx<'a> {
     /// Seconds since the previous frame.
     pub dt: f32,
-    /// Seconds since the compositor started.
-    pub t: f32,
     pub inputs: &'a Inputs,
 }
 
 /// One drawable thing. `out` is pre-cleared; write only the pixels you cover.
 pub trait Layer: Send {
-    fn name(&self) -> &'static str;
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]);
     /// One-shot layers return true once they have drawn their last frame.
     fn done(&self) -> bool {

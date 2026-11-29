@@ -48,6 +48,7 @@ impl EnergyBar {
         EnergyBar { style, level, full_for: 0.0 }
     }
 
+    #[cfg(test)]
     /// Current smoothed fill, 0..1.
     pub fn level(&self) -> f32 {
         self.level.value
@@ -55,9 +56,6 @@ impl EnergyBar {
 }
 
 impl Layer for EnergyBar {
-    fn name(&self) -> &'static str {
-        "energy_bar"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         let n = out.len();
@@ -101,7 +99,7 @@ mod tests {
         let mut out = vec![Px::CLEAR; n];
         for _ in 0..frames {
             out.iter_mut().for_each(|p| *p = Px::CLEAR);
-            bar.render(&Ctx { dt: 1.0 / 30.0, t: 0.0, inputs: &inputs }, &mut out);
+            bar.render(&Ctx { dt: 1.0 / 30.0, inputs: &inputs }, &mut out);
         }
         out
     }

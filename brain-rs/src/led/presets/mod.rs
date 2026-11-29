@@ -37,6 +37,7 @@ pub enum Mode {
 }
 
 impl Mode {
+    #[cfg(test)]
     pub const ALL: [Mode; 2] = [Mode::Shout, Mode::Fight];
     pub fn as_str(self) -> &'static str {
         match self {
@@ -121,11 +122,13 @@ pub fn all_names() -> Vec<String> {
     PresetId::ALL.iter().map(|p| p.name().to_string()).collect()
 }
 
+#[cfg(test)]
 /// The presets that can render `mode` (all of them render both today).
 pub fn registry(_mode: Mode) -> &'static [PresetId] {
     &PresetId::ALL
 }
 
+#[cfg(test)]
 /// Random preset for `mode` from the whole registry, never `exclude` (unless it is the only one).
 pub fn pick(mode: Mode, rng: &mut impl Rng, exclude: Option<PresetId>) -> PresetId {
     pick_from(registry(mode), rng, exclude).expect("registry is not empty")
@@ -144,6 +147,8 @@ pub fn pick_from(list: &[PresetId], rng: &mut impl Rng, exclude: Option<PresetId
 
 /// One entry of an effect table.
 pub struct KindDef {
+    /// The effect's name (same as the simulator's `PRESETS`); only for reading the tables.
+    #[allow(dead_code)]
     pub name: &'static str,
     /// Colour of a heavy (jab / hook colours rotate through the preset's accents).
     pub hue: f32,
@@ -252,6 +257,7 @@ impl PresetSelector {
         Self::new(parse(&led.shout_presets), parse(&led.fight_presets), bus)
     }
 
+    #[cfg(test)]
     pub fn enabled(&self, mode: Mode) -> Vec<PresetId> {
         self.inner.lock().unwrap().enabled[mode.idx()].clone()
     }

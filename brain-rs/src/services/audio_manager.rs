@@ -383,13 +383,6 @@ impl AudioManager {
         });
     }
 
-    /// Set the arena state the meter assumes (until the next `StateChanged`).
-    pub fn set_arena_state(&self, state: ArenaState) {
-        if let Ok(mut g) = self.arena_state.lock() {
-            *g = state;
-        }
-    }
-
     /// Subscribe to per-frame (16ms) features.
     pub fn subscribe_features(&self) -> tokio::sync::watch::Receiver<Option<FrameFeatures>> {
         self.features_tx.subscribe()

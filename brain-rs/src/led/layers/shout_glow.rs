@@ -47,9 +47,6 @@ impl ShoutGlow {
 }
 
 impl Layer for ShoutGlow {
-    fn name(&self) -> &'static str {
-        "shout_glow"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         let n = out.len();
@@ -87,7 +84,7 @@ mod tests {
         let mut out = vec![Px::CLEAR; 180];
         for _ in 0..frames {
             out.iter_mut().for_each(|p| *p = Px::CLEAR);
-            g.render(&Ctx { dt: 1.0 / 30.0, t: 0.0, inputs: &inputs }, &mut out);
+            g.render(&Ctx { dt: 1.0 / 30.0, inputs: &inputs }, &mut out);
         }
         out
     }
@@ -116,12 +113,12 @@ mod tests {
         let shout = Inputs { energy: 0.5, shout: 1.0, ..Default::default() };
         let quiet = Inputs { energy: 0.5, shout: 0.0, ..Default::default() };
         for _ in 0..10 {
-            g.render(&Ctx { dt: 1.0 / 30.0, t: 0.0, inputs: &shout }, &mut out);
+            g.render(&Ctx { dt: 1.0 / 30.0, inputs: &shout }, &mut out);
         }
         let mut peak_after = |frames: usize| {
             for _ in 0..frames {
                 out.iter_mut().for_each(|p| *p = Px::CLEAR);
-                g.render(&Ctx { dt: 1.0 / 30.0, t: 0.0, inputs: &quiet }, &mut out);
+                g.render(&Ctx { dt: 1.0 / 30.0, inputs: &quiet }, &mut out);
             }
             out.iter().map(|p| p.r).fold(0.0, f32::max)
         };

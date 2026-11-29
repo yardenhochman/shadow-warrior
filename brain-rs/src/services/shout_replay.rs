@@ -433,7 +433,7 @@ pub fn features_csv(frames: &[FrameFeatures], rows: &[DetRow], dets: &[Detection
 
 // ---------------------------------------------------------------- CLI
 
-const USAGE: &str = "usage: shout_replay [options] <file.wav>
+const USAGE: &str = "usage: shadow-warrior-brain shout-replay [options] <file.wav>
   --config PATH       YAML config (default config.yaml; missing = Config::default; BRAIN_* env applies)
   --set KEY=VALUE     override an audio tunable, e.g. --set shout_margin_db=12 (repeatable)
   --labels PATH       cues JSON from dual_record.py ({\"cues\":[{kind,t,prompt}],\"start_offset_sec\":N})

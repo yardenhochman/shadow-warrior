@@ -55,9 +55,6 @@ impl ShoutRipple {
 }
 
 impl Layer for ShoutRipple {
-    fn name(&self) -> &'static str {
-        "shout_ripple"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         let n = out.len();
@@ -92,12 +89,11 @@ mod tests {
             ..Default::default()
         };
         let mut out = vec![Px::CLEAR; 180];
-        for k in 0..frames {
+        for _ in 0..frames {
             out.iter_mut().for_each(|p| *p = Px::CLEAR);
             r.render(
                 &Ctx {
                     dt: 1.0 / 30.0,
-                    t: k as f32 / 30.0,
                     inputs: &inputs,
                 },
                 &mut out,

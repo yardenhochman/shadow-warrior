@@ -80,6 +80,7 @@ impl ShoutMeter {
         Self::default()
     }
 
+    #[cfg(test)]
     /// Current smoothed level, 0..1.
     pub fn level(&self) -> f32 {
         self.level

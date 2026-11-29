@@ -57,6 +57,7 @@ impl ShoutMeter {
         ShoutMeter { style, level }
     }
 
+    #[cfg(test)]
     pub fn level(&self) -> f32 {
         self.level.value
     }
@@ -68,9 +69,6 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 impl Layer for ShoutMeter {
-    fn name(&self) -> &'static str {
-        "shout_meter"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         let n = out.len();
@@ -106,7 +104,7 @@ mod tests {
         let mut out = vec![Px::CLEAR; n];
         for _ in 0..frames {
             out.iter_mut().for_each(|p| *p = Px::CLEAR);
-            m.render(&Ctx { dt: 1.0 / 30.0, t: 0.0, inputs: &inputs }, &mut out);
+            m.render(&Ctx { dt: 1.0 / 30.0, inputs: &inputs }, &mut out);
         }
         out
     }

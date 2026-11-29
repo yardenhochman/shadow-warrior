@@ -5,6 +5,12 @@ image_name := "brain-build"
 default:
     @just --list
 
+# Quality gate before merging: warnings are errors (dead code included), then the full test suite.
+check:
+    cargo rustc --bin shadow-warrior-brain -- -D warnings
+    cargo rustc --bin shadow-warrior-brain --profile test -- -D warnings
+    cargo test
+
 # Build the podman build image
 image:
     podman build -t {{image_name}} -f Dockerfile.build .
@@ -39,6 +45,10 @@ record label="clip" *args:
 # Offline shout evaluation with the live front-end + detector: `just eval clips/a.wav clips/b.wav [--csv f.csv --json r.json --set shout_margin_db=12]`
 eval +args:
     cargo run -q -- eval-wav {{args}}
+
+# Replay a labelled recording through the live detector: `just replay clips/dual/<rec>/station_1.wav --labels .../cues.json` (docs/SOUND.md)
+replay +args:
+    cargo run -q -- shout-replay {{args}}
 
 # Inspect/edit the stored configuration (SQLite) offline: `just config get audio.shout_margin_db`, `just config dump` (stop the service first on a station)
 config +args:

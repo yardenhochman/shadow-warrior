@@ -9,8 +9,6 @@ pub enum Blend {
     Add,
     /// `1 - (1-dst)(1-src)`: brightens without blowing out.
     Screen,
-    /// Per-channel maximum.
-    Max,
 }
 
 /// Blend `src` (scaled by `opacity` and its own alpha) onto `dst`.
@@ -23,7 +21,6 @@ pub fn blend(dst: [f32; 3], src: Px, mode: Blend, opacity: f32) -> [f32; 3] {
             Blend::Normal => dst[c] * (1.0 - a) + s[c] * a,
             Blend::Add => dst[c] + s[c] * a,
             Blend::Screen => 1.0 - (1.0 - dst[c]) * (1.0 - (s[c] * a).clamp(0.0, 1.0)),
-            Blend::Max => dst[c].max(s[c] * a),
         };
     }
     out
@@ -51,14 +48,9 @@ mod tests {
         assert!((half[0] - 0.75).abs() < 1e-6, "{half:?}");
     }
 
-    #[test]
-    fn max_keeps_the_brighter_channel() {
-        assert_eq!(blend([0.3, 0.9, 0.0], Px::rgba(0.6, 0.2, 0.0, 1.0), Blend::Max, 1.0), [0.6, 0.9, 0.0]);
-    }
 
     #[test]
     fn opacity_scales_every_mode() {
         assert_eq!(blend([0.0; 3], RED, Blend::Add, 0.25)[0], 0.25);
-        assert_eq!(blend([0.0; 3], RED, Blend::Max, 0.0)[0], 0.0);
     }
 }

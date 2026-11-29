@@ -151,6 +151,7 @@ impl<R: Rng> SoundEngine<R> {
         }
     }
 
+    #[cfg(test)]
     pub fn active_cues(&self) -> usize {
         self.active.len()
     }

@@ -122,9 +122,6 @@ impl PunchPulse {
 }
 
 impl Layer for PunchPulse {
-    fn name(&self) -> &'static str {
-        "punch_pulse"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         if self.delay > 0.0 {
@@ -173,12 +170,11 @@ mod tests {
     fn run(p: &mut PunchPulse, frames: usize) -> Vec<Vec<Px>> {
         let inputs = Inputs::default();
         (0..frames)
-            .map(|k| {
+            .map(|_| {
                 let mut out = vec![Px::CLEAR; 180];
                 p.render(
                     &Ctx {
                         dt: 1.0 / 30.0,
-                        t: k as f32 / 30.0,
                         inputs: &inputs,
                     },
                     &mut out,

@@ -13,9 +13,6 @@
 //! this module is for the states that react live (shout, fight).
 //!
 //! Shout and fight are wired into `wled_manager` (shadow-warrior-19b).
-// One-shot layers, extra blend modes and punch inputs are for the fight scene; re-exports
-// are the module's public surface. Drop this once fight uses them.
-#![allow(dead_code, unused_imports)]
 
 mod blend;
 mod compositor;
@@ -30,9 +27,8 @@ pub mod scenes;
 #[cfg(test)]
 mod preview;
 
-pub use blend::{blend, Blend};
+pub use blend::Blend;
 pub use compositor::Compositor;
 pub use input::LiveInputs;
-pub use layer::{Ctx, Inputs, Layer, Punch};
+pub use layer::Inputs;
 pub use layout::ColumnLayout;
-pub use px::{lerp3, Px, Smoother};

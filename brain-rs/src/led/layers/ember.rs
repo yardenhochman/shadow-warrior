@@ -84,9 +84,6 @@ impl Ember {
 }
 
 impl Layer for Ember {
-    fn name(&self) -> &'static str {
-        "ember"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         let n = out.len();
@@ -127,12 +124,11 @@ mod tests {
             ..Default::default()
         };
         (0..n)
-            .map(|k| {
+            .map(|_| {
                 let mut out = vec![Px::CLEAR; 180];
                 e.render(
                     &Ctx {
                         dt: 1.0 / 30.0,
-                        t: k as f32 / 30.0,
                         inputs: &inputs,
                     },
                     &mut out,

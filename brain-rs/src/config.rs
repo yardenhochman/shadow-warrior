@@ -981,12 +981,6 @@ pub struct ScheduleWindow {
 }
 
 impl Config {
-    /// Load configuration from config.yaml and environment variables. Offline tools only: the
-    /// brain itself reads the database (`Config::from_sections`).
-    pub fn load() -> Result<Self, Box<figment::Error>> {
-        Self::from_sources(Figment::from(Yaml::file("config.yaml")).merge(Env::prefixed("BRAIN_")))
-    }
-
     /// Config from stored sections (services/config_store.rs): serde defaults, then the sections,
     /// then `BRAIN_*` env on top.
     pub fn from_sections(
@@ -995,7 +989,7 @@ impl Config {
         Self::from_sources(Figment::from(Serialized::defaults(sections)).merge(Env::prefixed("BRAIN_")))
     }
 
-    /// Like `load`, from `path` (a missing file means defaults), then `overrides`: dotted keys
+    /// Config from the YAML file `path` (a missing file means defaults) and `BRAIN_*` env, then `overrides`: dotted keys
     /// (`audio.shout_margin_db`) with YAML scalar values, applied last. Used by `eval-wav`.
     pub fn load_with(
         path: &std::path::Path,

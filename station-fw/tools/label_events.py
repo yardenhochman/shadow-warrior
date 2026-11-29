@@ -11,7 +11,7 @@ The human's cue schedule (cues.json) is only a rough guide: people forget or mis
 labels come from the BOMGE audio: every burst of sound that rises `--rise-db` above the room noise
 floor is one event, merged across short gaps. Each event is classified from its shape (duration, peak,
 spectral centroid) and from the cue block it falls in, then written as station-time labels
-(`labels_auto.json`, the cue format shout_replay reads, start_offset_sec 0) plus a printed table.
+(`labels_auto.json`, the cue format shout-replay reads, start_offset_sec 0) plus a printed table.
 
 `--offset` is the lag from align_dual.py (bomge event time = station event time + offset).
 Check the table by eye: the classification is a heuristic.

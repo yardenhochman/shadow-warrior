@@ -6,7 +6,9 @@ use rand::SeedableRng;
 
 use super::*;
 use crate::led::scenes::{self, FightStyle};
-use crate::led::{preview, ColumnLayout, Compositor, Inputs, Layer, Punch};
+use crate::led::layer::{Ctx, Layer, Punch};
+use crate::led::px::Px;
+use crate::led::{preview, ColumnLayout, Compositor, Inputs};
 
 const DT: f32 = 1.0 / 30.0;
 const COLS: usize = 5;
@@ -125,12 +127,12 @@ fn all_strips_agree_on_which_effect_a_punch_is() {
     for p in PresetId::ALL {
         let mut layers: Vec<PresetLayer> =
             (0..COLS).map(|c| PresetLayer::new(p, Mode::Fight, LEN, c, COLS, ColumnLayout::new(c, COLS, LEN, false).bag_distance)).collect();
-        let mut px = vec![crate::led::Px::CLEAR; LEN];
+        let mut px = vec![Px::CLEAR; LEN];
         for id in 1..=12u64 {
             let power = [20.0, 60.0, 95.0][(id % 3) as usize];
             let inputs = Inputs { punches: vec![Punch { power, id }], ..Default::default() };
             for l in layers.iter_mut() {
-                l.render(&crate::led::Ctx { dt: 0.2, t: 0.0, inputs: &inputs }, &mut px);
+                l.render(&Ctx { dt: 0.2, inputs: &inputs }, &mut px);
             }
         }
         let snap = |l: &PresetLayer| l.fx().iter().map(|f| (f.tier, f.kind, f.hue.to_bits(), f.x0.to_bits(), f.col)).collect::<Vec<_>>();
@@ -145,11 +147,11 @@ fn all_strips_agree_on_which_effect_a_punch_is() {
 #[test]
 fn no_kind_twice_in_a_row_per_tier() {
     let mut layer = PresetLayer::new(PresetId::Inferno, Mode::Fight, LEN, 0, COLS, 1.0);
-    let mut px = vec![crate::led::Px::CLEAR; LEN];
+    let mut px = vec![Px::CLEAR; LEN];
     let mut last = None;
     for id in 1..=40u64 {
         let inputs = Inputs { punches: vec![Punch { power: 95.0, id }], ..Default::default() };
-        layer.render(&crate::led::Ctx { dt: 5.0, t: 0.0, inputs: &inputs }, &mut px);
+        layer.render(&Ctx { dt: 5.0, inputs: &inputs }, &mut px);
         let kind = layer.fx().last().map(|f| f.kind);
         assert_ne!(kind, last);
         last = kind;
@@ -160,11 +162,11 @@ fn no_kind_twice_in_a_row_per_tier() {
 fn punch_hues_stay_out_of_the_shout_band() {
     for p in PresetId::ALL {
         let mut layer = PresetLayer::new(p, Mode::Fight, LEN, 1, COLS, 0.5);
-        let mut px = vec![crate::led::Px::CLEAR; LEN];
+        let mut px = vec![Px::CLEAR; LEN];
         for id in 1..=60u64 {
             let power = [20.0, 60.0, 95.0][(id % 3) as usize];
             let inputs = Inputs { punches: vec![Punch { power, id }], ..Default::default() };
-            layer.render(&crate::led::Ctx { dt: 5.0, t: 0.0, inputs: &inputs }, &mut px);
+            layer.render(&Ctx { dt: 5.0, inputs: &inputs }, &mut px);
             for f in layer.fx().iter().filter(|f| f.tier != Tier::Shout) {
                 // preset-native heavy hues such as storm's 210 are fine; 150..200 is teal
                 assert!(!(150.0..=200.0).contains(&f.hue), "{} hue {}", p.name(), f.hue);

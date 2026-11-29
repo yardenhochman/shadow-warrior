@@ -144,9 +144,6 @@ impl Rig {
         (i as f32 + 0.5) / self.n as f32
     }
 
-    pub fn set(&mut self, i: usize, c: Rgb) {
-        self.buf[i] = c;
-    }
     /// Replace the whole ambient frame; `f(x, i)` with x = (i+0.5)/n.
     pub fn fill(&mut self, mut f: impl FnMut(f32, usize) -> Rgb) {
         let n = self.n as f32;

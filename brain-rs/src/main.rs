@@ -37,6 +37,11 @@ async fn main() -> Result<()> {
         return services::wav_eval::cli(&args[2..]);
     }
 
+    // Offline shout detector tuning on labelled recordings (docs/SOUND.md, "Tuning on recordings").
+    if args.get(1).map(String::as_str) == Some("shout-replay") {
+        return services::shout_replay::cli(&args[2..]);
+    }
+
     if args.get(1).map(String::as_str) == Some("config") {
         return services::config_cli::cli(&args[2..]).await;
     }

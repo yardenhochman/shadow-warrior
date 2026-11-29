@@ -11,6 +11,7 @@ const MAX_ONESHOTS: usize = 32;
 /// Most punch pulses alive at once per strip in a fight; the oldest is dropped beyond this.
 pub const FIGHT_MAX_PULSES: usize = 8;
 
+#[cfg(test)]
 /// SHOUT (this function keeps its old name): the persistent energy bar with the live shout glow added around its head.
 pub fn warming(len: usize) -> Compositor {
     warming_with(len, ShoutMeterStyle::default())
@@ -161,6 +162,7 @@ impl FightScene {
         &self.layout
     }
 
+    #[cfg(test)]
     pub fn active_pulses(&self) -> usize {
         self.comp.active_oneshots()
     }
@@ -187,6 +189,7 @@ impl FightScene {
     }
 }
 
+#[cfg(test)]
 /// FIGHT with the default look for one column.
 pub fn fight(len: usize, layout: ColumnLayout) -> FightScene {
     fight_with(len, layout, FightStyle::default())
@@ -206,7 +209,8 @@ pub fn fight_with(len: usize, layout: ColumnLayout, style: FightStyle) -> FightS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::{preview, Punch};
+    use crate::led::layer::Punch;
+    use crate::led::preview;
 
     /// WARMING as the arena plays it: shouts raise the energy in steps (it drains very slowly,
     /// 0.5 of 100 points per second) and each shout is a short loud burst on the live level.

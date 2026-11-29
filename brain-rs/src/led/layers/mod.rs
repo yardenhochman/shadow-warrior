@@ -8,7 +8,7 @@ mod shout_ripple;
 
 pub use ember::{Ember, EmberStyle};
 pub use energy_bar::{EnergyBar, EnergyBarStyle};
-pub use punch_pulse::{PunchPulse, PunchStyle, TierStyle};
+pub use punch_pulse::{PunchPulse, PunchStyle};
 pub use shout_glow::{ShoutGlow, ShoutGlowStyle};
 pub use shout_meter::{ShoutMeter, ShoutMeterStyle};
 pub use shout_ripple::{ShoutRipple, ShoutRippleStyle};

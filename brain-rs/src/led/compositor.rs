@@ -17,7 +17,6 @@ pub struct Compositor {
     scratch: Vec<Px>,
     acc: Vec<[f32; 3]>,
     out: Vec<u8>,
-    t: f32,
     master: f32,
 }
 
@@ -32,7 +31,6 @@ impl Compositor {
             scratch: vec![Px::CLEAR; len],
             acc: vec![[0.0; 3]; len],
             out: vec![0; len * 3],
-            t: 0.0,
             master: 1.0,
         }
     }
@@ -58,10 +56,12 @@ impl Compositor {
         self.oneshots.push(Slot { layer, mode, opacity });
     }
 
+    #[cfg(test)]
     pub fn active_oneshots(&self) -> usize {
         self.oneshots.len()
     }
 
+    #[cfg(test)]
     /// Master brightness 0..1 applied last.
     pub fn set_master(&mut self, k: f32) {
         self.master = k.clamp(0.0, 1.0);
@@ -69,9 +69,8 @@ impl Compositor {
 
     /// Render one frame; returns `len * 3` RGB bytes valid until the next call.
     pub fn render(&mut self, dt: f32, inputs: &Inputs) -> &[u8] {
-        self.t += dt;
         self.acc.iter_mut().for_each(|p| *p = [0.0; 3]);
-        let ctx = Ctx { dt, t: self.t, inputs };
+        let ctx = Ctx { dt, inputs };
         for slot in self.base.iter_mut().chain(self.oneshots.iter_mut()) {
             self.scratch.iter_mut().for_each(|p| *p = Px::CLEAR);
             slot.layer.render(&ctx, &mut self.scratch);
@@ -101,9 +100,6 @@ mod tests {
     }
 
     impl Layer for Fill {
-        fn name(&self) -> &'static str {
-            "fill"
-        }
         fn render(&mut self, _ctx: &Ctx, out: &mut [Px]) {
             out.iter_mut().for_each(|p| *p = Px::rgba(self.c[0], self.c[1], self.c[2], self.alpha));
             if let Some(l) = self.life.as_mut() {
@@ -159,10 +155,10 @@ mod tests {
     fn oneshot_cap_drops_the_oldest() {
         let mut c = Compositor::new(1, 2);
         for v in [0.2, 0.4, 0.6] {
-            c.spawn(Box::new(Fill { c: [v, 0.0, 0.0], alpha: 1.0, life: None }), Blend::Max, 1.0);
+            c.spawn(Box::new(Fill { c: [v, 0.0, 0.0], alpha: 1.0, life: None }), Blend::Normal, 1.0);
         }
         assert_eq!(c.active_oneshots(), 2);
-        // 0.2 was dropped; the brightest remaining under Max is 0.6
+        // 0.2 was dropped; 0.6 (spawned last) is on top
         assert_eq!(pixel(c.render(0.033, &Inputs::default()), 0)[0], 153);
         let mut none = Compositor::new(1, 0);
         none.spawn(fill([1.0; 3]), Blend::Normal, 1.0);

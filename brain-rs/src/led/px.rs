@@ -21,14 +21,6 @@ impl Px {
     pub fn opaque(c: [f32; 3]) -> Px {
         Px { r: c[0], g: c[1], b: c[2], a: 1.0 }
     }
-
-    pub fn with_alpha(self, a: f32) -> Px {
-        Px { a, ..self }
-    }
-
-    pub fn rgb(self) -> [f32; 3] {
-        [self.r, self.g, self.b]
-    }
 }
 
 /// Linear interpolation of two colours.

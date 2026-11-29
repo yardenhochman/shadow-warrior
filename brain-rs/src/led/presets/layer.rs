@@ -94,10 +94,6 @@ impl PresetLayer {
         }
     }
 
-    pub fn id(&self) -> PresetId {
-        self.id
-    }
-
     /// Live effects (tests).
     #[cfg(test)]
     pub fn fx(&self) -> &[Fx] {
@@ -184,9 +180,6 @@ impl PresetLayer {
 }
 
 impl Layer for PresetLayer {
-    fn name(&self) -> &'static str {
-        "preset"
-    }
 
     fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
         let dt = ctx.dt.max(0.0);

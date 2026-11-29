@@ -34,6 +34,7 @@ impl ColumnLayout {
         }
     }
 
+    #[cfg(test)]
     /// A lone strip (tests, single-strip callers).
     pub fn single(leds: usize) -> Self {
         Self::new(0, 1, leds, false)
