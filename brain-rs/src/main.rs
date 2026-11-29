@@ -351,7 +351,8 @@ fn spawn_music_event_loop(
     tokio::spawn(async move {
         use tracing::warn;
         loop {
-            if let Ok(event) = music_event_rx.recv().await {
+            let Some(event) = music_event_rx.recv().await else { break };
+            {
                 match event {
                     core::Event::FightStarted { .. } => {
                         if let Err(e) = music_manager.play().await {
@@ -382,9 +383,9 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(core::Event::PresenceDetected { detected }) => presence.store(detected, Ordering::Relaxed),
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    Some(core::Event::PresenceDetected { detected }) => presence.store(detected, Ordering::Relaxed),
+                    Some(_) => {}
+                    None => break,
                 }
             }
         });

@@ -137,18 +137,9 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
 
 /// GET /api/events - SSE stream for real-time events
 pub async fn get_events(State(state): State<AppState>) -> impl IntoResponse {
-    let event_rx = state.event_bus.subscribe();
-    let stream = BroadcastStream::new(event_rx).filter_map(|result| match result {
-        Ok(event) => {
-            // Convert our Event to SSE Event
-            let json_data = serde_json::to_string(&event).ok()?;
-            Some(Ok::<_, Infallible>(
-                Event::default()
-                    .event(event.event_type())
-                    .data(json_data),
-            ))
-        }
-        Err(_) => None,
+    let stream = state.event_bus.subscribe().into_stream().filter_map(|event| {
+        let json_data = serde_json::to_string(&event).ok()?;
+        Some(Ok::<_, Infallible>(Event::default().event(event.event_type()).data(json_data)))
     });
 
     Sse::new(stream).keep_alive(KeepAlive::default())

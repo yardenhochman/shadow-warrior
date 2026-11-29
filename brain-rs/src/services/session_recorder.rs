@@ -9,10 +9,10 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 
 use super::audio_frontend::{FrameFeatures, FrameTap, FRAME_SECS, FRAME_SIZE, TARGET_RATE};
-use crate::core::Event;
+use crate::core::{Event, Subscription};
 
 /// Free bytes on the filesystem holding `path`; `None` if unknown. Injectable for tests.
 pub type FreeSpaceFn = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
@@ -373,7 +373,7 @@ impl SessionRecorder {
         &self,
         p: SessionParams,
         free: FreeSpaceFn,
-        mut events: broadcast::Receiver<Event>,
+        mut events: Subscription,
         queue_len: usize,
     ) -> std::io::Result<FrameTap> {
         if self.is_active() {
@@ -390,7 +390,7 @@ impl SessionRecorder {
             let mut reason = StopReason::Requested;
             while let Some(Msg { raw, feats }) = rx.blocking_recv() {
                 let mut shout = false;
-                while let Ok(ev) = events.try_recv() {
+                while let Some(ev) = events.try_recv() {
                     shout |= matches!(ev, Event::ShoutDetected { .. });
                 }
                 if let Err(r) = writer.write_block(&raw, &feats, shout) {

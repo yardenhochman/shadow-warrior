@@ -769,7 +769,7 @@ mod tests {
     }
 
     async fn next_matching(
-        rx: &mut tokio::sync::broadcast::Receiver<Event>,
+        rx: &mut crate::core::Subscription,
         f: impl Fn(&Event) -> bool,
     ) -> Event {
         tokio::time::timeout(Duration::from_secs(3), async {

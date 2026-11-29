@@ -328,18 +328,18 @@ impl PresenceService {
                     }
                     r = bus_rx.recv() => {
                         match r {
-                            Ok(Event::PunchDetected { power, .. }) => {
+                            Some(Event::PunchDetected { power, .. }) => {
                                 if let Some(u) = punch.observe(&power, &cfg) {
                                     st.evidence.push(Evidence { source: punch.name(), units: u });
                                 }
                             }
-                            Ok(Event::StationRadar { present, .. }) => {
+                            Some(Event::StationRadar { present, .. }) => {
                                 if let Some(u) = radar.observe(&present, &cfg) {
                                     st.evidence.push(Evidence { source: radar.name(), units: u });
                                 }
                             }
-                            Ok(Event::ScheduleChanged { active: true }) => st.schedule_resumed = true,
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                            Some(Event::ScheduleChanged { active: true }) => st.schedule_resumed = true,
+                            None => break,
                             _ => {}
                         }
                     }
@@ -454,7 +454,7 @@ mod tests {
         }
         let got = tokio::time::timeout(Duration::from_secs(2), async {
             loop {
-                if let Ok(Event::PresenceDetected { detected }) = rx.recv().await {
+                if let Some(Event::PresenceDetected { detected }) = rx.recv().await {
                     return detected;
                 }
             }
@@ -712,9 +712,9 @@ mod tests {
         assert_eq!(step(&mut f, secs(10), &c, resume()), vec![true]);
     }
 
-    fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<bool> {
+    fn drain(rx: &mut crate::core::Subscription) -> Vec<bool> {
         let mut v = vec![];
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             if let Event::PresenceDetected { detected } = e {
                 v.push(detected);
             }

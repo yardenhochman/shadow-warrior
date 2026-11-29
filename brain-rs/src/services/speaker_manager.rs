@@ -311,15 +311,15 @@ mod tests {
         }
     }
 
-    fn setup(max_ticks: u32) -> (SpeakerWatcher, tokio::sync::broadcast::Receiver<Event>) {
+    fn setup(max_ticks: u32) -> (SpeakerWatcher, crate::core::Subscription) {
         let bus: SharedEventBus = Arc::new(EventBus::new(256));
         let rx = bus.subscribe();
         (SpeakerWatcher::new("BOOM 4".into(), bus, max_ticks).with_settle(std::time::Duration::ZERO), rx)
     }
 
-    fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<String> {
+    fn drain(rx: &mut crate::core::Subscription) -> Vec<String> {
         let mut v = vec![];
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             v.push(match &e {
                 Event::SpeakerError { error } => format!("SpeakerError({error})"),
                 Event::SpeakerBackoff { .. } => continue, // asserted in backoff_event_carries_attempts_and_retry_time
@@ -385,7 +385,7 @@ mod tests {
         *link.connect.lock().unwrap() = Err("device not available".into());
         w.tick(&link).await;
         let mut got = None;
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             if let Event::SpeakerBackoff { attempts, retry_in_sec } = e {
                 got = Some((attempts, retry_in_sec));
             }

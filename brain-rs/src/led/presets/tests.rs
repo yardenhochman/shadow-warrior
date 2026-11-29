@@ -193,7 +193,7 @@ fn selector_enters_advances_and_forces_with_events() {
     assert_eq!(sel.current(Mode::Fight).is_some(), true);
     // events: one PresetChanged per change, with mode and name
     let mut changed = Vec::new();
-    while let Ok(e) = rx.try_recv() {
+    while let Some(e) = rx.try_recv() {
         if let Event::PresetChanged { mode, preset } = e {
             changed.push((mode, preset));
         }

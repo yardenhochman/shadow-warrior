@@ -341,7 +341,7 @@ mod tests {
         m.tick().await;
         m.tick().await;
         let mut changes = 0;
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             if matches!(e, Event::ScheduleChanged { active: false }) {
                 changes += 1;
             }

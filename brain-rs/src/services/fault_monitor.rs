@@ -28,7 +28,6 @@ use crate::core::{Event, FaultKind, SharedEventBus};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use tokio::sync::broadcast::error::RecvError;
 use tracing::{info, warn};
 
 /// One raised fault: stable source id, kind, human readable reason.
@@ -176,11 +175,11 @@ pub fn spawn(bus: SharedEventBus, registry: Arc<StatusRegistry>, grace_sec: u64)
         loop {
             tokio::select! {
                 ev = rx.recv() => match ev {
-                    Ok(Event::Fault { source, kind, reason }) => {
+                    Some(Event::Fault { source, kind, reason }) => {
                         tracker.apply_explicit(&source, kind, &reason, Utc::now());
                     }
-                    Ok(_) | Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => break,
+                    Some(_) => continue,
+                    None => break,
                 },
                 _ = tick.tick() => {}
             }
@@ -316,7 +315,7 @@ mod tests {
         bus.publish(Event::Fault { source: "internal".into(), kind: Some(FaultKind::Error), reason: "boom".into() });
         let got = tokio::time::timeout(std::time::Duration::from_secs(3), async {
             loop {
-                if let Ok(Event::FaultChanged { kind, reason }) = rx.recv().await {
+                if let Some(Event::FaultChanged { kind, reason }) = rx.recv().await {
                     return (kind, reason);
                 }
             }

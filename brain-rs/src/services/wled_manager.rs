@@ -4,13 +4,12 @@ use serde_json::json;
 use std::net::UdpSocket;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::RwLock;
 use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 
 use crate::config::{columns_total, LedConfig, next_free_column, pin_columns, StripConfig, DEFAULT_STRIP_LEDS, WledConfig, WledController, WledEffect};
-use crate::core::{ArenaState, Event, FaultKind, SharedEventBus};
+use crate::core::{ArenaState, Event, FaultKind, SharedEventBus, Subscription};
 use crate::led::layout::{append_strip, controller_strips};
 use crate::led::layers::ShoutMeterStyle;
 use crate::led::presets::{Mode as PresetMode, PresetId, PresetSelector};
@@ -978,7 +977,7 @@ impl WledManager {
         tokio::spawn(async move {
             loop {
                 match event_rx.recv().await {
-                    Ok(Event::StateChanged { to, .. }) => {
+                    Some(Event::StateChanged { to, .. }) => {
                         if let Ok(state) = to.parse::<ArenaState>() {
                             *self.current_state.write().await = state;
                             if let Err(e) = self.set_state_effect(state).await {
@@ -986,7 +985,7 @@ impl WledManager {
                             }
                         }
                     }
-                    Ok(Event::FaultChanged { kind, .. }) => {
+                    Some(Event::FaultChanged { kind, .. }) => {
                         *self.fault.write().await = kind;
                         // Already OFF: swap between dark and the red / yellow light.
                         let state = *self.current_state.read().await;
@@ -996,16 +995,13 @@ impl WledManager {
                             }
                         }
                     }
-                    Ok(Event::WledConnected { ip }) => {
+                    Some(Event::WledConnected { ip }) => {
                         if let Err(e) = self.add_controller(ip).await {
                             error!("WLED add_controller error: {}", e);
                         }
                         self.ensure_sockets().await;
                     }
-                    Err(e) => {
-                        warn!("WLED event bus error: {}", e);
-                        break;
-                    }
+                    None => break,
                     _ => {}
                 }
             }
@@ -1119,7 +1115,7 @@ impl Scene {
     }
 
     /// Fold queued bus events into the scene's inputs without blocking.
-    fn drain_events(&mut self, rx: &mut tokio::sync::broadcast::Receiver<Event>) {
+    fn drain_events(&mut self, rx: &mut Subscription) {
         let fight_presets = match self {
             Scene::Fight { presets, .. } => presets.clone(),
             _ => None,
@@ -1130,21 +1126,21 @@ impl Scene {
         loop {
             match rx.try_recv() {
                 // The fight bar filled: cut to a different random fight preset.
-                Ok(Event::FightBarFull { .. }) => {
+                Some(Event::FightBarFull { .. }) => {
                     if let Some(sel) = &fight_presets {
                         sel.advance(PresetMode::Fight);
                     }
                 }
-                Ok(Event::EnergyChanged { energy, max_energy }) => {
+                Some(Event::EnergyChanged { energy, max_energy }) => {
                     inputs.on_energy(energy, max_energy)
                 }
-                Ok(Event::ShoutDetected { intensity, .. }) => inputs.on_shout(intensity),
-                Ok(Event::ShoutLevel { level, .. }) => inputs.on_shout_level(level),
+                Some(Event::ShoutDetected { intensity, .. }) => inputs.on_shout(intensity),
+                Some(Event::ShoutLevel { level, .. }) => inputs.on_shout_level(level),
                 // The arena scores the punch (services/scoring.rs); the pulse renders the awarded
                 // points as a share of the strongest punch, 0..100.
-                Ok(Event::PunchScored { intensity, .. }) => inputs.on_punch(intensity),
-                Ok(_) | Err(TryRecvError::Lagged(_)) => {}
-                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+                Some(Event::PunchScored { intensity, .. }) => inputs.on_punch(intensity),
+                Some(_) => {}
+                None => break,
             }
         }
     }
@@ -1447,7 +1443,7 @@ mod tests {
             assert_eq!(wled.apply_effect(&fx).await.unwrap(), 0);
         }
         let mut kinds = Vec::new();
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             kinds.push(e.event_type().to_string());
         }
         assert!(kinds.contains(&"WledDisconnected".to_string()), "{kinds:?}");

@@ -567,7 +567,7 @@ mod tests {
         m.tick().await;
         assert_eq!(m.current_track().await.as_deref(), Some("b.mp3"));
         assert_eq!(fake.names(), ["b.mp3", "c.mp3"]);
-        assert!(matches!(rx.try_recv(), Ok(Event::MusicStarted { track_name }) if track_name == "b.mp3"));
+        assert!(matches!(rx.try_recv(), Some(Event::MusicStarted { track_name }) if track_name == "b.mp3"));
     }
 
     #[tokio::test]
@@ -617,12 +617,12 @@ mod tests {
         let mut rx = m.event_bus.subscribe();
         m.tick().await;
         assert_eq!(fake.names(), ["a.mp3"], "no following track is queued");
-        assert!(rx.try_recv().is_err(), "still playing");
+        assert!(rx.try_recv().is_none(), "still playing");
         fake.finish_current();
         m.tick().await;
         m.tick().await;
-        assert!(matches!(rx.try_recv(), Ok(Event::MusicTrackEnded { track_name }) if track_name == "a.mp3"));
-        assert!(rx.try_recv().is_err(), "reported once");
+        assert!(matches!(rx.try_recv(), Some(Event::MusicTrackEnded { track_name }) if track_name == "a.mp3"));
+        assert!(rx.try_recv().is_none(), "reported once");
         assert!(fake.names().is_empty(), "the song is never replaced");
     }
 }

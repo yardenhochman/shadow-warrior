@@ -203,10 +203,10 @@ impl<S: Scanner> Provisioner<S> {
         loop {
             match tokio::time::timeout_at(deadline, rx.recv()).await {
                 Err(_) => return Outcome::Failed("no frames after provisioning: wrong Wi-Fi settings?".into()),
-                Ok(Ok(Event::StationConnected { station_id: Some(id), .. })) if id == want_id => {
+                Ok(Some(Event::StationConnected { station_id: Some(id), .. })) if id == want_id => {
                     return Outcome::Up(format!("station-{id:08x}"))
                 }
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => {
+                Ok(None) => {
                     return Outcome::Failed("event bus closed".into())
                 }
                 Ok(_) => {}
@@ -619,7 +619,7 @@ mod tests {
         let mut p = Provisioner::new(cfg(), "10.0.0.2:4210".into(), sc, bus).unwrap();
         p.cycle(Instant::now()).await.unwrap();
         let mut states = vec![];
-        while let Ok(ev) = rx.try_recv() {
+        while let Some(ev) = rx.try_recv() {
             if let Event::StationProvision { state, detail, .. } = ev {
                 states.push((state, detail));
             }

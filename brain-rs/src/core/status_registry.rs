@@ -6,7 +6,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use tokio::sync::broadcast::error::RecvError;
 
 use super::audio_health::{AudioInHealth, AudioOutHealth, FeatureFlags};
 use super::events::{Event, SharedEventBus};
@@ -349,9 +348,8 @@ impl StatusRegistry {
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(ev) => reg.apply(&ev, Utc::now()),
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => break,
+                    Some(ev) => reg.apply(&ev, Utc::now()),
+                    None => break,
                 }
             }
         });

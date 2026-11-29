@@ -204,7 +204,7 @@ async fn shout_and_punch_return_ok_and_publish_events() {
         true
     );
     let mut saw = (false, false);
-    while let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+    while let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
         match ev {
             crate::core::Event::ShoutDetected { .. } => saw.0 = true,
             crate::core::Event::PunchDetected { .. } => saw.1 = true,
@@ -468,7 +468,7 @@ async fn led_preset_can_be_forced_and_is_in_the_state() {
     let v = api.get("/api/state").await;
     assert_eq!(v["data"]["led_presets"]["fight"], "inferno");
     let mut saw = false;
-    while let Ok(e) = rx.try_recv() {
+    while let Some(e) = rx.try_recv() {
         if matches!(e, crate::core::Event::PresetChanged { ref mode, ref preset } if mode == "fight" && preset == "inferno") {
             saw = true;
         }

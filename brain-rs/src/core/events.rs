@@ -22,11 +22,53 @@ impl EventBus {
         let _ = self.sender.send(event);
     }
 
-    /// Subscribe to all events
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.sender.subscribe()
+    /// Subscribe to all events published from now on. The subscription tolerates lag: a
+    /// subscriber that falls more than the bus capacity behind skips the missed events (logged
+    /// with the subscriber's source location) and carries on, instead of ending its loop.
+    #[track_caller]
+    pub fn subscribe(&self) -> Subscription {
+        Subscription { rx: self.sender.subscribe(), at: std::panic::Location::caller() }
+    }
+}
+
+/// One subscriber's view of the bus (see `EventBus::subscribe`). The only way to read events:
+/// every consumer gets the same lag handling.
+pub struct Subscription {
+    rx: broadcast::Receiver<Event>,
+    at: &'static std::panic::Location<'static>,
+}
+
+impl Subscription {
+    /// The next event, waiting for one. `None` only once the bus is gone (shutdown).
+    pub async fn recv(&mut self) -> Option<Event> {
+        loop {
+            match self.rx.recv().await {
+                Ok(ev) => return Some(ev),
+                Err(broadcast::error::RecvError::Lagged(n)) => self.lagged(n),
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
     }
 
+    /// The next event if one is queued, without waiting.
+    pub fn try_recv(&mut self) -> Option<Event> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(ev) => return Some(ev),
+                Err(broadcast::error::TryRecvError::Lagged(n)) => self.lagged(n),
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// The subscription as a stream (ends with the bus), for SSE.
+    pub fn into_stream(self) -> impl futures::Stream<Item = Event> + Send {
+        futures::stream::unfold(self, |mut sub| async move { sub.recv().await.map(|ev| (ev, sub)) })
+    }
+
+    fn lagged(&self, n: u64) {
+        tracing::warn!("event subscriber at {} lagged: skipped {n} events", self.at);
+    }
 }
 
 impl Default for EventBus {
@@ -374,6 +416,32 @@ mod tests {
 
         let event = rx.recv().await.unwrap();
         assert!(matches!(event, Event::SystemStartup));
+    }
+
+    #[tokio::test]
+    async fn a_lagging_subscriber_skips_ahead_instead_of_ending() {
+        let bus = EventBus::new(4);
+        let mut rx = bus.subscribe();
+        for _ in 0..10 {
+            bus.publish(Event::EnergyFull);
+        }
+        bus.publish(Event::SystemStartup);
+        let mut got = Vec::new();
+        while let Some(ev) = rx.try_recv() {
+            got.push(ev.event_type().to_string());
+        }
+        assert_eq!(got.len(), 4, "the last capacity-many events survive: {got:?}");
+        assert_eq!(got.last().map(String::as_str), Some("SystemStartup"));
+        bus.publish(Event::SystemShutdown);
+        assert!(matches!(rx.recv().await, Some(Event::SystemShutdown)), "still subscribed after the lag");
+    }
+
+    #[tokio::test]
+    async fn recv_ends_when_the_bus_is_dropped() {
+        let bus = EventBus::new(4);
+        let mut rx = bus.subscribe();
+        drop(bus);
+        assert!(rx.recv().await.is_none());
     }
 
     #[test]

@@ -154,15 +154,8 @@ impl ArenaManager {
 
         tokio::spawn(async move {
             loop {
-                match event_rx.recv().await {
-                    Ok(event) => {
-                        manager.handle_event(event).await;
-                    }
-                    Err(e) => {
-                        warn!("Event receive error: {}", e);
-                        break;
-                    }
-                }
+                let Some(event) = event_rx.recv().await else { break };
+                manager.handle_event(event).await;
             }
         });
 
@@ -826,7 +819,7 @@ mod tests {
         r.sm.transition(ArenaState::Fight).await.unwrap();
         assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await);
         let mut reason = None;
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             if let Event::FightEnded { reason: why, .. } = e {
                 reason = Some(why);
             }
@@ -870,7 +863,7 @@ mod tests {
         r.sm.transition(ArenaState::Fight).await.unwrap();
         assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await);
         let mut reason = None;
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             if let Event::FightEnded { reason: why, .. } = e {
                 reason = Some(why);
             }
@@ -893,7 +886,7 @@ mod tests {
         r.bus.publish(Event::MusicTrackEnded { track_name: "x.mp3".into() });
         assert!(wait_state(&r.sm, ArenaState::Cooldown).await);
         let mut reason = None;
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             if let Event::FightEnded { reason: why, .. } = e {
                 reason = Some(why);
             }
@@ -962,9 +955,9 @@ mod tests {
     // ---- scoring (bead 0da) ----
 
     /// Events published since `rx` was created.
-    fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
+    fn drain(rx: &mut crate::core::Subscription) -> Vec<Event> {
         let mut v = Vec::new();
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             v.push(e);
         }
         v

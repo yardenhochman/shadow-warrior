@@ -371,13 +371,13 @@ impl AudioManager {
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(Event::StateChanged { to, .. }) => {
+                    Some(Event::StateChanged { to, .. }) => {
                         if let (Ok(st), Ok(mut g)) = (to.parse::<ArenaState>(), cell.lock()) {
                             *g = st;
                         }
                     }
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    Some(_) => {}
+                    None => break,
                 }
             }
         });
@@ -480,7 +480,7 @@ impl AudioManager {
             let mut last: Option<Instant> = None;
             loop {
                 match rx.recv().await {
-                    Ok(Event::ShoutDetected { intensity, .. }) => {
+                    Some(Event::ShoutDetected { intensity, .. }) => {
                         let (enabled, cooldown) = {
                             let c = self.config.read().await;
                             (c.clip_on_shout, c.clip_cooldown_sec)
@@ -494,7 +494,7 @@ impl AudioManager {
                             Err(e) => warn!("Shout clip failed: {}", e),
                         }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    None => break,
                     _ => {}
                 }
             }
@@ -596,14 +596,14 @@ mod tests {
 
         // glitch: error only, still connected
         AudioManager::report_stream_error(&bus, &connected, &cpal::StreamError::BufferUnderrun);
-        assert!(matches!(rx.try_recv(), Ok(Event::AudioError { .. })));
-        assert!(rx.try_recv().is_err());
+        assert!(matches!(rx.try_recv(), Some(Event::AudioError { .. })));
+        assert!(rx.try_recv().is_none());
         assert!(connected.load(Ordering::Relaxed));
 
         // device loss: error then disconnect
         AudioManager::report_stream_error(&bus, &connected, &cpal::StreamError::DeviceNotAvailable);
-        assert!(matches!(rx.try_recv(), Ok(Event::AudioError { .. })));
-        assert!(matches!(rx.try_recv(), Ok(Event::AudioDeviceDisconnected)));
+        assert!(matches!(rx.try_recv(), Some(Event::AudioError { .. })));
+        assert!(matches!(rx.try_recv(), Some(Event::AudioDeviceDisconnected)));
         assert!(!connected.load(Ordering::Relaxed));
     }
 

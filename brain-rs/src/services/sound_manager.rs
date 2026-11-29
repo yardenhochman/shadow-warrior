@@ -285,9 +285,8 @@ impl SoundManager {
             loop {
                 let ev = tokio::select! {
                     ev = rx.recv() => match ev {
-                        Ok(ev) => Some(ev),
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
-                        Err(_) => break,
+                        Some(ev) => Some(ev),
+                        None => break,
                     },
                     _ = tick.tick() => None,
                 };

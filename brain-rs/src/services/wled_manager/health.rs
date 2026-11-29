@@ -95,15 +95,15 @@ mod tests {
     use crate::core::EventBus;
     use std::sync::Arc;
 
-    fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<String> {
+    fn drain(rx: &mut crate::core::Subscription) -> Vec<String> {
         let mut v = Vec::new();
-        while let Ok(e) = rx.try_recv() {
+        while let Some(e) = rx.try_recv() {
             v.push(e.event_type().to_string());
         }
         v
     }
 
-    fn setup(threshold: u32) -> (LinkHealth, tokio::sync::broadcast::Receiver<Event>) {
+    fn setup(threshold: u32) -> (LinkHealth, crate::core::Subscription) {
         let bus: SharedEventBus = Arc::new(EventBus::new(64));
         let rx = bus.subscribe();
         (LinkHealth::with_threshold(bus, threshold), rx)

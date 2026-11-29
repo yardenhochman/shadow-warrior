@@ -2,7 +2,7 @@ use anyhow::Result;
 use reqwest::Client;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::RwLock;
 use tracing::{error, info, warn};
 
 use crate::config::{TasmotaConfig, TasmotaPlug};
@@ -164,7 +164,7 @@ impl TasmotaManager {
         tokio::spawn(async move {
             loop {
                 match event_rx.recv().await {
-                    Ok(Event::StateChanged { to, .. }) => {
+                    Some(Event::StateChanged { to, .. }) => {
                         if let Ok(state) = to.parse::<ArenaState>() {
                             let failed = self.apply_state(state).await;
                             if failed > 0 {
@@ -172,13 +172,7 @@ impl TasmotaManager {
                             }
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(n)) => {
-                        warn!("Tasmota event loop lagged, skipped {} events", n);
-                    }
-                    Err(e) => {
-                        warn!("Tasmota event bus error: {}", e);
-                        break;
-                    }
+                    None => break,
                     _ => {}
                 }
             }

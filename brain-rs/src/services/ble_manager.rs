@@ -155,16 +155,13 @@ impl BleManager {
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(Event::StateChanged { to, .. }) => {
+                    Some(Event::StateChanged { to, .. }) => {
                         let fight = ArenaState::from_str(&to) == Ok(ArenaState::Fight);
                         if manager.fight_wanted.swap(fight, Ordering::SeqCst) != fight {
                             manager.sync_fight_mode().await;
                         }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        warn!("BLE fight-mode listener lagged by {n} events");
-                    }
-                    Err(_) => break,
+                    None => break,
                     _ => {}
                 }
             }
@@ -863,7 +860,7 @@ mod tests {
         // Below 1.0 never counts.
         BleManager::handle_acceleration_data(&bus, &0.5f32.to_le_bytes(), &mut PunchGate::new(Duration::ZERO));
         let mut punches = 0;
-        while let Ok(ev) = rx.try_recv() {
+        while let Some(ev) = rx.try_recv() {
             if let Event::PunchDetected { power, .. } = ev {
                 assert_eq!(power, 60.0);
                 punches += 1;
