@@ -29,7 +29,7 @@ punching_bag/.claude/
 # Fight music (downloaded by music/fetch.sh, not committed)
 music/*.mp3
 music/raw/
-music/segments.json
+# music/segments.json IS tracked: section times are not copyrighted and the brain needs them
 music/segments.tmp
 
 # Screenshots from simulator/web/test/e2e.mjs

@@ -613,7 +613,7 @@ def make_app(hub):
         except Exception as e:  # noqa: BLE001
             return web.json_response({"error": str(e)}, status=409)
 
-    seg_file = REPO / "music" / "segments.json"  # gitignored, like the tracks
+    seg_file = Path(os.environ.get("SW_MUSIC_DIR") or REPO / "music") / "segments.json"  # tracked in git (times only)
 
     async def music_segments(req):
         # GET: the music sections picked on music.html; POST: replace them (JSON object).
@@ -626,7 +626,10 @@ def make_app(hub):
                 for name, seg in data.items():
                     start = max(0.0, float(seg.get("start", 0)))
                     end = seg.get("end")
-                    clean[str(Path(name).name)] = {"start": round(start, 2), "end": None if end is None else round(float(end), 2)}
+                    entry = {"start": round(start, 2), "end": None if end is None else round(float(end), 2)}
+                    if seg.get("suggested") is True:  # automatic pick not reviewed yet
+                        entry["suggested"] = True
+                    clean[str(Path(name).name)] = entry
             except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as e:
                 return web.json_response({"error": str(e)}, status=400)
             tmp = seg_file.with_suffix(".tmp")

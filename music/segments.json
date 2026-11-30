@@ -1,0 +1,84 @@
+{
+ "01-doom-rip-and-tear.mp3": {
+  "end": 127.75,
+  "start": 50.2,
+  "suggested": true
+ },
+ "02-naruto-heavy-violence.mp3": {
+  "end": null,
+  "start": 32.45,
+  "suggested": true
+ },
+ "03-naruto-raising-fighting-spirit.mp3": {
+  "end": 92,
+  "start": 28.95,
+  "suggested": true
+ },
+ "04-need-to-be-strong.mp3": {
+  "end": null,
+  "start": 49.7,
+  "suggested": true
+ },
+ "05-heilung-hamrer-hippyer.mp3": {
+  "end": 234.8,
+  "start": 93.18
+ },
+ "06-carpenter-brut-turbo-killer.mp3": {
+  "end": null,
+  "start": 38.74
+ },
+ "07-pantera-walk.mp3": {
+  "end": 181.25,
+  "start": 49.7,
+  "suggested": true
+ },
+ "08-limp-bizkit-break-stuff.mp3": {
+  "end": null,
+  "start": 43.2,
+  "suggested": true
+ },
+ "09-godsmack-i-stand-alone.mp3": {
+  "end": 157.78,
+  "start": 36.61
+ },
+ "10-daft-punk-derezzed.mp3": {
+  "end": 177.16,
+  "start": 39.71
+ },
+ "11-bjorth-drums-of-midgard.mp3": {
+  "end": null,
+  "start": 43.54
+ },
+ "12-cyberpunk-rebel-path.mp3": {
+  "end": null,
+  "start": 44.38
+ },
+ "13-rob-zombie-dragula.mp3": {
+  "end": null,
+  "start": 53.12
+ },
+ "14-ratm-killing-in-the-name.mp3": {
+  "end": 181.5,
+  "start": 41.7,
+  "suggested": true
+ },
+ "15-metallica-master-of-puppets.mp3": {
+  "end": 188.75,
+  "start": 51.95,
+  "suggested": true
+ },
+ "16-mortal-kombat-techno-syndrome.mp3": {
+  "end": 175.25,
+  "start": 39.95,
+  "suggested": true
+ },
+ "17-tekken-massive-stunner.mp3": {
+  "end": 109,
+  "start": 56.95,
+  "suggested": true
+ },
+ "18-mick-gordon-flesh-and-metal.mp3": {
+  "end": null,
+  "start": 69.71
+ }
+}
