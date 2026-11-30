@@ -6,7 +6,7 @@ The game arena is a physical space where people can play the game. It is a space
 
 # The Game
 
-**Rules, modes and scoring: see `docs/GAME.md` (agreed 2026-11-28). The brain runs the OFF / STANDBY / SHOUT / FIGHT / COOLDOWN machine (bead `11x`); scoring and tunables (`0da`) are implemented; effect presets (`dgl`) and the SHOUT meter threshold (`c67`) are still to come.** The paragraphs below are the original description.
+**Rules, modes and scoring: see `docs/GAME.md` (agreed 2026-11-28). The brain runs the OFF / STANDBY / SHOUT / FIGHT / COOLDOWN machine (bead `11x`); scoring and tunables (`0da`), effect presets (`dgl`) and the SHOUT meter threshold (`c67`) are implemented.** The paragraphs below are the original description.
 
 When there is no one in the arena the arena is in _idle_ mode, and the leds have a slow breathing effect to attract people.
 
@@ -28,10 +28,13 @@ The brain is the central component of the game. It is responsible for managing t
 
 Brain code is in @./brain-rs directory. @./brain is the legacy python code
 
+Brain conventions (layers, event subscriptions, state transitions, config defaults) are in
+`docs/architecture/decisions/`; `just check` in `brain-rs/` enforces them (warnings are errors,
+architecture tests). Run it before merging brain changes.
+
 ## The Web Dashboard
 
-The web dashboard is a web interface that allows users to interact with the game. It is written in TypeScript and uses the React framework. The web dashboard communicates with the brain using SSE.
-The static html, js and css of the web dashboard are served by the brain-rs server
+The web dashboard is a web interface that allows users to interact with the game. It is plain JavaScript (`brain-rs/src/web/app.js`, no build step) talking to the brain over REST and SSE, served by the brain-rs server. Every action goes through `runAction` (pending state, failure toast, revert) and `api()`; `brain-rs/src/web/test/dashboard.mjs` checks this headlessly.
 
 ## The Punching Bag
 
