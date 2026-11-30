@@ -1,12 +1,13 @@
 # Quality gate for the Rust brain (same checks as `just check` in brain-rs/): warnings are errors,
-# then the full test suite (architecture and config-consistency tests included).
+# then the full test suite (architecture, config-consistency and cross-repo contract tests included:
+# the paths below are the files those tests read).
 name: brain
 on:
   push:
     branches: [main]
-    paths: ["brain-rs/**", "station-fw/station-proto/**", ".github/workflows/brain.yml"]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", ".github/workflows/brain.yml"]
   pull_request:
-    paths: ["brain-rs/**", "station-fw/station-proto/**", ".github/workflows/brain.yml"]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", ".github/workflows/brain.yml"]
 jobs:
   check:
     runs-on: ubuntu-24.04

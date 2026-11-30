@@ -110,3 +110,36 @@ fn sse_clients_listen_only_to_published_events() {
     let unknown: Vec<&String> = listened.iter().filter(|n| !published.contains(&n.as_str())).collect();
     assert!(unknown.is_empty(), "clients listen for events the brain never publishes: {unknown:?}");
 }
+
+/// The punching bag's GATT UUIDs are defined by its firmware (`punching_bag/punching_bag.ino`);
+/// the brain (`ble_manager.rs`) and the Python tools that talk to the bag (`simulator/live/bridge.py`,
+/// `scan_ble.py`) copy them. Same characteristic, same UUID everywhere.
+#[test]
+fn bag_ble_uuids_match_the_firmware() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let ino = fs::read_to_string(root.join("punching_bag/punching_bag.ino")).unwrap();
+    let fw = |name: &str| -> String {
+        let line = ino.lines().find(|l| l.contains(&format!("{name} ="))).unwrap_or_else(|| panic!("{name} in firmware"));
+        line.split('"').nth(1).unwrap().to_lowercase()
+    };
+    let brain = fs::read_to_string(root.join("brain-rs/src/services/ble_manager.rs")).unwrap();
+    let rust_uuid = |name: &str| -> String {
+        let line = brain.lines().find(|l| l.contains(&format!("const {name}: Uuid"))).unwrap();
+        let hex: String = line.split("0x").nth(1).unwrap().chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        let h = hex.to_lowercase();
+        format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    };
+    for (fw_name, rust_name) in [
+        ("SW_ACCEL_CHAR_UUID", "ACCELERATION_UUID"),
+        ("SW_ALPHA_CHAR_UUID", "ALPHA_UUID"),
+        ("SW_THRESHOLD_CHAR_UUID", "THRESHOLD_UUID"),
+        ("SW_FIGHT_MODE_CHAR_UUID", "FIGHT_MODE_UUID"),
+    ] {
+        let want = fw(fw_name);
+        assert_eq!(rust_uuid(rust_name), want, "ble_manager {rust_name} vs firmware {fw_name}");
+        for tool in ["simulator/live/bridge.py", "scan_ble.py"] {
+            let text = fs::read_to_string(root.join(tool)).unwrap().to_lowercase();
+            assert!(text.contains(&want), "{tool} lacks {fw_name} {want}");
+        }
+    }
+}
