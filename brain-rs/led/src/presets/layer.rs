@@ -6,8 +6,8 @@
 //! advanced by every strip over the same shared inputs. So all columns draw the same event.
 use super::rig::{clamp01, Fx, Rig, Tier};
 use super::{Look, Mode, PresetId};
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::Px;
+use crate::layer::{Ctx, Layer};
+use crate::px::Px;
 
 /// Mean channel level cap (the sim's FRAME_CAP): a frame never becomes a white wall.
 const FRAME_CAP: f32 = 0.72;

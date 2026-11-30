@@ -3,6 +3,12 @@ name = "shadow-warrior-brain"
 version = "0.1.0"
 edition = "2021"
 
+# The LED renderer is its own crate so the browser simulator can run it as WebAssembly
+# (docs/architecture/decisions/0005). `cargo test` here tests the brain and the renderer.
+[workspace]
+members = [".", "led"]
+default-members = [".", "led"]
+
 [[bin]]
 name = "shadow-warrior-brain"
 path = "src/main.rs"
@@ -48,6 +54,9 @@ async-trait = "0.1"
 futures = "0.3"
 rand = "0.8"
 libc = "0.2"
+
+# The arena LED renderer (brain-rs/led), shared with the simulator.
+shadow-warrior-led = { path = "led" }
 
 # Sensor station wire protocol (no_std crate, std feature) and its USB serial link.
 # serialport without default features: no libudev, so the aarch64 cross build needs nothing extra.

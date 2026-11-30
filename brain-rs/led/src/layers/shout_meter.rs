@@ -1,8 +1,8 @@
 //! The live SHOUT METER: a cyan segment growing from the base of the column to
 //! `level * column_length`, over the (red/amber) energy bar. The energy bar says how much
 //! the player has shouted so far, slowly; this says how loud they are shouting right now.
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::{lerp3, Px, Smoother};
+use crate::layer::{Ctx, Layer};
+use crate::px::{lerp3, Px, Smoother};
 
 #[derive(Clone, Debug)]
 pub struct ShoutMeterStyle {
@@ -96,8 +96,8 @@ impl Layer for ShoutMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::layer::Inputs;
-    use crate::led::layers::EnergyBarStyle;
+    use crate::layer::Inputs;
+    use crate::layers::EnergyBarStyle;
 
     fn run(m: &mut ShoutMeter, level: f32, frames: usize, n: usize) -> Vec<Px> {
         let inputs = Inputs { shout_level: level, ..Default::default() };

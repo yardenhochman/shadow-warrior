@@ -143,7 +143,7 @@ pub enum Event {
     /// renders (a normal punch is 20 with the defaults).
     PunchScored { points: f32, intensity: f32 },
 
-    // LED effect presets (src/led/presets): the preset now showing in a mode. `mode` is
+    // LED effect presets (led/src/presets): the preset now showing in a mode. `mode` is
     // `shout` or `fight`, `preset` a registry name (`inferno`, `ice_ghost`, ...).
     PresetChanged { mode: String, preset: String },
 

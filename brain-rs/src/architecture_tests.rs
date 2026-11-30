@@ -1,8 +1,11 @@
-//! Architecture guards: the module dependency direction (docs/architecture/decisions/0001).
+//! Architecture guards: the module dependency direction (docs/architecture/decisions/0001) and
+//! the pure LED renderer crate (0005).
 //!
 //! Layers, lowest first: `core` (events, state machine, health registry) -> `config`, `models`,
 //! `led` -> `services` -> `api` -> `main.rs` (wiring). A module may use lower layers only. One
-//! approved exception: `config` takes its default preset lists from `led::presets`.
+//! approved exception: `config` takes its default preset lists from `led::presets`. Below all of
+//! them sits the `shadow-warrior-led` crate (`brain-rs/led`): the renderer, shared with the
+//! browser simulator as wasm, which depends on nothing of the brain.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -56,6 +59,42 @@ fn config_models_and_led_do_not_use_services_or_api() {
     }
     let v = violations("config", &["led"], &["crate::led::presets::all_names"]);
     assert!(v.is_empty(), "config may only take preset names from led:\n{}", v.join("\n"));
+}
+
+/// The renderer crate builds for wasm32 and runs in the browser simulator (ADR 0005): its only
+/// dependency is `rand` without default features (no OS entropy), and its code names nothing
+/// of the brain (async runtime, web server, config store, event bus, logging).
+#[test]
+fn led_crate_is_a_pure_renderer() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("led");
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let deps: Vec<&str> = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    assert_eq!(deps.len(), 1, "led crate dependencies: {deps:?}");
+    assert!(deps[0].starts_with("rand ") && deps[0].contains("default-features = false"), "{deps:?}");
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    let mut bad = Vec::new();
+    for f in files {
+        for (i, line) in fs::read_to_string(&f).unwrap().lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for m in ["tokio", "axum", "tracing", "shadow_warrior_brain", "crate::config", "crate::core", "crate::services", "EventBus"] {
+                if code.contains(m) {
+                    bad.push(format!("{}:{}: {}", f.display(), i + 1, line.trim()));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "the led crate must stay a pure renderer:\n{}", bad.join("\n"));
 }
 
 #[test]

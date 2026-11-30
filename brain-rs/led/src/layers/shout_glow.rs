@@ -1,6 +1,6 @@
 //! Live shout feedback: a glow at the bar's head that follows the instantaneous level.
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::{Px, Smoother};
+use crate::layer::{Ctx, Layer};
+use crate::px::{Px, Smoother};
 
 #[derive(Clone, Debug)]
 pub struct ShoutGlowStyle {
@@ -73,10 +73,10 @@ impl Layer for ShoutGlow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::blend::Blend;
-    use crate::led::compositor::Compositor;
-    use crate::led::layer::Inputs;
-    use crate::led::layers::{EnergyBar, EnergyBarStyle};
+    use crate::blend::Blend;
+    use crate::compositor::Compositor;
+    use crate::layer::Inputs;
+    use crate::layers::{EnergyBar, EnergyBarStyle};
 
     fn glow_frame(shout: f32, energy: f32, frames: usize) -> Vec<Px> {
         let mut g = ShoutGlow::new(ShoutGlowStyle::default());

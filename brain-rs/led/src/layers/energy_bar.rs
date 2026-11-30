@@ -1,6 +1,6 @@
 //! The persistent SHOUT energy bar.
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::{lerp3, Px, Smoother};
+use crate::layer::{Ctx, Layer};
+use crate::px::{lerp3, Px, Smoother};
 
 #[derive(Clone, Debug)]
 pub struct EnergyBarStyle {
@@ -92,7 +92,7 @@ impl Layer for EnergyBar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::layer::Inputs;
+    use crate::layer::Inputs;
 
     fn run(bar: &mut EnergyBar, energy: f32, frames: usize, n: usize) -> Vec<Px> {
         let inputs = Inputs { energy, ..Default::default() };

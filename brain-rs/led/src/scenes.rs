@@ -209,8 +209,8 @@ pub fn fight_with(len: usize, layout: ColumnLayout, style: FightStyle) -> FightS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::layer::Punch;
-    use crate::led::preview;
+    use crate::layer::Punch;
+    use crate::preview;
 
     /// WARMING as the arena plays it: shouts raise the energy in steps (it drains very slowly,
     /// 0.5 of 100 points per second) and each shout is a short loud burst on the live level.
@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn meter_on_a_multi_strip_controller_follows_each_strips_length_and_direction() {
-        use crate::led::layout::append_strip;
+        use crate::layout::append_strip;
         let strips = [ColumnLayout::new(0, 4, 60, false), ColumnLayout::new(1, 4, 180, true)];
         let mut comps: Vec<Compositor> = strips.iter().map(|s| warming(s.leds)).collect();
         let mut frame = Vec::new();

@@ -4,6 +4,7 @@ use crate::config::Config;
 use crate::core::status_registry::StatusRegistry;
 use crate::core::EventBus;
 use crate::services::database_manager::DatabaseManager;
+use crate::led::presets::PresetId;
 use crate::test_util::{dead_addr, mock_http};
 
 async fn wait_connected(reg: &StatusRegistry, addr: &str, want: bool) -> bool {
@@ -451,21 +452,19 @@ fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
         let after = sel.current(PresetMode::Fight).unwrap();
         assert_ne!(before, after, "bar full cuts to a different preset");
         scene.begin_frame(0.033);
-        let Scene::Fight { active, .. } = &scene else { unreachable!() };
-        assert_eq!(*active, Some(after), "the scene follows");
+        assert_eq!(scene.active(), Some(after), "the scene follows");
     }
     let _ = first;
     sel.force(PresetMode::Fight, PresetId::Inferno);
     scene.begin_frame(0.033);
-    let Scene::Fight { active, scenes, .. } = &scene else { unreachable!() };
-    assert_eq!(*active, Some(PresetId::Inferno));
-    assert!(scenes.is_empty(), "rebuilt on the next render");
+    assert_eq!(scene.active(), Some(PresetId::Inferno));
+    let Scene::Live { scene: arena, .. } = &scene else { unreachable!() };
+    assert_eq!(arena.strips_built(), 0, "rebuilt on the next render");
     // shout: same mechanism
     let mut sh = Scene::with_presets(ArenaState::Shout, &led, sel.clone());
     sel.force(PresetMode::Shout, PresetId::Storm);
     sh.begin_frame(0.033);
-    let Scene::Shout { active, .. } = &sh else { unreachable!() };
-    assert_eq!(*active, Some(PresetId::Storm));
+    assert_eq!(sh.active(), Some(PresetId::Storm));
     // FightBarFull is ignored outside fight
     let before = sel.current(PresetMode::Fight);
     bus.publish(Event::FightBarFull { n: 2 });

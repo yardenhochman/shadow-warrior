@@ -5,10 +5,10 @@ use rand::rngs::StdRng;
 use rand::SeedableRng;
 
 use super::*;
-use crate::led::scenes::{self, FightStyle};
-use crate::led::layer::{Ctx, Layer, Punch};
-use crate::led::px::Px;
-use crate::led::{preview, ColumnLayout, Compositor, Inputs};
+use crate::scenes::{self, FightStyle};
+use crate::layer::{Ctx, Layer, Punch};
+use crate::px::Px;
+use crate::{preview, ColumnLayout, Compositor, Inputs};
 
 const DT: f32 = 1.0 / 30.0;
 const COLS: usize = 5;
@@ -175,57 +175,6 @@ fn punch_hues_stay_out_of_the_shout_band() {
     }
 }
 
-#[test]
-fn selector_enters_advances_and_forces_with_events() {
-    let bus: SharedEventBus = std::sync::Arc::new(crate::core::EventBus::new(64));
-    let mut rx = bus.subscribe();
-    let sel = PresetSelector::with_rng(PresetId::ALL.to_vec(), PresetId::ALL.to_vec(), Some(bus), StdRng::seed_from_u64(3));
-    assert_eq!(sel.current(Mode::Fight), None);
-    let first = sel.enter(Mode::Fight).unwrap();
-    assert_eq!(sel.current(Mode::Fight), Some(first));
-    for _ in 0..50 {
-        let before = sel.current(Mode::Fight).unwrap();
-        let next = sel.advance(Mode::Fight).unwrap();
-        assert_ne!(before, next, "full fight bar never repeats the preset");
-    }
-    sel.force(Mode::Shout, PresetId::IceGhost);
-    assert_eq!(sel.current(Mode::Shout), Some(PresetId::IceGhost));
-    assert_eq!(sel.current(Mode::Fight).is_some(), true);
-    // events: one PresetChanged per change, with mode and name
-    let mut changed = Vec::new();
-    while let Some(e) = rx.try_recv() {
-        if let Event::PresetChanged { mode, preset } = e {
-            changed.push((mode, preset));
-        }
-    }
-    assert_eq!(changed.len(), 52);
-    assert_eq!(changed[0], ("fight".to_string(), first.name().to_string()));
-    assert_eq!(changed.last().unwrap(), &("shout".to_string(), "ice_ghost".to_string()));
-}
-
-#[test]
-fn per_mode_lists_limit_the_picks_and_empty_means_classic() {
-    let led = crate::config::LedConfig {
-        shout_presets: vec!["inferno".into(), "bogus".into()],
-        fight_presets: vec!["storm".into(), "ice".into()],
-        ..Default::default()
-    };
-    let sel = PresetSelector::from_config(&led, None);
-    assert_eq!(sel.enabled(Mode::Shout), vec![PresetId::Inferno]);
-    assert_eq!(sel.enabled(Mode::Fight), vec![PresetId::Storm, PresetId::IceGhost]);
-    for _ in 0..40 {
-        assert_eq!(sel.enter(Mode::Shout), Some(PresetId::Inferno));
-        assert!(matches!(sel.enter(Mode::Fight), Some(PresetId::Storm | PresetId::IceGhost)));
-    }
-    let none = PresetSelector::from_config(&crate::config::LedConfig { shout_presets: vec![], fight_presets: vec![], ..Default::default() }, None);
-    assert_eq!(none.enter(Mode::Shout), None);
-    assert_eq!(none.enter(Mode::Fight), None);
-    // the default config enables everything
-    let all = PresetSelector::from_config(&crate::config::LedConfig::default(), None);
-    assert_eq!(all.enabled(Mode::Shout).len(), 5);
-    assert_eq!(all.enabled(Mode::Fight).len(), 5);
-}
-
 /// Instant cut: the frame right after a switch is the new preset's own first frame, no blend.
 #[test]
 fn a_preset_switch_is_an_instant_cut() {
@@ -240,7 +189,7 @@ fn a_preset_switch_is_an_instant_cut() {
     assert_eq!(fresh.render(DT, &inp), also.render(DT, &inp), "a rebuilt scene does not depend on the old one");
 }
 
-use crate::led::layers::ShoutMeterStyle;
+use crate::layers::ShoutMeterStyle;
 
 fn frame_stats(ms: &mut Vec<f64>) -> (f64, f64) {
     ms.sort_by(|a, b| a.partial_cmp(b).unwrap());

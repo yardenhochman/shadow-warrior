@@ -10,11 +10,10 @@ use tracing::{debug, error, info, warn};
 
 use crate::config::{columns_total, LedConfig, next_free_column, pin_columns, StripConfig, DEFAULT_STRIP_LEDS, WledConfig, WledController, WledEffect};
 use crate::core::{ArenaState, Event, FaultKind, SharedEventBus, Subscription};
-use crate::led::layout::{append_strip, controller_strips};
-use crate::led::layers::ShoutMeterStyle;
-use crate::led::presets::{Mode as PresetMode, PresetId, PresetSelector};
-use crate::led::scenes::{FightScene, FightStyle};
-use crate::led::{scenes, ColumnLayout, Compositor, Inputs, LiveInputs};
+use crate::led::arena::{ArenaScene, SceneStyle};
+use crate::led::layout::controller_strips;
+use crate::led::presets::{Mode as PresetMode, PresetSelector};
+use crate::led::{ColumnLayout, Inputs};
 use crate::models::{WledOutput, WledStatus};
 use crate::services::database_manager::SharedDatabaseManager;
 
@@ -1023,111 +1022,69 @@ fn realtime_addr(ip: &str, port: u16) -> String {
     format!("{host}:{port}")
 }
 
-/// What the realtime loop draws for one arena state. The seam for new scenes: add a variant,
-/// feed it in `drain_events`/`begin_frame`, draw it in `render`.
+/// What the realtime loop draws for one arena state. SHOUT and FIGHT are the renderer's
+/// [`ArenaScene`] (the same code the browser simulator runs as wasm); this adds the brain's
+/// preset selector and event bus. The seam for new scenes: add a variant, feed it in
+/// `drain_events`/`begin_frame`, draw it in `render`.
 enum Scene {
-    /// Energy bar + shout glow, one compositor per strip, keyed by (controller, strip) index
-    /// (strips may differ in LED count).
-    Shout {
-        inputs: LiveInputs,
-        comps: std::collections::HashMap<(usize, usize), Compositor>,
-        meter: ShoutMeterStyle,
-        presets: Option<Arc<PresetSelector>>,
-        /// Preset the compositors were built with; a change cuts to the new one.
-        active: Option<PresetId>,
-    },
-    /// Ember base + punch pulses + shout ripple, one scene per strip like shout.
-    Fight {
-        inputs: LiveInputs,
-        scenes: std::collections::HashMap<(usize, usize), FightScene>,
-        style: FightStyle,
-        presets: Option<Arc<PresetSelector>>,
-        active: Option<PresetId>,
-    },
+    /// SHOUT or FIGHT: one compositor per strip, keyed by (controller, strip) index.
+    Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>> },
     Dark,
+}
+
+/// The renderer's style from the brain's `led:` config.
+fn scene_style(led: &LedConfig) -> SceneStyle {
+    SceneStyle { shout_meter_color: led.shout_meter_color, shout_meter_fight_scale: led.shout_meter_fight_scale }
 }
 
 impl Scene {
     fn new(state: ArenaState, led: &LedConfig) -> Self {
-        match state {
-            ArenaState::Shout => Scene::Shout {
-                inputs: LiveInputs::default(),
-                comps: Default::default(),
-                meter: ShoutMeterStyle::new(led.shout_meter_color, 1.0),
-                presets: None,
-                active: None,
-            },
-            ArenaState::Fight => Scene::Fight {
-                inputs: LiveInputs::default(),
-                scenes: Default::default(),
-                style: FightStyle {
-                    shout_meter: Some(ShoutMeterStyle::new(
-                        led.shout_meter_color,
-                        led.shout_meter_fight_scale,
-                    )),
-                    ..FightStyle::default()
-                },
-                presets: None,
-                active: None,
-            },
-            _ => Scene::Dark,
-        }
+        let mode = match state {
+            ArenaState::Shout => PresetMode::Shout,
+            ArenaState::Fight => PresetMode::Fight,
+            _ => return Scene::Dark,
+        };
+        Scene::Live { scene: ArenaScene::new(mode, &scene_style(led), None), presets: None }
     }
 
     /// Like [`Scene::new`], with effect presets: entering SHOUT / FIGHT picks a random one.
     fn with_presets(state: ArenaState, led: &LedConfig, sel: Arc<PresetSelector>) -> Self {
         let mut scene = Self::new(state, led);
-        match &mut scene {
-            Scene::Shout { presets, active, .. } => {
-                *active = sel.enter(PresetMode::Shout);
-                *presets = Some(sel);
-            }
-            Scene::Fight { presets, active, style, .. } => {
-                *active = sel.enter(PresetMode::Fight);
-                style.preset = *active;
-                *presets = Some(sel);
-            }
-            Scene::Dark => {}
+        if let Scene::Live { scene, presets } = &mut scene {
+            scene.set_preset(sel.enter(scene.mode()));
+            *presets = Some(sel);
         }
         scene
     }
 
+    /// Preset showing (`None` = classic look or dark).
+    #[cfg(test)]
+    fn active(&self) -> Option<crate::led::presets::PresetId> {
+        match self {
+            Scene::Live { scene, .. } => scene.preset(),
+            Scene::Dark => None,
+        }
+    }
+
     /// Cut to the selector's current preset when it changed (fight bar full, API, dashboard).
     fn sync_preset(&mut self) {
-        match self {
-            Scene::Shout { presets: Some(sel), active, comps, .. } => {
-                let cur = sel.current(PresetMode::Shout);
-                if cur != *active {
-                    *active = cur;
-                    comps.clear();
-                }
-            }
-            Scene::Fight { presets: Some(sel), active, scenes, style, .. } => {
-                let cur = sel.current(PresetMode::Fight);
-                if cur != *active {
-                    *active = cur;
-                    style.preset = cur;
-                    scenes.clear();
-                }
-            }
-            _ => {}
+        if let Scene::Live { scene, presets: Some(sel) } = self {
+            scene.set_preset(sel.current(scene.mode()));
         }
     }
 
     /// Fold queued bus events into the scene's inputs without blocking.
     fn drain_events(&mut self, rx: &mut Subscription) {
-        let fight_presets = match self {
-            Scene::Fight { presets, .. } => presets.clone(),
-            _ => None,
-        };
-        let (Scene::Shout { inputs, .. } | Scene::Fight { inputs, .. }) = self else {
+        let Scene::Live { scene, presets } = self else {
             return;
         };
+        let fight = scene.mode() == PresetMode::Fight;
+        let inputs = scene.inputs();
         loop {
             match rx.try_recv() {
                 // The fight bar filled: cut to a different random fight preset.
                 Some(Event::FightBarFull { .. }) => {
-                    if let Some(sel) = &fight_presets {
+                    if let (true, Some(sel)) = (fight, presets.as_ref()) {
                         sel.advance(PresetMode::Fight);
                     }
                 }
@@ -1149,8 +1106,8 @@ impl Scene {
     fn begin_frame(&mut self, dt: f32) -> Inputs {
         self.sync_preset();
         match self {
-            Scene::Shout { inputs, .. } | Scene::Fight { inputs, .. } => inputs.frame(dt),
-            _ => Inputs::default(),
+            Scene::Live { scene, .. } => scene.begin_frame(dt),
+            Scene::Dark => Inputs::default(),
         }
     }
 
@@ -1164,54 +1121,9 @@ impl Scene {
         inputs: &Inputs,
         dt: f32,
     ) -> Vec<u8> {
-        let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
-        for (j, strip) in strips.iter().enumerate() {
-            let rgb = self.render_strip(idx, j, strip, inputs, dt);
-            append_strip(&mut frame, &rgb, strip.reverse);
-        }
-        frame
-    }
-
-    /// One strip, bottom LED first. The seam for per-column scenes: `layout` says which
-    /// column this is and how far from the bag (the fight scene delays punch pulses by it).
-    fn render_strip(
-        &mut self,
-        idx: usize,
-        j: usize,
-        layout: &ColumnLayout,
-        inputs: &Inputs,
-        dt: f32,
-    ) -> Vec<u8> {
         match self {
-            Scene::Shout { comps, meter, active, .. } => {
-                let build = |meter: &ShoutMeterStyle| match *active {
-                    Some(p) => scenes::warming_preset(*layout, meter.clone(), p),
-                    None => scenes::warming_with(layout.leds, meter.clone()),
-                };
-                let comp = match comps.entry((idx, j)) {
-                    std::collections::hash_map::Entry::Occupied(e) if e.get().len() == layout.leds => {
-                        e.into_mut()
-                    }
-                    std::collections::hash_map::Entry::Occupied(mut e) => {
-                        e.insert(build(meter));
-                        e.into_mut()
-                    }
-                    std::collections::hash_map::Entry::Vacant(e) => e.insert(build(meter)),
-                };
-                comp.render(dt, inputs).to_vec()
-            }
-            Scene::Fight { scenes, style, .. } => {
-                let stale = scenes.get(&(idx, j)).is_none_or(|sc| {
-                    sc.layout().leds != layout.leds
-                        || sc.layout().bag_distance != layout.bag_distance
-                });
-                if stale {
-                    scenes.insert((idx, j), scenes::fight_with(layout.leds, *layout, style.clone()));
-                }
-                let sc = scenes.get_mut(&(idx, j)).expect("just inserted");
-                sc.render(dt, inputs).to_vec()
-            }
-            Scene::Dark => vec![0u8; layout.leds * 3],
+            Scene::Live { scene, .. } => scene.render(idx, strips, inputs, dt),
+            Scene::Dark => vec![0u8; strips.iter().map(|s| s.leds * 3).sum()],
         }
     }
 }

@@ -213,7 +213,13 @@ can be shown (the failure is logged). The wled manager follows `Event::FaultChan
 that changes kind while OFF swaps red and yellow in place. Where faults come from and how long they must last:
 `services/fault_monitor.rs` (summary in `README.md`, "Game logic").
 
-## Shout and fight: the `led` module (`src/led/`)
+## Shout and fight: the `led` crate (`brain-rs/led/`)
+
+The renderer is the `shadow-warrior-led` crate in the brain's workspace (ADR 0005); the brain's
+`src/led/` module re-exports it and adds the preset selector (event bus) and the controller layouts.
+The browser simulator runs the same crate as WebAssembly (`brain-rs/led-wasm`), so its SHOUT and
+FIGHT columns are brain frames. `arena::ArenaScene` (one mode on every strip, shared `LiveInputs`) is
+what `wled_manager`'s realtime loop and the wasm wrapper both draw through.
 
 A small compositor renders into one RGB buffer per controller and the realtime loop sends it
 as UDP DRGB (port 21324). No dependency on a rendering crate; ideas come from
@@ -269,7 +275,7 @@ Scenes:
 Preview a scene as a filmstrip image (time down, LEDs across):
 
 ```
-LED_PREVIEW_OUT=<dir> cargo test led::scenes -- --ignored
+LED_PREVIEW_OUT=<dir> cargo test -p shadow-warrior-led scenes -- --ignored
 # -> warming.ppm, fight_columns.ppm (5 columns side by side), fight_strip.ppm (centre column)
 ```
 
@@ -290,7 +296,7 @@ audio:                               # the signal itself: docs/SOUND.md
   shout_meter_release_ms: 200
 ```
 
-### Effect presets (`src/led/presets/`, bead dgl)
+### Effect presets (`led/src/presets/`, bead dgl)
 
 SHOUT and FIGHT are drawn by one of five **presets** ported from the browser simulator
 (`simulator/web/js/presets.js`). When SHOUT starts and when FIGHT starts the brain picks a **random** enabled preset

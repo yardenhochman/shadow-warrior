@@ -19,7 +19,10 @@ create a second source of truth, and the edge has no runtime coupling.
 
 ## One binary, one module tree
 
-There is no library target. The library re-declared every module next to `main.rs`, compiled them
+Amended by 0005: the LED renderer is a second workspace crate (`brain-rs/led`), shared with the
+browser simulator as WebAssembly. It sits below every brain layer and depends on none of them.
+
+There is no library target in the brain package. The library re-declared every module next to `main.rs`, compiled them
 twice and carried `#![allow(dead_code)]`, which hid all dead code. Offline tools are subcommands of
 the brain binary: `eval-wav`, `shout-replay` and `config`. A new tool follows the same pattern.
 

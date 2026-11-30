@@ -1,34 +1,9 @@
-//! Layered LED renderer for the arena strips (WLED realtime scenes).
-//!
-//! A scene is a stack of [`Layer`]s composited at a fixed frame rate into one RGB frame:
-//!
-//! * **persistent layers** (`Compositor::push`) live as long as the scene: a base texture,
-//!   the energy bar, a live-shout glow...
-//! * **one-shot layers** (`Compositor::spawn`) are created by an event (a punch) and removed
-//!   when they report `done()`. Their number is capped, so memory and CPU stay bounded.
-//!
-//! Layers are pure functions of `(dt, Inputs)` and draw into one reused buffer, so rendering
-//! does no per-frame allocation and tests are exact. Colours are display-space `f32` (what the
-//! eye should see); WLED applies its own gamma. Standby and cooldown stay WLED built-in effects;
-//! this module is for the states that react live (shout, fight).
-//!
-//! Shout and fight are wired into `wled_manager` (shadow-warrior-19b).
-
-mod blend;
-mod compositor;
-mod input;
-mod layer;
+//! The brain side of the arena LEDs. The renderer itself (compositor, layers, scenes, effect
+//! presets) is the `shadow-warrior-led` crate (`brain-rs/led`), shared with the browser simulator
+//! through WebAssembly (docs/architecture/decisions/0005); it is re-exported here so the brain
+//! keeps one `led` path. This module adds what needs the brain: the shared [`presets::PresetSelector`]
+//! (publishes on the event bus) and the controller layouts from the WLED config ([`layout`]).
 pub mod layout;
-pub mod layers;
-mod px;
 pub mod presets;
-pub mod scenes;
 
-#[cfg(test)]
-mod preview;
-
-pub use blend::Blend;
-pub use compositor::Compositor;
-pub use input::LiveInputs;
-pub use layer::Inputs;
-pub use layout::ColumnLayout;
+pub use shadow_warrior_led::{arena, ColumnLayout, Inputs};

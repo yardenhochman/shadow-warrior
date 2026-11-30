@@ -1,6 +1,6 @@
 //! One punch: a shockwave that leaves the bag and runs up and down the column.
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::Px;
+use crate::layer::{Ctx, Layer};
+use crate::px::Px;
 
 /// Look of one punch tier.
 #[derive(Clone, Debug)]
@@ -165,7 +165,7 @@ impl Layer for PunchPulse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::layer::Inputs;
+    use crate::layer::Inputs;
 
     fn run(p: &mut PunchPulse, frames: usize) -> Vec<Vec<Px>> {
         let inputs = Inputs::default();

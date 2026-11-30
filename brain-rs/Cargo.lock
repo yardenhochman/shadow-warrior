@@ -2832,6 +2832,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "serialport",
+ "shadow-warrior-led",
  "sqlx",
  "ssdp-client",
  "station-proto",
@@ -2843,6 +2844,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "shadow-warrior-led"
+version = "0.1.0"
+dependencies = [
+ "rand 0.8.5",
+ "serde_json",
 ]
 
 [[package]]

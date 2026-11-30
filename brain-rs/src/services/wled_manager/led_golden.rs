@@ -7,6 +7,7 @@
 //! Regenerate only on purpose (a deliberate look change): `LED_GOLDEN_WRITE=1 cargo test led_golden`.
 use super::*;
 use crate::core::EventBus;
+use crate::led::presets::PresetId;
 use rand::SeedableRng;
 use std::path::Path;
 
@@ -104,4 +105,10 @@ fn led_golden_frames_are_unchanged() {
     }
     let want = std::fs::read_to_string(&path).unwrap();
     assert_eq!(got, want, "LED frames changed (golden {})", path.display());
+}
+
+/// The renderer's default style is the brain's `led:` config default (the simulator uses it).
+#[test]
+fn renderer_style_defaults_are_the_config_defaults() {
+    assert_eq!(scene_style(&LedConfig::default()), SceneStyle::default());
 }

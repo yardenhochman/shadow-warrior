@@ -1,6 +1,6 @@
 //! The FIGHT base: a low, slow, dark-red/orange flicker rising from the bottom of the column.
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::{lerp3, Px, Smoother};
+use crate::layer::{Ctx, Layer};
+use crate::px::{lerp3, Px, Smoother};
 
 #[derive(Clone, Debug)]
 pub struct EmberStyle {
@@ -115,7 +115,7 @@ impl Layer for Ember {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::layer::Inputs;
+    use crate::layer::Inputs;
 
     fn frames(rage: f32, n: usize) -> Vec<Vec<Px>> {
         let mut e = Ember::new(EmberStyle::default());

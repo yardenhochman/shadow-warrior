@@ -1,7 +1,7 @@
 //! Fight-mode shout feedback: a cool teal glow around the bag with ripples running out of it.
 //! Teal is reserved for shouts; punches stay in the amber/white range.
-use crate::led::layer::{Ctx, Layer};
-use crate::led::px::{Px, Smoother};
+use crate::layer::{Ctx, Layer};
+use crate::px::{Px, Smoother};
 
 #[derive(Clone, Debug)]
 pub struct ShoutRippleStyle {
@@ -80,7 +80,7 @@ impl Layer for ShoutRipple {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::led::layer::Inputs;
+    use crate::layer::Inputs;
 
     fn frame(shout: f32, frames: usize) -> Vec<Px> {
         let mut r = ShoutRipple::new(ShoutRippleStyle::default());

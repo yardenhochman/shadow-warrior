@@ -4,10 +4,11 @@
 //! * [`Look`] is one preset: its SHOUT ambient (energy bar look), its FIGHT ambient (driven by
 //!   punch "rage") and its effect tables (jab / hook / heavy punches, the fight shout ripple).
 //! * [`PresetLayer`] renders a preset for one strip as a normal compositor [`Layer`](super::Layer).
-//! * [`pick`] chooses a random preset for a mode, never the one that just ran; [`PresetSelector`]
-//!   holds the current preset per mode, switches on request (SHOUT start, FIGHT start, fight bar
-//!   full, API) and publishes `Event::PresetChanged`. A switch is an instant cut: the scenes are
-//!   simply rebuilt with the new preset.
+//! * [`pick_from`] chooses a random preset for a mode, never the one that just ran; [`PresetPicker`]
+//!   holds the enabled list and the current preset per mode and switches on request (SHOUT start,
+//!   FIGHT start, fight bar full). A switch is an instant cut: the scenes are simply rebuilt with
+//!   the new preset. The brain wraps the picker in its `PresetSelector` (shared, publishes
+//!   `Event::PresetChanged`); the browser simulator drives the same picker through the wasm build.
 //!
 //! Not ported from the sim (no brain equivalent yet): the idle / standby looks (standby is a WLED
 //! effect), the fight-start "open" effect, the victory finale, per-stage speed / size /
@@ -20,12 +21,9 @@ mod retro;
 pub mod rig;
 mod storm;
 
-use std::sync::Mutex;
-
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::Rng;
 
-use crate::core::{Event, SharedEventBus};
 pub use layer::PresetLayer;
 use rig::{Fx, Rgb, Rig, Tier};
 
@@ -37,7 +35,6 @@ pub enum Mode {
 }
 
 impl Mode {
-    #[cfg(test)]
     pub const ALL: [Mode; 2] = [Mode::Shout, Mode::Fight];
     pub fn as_str(self) -> &'static str {
         match self {
@@ -214,93 +211,40 @@ pub(crate) fn kicks(r: &mut Rig, e: f32, rgb: Rgb, w: f32) {
 
 // ---- selection state ----
 
-struct Sel {
+/// The preset rules of both modes: which presets are enabled and which one is showing.
+/// An empty enabled list for a mode means "classic look" (no preset; `current` stays `None`).
+pub struct PresetPicker {
     enabled: [Vec<PresetId>; 2],
     current: [Option<PresetId>; 2],
     rng: StdRng,
 }
 
-/// Current preset per mode, shared between the realtime loop, the API and the dashboard.
-/// An empty enabled list for a mode means "classic look" (no preset; `current` stays `None`).
-pub struct PresetSelector {
-    inner: Mutex<Sel>,
-    bus: Option<SharedEventBus>,
-}
-
-impl PresetSelector {
-    pub fn new(shout: Vec<PresetId>, fight: Vec<PresetId>, bus: Option<SharedEventBus>) -> Self {
-        Self::with_rng(shout, fight, bus, StdRng::from_entropy())
+impl PresetPicker {
+    pub fn new(shout: Vec<PresetId>, fight: Vec<PresetId>, rng: StdRng) -> Self {
+        PresetPicker { enabled: [shout, fight], current: [None, None], rng }
     }
 
-    pub fn with_rng(shout: Vec<PresetId>, fight: Vec<PresetId>, bus: Option<SharedEventBus>, rng: StdRng) -> Self {
-        PresetSelector { inner: Mutex::new(Sel { enabled: [shout, fight], current: [None, None], rng }), bus }
-    }
-
-    /// No presets at all: both modes keep the classic scenes.
-    pub fn classic() -> Self {
-        Self::new(Vec::new(), Vec::new(), None)
-    }
-
-    /// From the config lists (unknown names are skipped; an empty list = classic look).
-    pub fn from_config(led: &crate::config::LedConfig, bus: Option<SharedEventBus>) -> Self {
-        let parse = |names: &[String]| -> Vec<PresetId> {
-            let mut out: Vec<PresetId> = Vec::new();
-            for n in names {
-                match PresetId::parse(n) {
-                    Some(p) if !out.contains(&p) => out.push(p),
-                    Some(_) => {}
-                    None => tracing::warn!("led: unknown preset '{n}' ignored"),
-                }
-            }
-            out
-        };
-        Self::new(parse(&led.shout_presets), parse(&led.fight_presets), bus)
-    }
-
-    #[cfg(test)]
-    pub fn enabled(&self, mode: Mode) -> Vec<PresetId> {
-        self.inner.lock().unwrap().enabled[mode.idx()].clone()
+    pub fn enabled(&self, mode: Mode) -> &[PresetId] {
+        &self.enabled[mode.idx()]
     }
 
     /// The preset of `mode` (the last one that ran, or was forced); `None` = classic look.
     pub fn current(&self, mode: Mode) -> Option<PresetId> {
-        self.inner.lock().unwrap().current[mode.idx()]
+        self.current[mode.idx()]
     }
 
-    fn publish(&self, mode: Mode, p: Option<PresetId>) {
-        if let (Some(bus), Some(p)) = (&self.bus, p) {
-            bus.publish(Event::PresetChanged { mode: mode.as_str().to_string(), preset: p.name().to_string() });
-        }
-    }
-
-    /// A mode starts: pick a random enabled preset (not the one that ran last time, when there is a choice).
-    pub fn enter(&self, mode: Mode) -> Option<PresetId> {
-        self.change(mode)
-    }
-
-    /// Mid-mode change (fight bar full): a different random preset, an instant cut.
-    pub fn advance(&self, mode: Mode) -> Option<PresetId> {
-        self.change(mode)
-    }
-
-    fn change(&self, mode: Mode) -> Option<PresetId> {
-        let p = {
-            let mut s = self.inner.lock().unwrap();
-            let i = mode.idx();
-            let list = s.enabled[i].clone();
-            let exclude = s.current[i];
-            let p = pick_from(&list, &mut s.rng, exclude);
-            s.current[i] = p;
-            p
-        };
-        self.publish(mode, p);
+    /// A mode starts, or the fight bar filled: a random enabled preset, not the one that ran
+    /// last in this mode when there is a choice. Returns the new current preset.
+    pub fn change(&mut self, mode: Mode) -> Option<PresetId> {
+        let i = mode.idx();
+        let p = pick_from(&self.enabled[i], &mut self.rng, self.current[i]);
+        self.current[i] = p;
         p
     }
 
-    /// Debug / dashboard hook: make `p` the preset of `mode` now (even if it is not enabled).
-    pub fn force(&self, mode: Mode, p: PresetId) {
-        self.inner.lock().unwrap().current[mode.idx()] = Some(p);
-        self.publish(mode, Some(p));
+    /// Make `p` the preset of `mode` now (even if it is not enabled).
+    pub fn force(&mut self, mode: Mode, p: PresetId) {
+        self.current[mode.idx()] = Some(p);
     }
 }
 
