@@ -69,6 +69,11 @@ uv run simulator/live/bridge.py --host 0.0.0.0 --port 8090 --no-ble
 # phone over Tailscale / PC: http://yarden-omarchy.tailca6b5d.ts.net:8090/simulator/web/music.html?review=suggested
 ```
 
+**Play all** (the bar under the title, on this page and on the plain `music.html`) plays every
+listed section in order with the game's fades and moves to the next track when a section ends.
+⏮ / ⏭ (or ← / →), ⏯ (space) and ↺ (R, restart the section) act on the current track, whose
+card is scrolled into view so its nudges and **Save** apply to what is playing.
+
 (Stop it with Ctrl-C, or `simulator/live/live.py start --host 0.0.0.0 --no-ble` and `live.py stop`.)
 The MP3s must be in `music/` of the served checkout.
 

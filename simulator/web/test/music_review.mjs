@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const BASE = process.env.MUSIC_URL || 'http://127.0.0.1:8199';
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env, args: ['--ozone-platform=headless'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env, args: ['--ozone-platform=headless', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
 const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
 const problems = [];
 page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
@@ -35,6 +35,31 @@ if (Math.abs(b.start - (a.start + 0.5)) > 0.01) problems.push('start nudge not s
 if (a.end != null && b.end !== null && Math.abs(b.end - (a.end + 2)) > 0.01) problems.push('end nudge not saved');
 for (const k of flagged.slice(1)) if (!after[k].suggested || after[k].start !== before[k].start) problems.push('untouched row changed: ' + k);
 for (const k of Object.keys(before)) if (!before[k].suggested && JSON.stringify(after[k]) !== JSON.stringify(before[k])) problems.push('hand pick changed: ' + k);
+
+// Playlist bar: Play all, next / previous (buttons and arrows), pause (space), auto-advance at a section end.
+const P = () => page.evaluate(() => window.__musicPage.player());
+const until = async (f, what) => { try { await page.waitForFunction(f, null, { timeout: 8000 }); } catch { problems.push('playlist: ' + what + ' ' + JSON.stringify(await P())); } };
+await page.click('#pl-all');
+await until(() => { const p = window.__musicPage.player(); return p.playAll && p.cur === 0 && !p.paused; }, 'Play all did not start track 1');
+await page.click('#pl-next');
+await until(() => window.__musicPage.player().cur === 1, 'next');
+await page.click('#pl-prev');
+await until(() => window.__musicPage.player().cur === 0, 'prev');
+await page.click('body', { position: { x: 5, y: 600 } }).catch(() => {});
+await page.keyboard.press('ArrowRight');
+await until(() => window.__musicPage.player().cur === 1, 'arrow right');
+await until(() => !window.__musicPage.player().paused, 'track 2 playing');
+await page.keyboard.press('Space');
+await until(() => window.__musicPage.player().paused, 'space pause');
+await page.keyboard.press('Space');
+await until(() => !window.__musicPage.player().paused, 'space resume');
+// Jump to 0.3 s before track 2's section end: the playlist must move on to track 3 by itself.
+await page.evaluate(() => { const m = window.__musicPage, c = m.cards[1], s = m.segs()[c.track.file];
+  m.audio.currentTime = (s.end ?? m.audio.duration) - 0.3; });
+await until(() => window.__musicPage.player().cur === 2 && !window.__musicPage.player().paused, 'auto-advance at section end');
+const now = await page.$eval('#pl-now', (e) => e.textContent);
+console.log('now playing:', now);
+if (!/^3\/10 /.test(now)) problems.push('now playing text: ' + now);
 await browser.close();
 console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'OK');
 process.exit(problems.length ? 1 : 0);

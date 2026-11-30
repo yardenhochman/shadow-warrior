@@ -15,6 +15,7 @@ let cur = null;          // card whose track is loaded in `audio`
 let gameMode = false;    // playing "as in game": fades and stop/loop at the end
 let gameStart = 0;       // where that play began (the pick, or the suggestion)
 let saveTimer = null;
+let playAll = false;     // playlist mode: each section in order, the next starts when one ends
 const review = new URLSearchParams(location.search).get('review') === 'suggested';  // listening pass
 
 const fmt = (t) => {
@@ -266,15 +267,63 @@ function tick() {
       else audio.volume = 1;
     }
     if (s && end && t >= end) {
-      if (c.loop) playFrom(c, startOf(c), gameMode); else { audio.pause(); audio.volume = 1; }
+      if (c.loop) playFrom(c, startOf(c), gameMode);
+      else if (playAll) step(1);
+      else { audio.pause(); audio.volume = 1; }
     }
     c.pos = t; update(c);
+  }
+  if (cur) {
+    const t = audio.currentTime;
+    $('#pl-now').textContent = `${cards.indexOf(cur) + 1}/${cards.length} ${cur.track.title} · ${fmt(t)} in ${fmt(startOf(cur))}–${fmt(endOf(cur))}`;
   }
   requestAnimationFrame(tick);
 }
 
-audio.addEventListener('play', () => cur && update(cur));
-audio.addEventListener('pause', () => cur && update(cur));
+audio.addEventListener('play', () => { if (cur) update(cur); updatePlayer(); });
+audio.addEventListener('pause', () => { if (cur) update(cur); updatePlayer(); });
+audio.addEventListener('ended', () => { if (playAll && !cur?.loop) step(1); });
+
+// Playlist bar: play every section in order; prev / next / pause / restart act on the current track,
+// whose card (with its ± and Save buttons) is scrolled into view.
+function playCard(c) {
+  playFrom(c, startOf(c), true);
+  c.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  updatePlayer();
+}
+function step(d) {
+  if (!cards.length) return;
+  const i = cur ? cards.indexOf(cur) : -1;
+  const j = i + d;
+  if (j >= cards.length) { playAll = false; audio.pause(); audio.volume = 1; setStatus('Playlist finished', true); updatePlayer(); return; }
+  playCard(cards[Math.max(0, j)]);
+}
+function togglePlay() {
+  if (!cur) { playAll = true; playCard(cards[0]); return; }
+  if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+}
+function updatePlayer() {
+  $('#pl-all').textContent = playAll ? 'Playing all' : 'Play all';
+  $('#pl-all').classList.toggle('on', playAll);
+  $('#pl-toggle').textContent = cur && !audio.paused ? '⏸' : '▶';
+}
+$('#pl-all').addEventListener('click', () => {
+  playAll = !playAll;
+  if (playAll && (!cur || audio.paused)) playCard(cur ?? cards[0]);
+  updatePlayer();
+});
+$('#pl-prev').addEventListener('click', () => step(-1));
+$('#pl-next').addEventListener('click', () => step(1));
+$('#pl-toggle').addEventListener('click', togglePlay);
+$('#pl-restart').addEventListener('click', () => cur && playCard(cur));
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); togglePlay(); }
+  else if (k === 'ArrowRight') { e.preventDefault(); step(1); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  else if (k === 'r' || k === 'R') { if (cur) playCard(cur); }
+});
 
 $('#export').addEventListener('click', () => {
   const a = document.createElement('a');
@@ -304,7 +353,7 @@ window.addEventListener('resize', () => cards.forEach(draw));
     cards.forEach((c) => io.observe(c.el));
     const n = Object.keys(segs).length;
     setStatus(n ? `${n} sections picked` : 'No sections yet', !!n);
-    window.__musicPage = { cards, segs: () => segs, suggest: (c) => c.sugg };
+    window.__musicPage = { cards, segs: () => segs, suggest: (c) => c.sugg, audio, player: () => ({ playAll, cur: cur ? cards.indexOf(cur) : -1, paused: audio.paused, t: audio.currentTime }) };
   } catch (e) {
     setStatus('Music not found: serve the repo with the bridge and run music/fetch.sh');
   }

@@ -42,6 +42,10 @@
     .nudge button { min-width: 44px; min-height: 36px; }
     button.save { border-color: var(--ok); color: var(--ok); margin-left: auto; }
     a { color: var(--accent); }
+    header .player { margin-top: 8px; }
+    .player button { min-width: 44px; min-height: 36px; font-size: 15px; }
+    #pl-all.on { background: transparent; color: var(--accent); }
+    #pl-now { flex: 1 1 200px; color: var(--text); font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>
@@ -51,6 +55,14 @@
       <span id="status" class="status">Loading…</span>
       <button id="export" title="Download the picks as a JSON file">Download picks</button>
       <a href="./">Back to the simulator</a>
+    </div>
+    <div class="row player" id="player">
+      <button id="pl-all" class="primary" title="Play every section in order (the game's fades), next one starts on its own">Play all</button>
+      <button id="pl-prev" title="Previous track (←)">⏮</button>
+      <button id="pl-toggle" title="Play / pause (space)">▶</button>
+      <button id="pl-restart" title="Restart this segment (R)">↺</button>
+      <button id="pl-next" title="Next track (→)">⏭</button>
+      <span id="pl-now" class="status">Nothing playing</span>
     </div>
   </header>
   <main>
