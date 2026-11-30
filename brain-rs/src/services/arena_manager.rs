@@ -38,26 +38,25 @@ pub enum ArenaCommand {
     UpdateTunables(GameTunables),
 }
 
-#[derive(Clone)]
 pub struct ArenaManager {
-    config: Arc<RwLock<ArenaConfig>>,
+    config: RwLock<ArenaConfig>,
     state_machine: Arc<StateMachine>,
     event_bus: SharedEventBus,
     audio_manager: Arc<AudioManager>,
     ble_manager: Arc<BleManager>,
 
     // State-specific data: the SHOUT and FIGHT energy bars (services/scoring.rs)
-    bars: Arc<std::sync::Mutex<Bars>>,
+    bars: std::sync::Mutex<Bars>,
     /// The values `reset` returns to: the defaults, or what was last saved.
     tuning_base: TuningBase<ArenaConfig>,
     store: Option<Arc<super::config_store::ConfigStore>>,
-    fight_started_at: Arc<RwLock<Option<DateTime<Utc>>>>,
-    last_activity_at: Arc<RwLock<DateTime<Utc>>>,
+    fight_started_at: RwLock<Option<DateTime<Utc>>>,
+    last_activity_at: RwLock<DateTime<Utc>>,
 
     // Statistics
-    total_sessions: Arc<RwLock<u64>>,
-    current_session_punches: Arc<RwLock<u32>>,
-    current_session_max_power: Arc<RwLock<f32>>,
+    total_sessions: RwLock<u64>,
+    current_session_punches: RwLock<u32>,
+    current_session_max_power: RwLock<f32>,
     started_at: DateTime<Utc>,
 
     // Set false by the schedule service while the game is scheduled off
@@ -69,7 +68,7 @@ pub struct ArenaManager {
     present: Arc<std::sync::atomic::AtomicBool>,
 
     // The confirmed fault that keeps the arena OFF (services/fault_monitor.rs), if any.
-    fault: Arc<RwLock<Option<(FaultKind, String)>>>,
+    fault: RwLock<Option<(FaultKind, String)>>,
 }
 
 impl ArenaManager {
@@ -83,21 +82,21 @@ impl ArenaManager {
         Self {
             tuning_base: TuningBase::new(config.arena.clone()),
             store: None,
-            config: Arc::new(RwLock::new(config.arena)),
+            config: RwLock::new(config.arena),
             state_machine,
             event_bus,
             audio_manager,
             ble_manager,
-            bars: Arc::new(std::sync::Mutex::new(Bars::default())),
-            fight_started_at: Arc::new(RwLock::new(None)),
-            last_activity_at: Arc::new(RwLock::new(Utc::now())),
-            total_sessions: Arc::new(RwLock::new(0)),
-            current_session_punches: Arc::new(RwLock::new(0)),
-            current_session_max_power: Arc::new(RwLock::new(0.0)),
+            bars: std::sync::Mutex::new(Bars::default()),
+            fight_started_at: RwLock::new(None),
+            last_activity_at: RwLock::new(Utc::now()),
+            total_sessions: RwLock::new(0),
+            current_session_punches: RwLock::new(0),
+            current_session_max_power: RwLock::new(0.0),
             started_at: Utc::now(),
             schedule_gate: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             present: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            fault: Arc::new(RwLock::new(None)),
+            fault: RwLock::new(None),
         }
     }
 
@@ -152,24 +151,7 @@ impl ArenaManager {
 
         // Register state hooks for bookkeeping and event publishing only.
         // Hardware effects are now handled by each manager's own event loop.
-        let hook = ArenaStateHook {
-            config: self.config.clone(),
-            event_bus: self.event_bus.clone(),
-            state_machine: self.state_machine.clone(),
-            bars: self.bars.clone(),
-            fight_started_at: self.fight_started_at.clone(),
-            last_activity_at: self.last_activity_at.clone(),
-            total_sessions: self.total_sessions.clone(),
-            current_session_punches: self.current_session_punches.clone(),
-            current_session_max_power: self.current_session_max_power.clone(),
-            present: self.present.clone(),
-        };
-        self.state_machine
-            .register_hook(Box::new(hook))
-            .await;
-
-        // Music playback is now handled in main.rs via event subscription
-        // (moved out to avoid holding non-Send MusicManager reference)
+        self.state_machine.register_hook(Box::new(ArenaStateHook(Arc::downgrade(&self)))).await;
 
         // Subscribe to events
         let mut event_rx = self.event_bus.subscribe();
@@ -573,24 +555,13 @@ impl ArenaManager {
 
 // State hook: bookkeeping and event publishing only.
 // Hardware managers (WLED, Tasmota) react to StateChanged via their own event loops.
-#[derive(Clone)]
-struct ArenaStateHook {
-    config: Arc<RwLock<ArenaConfig>>,
-    event_bus: SharedEventBus,
-    state_machine: Arc<StateMachine>,
-    bars: Arc<std::sync::Mutex<Bars>>,
-    fight_started_at: Arc<RwLock<Option<DateTime<Utc>>>>,
-    last_activity_at: Arc<RwLock<DateTime<Utc>>>,
-    total_sessions: Arc<RwLock<u64>>,
-    current_session_punches: Arc<RwLock<u32>>,
-    current_session_max_power: Arc<RwLock<f32>>,
-    present: Arc<std::sync::atomic::AtomicBool>,
-}
+// Weak: the state machine owns its hooks, and the manager owns the state machine.
+struct ArenaStateHook(std::sync::Weak<ArenaManager>);
 
-// Implement StateHook for the lightweight wrapper
 #[async_trait]
 impl StateHook for ArenaStateHook {
     async fn on_enter(&self, state: ArenaState) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(m) = self.0.upgrade() else { return Ok(()) };
         info!("Entering state: {}", state);
 
         // Hardware effects (WLED, Tasmota) are applied by each manager's
@@ -599,45 +570,44 @@ impl StateHook for ArenaStateHook {
         match state {
             ArenaState::Off => {}
             ArenaState::Standby => {
-                self.event_bus.publish(Event::SessionStarted {
+                m.event_bus.publish(Event::SessionStarted {
                     timestamp: Utc::now(),
                 });
             }
             ArenaState::Shout => {
                 // The SHOUT bar starts empty (and the LED energy bar with it).
-                self.bars.lock().unwrap().enter_shout();
-                let size = self.config.read().await.energy_bar_size;
-                self.event_bus.publish(Event::energy_changed(0.0, size));
-                *self.last_activity_at.write().await = Utc::now();
+                m.bars.lock().unwrap().enter_shout();
+                let size = m.config.read().await.energy_bar_size;
+                m.event_bus.publish(Event::energy_changed(0.0, size));
+                *m.last_activity_at.write().await = Utc::now();
             }
             ArenaState::Fight => {
                 let now = Utc::now();
                 // The FIGHT bar is separate and starts at 0: nothing is carried over.
-                self.bars.lock().unwrap().enter_fight();
-                let size = self.config.read().await.energy_bar_size;
-                self.event_bus.publish(Event::energy_changed(0.0, size));
-                *self.fight_started_at.write().await = Some(now);
+                m.bars.lock().unwrap().enter_fight();
+                let size = m.config.read().await.energy_bar_size;
+                m.event_bus.publish(Event::energy_changed(0.0, size));
+                *m.fight_started_at.write().await = Some(now);
                 // Inactivity clock starts with the fight, not at the last punch of
                 // a previous fight (or process start), or the fight ends in 1s.
-                *self.last_activity_at.write().await = now;
-                *self.current_session_punches.write().await = 0;
-                *self.current_session_max_power.write().await = 0.0;
-                *self.total_sessions.write().await += 1;
-                self.event_bus.publish(Event::FightStarted {
+                *m.last_activity_at.write().await = now;
+                *m.current_session_punches.write().await = 0;
+                *m.current_session_max_power.write().await = 0.0;
+                *m.total_sessions.write().await += 1;
+                m.event_bus.publish(Event::FightStarted {
                     timestamp: Utc::now(),
                 });
             }
             ArenaState::Cooldown => {
-                self.event_bus.publish(Event::SessionEnded {
+                m.event_bus.publish(Event::SessionEnded {
                     timestamp: Utc::now(),
                 });
-                let state_machine = self.state_machine.clone();
-                let config_clone = self.config.clone();
-                let present = self.present.clone();
+                let state_machine = m.state_machine.clone();
+                let cooldown_duration = m.config.read().await.cooldown_duration_sec;
+                let present = m.present.clone();
                 // This timer ends only the COOLDOWN it was started in (not a later one).
                 let entered = state_machine.state_entered_at().await;
                 tokio::spawn(async move {
-                    let cooldown_duration = config_clone.read().await.cooldown_duration_sec;
                     sleep(std::time::Duration::from_secs(cooldown_duration)).await;
                     let ended = state_machine
                         .transition_if(ArenaState::Shout, |s, at| s == ArenaState::Cooldown && at == entered)
@@ -659,17 +629,18 @@ impl StateHook for ArenaStateHook {
     }
 
     async fn on_exit(&self, state: ArenaState) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(m) = self.0.upgrade() else { return Ok(()) };
         info!("Exiting state: {}", state);
 
         match state {
             ArenaState::Shout => {
                 // Clear energy bar
-                self.bars.lock().unwrap().clear();
+                m.bars.lock().unwrap().clear();
             }
             ArenaState::Fight => {
                 // Clear fight start time and the FIGHT bar
-                *self.fight_started_at.write().await = None;
-                self.bars.lock().unwrap().clear();
+                *m.fight_started_at.write().await = None;
+                m.bars.lock().unwrap().clear();
             }
             _ => {}
         }
