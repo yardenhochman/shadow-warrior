@@ -11,6 +11,11 @@ check:
     cargo rustc --bin shadow-warrior-brain --profile test -- -D warnings
     cargo test
 
+# Headless dashboard check against a throwaway brain (README "Test"): PLAYWRIGHT_CORE and CHROMIUM must be set
+dashboard-test:
+    cargo build
+    BRAIN_BIN=${CARGO_TARGET_DIR:-target}/debug/shadow-warrior-brain node src/web/test/dashboard.mjs
+
 # Build the podman build image
 image:
     podman build -t {{image_name}} -f Dockerfile.build .

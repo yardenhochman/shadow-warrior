@@ -275,8 +275,13 @@ cargo run
 
 ### Test
 ```bash
-cargo test
+just check     # warnings are errors (dead code too), then cargo test incl. architecture tests; CI runs the same
+just dashboard-test   # headless dashboard check (needs chromium + playwright-core, see below)
 ```
+`just dashboard-test` starts a throwaway brain (fresh database, no seed, no microphone, BLE, station or
+music) on port 18671 and drives the dashboard in headless Chromium: pending states, failure toasts and
+reverts, tuning save, SSE drop and reconnect, the stale marker. Set `PLAYWRIGHT_CORE` to a
+playwright-core directory and `CHROMIUM` to the browser binary; `WIDTH=390` checks phone width.
 
 ### Recording raw audio for detector tuning
 Do not use Voice Memos or similar apps: they apply noise suppression/AGC and lossy compression,
@@ -350,34 +355,10 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
 
 ## Project Structure
 
-```
-brain-rs/
-├── src/
-│   ├── main.rs              # Entry point + axum server
-│   ├── config.rs            # Configuration management
-│   ├── models.rs            # Data structures
-│   ├── core/
-│   │   ├── events.rs        # Event bus
-│   │   └── state_machine.rs # State machine
-│   ├── services/
-│   │   ├── arena_manager.rs # Orchestration
-│   │   ├── ble_manager.rs   # BLE communication
-│   │   ├── audio_manager.rs # Audio capture, shout detector and meter
-│   │   ├── scoring.rs       # Shout / punch points and the SHOUT and FIGHT energy bars
-│   │   ├── arena_tuning.rs  # Live tuning of the arena scoring / timing keys
-│   │   ├── wled_manager.rs  # LED effects
-│   │   ├── tasmota_manager.rs # Smart plugs
-│   │   └── music_manager.rs # Music playback
-│   ├── api/
-│   │   ├── status.rs        # Status endpoints
-│   │   └── arena.rs         # Control endpoints
-│   └── web/                 # Web dashboard
-│       ├── index.html
-│       ├── style.css
-│       └── app.js
-├── config.yaml              # Seed for the first boot (the database holds the live config)
-└── Cargo.toml
-```
+Layers, lowest first: `core` (event bus, state machine, health registry) -> `config`, `models`, `led`
+(pure renderers) -> `services` (one manager per device or concern) -> `api` (axum handlers) ->
+`main.rs` (wiring). The rules and why are in `docs/architecture/decisions/` at the repo root; the
+architecture tests enforce them. The dashboard is `src/web/` (plain JavaScript, no build step).
 
 ## License
 
