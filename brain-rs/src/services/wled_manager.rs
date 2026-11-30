@@ -298,6 +298,7 @@ impl WledManager {
             pin_columns(&mut controllers);
             controllers.retain(|c| c.ip != ip);
         }
+        self.stats.remove(ip);
         self.rebuild_sockets().await
     }
 

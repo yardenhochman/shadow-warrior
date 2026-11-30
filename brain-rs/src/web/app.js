@@ -1084,19 +1084,22 @@ function renderDiagnostics(d) {
     const s = d.system;
     if (s) {
         const t = s.throttled;
+        // "Since boot" flags are history, not a problem: only "now" flags raise an issue.
+        const thrNow = t ? [t.under_voltage_now && 'UNDER-VOLTAGE', t.throttled_now && 'throttled', t.freq_capped_now && 'freq capped', t.soft_temp_limit_now && 'temp limit'].filter(Boolean) : [];
+        const thrPast = t ? [t.under_voltage_since_boot && 'under-voltage', t.throttled_since_boot && 'throttled', t.freq_capped_since_boot && 'freq capped', t.soft_temp_limit_since_boot && 'temp limit'].filter(Boolean) : [];
         const thr = !t ? 'n/a (not a Raspberry Pi)'
             : t.raw === 0 ? 'none'
-            : [t.under_voltage_now && 'UNDER-VOLTAGE', t.throttled_now && 'throttled', t.freq_capped_now && 'freq capped', t.soft_temp_limit_now && 'temp limit']
-                .filter(Boolean).join(', ') || `since boot only (0x${t.raw.toString(16)})`;
+            : thrNow.length ? thrNow.join(', ')
+            : `none now; earlier since boot: ${thrPast.join(', ') || '?'} (0x${t.raw.toString(16)})`;
         cards.push(card('Pi', levelOf((i) => i.area === 'pi'), [
-            ['Throttling / power', thr, has('pi.undervoltage') || has('pi.throttled') || has('pi.undervoltage_boot') || has('pi.throttled_boot')],
+            ['Throttling / power', thr, has('pi.undervoltage') || has('pi.throttled')],
             ['CPU temperature', fx(s.temp_c, 1, ' °C'), has('pi.temp')],
             ['Load (1 / 5 / 15 min)', s.load ? `${s.load.map((v) => v.toFixed(2)).join(' / ')} on ${s.cpus} cores` : '-', has('pi.load')],
             ['CPU all / busiest core', `${fx(s.cpu_pct, 0, '%')} / ${fx(s.busiest_core_pct, 0, '%')}`, has('pi.core')],
             ['Brain process', `${fx(s.brain_cpu_pct, 0, '% of a core')}, ${fx(s.brain_rss_mb, 0, ' MB')}, ${s.brain_threads ?? '-'} threads`],
             ['Clock / free memory', `${fx(s.cpu_mhz, 0, ' MHz')} / ${fx(s.mem_available_mb, 0, ' MB')}`, has('pi.mem')],
         ]));
-        const net = [['UDP dropped by kernel (30 s / total)', `${s.udp_sndbuf_errors_window ?? '-'} / ${s.udp ? s.udp.sndbuf_errors : '-'}`, has('net.sndbuf')]];
+        const net = [['UDP dropped by kernel, all programs (30 s / total)', `${s.udp_sndbuf_errors_window ?? '-'} / ${s.udp ? s.udp.sndbuf_errors : '-'}`, has('net.sndbuf')]];
         for (const i of s.interfaces) {
             const w = i.window;
             const wifi = i.totals.wifi_level_dbm != null ? `, signal ${i.totals.wifi_level_dbm} dBm` : '';

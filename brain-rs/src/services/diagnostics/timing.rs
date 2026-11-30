@@ -5,8 +5,11 @@ use serde::Serialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Samples kept per ring: ~34 s of frames at 30 fps.
+/// Smallest ring (samples). The lag probe's ring holds ~200 s at its 5 Hz.
 const RING: usize = 1024;
+/// The realtime loop's ring holds at least this much time at the loop's own rate
+/// (`wled.udp_fps` is a tunable; reports ask for the last 30 s).
+const LOOP_KEEP: Duration = Duration::from_secs(40);
 
 /// Interval longer than this many target periods counts as an overrun (a missed tick).
 pub const OVERRUN_FACTOR: f32 = 1.5;
@@ -48,6 +51,8 @@ struct Frame {
 #[derive(Default)]
 struct LoopInner {
     ring: Vec<Frame>,
+    /// Ring size for the current loop rate (set by `start`).
+    cap: usize,
     next: usize,
     target_us: u32,
     state: Option<String>,
@@ -89,10 +94,24 @@ pub struct LoopReport {
 impl LoopStats {
     /// The loop (re)starts for `state`, ticking every `period`.
     pub fn start(&self, state: &str, period: Duration) {
+        self.start_at(Instant::now(), state, period);
+    }
+
+    pub(super) fn start_at(&self, at: Instant, state: &str, period: Duration) {
         let mut g = self.inner.lock().unwrap();
         g.target_us = us(period);
         g.state = Some(state.to_string());
-        g.running_since = Some(Instant::now());
+        g.running_since = Some(at);
+        // A new scene: the previous scene's frames must not count toward this one's rate.
+        g.cap = (LOOP_KEEP.as_micros() / period.max(Duration::from_millis(1)).as_micros()) as usize + 1;
+        g.cap = g.cap.max(RING);
+        g.ring = Vec::with_capacity(g.cap);
+        g.next = 0;
+    }
+
+    /// Frames produced since the brain started (every scene).
+    pub fn frames_total(&self) -> u64 {
+        self.inner.lock().unwrap().frames
     }
 
     /// The loop stopped (non-realtime state).
@@ -108,7 +127,7 @@ impl LoopStats {
         self.record_at(Instant::now(), interval, render, send);
     }
 
-    fn record_at(&self, at: Instant, interval: Option<Duration>, render: Duration, send: Duration) {
+    pub(super) fn record_at(&self, at: Instant, interval: Option<Duration>, render: Duration, send: Duration) {
         let mut g = self.inner.lock().unwrap();
         g.frames += 1;
         let Some(interval) = interval else { return };
@@ -119,13 +138,14 @@ impl LoopStats {
         if interval >= DT_CAP {
             g.dt_capped += 1;
         }
-        if g.ring.len() < RING {
+        let cap = g.cap.max(RING);
+        if g.ring.len() < cap {
             g.ring.push(f);
         } else {
             let i = g.next;
             g.ring[i] = f;
         }
-        g.next = (g.next + 1) % RING;
+        g.next = (g.next + 1) % cap;
     }
 
     /// Timing over the last `window`.
@@ -133,7 +153,7 @@ impl LoopStats {
         self.report_at(Instant::now(), window)
     }
 
-    fn report_at(&self, now: Instant, window: Duration) -> LoopReport {
+    pub(super) fn report_at(&self, now: Instant, window: Duration) -> LoopReport {
         let g = self.inner.lock().unwrap();
         let target_interval_ms = g.target_us as f32 / 1000.0;
         let recent: Vec<Frame> = match g.running_since {
@@ -294,6 +314,39 @@ mod tests {
         let r = s.report_at(t0 + MS(40_000), Duration::from_secs(30));
         assert_eq!(r.interval.unwrap().max_ms, 33.0, "the old stall left the window");
         assert_eq!(r.dt_capped_total, 1);
+    }
+
+    /// SHOUT then FIGHT within the window: SHOUT's frames must not count toward FIGHT's rate.
+    #[test]
+    fn restart_clears_the_previous_scenes_frames() {
+        let s = LoopStats::default();
+        let t0 = Instant::now();
+        s.start_at(t0, "SHOUT", MS(33));
+        for i in 1..=300u64 {
+            s.record_at(t0 + MS(33 * i), Some(MS(33)), MS(0), MS(0));
+        }
+        let t1 = t0 + MS(33 * 300);
+        s.start_at(t1, "FIGHT", MS(33));
+        for i in 1..=300u64 {
+            s.record_at(t1 + MS(33 * i), Some(MS(33)), MS(0), MS(0));
+        }
+        let r = s.report_at(t1 + MS(33 * 300), Duration::from_secs(30));
+        assert!((r.fps - 30.3).abs() < 0.5, "fps {}", r.fps);
+        assert_eq!(r.state.as_deref(), Some("FIGHT"));
+        assert_eq!(r.frames_total, 600, "lifetime total keeps both scenes");
+    }
+
+    /// `wled.udp_fps` is a tunable: at 60 fps the whole 30 s window must still be in the ring.
+    #[test]
+    fn fast_loop_keeps_the_whole_window() {
+        let s = LoopStats::default();
+        let t0 = Instant::now();
+        s.start_at(t0, "FIGHT", MS(16));
+        for i in 1..=2400u64 {
+            s.record_at(t0 + MS(16 * i), Some(MS(16)), MS(0), MS(0));
+        }
+        let r = s.report_at(t0 + MS(16 * 2400), Duration::from_secs(30));
+        assert!((r.fps - r.target_fps).abs() < 0.5, "fps {} target {}", r.fps, r.target_fps);
     }
 
     #[test]

@@ -34,6 +34,11 @@ pub const LOG_EVERY: Duration = Duration::from_secs(30);
 /// `vcgencmd get_throttled` (only when the sysfs file is missing) runs at most this often.
 const VCGENCMD_EVERY: Duration = Duration::from_secs(30);
 
+/// A problem that cleared and came back within this time is not logged again.
+const RELOG_QUIET: Duration = Duration::from_secs(5 * 60);
+/// The delivered audio rate needs this much time since the stream (re)started to be judged.
+const AUDIO_RATE_MIN_SPAN: Duration = Duration::from_secs(5);
+
 /// Linux `USER_HZ`: `/proc` CPU times are in 1/100 s on every architecture the brain runs on.
 const CLOCK_TICKS: f32 = 100.0;
 
@@ -42,6 +47,8 @@ const CLOCK_TICKS: f32 = 100.0;
 struct Totals {
     /// Per controller: (frames, send errors, would-block drops, failed polls).
     wled: HashMap<String, (u64, u64, u64, u64)>,
+    /// Frames the realtime loop produced (every scene).
+    loop_frames: u64,
     audio: AudioTotals,
     music_errors: u64,
     bus_skipped: u64,
@@ -72,6 +79,8 @@ struct State {
     vcgencmd: Option<(Instant, Option<Throttled>)>,
     vcgencmd_missing: bool,
     last_issue_keys: Vec<String>,
+    /// When each issue key was last written to the log.
+    logged: HashMap<String, Instant>,
 }
 
 /// Every counter source plus the sampler's history.
@@ -126,8 +135,12 @@ pub struct ControllerReport {
     pub gateway: Option<String>,
     pub source_ip: Option<String>,
     pub frames_total: u64,
-    /// Realtime frames per second that left for this controller in the window.
+    /// Realtime frames per second that left for this controller in the window (`None` when no
+    /// frame was meant for it: no realtime socket, or removed).
     pub fps: Option<f32>,
+    /// Share of the LED loop's frames in the window that left for this controller (`None` until
+    /// the loop produced enough frames, or when no frame was meant for it).
+    pub sent_share: Option<f32>,
     pub send_errors_total: u64,
     pub send_errors_window: Option<u64>,
     pub would_block_total: u64,
@@ -174,6 +187,8 @@ pub struct SystemReport {
     pub throttled: Option<Throttled>,
     pub udp: Option<UdpCounters>,
     pub udp_sndbuf_errors_window: Option<u64>,
+    /// Interface of the default route (its errors count, like those of a controller's route).
+    pub default_iface: Option<String>,
     pub interfaces: Vec<IfaceReport>,
     pub sampled_sec_ago: f32,
 }
@@ -335,6 +350,7 @@ impl Diagnostics {
                 .into_iter()
                 .map(|(ip, c)| (ip, (c.frames, c.send_errors, c.would_block, c.polls_failed)))
                 .collect(),
+            loop_frames: self.realtime.frames_total(),
             audio: self.audio.totals(),
             music_errors: crate::services::music_manager::output_stream_errors(),
             bus_skipped: crate::core::events::skipped_events_total(),
@@ -344,14 +360,37 @@ impl Diagnostics {
     }
 
     fn warn_on_new_issues(&self, report: &Report) {
-        let keys: Vec<String> = report.issues.iter().map(|i| i.key.clone()).collect();
-        let mut st = self.state.lock().unwrap();
-        let fresh: Vec<&Issue> = report.issues.iter().filter(|i| !st.last_issue_keys.contains(&i.key)).collect();
-        if !fresh.is_empty() {
-            let text: Vec<String> = fresh.iter().map(|i| format!("[{}] {}", area_name(i.area), i.text)).collect();
+        let text = self.new_issues(report, Instant::now());
+        if !text.is_empty() {
             warn!("diag: new problem(s): {}", text.join("; "));
         }
+    }
+
+    /// The issues of `report` worth a log warning: new since the previous report.
+    /// A problem that flaps (clears and comes back) is logged again only after [`RELOG_QUIET`].
+    fn new_issues(&self, report: &Report, now: Instant) -> Vec<String> {
+        let keys: Vec<String> = report.issues.iter().map(|i| i.key.clone()).collect();
+        let st = &mut *self.state.lock().unwrap();
+        let mut fresh = Vec::new();
+        for i in &report.issues {
+            if st.last_issue_keys.contains(&i.key) {
+                continue;
+            }
+            if st.logged.get(&i.key).is_some_and(|t| now.saturating_duration_since(*t) < RELOG_QUIET) {
+                continue;
+            }
+            st.logged.insert(i.key.clone(), now);
+            fresh.push(format!("[{}] {}", area_name(i.area), i.text));
+        }
+        // Keys still present stay "recently logged" so a later flap is quiet too.
+        for k in &keys {
+            if let Some(t) = st.logged.get_mut(k) {
+                *t = (*t).max(now);
+            }
+        }
+        st.logged.retain(|_, t| now.saturating_duration_since(*t) < RELOG_QUIET);
         st.last_issue_keys = keys;
+        fresh
     }
 
     /// The report: live counters diffed against the oldest sample of the window.
@@ -366,6 +405,7 @@ impl Diagnostics {
         let delta = |f: &dyn Fn(&Totals) -> u64| base.map(|b| f(&live).saturating_sub(f(&b.totals)));
 
         let realtime = self.realtime.report(WINDOW);
+        let loop_frames = delta(&|t| t.loop_frames).filter(|n| *n >= limits::SHARE_MIN_FRAMES);
         let routes = reading.map(|(_, r)| r.routes.as_slice()).unwrap_or(&[]);
         let mut controllers: Vec<ControllerReport> = self
             .wled
@@ -373,6 +413,16 @@ impl Diagnostics {
             .into_iter()
             .map(|(ip, c)| {
                 let b = base.and_then(|b| b.totals.wled.get(&ip)).copied().unwrap_or_default();
+                // Frames meant for this controller in the window (sent, dropped or failed).
+                let attempted = (c.frames + c.send_errors + c.would_block).saturating_sub(b.0 + b.1 + b.2);
+                let sent = c.frames.saturating_sub(b.0);
+                let sent_share = loop_frames.filter(|_| attempted > 0).map(|n| (sent as f32 / n as f32).min(1.0));
+                let fps = match (base, attempted) {
+                    (None, _) | (_, 0) => None,
+                    // Running: the loop's own rate (over the current scene only) times the share.
+                    _ if realtime.running => sent_share.map(|s| s * realtime.fps),
+                    _ => per_sec(sent),
+                };
                 let route = match c.dest {
                     Some(IpAddr::V4(v4)) => vitals::route_for(routes, v4),
                     _ => None,
@@ -382,7 +432,8 @@ impl Diagnostics {
                     gateway: route.and_then(|r| r.gateway).map(|g| g.to_string()),
                     source_ip: c.source.map(|s| s.to_string()),
                     frames_total: c.frames,
-                    fps: base.and_then(|_| per_sec(c.frames.saturating_sub(b.0))),
+                    fps,
+                    sent_share,
                     send_errors_total: c.send_errors,
                     send_errors_window: base.map(|_| c.send_errors.saturating_sub(b.1)),
                     would_block_total: c.would_block,
@@ -423,6 +474,7 @@ impl Diagnostics {
                 (Some(a), Some(b)) => Some(a.sndbuf_errors.saturating_sub(b.sndbuf_errors)),
                 _ => None,
             },
+            default_iface: vitals::default_route(routes).map(|r| r.iface.clone()),
             interfaces: r
                 .ifaces
                 .iter()
@@ -448,7 +500,15 @@ impl Diagnostics {
         let audio = AudioReport {
             active,
             nominal_rate: self.audio.nominal_rate(),
-            capture_rate: audio_frames.and_then(per_sec).filter(|_| active),
+            capture_rate: active.then(|| match self.audio.since_stream_start() {
+                // Started (or resumed) inside the window: count from there, not over the
+                // part of the window before it.
+                Some((age, n)) if age.as_secs_f32() < window_sec => {
+                    (age >= AUDIO_RATE_MIN_SPAN).then(|| n as f32 / age.as_secs_f32())
+                }
+                _ => audio_frames.and_then(per_sec),
+            })
+            .flatten(),
             max_gap_ms: active.then(|| audio_gap.as_secs_f32() * 1000.0),
             callbacks_total: live.audio.callbacks,
             stream_errors_total: live.audio.stream_errors,
@@ -512,8 +572,13 @@ pub mod limits {
     /// Realtime fps below this share of the target: warn; below `FPS_BAD`: bad.
     pub const FPS_WARN: f32 = 0.9;
     pub const FPS_BAD: f32 = 0.75;
-    /// Late frames (interval > 1.5 x target) above this share of the window's frames: bad.
+    /// Late frames (interval > 1.5 x target) above this share of the window's frames: warn /
+    /// bad. A single late frame now and then is normal on a busy Pi.
+    pub const OVERRUN_WARN_SHARE: f32 = 0.01;
     pub const OVERRUN_BAD_SHARE: f32 = 0.05;
+    /// A controller's share of the loop's frames is judged once the loop produced this many
+    /// in the window.
+    pub const SHARE_MIN_FRAMES: u64 = 50;
     /// Render time p99 above this share of the frame period: the renderer itself is too slow.
     pub const RENDER_SHARE_BAD: f32 = 0.5;
     /// `send()` p99 above this (ms): sends block.
@@ -552,9 +617,9 @@ pub fn assess(r: &Report) -> Vec<Issue> {
             let level = if share < FPS_BAD { Level::Bad } else { Level::Warn };
             add(level, Area::Render, "loop.fps".into(), format!("LED loop runs at {:.1} fps (target {:.0})", rt.fps, rt.target_fps));
         }
-        let frames = (rt.fps * rt.window_sec).max(1.0);
-        if rt.overruns_window > 0 {
-            let level = if rt.overruns_window as f32 / frames > OVERRUN_BAD_SHARE { Level::Bad } else { Level::Warn };
+        let late_share = rt.overruns_window as f32 / (rt.fps * rt.window_sec).max(1.0);
+        if late_share > OVERRUN_WARN_SHARE {
+            let level = if late_share > OVERRUN_BAD_SHARE { Level::Bad } else { Level::Warn };
             let max = rt.interval.map_or(0.0, |i| i.max_ms);
             add(level, Area::Render, "loop.overruns".into(), format!("{} late LED frames in {:.0} s (longest gap {:.0} ms)", rt.overruns_window, rt.window_sec, max));
         }
@@ -582,9 +647,12 @@ pub fn assess(r: &Report) -> Vec<Issue> {
         if let Some(n) = c.would_block_window.filter(|n| *n > 0) {
             add(Level::Warn, Area::Network, format!("wled.{id}.would_block"), format!("WLED {id}: {n} frames dropped, socket buffer full"));
         }
-        if let (true, Some(fps)) = (rt.running && rt.window_sec >= 5.0 && rt.fps > 0.0, c.fps) {
-            if fps < rt.fps * FPS_WARN {
-                add(Level::Warn, Area::Network, format!("wled.{id}.fps"), format!("WLED {id}: only {fps:.1} of {:.1} frames/s go out", rt.fps));
+        // Judged against the loop's own frames in the same window, so a scene that started
+        // inside the window or a fast `udp_fps` does not matter; controllers no frame was
+        // meant for (no realtime socket) have no share.
+        if let (true, Some(share)) = (rt.running && rt.window_sec >= 5.0, c.sent_share) {
+            if share < FPS_WARN {
+                add(Level::Warn, Area::Network, format!("wled.{id}.fps"), format!("WLED {id}: only {:.0} % of the LED frames go out", share * 100.0));
             }
         }
         if let Some(n) = c.polls_failed_window.filter(|n| *n > 0) {
@@ -604,15 +672,13 @@ pub fn assess(r: &Report) -> Vec<Issue> {
 
     if let Some(s) = &r.system {
         if let Some(t) = s.throttled {
+            // "Since boot" flags are history (the Pi card and the log line show them), not a
+            // standing problem: only "now" flags count.
             if t.under_voltage_now {
                 add(Level::Bad, Area::Pi, "pi.undervoltage".into(), "Pi under-voltage now: the power supply sags".into());
-            } else if t.under_voltage_since_boot {
-                add(Level::Warn, Area::Pi, "pi.undervoltage_boot".into(), "Pi had under-voltage since boot".into());
             }
             if t.throttled_now || t.freq_capped_now || t.soft_temp_limit_now {
                 add(Level::Bad, Area::Pi, "pi.throttled".into(), format!("Pi CPU throttled now (flags 0x{:x})", t.raw));
-            } else if t.throttled_since_boot || t.freq_capped_since_boot {
-                add(Level::Warn, Area::Pi, "pi.throttled_boot".into(), format!("Pi CPU was throttled since boot (flags 0x{:x})", t.raw));
             }
         }
         if let Some(temp) = s.temp_c.filter(|t| *t >= TEMP_WARN) {
@@ -630,10 +696,21 @@ pub fn assess(r: &Report) -> Vec<Issue> {
         if let Some(mb) = s.mem_available_mb.filter(|mb| *mb < MEM_MB_WARN) {
             add(Level::Warn, Area::Pi, "pi.mem".into(), format!("only {mb:.0} MB memory available"));
         }
+        // `/proc/net/snmp` counts every program's UDP sockets. It points at the LEDs only when
+        // their own sends also hit a full buffer.
         if let Some(n) = s.udp_sndbuf_errors_window.filter(|n| *n > 0) {
-            add(Level::Bad, Area::Network, "net.sndbuf".into(), format!("kernel dropped {n} UDP packets (send buffer full)"));
+            if r.controllers.iter().any(|c| c.would_block_window.is_some_and(|b| b > 0)) {
+                add(Level::Bad, Area::Network, "net.sndbuf".into(), format!("kernel dropped {n} UDP packets (send buffer full, LED sends too)"));
+            } else {
+                add(Level::Warn, Area::Network, "net.sndbuf".into(), format!("kernel dropped {n} UDP packets system-wide (send buffer full; not the LED sends)"));
+            }
         }
-        for i in &s.interfaces {
+        // Only interfaces the LED frames or the default route use: a VPN, container or loopback
+        // interface's errors say nothing about the station.
+        let used = |name: &str| {
+            !ignored_iface(name) && (s.default_iface.as_deref() == Some(name) || r.controllers.iter().any(|c| c.iface.as_deref() == Some(name)))
+        };
+        for i in s.interfaces.iter().filter(|i| used(&i.name)) {
             let Some(w) = &i.window else { continue };
             let n = w.rx_errs + w.tx_errs + w.tx_drop;
             if n > 0 {
@@ -679,6 +756,12 @@ pub fn assess(r: &Report) -> Vec<Issue> {
 
     out.sort_by(|a, b| b.level.cmp(&a.level));
     out
+}
+
+/// Virtual interfaces whose errors never point at the station: loopback, Tailscale, container
+/// links.
+fn ignored_iface(name: &str) -> bool {
+    name == "lo" || ["tailscale", "veth", "docker", "br-"].iter().any(|p| name.starts_with(p))
 }
 
 fn area_name(a: Area) -> &'static str {

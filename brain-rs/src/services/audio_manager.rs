@@ -160,7 +160,7 @@ impl AudioManager {
         let err_connected = self.connected.clone();
         let stats = self.input_stats.clone();
         let err_stats = self.input_stats.clone();
-        stats.set_rate(actual_rate);
+        stats.stream_started(actual_rate);
         let stream = device.build_input_stream(
             &stream_config,
             move |data: &[f32], _: &cpal::InputCallbackInfo| {
@@ -168,7 +168,7 @@ impl AudioManager {
             },
             move |err| {
                 error!("Audio stream error: {}", err);
-                err_stats.stream_error(err.to_string(), matches!(err, cpal::StreamError::BufferUnderrun));
+                err_stats.stream_error(err.to_string(), Self::is_xrun(&err));
                 Self::report_stream_error(&err_bus, &err_connected, &err);
             },
             None,
@@ -238,7 +238,7 @@ impl AudioManager {
     pub async fn attach_external(&self, source_name: &str, sample_rate: u32) {
         *self.actual_sample_rate.write().await = sample_rate;
         *self.actual_channels.write().await = 1;
-        self.input_stats.set_rate(sample_rate);
+        self.input_stats.stream_started(sample_rate);
         *self.frontend.lock().unwrap() =
             Some(FrontEnd::new(sample_rate, FrontEndConfig::default(), Box::new(Detector::default())));
         self.connected.store(true, Ordering::Relaxed);
@@ -259,6 +259,17 @@ impl AudioManager {
 
     /// Translate a cpal stream error into health events. Device loss / invalidated
     /// streams also publish `AudioDeviceDisconnected`; glitches only publish `AudioError`.
+    /// A buffer over/underrun (diagnostics `xruns`). cpal's ALSA backend reports one found by
+    /// `snd_pcm_avail` as `BufferUnderrun`, but one hit by the read itself as a backend error
+    /// with EPIPE ("Broken pipe"). Other backends may report xruns only as plain errors.
+    fn is_xrun(err: &cpal::StreamError) -> bool {
+        match err {
+            cpal::StreamError::BufferUnderrun => true,
+            cpal::StreamError::BackendSpecific { err } => err.description.contains("Broken pipe"),
+            _ => false,
+        }
+    }
+
     fn report_stream_error(bus: &SharedEventBus, connected: &AtomicBool, err: &cpal::StreamError) {
         bus.publish(Event::AudioError { error: err.to_string() });
         if matches!(
@@ -616,6 +627,24 @@ mod tests {
         let am = AudioManager::new(cfg, Arc::new(EventBus::new(16)));
         am.start().await.expect("disabled input is not an error");
         assert!(!am.connected.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    /// cpal's ALSA backend reports an overrun found by `avail()` as `BufferUnderrun`, but one
+    /// found by the read itself as a backend error carrying EPIPE.
+    #[test]
+    fn capture_overrun_reported_by_a_read_counts_as_xrun() {
+        let read_overrun = cpal::StreamError::BackendSpecific {
+            err: cpal::BackendSpecificError {
+                description: "ALSA function 'snd_pcm_readi' failed with error 'Broken pipe (32)'".into(),
+            },
+        };
+        assert!(AudioManager::is_xrun(&read_overrun));
+        assert!(AudioManager::is_xrun(&cpal::StreamError::BufferUnderrun));
+        assert!(!AudioManager::is_xrun(&cpal::StreamError::DeviceNotAvailable));
+        let other = cpal::StreamError::BackendSpecific {
+            err: cpal::BackendSpecificError { description: "`alsa::poll()` returned POLLERR".into() },
+        };
+        assert!(!AudioManager::is_xrun(&other));
     }
 
     #[test]

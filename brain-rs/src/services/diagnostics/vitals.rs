@@ -253,6 +253,11 @@ pub fn route_for(routes: &[Route], to: Ipv4Addr) -> Option<&Route> {
         .max_by(|x, y| x.mask.count_ones().cmp(&y.mask.count_ones()).then(y.metric.cmp(&x.metric)))
 }
 
+/// The default route (lowest metric), if any.
+pub fn default_route(routes: &[Route]) -> Option<&Route> {
+    routes.iter().filter(|r| r.mask == 0).min_by_key(|r| r.metric)
+}
+
 /// One reading of every source. Counters are cumulative; the sampler diffs consecutive readings.
 #[derive(Debug, Clone, Default)]
 pub struct Reading {

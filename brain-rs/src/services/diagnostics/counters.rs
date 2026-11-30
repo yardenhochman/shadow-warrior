@@ -57,7 +57,11 @@ impl WledStats {
     pub fn record_frame(&self, outcomes: &[(&str, SendOutcome)]) {
         let mut m = self.inner.lock().unwrap();
         for (ip, o) in outcomes {
-            let c = m.entry(ip.to_string()).or_default();
+            // Look up before inserting: no String allocation per controller per frame.
+            let c = match m.get_mut(*ip) {
+                Some(c) => c,
+                None => m.entry(ip.to_string()).or_default(),
+            };
             match o {
                 SendOutcome::Sent => c.frames += 1,
                 SendOutcome::WouldBlock => c.would_block += 1,
@@ -113,6 +117,11 @@ impl WledStats {
         }
     }
 
+    /// The controller was removed: forget its counters.
+    pub fn remove(&self, ip: &str) {
+        self.inner.lock().unwrap().remove(ip);
+    }
+
     pub fn snapshot(&self) -> HashMap<String, Controller> {
         self.inner.lock().unwrap().clone()
     }
@@ -129,7 +138,12 @@ pub struct AudioInputStats {
     /// Stream errors that are buffer over/underruns.
     xruns: AtomicU64,
     nominal_rate: AtomicU32,
+    /// Time of the last callback (µs since `base`, 0 = none since the stream started).
     last_callback_us: AtomicU64,
+    /// When the current stream started or resumed after a long pause (µs since `base`, 0 =
+    /// never), and the frame total at that moment: the delivered rate counts from there.
+    stream_start_us: AtomicU64,
+    frames_at_start: AtomicU64,
     /// Longest gap between two callbacks since the sampler last took it.
     max_gap_us: AtomicU64,
     last_error: Mutex<Option<String>>,
@@ -146,11 +160,17 @@ impl Default for AudioInputStats {
             xruns: AtomicU64::new(0),
             nominal_rate: AtomicU32::new(0),
             last_callback_us: AtomicU64::new(0),
+            stream_start_us: AtomicU64::new(0),
+            frames_at_start: AtomicU64::new(0),
             max_gap_us: AtomicU64::new(0),
             last_error: Mutex::new(None),
         }
     }
 }
+
+/// Callbacks resuming after a pause this long count as a new stream for the delivered rate
+/// (a sensor station stream that dropped and came back); the pause itself is still a gap.
+const RESUME_GAP_US: u64 = 1_000_000;
 
 /// Cumulative audio counters at one moment.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -163,23 +183,58 @@ pub struct AudioTotals {
 }
 
 impl AudioInputStats {
-    /// Capture runs at `rate` frames per second.
-    pub fn set_rate(&self, rate: u32) {
-        self.nominal_rate.store(rate, Ordering::Relaxed);
-    }
-
     pub fn nominal_rate(&self) -> u32 {
         self.nominal_rate.load(Ordering::Relaxed)
     }
 
+    #[cfg(test)]
+    pub fn started_ago(d: Duration) -> Self {
+        Self { base: Instant::now() - d, ..Self::default() }
+    }
+
+    /// µs since `base`, never 0 (0 means "none" in the timestamps).
+    fn now_us(&self) -> u64 {
+        (self.base.elapsed().as_micros() as u64).max(1)
+    }
+
+    /// A capture stream (re)started at `rate` frames per second.
+    pub fn stream_started(&self, rate: u32) {
+        self.stream_started_at(self.now_us(), rate);
+    }
+
+    pub(super) fn stream_started_at(&self, now_us: u64, rate: u32) {
+        self.nominal_rate.store(rate, Ordering::Relaxed);
+        // The pause while the old stream closed and this one opened is not a callback gap.
+        self.last_callback_us.store(0, Ordering::Relaxed);
+        self.frames_at_start.store(self.frames.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.stream_start_us.store(now_us.max(1), Ordering::Relaxed);
+    }
+
+    /// Time since the stream started (or resumed after a pause) and frames delivered since.
+    pub fn since_stream_start(&self) -> Option<(Duration, u64)> {
+        let start = self.stream_start_us.load(Ordering::Relaxed);
+        (start > 0).then(|| {
+            let frames = self.frames.load(Ordering::Relaxed).saturating_sub(self.frames_at_start.load(Ordering::Relaxed));
+            (Duration::from_micros(self.now_us().saturating_sub(start)), frames)
+        })
+    }
+
     /// One callback delivered `frames` frames (samples per channel).
     pub fn callback(&self, frames: usize) {
+        self.callback_at(self.now_us(), frames);
+    }
+
+    pub(super) fn callback_at(&self, now: u64, frames: usize) {
         self.callbacks.fetch_add(1, Ordering::Relaxed);
-        self.frames.fetch_add(frames as u64, Ordering::Relaxed);
-        let now = self.base.elapsed().as_micros() as u64;
+        let before = self.frames.fetch_add(frames as u64, Ordering::Relaxed);
         let prev = self.last_callback_us.swap(now, Ordering::Relaxed);
         if prev > 0 {
-            self.max_gap_us.fetch_max(now.saturating_sub(prev), Ordering::Relaxed);
+            let gap = now.saturating_sub(prev);
+            self.max_gap_us.fetch_max(gap, Ordering::Relaxed);
+            if gap > RESUME_GAP_US {
+                self.frames_at_start.store(before, Ordering::Relaxed);
+                self.stream_start_us.store(now, Ordering::Relaxed);
+            }
         }
     }
 
@@ -253,9 +308,32 @@ mod tests {
     }
 
     #[test]
+    fn removed_controller_is_forgotten() {
+        let s = WledStats::default();
+        s.record_frame(&[("a", SendOutcome::Sent), ("b", SendOutcome::Sent)]);
+        s.remove("a");
+        let m = s.snapshot();
+        assert!(!m.contains_key("a"), "a removed controller would show 0 fps forever");
+        assert_eq!(m["b"].frames, 1);
+    }
+
+    /// The pause while a stream is torn down and reopened is not a callback gap.
+    #[test]
+    fn stream_restart_does_not_measure_a_gap_across_streams() {
+        let a = AudioInputStats::default();
+        a.stream_started_at(1, 16000);
+        a.callback_at(10_000, 160);
+        a.callback_at(20_000, 160);
+        a.stream_started_at(2_000_000, 16000);
+        a.callback_at(2_010_000, 160);
+        a.callback_at(2_020_000, 160);
+        assert_eq!(a.take_max_gap(), Duration::from_millis(10));
+    }
+
+    #[test]
     fn audio_counts_callbacks_and_gaps() {
         let a = AudioInputStats::default();
-        a.set_rate(16000);
+        a.stream_started(16000);
         a.callback(160);
         std::thread::sleep(Duration::from_millis(15));
         a.callback(160);

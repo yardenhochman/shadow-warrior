@@ -95,6 +95,7 @@ fn healthy() -> Report {
             ip: "192.0.2.40".into(),
             iface: Some("eth0".into()),
             fps: Some(30.2),
+            sent_share: Some(1.0),
             send_errors_window: Some(0),
             would_block_window: Some(0),
             polls_failed_window: Some(0),
@@ -146,12 +147,13 @@ fn controller_and_pi_problems_are_flagged() {
     let mut r = healthy();
     let c = &mut r.controllers[0];
     c.fps = Some(18.0);
+    c.sent_share = Some(0.6);
     c.wifi_rssi = Some(-82);
     c.reboots = 1;
     c.poll_ms_max = Some(1500.0);
     let s = r.system.as_mut().unwrap();
     s.temp_c = Some(82.0);
-    s.throttled = Some(Throttled::from_raw(0x20000));
+    s.throttled = Some(Throttled::from_raw(0x4));
     r.audio.capture_rate = Some(12000.0);
     let keys: Vec<String> = assess(&r).into_iter().map(|i| format!("{}:{:?}", i.key, i.level)).collect();
     for want in [
@@ -160,7 +162,7 @@ fn controller_and_pi_problems_are_flagged() {
         "wled.192.0.2.40.reboots:Warn",
         "wled.192.0.2.40.latency:Bad",
         "pi.temp:Bad",
-        "pi.throttled_boot:Warn",
+        "pi.throttled:Bad",
         "audio.rate:Warn",
     ] {
         assert!(keys.iter().any(|k| k == want), "{want} missing: {keys:?}");
@@ -203,4 +205,141 @@ fn report_without_samples_has_no_window() {
     assert!(r.system.is_none());
     assert_eq!(r.level, Level::Ok);
     assert!(summary_line(&r).contains("pi - | net -"));
+}
+
+const MS: fn(u64) -> Duration = Duration::from_millis;
+
+/// Idle until `ago`, then FIGHT at 30 fps until now; `outcome` is what each frame's sends did.
+fn fight_started(d: &Diagnostics, ago: Duration, outcome: impl Fn() -> Vec<(&'static str, SendOutcome)>) {
+    let now = Instant::now();
+    d.add_sample(now - WINDOW, vitals::read_all(&d.root, None));
+    let t0 = now - ago;
+    d.realtime.start_at(t0, "FIGHT", MS(33));
+    for i in 1..(ago.as_millis() as u64 / 33) {
+        d.realtime.record_at(t0 + MS(33 * i), Some(MS(33)), MS(0), MS(0));
+        d.wled.record_frame(&outcome());
+    }
+}
+
+/// The first 30 s after SHOUT / FIGHT starts: the controller's frames are not spread over the
+/// idle part of the window.
+#[test]
+fn controller_rate_is_judged_on_the_running_scene_only() {
+    let d = diag();
+    fight_started(&d, Duration::from_secs(6), || vec![("192.0.2.40", SendOutcome::Sent)]);
+    let r = d.report();
+    assert!(r.realtime.running && r.realtime.window_sec >= 5.0);
+    let keys: Vec<&str> = r.issues.iter().map(|i| i.key.as_str()).collect();
+    assert!(!keys.contains(&"wled.192.0.2.40.fps"), "{:?}", r.issues);
+    let fps = r.controllers[0].fps.unwrap();
+    assert!((fps - r.realtime.fps).abs() < 1.0, "controller {fps} loop {}", r.realtime.fps);
+}
+
+/// Still flagged: a controller that really misses frames.
+#[test]
+fn controller_missing_frames_is_flagged() {
+    let d = diag();
+    let n = std::cell::Cell::new(0u32);
+    fight_started(&d, Duration::from_secs(10), || {
+        n.set(n.get() + 1);
+        let b = if n.get() % 3 == 0 { SendOutcome::WouldBlock } else { SendOutcome::Sent };
+        vec![("192.0.2.40", SendOutcome::Sent), ("192.0.2.41", b)]
+    });
+    let keys: Vec<String> = d.report().issues.into_iter().map(|i| i.key).collect();
+    assert!(keys.contains(&"wled.192.0.2.41.fps".to_string()), "{keys:?}");
+    assert!(!keys.contains(&"wled.192.0.2.40.fps".to_string()), "{keys:?}");
+}
+
+/// Polled but without a realtime socket (connect failed, or not in the loop): no frames are
+/// expected, so no "0 fps" warning.
+#[test]
+fn controller_outside_the_loop_is_not_judged() {
+    let d = diag();
+    d.wled.record_poll("192.0.2.50", MS(12), None);
+    fight_started(&d, Duration::from_secs(40), || vec![("192.0.2.40", SendOutcome::Sent)]);
+    let r = d.report();
+    assert!(!r.issues.iter().any(|i| i.key.starts_with("wled.192.0.2.50")), "{:?}", r.issues);
+    assert_eq!(r.controllers.iter().find(|c| c.ip == "192.0.2.50").unwrap().fps, None);
+}
+
+/// A microphone opened 10 s ago: its rate is over those 10 s, not over the 30 s window.
+#[test]
+fn mic_rate_counts_from_the_stream_start() {
+    let audio = Arc::new(AudioInputStats::started_ago(Duration::from_secs(60)));
+    let d = Diagnostics::new(Arc::default(), Arc::default(), audio.clone()).with_root(fixture());
+    d.add_sample(Instant::now() - WINDOW, vitals::read_all(&d.root, None));
+    audio.stream_started_at(50_000_000, 16000);
+    for i in 1..=1000u64 {
+        audio.callback_at(50_000_000 + i * 10_000, 160);
+    }
+    let r = d.report();
+    assert!(!r.issues.iter().any(|i| i.key == "audio.rate"), "{:?}", r.issues);
+    let rate = r.audio.capture_rate.unwrap();
+    assert!((rate - 16000.0).abs() < 500.0, "{rate}");
+}
+
+#[test]
+fn system_wide_udp_drops_warn_unless_led_sends_block() {
+    let mut r = healthy();
+    r.system.as_mut().unwrap().udp_sndbuf_errors_window = Some(4);
+    let i = assess(&r).into_iter().find(|i| i.key == "net.sndbuf").expect("still shown");
+    assert_eq!(i.level, Level::Warn);
+    assert!(i.text.contains("system-wide"), "{}", i.text);
+    r.controllers[0].would_block_window = Some(2);
+    let i = assess(&r).into_iter().find(|i| i.key == "net.sndbuf").unwrap();
+    assert_eq!(i.level, Level::Bad);
+}
+
+#[test]
+fn interface_errors_count_only_on_led_or_default_routes() {
+    let mut r = healthy();
+    let errs = |name: &str| IfaceReport {
+        name: name.into(),
+        window: Some(IfaceCounters { tx_errs: 3, ..Default::default() }),
+        ..Default::default()
+    };
+    let s = r.system.as_mut().unwrap();
+    s.default_iface = Some("wlan0".into());
+    s.interfaces = ["eth0", "wlan0", "wlan1", "tailscale0", "veth1a2b", "lo"].map(errs).to_vec();
+    let mut keys: Vec<String> = assess(&r).into_iter().map(|i| i.key).collect();
+    keys.sort();
+    assert_eq!(keys, ["net.eth0.errors", "net.wlan0.errors"]);
+}
+
+#[test]
+fn a_single_late_frame_is_not_a_problem() {
+    let mut r = healthy();
+    r.realtime.overruns_window = 1;
+    assert_eq!(assess(&r), vec![]);
+    r.realtime.overruns_window = 20; // ~2 % of 906 frames
+    assert_eq!(assess(&r)[0].level, Level::Warn);
+    r.realtime.overruns_window = 60;
+    assert_eq!(assess(&r)[0].level, Level::Bad);
+}
+
+/// Under-voltage or throttling earlier since boot is history (the Pi card shows it); only
+/// "now" flags are problems.
+#[test]
+fn power_history_since_boot_is_not_a_standing_issue() {
+    let mut r = healthy();
+    r.system.as_mut().unwrap().throttled = Some(Throttled::from_raw(0x50000));
+    assert_eq!(assess(&r), vec![]);
+    r.system.as_mut().unwrap().throttled = Some(Throttled::from_raw(0x50005));
+    let keys: Vec<String> = assess(&r).into_iter().map(|i| format!("{}:{:?}", i.key, i.level)).collect();
+    assert_eq!(keys, ["pi.undervoltage:Bad", "pi.throttled:Bad"]);
+}
+
+#[test]
+fn a_flapping_problem_is_logged_once_per_quiet_period() {
+    let d = diag();
+    let without = healthy();
+    let mut with = healthy();
+    with.issues = vec![Issue { level: Level::Warn, area: Area::Pi, key: "pi.temp".into(), text: "CPU at 71 °C".into() }];
+    let t = Instant::now();
+    assert_eq!(d.new_issues(&with, t), ["[pi] CPU at 71 °C"]);
+    assert!(d.new_issues(&with, t + MS(5_000)).is_empty(), "still there");
+    assert!(d.new_issues(&without, t + MS(10_000)).is_empty());
+    assert!(d.new_issues(&with, t + MS(15_000)).is_empty(), "back within minutes: not logged again");
+    assert!(d.new_issues(&without, t + MS(20_000)).is_empty());
+    assert_eq!(d.new_issues(&with, t + Duration::from_secs(6 * 60)).len(), 1, "back after a quiet period");
 }
