@@ -60,6 +60,14 @@ Each item says what is waiting and why. None of them blocks the event.
    `simulator/live/pi/deploy.sh` (sim bridge + Chromium). The docs should name one and mark the other
    dev-only.
 
+6. **The control API has no authentication.**
+   - Anyone on the arena network can switch the game off, force states or change tuning.
+   - Bodyless POSTs such as `/api/arena/suspend` need no CORS preflight, so a web page open on a
+     phone that is on that network could trigger them.
+   - This is fine if the dedicated arena AP has a password and is not shared with guests.
+   - **Decision needed:** is the AP closed, or should the brain require a token or a same-origin
+     check on POSTs?
+
 ## Pending: hardware-facing (verify on the rig, not merged)
 
 These are state-machine gaps found by the audit. Each is a proposed bead.
