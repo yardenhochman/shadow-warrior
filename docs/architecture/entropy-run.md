@@ -107,7 +107,7 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
 
 ## Backlog (not started, software-only)
 
-- **Tuning machinery duplicated:** done, round 10. The golden test misses one path: number-to-bool with a value that actually changes (`adaptive_enabled: 0`). Was: `arena_tuning` and `audio_tuning` each have a `param!` table,
+- **Tuning machinery duplicated:** done, round 10. The golden test also covers number-to-bool (expected output generated on the pre-refactor code). Was: `arena_tuning` and `audio_tuning` each have a `param!` table,
   `apply`/`reset`/`state`/`save_into_json` and a `tuning_base` in their manager. Extract one generic
   tuner.
 - **`ArenaManager` has about 20 `Arc<RwLock>` fields.** `ArenaStateHook` re-declares 7 of them. Use
