@@ -9,6 +9,8 @@ default:
 check:
     cargo rustc --bin shadow-warrior-brain -- -D warnings
     cargo rustc --bin shadow-warrior-brain --profile test -- -D warnings
+    cargo rustc -p shadow-warrior-led --lib -- -D warnings
+    cargo rustc -p shadow-warrior-led --lib --profile test -- -D warnings
     cargo test
     just wasm-check
 

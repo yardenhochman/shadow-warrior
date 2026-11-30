@@ -1,5 +1,4 @@
 //! Scene constructors: which layers, in which order, for each arena state.
-use crate::math::DetMath;
 use super::layers::{
     Ember, EmberStyle, EnergyBar, EnergyBarStyle, PunchPulse, PunchStyle, ShoutGlow,
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
@@ -210,6 +209,7 @@ pub fn fight_with(len: usize, layout: ColumnLayout, style: FightStyle) -> FightS
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::DetMath;
     use crate::layer::Punch;
     use crate::preview;
 
