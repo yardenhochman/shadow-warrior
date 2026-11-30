@@ -11,7 +11,7 @@ use tokio::sync::RwLock;
 use tracing::{error, info, warn};
 
 use crate::config::MusicConfig;
-use crate::core::{Event, SharedEventBus};
+use crate::core::{ArenaState, Event, SharedEventBus};
 
 /// Whether the n-th (0-based) output stream error gets logged: the first three,
 /// then only at powers of two, so a dead device can't flood the log.
@@ -138,7 +138,34 @@ pub struct MusicManager {
     track_end_reported: std::sync::atomic::AtomicBool,
 }
 
+/// Music stops when the fight ends: the session ends or the arena leaves FIGHT for any state.
+fn stops_music(event: &Event) -> bool {
+    match event {
+        Event::SessionEnded { .. } => true,
+        Event::StateChanged { from, .. } => from == &ArenaState::Fight.to_string(),
+        _ => false,
+    }
+}
+
 impl MusicManager {
+    /// Play on `FightStarted`, stop when the fight ends (`stops_music`).
+    pub fn start_event_loop(self: Arc<Self>) {
+        let mut rx = self.event_bus.subscribe();
+        tokio::spawn(async move {
+            while let Some(event) = rx.recv().await {
+                match event {
+                    Event::FightStarted { .. } => {
+                        if let Err(e) = self.play().await {
+                            tracing::warn!("Failed to start music: {}", e);
+                        }
+                    }
+                    ev if stops_music(&ev) => self.stop().await,
+                    _ => {}
+                }
+            }
+        });
+    }
+
     pub fn new(config: MusicConfig, event_bus: SharedEventBus) -> Self {
         Self {
             config,
@@ -388,8 +415,26 @@ impl MusicManager {
 
 #[cfg(test)]
 mod tests {
+    use super::stops_music;
+    use crate::core::Event;
+    use chrono::Utc;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
+
+    fn changed(from: &str, to: &str) -> Event {
+        Event::StateChanged { from: from.into(), to: to.into(), timestamp: Utc::now() }
+    }
+
+    #[test]
+    fn music_stops_on_every_exit_from_fight() {
+        assert!(stops_music(&Event::SessionEnded { timestamp: Utc::now() }));
+        for to in ["COOLDOWN", "STANDBY", "OFF"] {
+            assert!(stops_music(&changed("FIGHT", to)), "FIGHT -> {to}");
+        }
+        assert!(!stops_music(&changed("SHOUT", "FIGHT")));
+        assert!(!stops_music(&changed("STANDBY", "SHOUT")));
+        assert!(!stops_music(&Event::EnergyFull));
+    }
 
     fn tracks(n: usize) -> Vec<PathBuf> {
         (0..n).map(|i| PathBuf::from(format!("t{i}.m4a"))).collect()

@@ -360,13 +360,16 @@ impl AudioManager {
     }
 
     /// Track `StateChanged` events once (the task outlives audio restarts) so the meter knows
-    /// whether it runs in SHOUT, FIGHT or not at all.
+    /// whether it runs in SHOUT, FIGHT or not at all, and `MusicStarted` / `MusicStopped` so the
+    /// detector adds `shout_playback_margin_db` while our own speakers play.
     fn follow_arena_state(&self) {
         if self.arena_follower.swap(true, Ordering::AcqRel) {
             return;
         }
         let mut rx = self.event_bus.subscribe();
         let cell = self.arena_state.clone();
+        let frontend = self.frontend.clone();
+        let playback = move |active: bool| set_playback(&frontend, active);
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
@@ -375,6 +378,8 @@ impl AudioManager {
                             *g = st;
                         }
                     }
+                    Some(Event::MusicStarted { .. }) => playback(true),
+                    Some(Event::MusicStopped) => playback(false),
                     Some(_) => {}
                     None => break,
                 }
@@ -385,15 +390,6 @@ impl AudioManager {
     /// Subscribe to per-frame (16ms) features.
     pub fn subscribe_features(&self) -> tokio::sync::watch::Receiver<Option<FrameFeatures>> {
         self.features_tx.subscribe()
-    }
-
-    /// Tell the front-end whether our speakers are playing.
-    pub fn set_playback_active(&self, active: bool) {
-        if let Ok(mut g) = self.frontend.lock() {
-            if let Some(fe) = g.as_mut() {
-                fe.set_playback_active(active);
-            }
-        }
     }
 
     /// Dump the last `seconds` of audio + features to `dir` (detector triggers / on demand).
@@ -566,6 +562,15 @@ fn clip_due(enabled: bool, last: Option<Instant>, now: Instant, cooldown_sec: f3
 unsafe impl Send for AudioManager {}
 unsafe impl Sync for AudioManager {}
 
+/// Tell the front-end (if capture is running) whether our speakers are playing.
+fn set_playback(frontend: &std::sync::Mutex<Option<FrontEnd>>, active: bool) {
+    if let Ok(mut g) = frontend.lock() {
+        if let Some(fe) = g.as_mut() {
+            fe.set_playback_active(active);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,7 +693,7 @@ mod tests {
         let tone: Vec<f32> = (0..16000).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
         fe.process(&tone);
         *am.frontend.lock().unwrap() = Some(fe);
-        am.set_playback_active(true);
+        set_playback(&am.frontend, true);
         let dir = std::env::temp_dir().join(format!("sw_clip_am_test_{}", std::process::id()));
         let out = am.record_clip(&dir, "unit", 0.5, true).unwrap();
         assert!(out.wav.exists());

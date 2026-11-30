@@ -246,7 +246,7 @@ async fn main() -> Result<()> {
         info!("Sound cues enabled (dir {:?})", config.sound.dir);
     }
 
-    spawn_music_event_loop(music_manager.clone(), audio_manager.clone(), &event_bus);
+    music_manager.clone().start_event_loop();
 
     // Create channel for API commands to arena manager
     let (arena_tx, arena_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -339,42 +339,6 @@ async fn shutdown_signal() {
 
 /// Music ends with the session (COOLDOWN entry) and on any other way out of FIGHT
 /// (FIGHT -> OFF), otherwise it keeps playing with `playback_active` raised.
-fn stops_music(event: &core::Event) -> bool {
-    match event {
-        core::Event::SessionEnded { .. } => true,
-        core::Event::StateChanged { from, .. } => from == &core::ArenaState::Fight.to_string(),
-        _ => false,
-    }
-}
-
-/// Handle music playback via events (kept out of the managers to avoid non-Send issues).
-fn spawn_music_event_loop(
-    music_manager: Arc<MusicManager>,
-    audio_manager: Arc<AudioManager>,
-    event_bus: &Arc<EventBus>,
-) {
-    let mut music_event_rx = event_bus.subscribe();
-    tokio::spawn(async move {
-        use tracing::warn;
-        loop {
-            let Some(event) = music_event_rx.recv().await else { break };
-            {
-                match event {
-                    core::Event::FightStarted { .. } => {
-                        if let Err(e) = music_manager.play().await {
-                            warn!("Failed to start music: {}", e);
-                        }
-                    }
-                    core::Event::MusicStarted { .. } => audio_manager.set_playback_active(true),
-                    core::Event::MusicStopped => audio_manager.set_playback_active(false),
-                    ev if stops_music(&ev) => music_manager.stop().await,
-                    _ => {}
-                }
-            }
-        }
-    });
-}
-
 /// Gather the BLE status snapshot from the same sources as `/api/state`
 /// plus presence (tracked from events) and the schedule gate.
 fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::SnapshotFn {
@@ -538,27 +502,6 @@ impl StartFlags {
             }
         }
         Ok(f)
-    }
-}
-
-#[cfg(test)]
-mod music_stop_tests {
-    use super::*;
-    use chrono::Utc;
-
-    fn changed(from: &str, to: &str) -> core::Event {
-        core::Event::StateChanged { from: from.into(), to: to.into(), timestamp: Utc::now() }
-    }
-
-    #[test]
-    fn music_stops_on_every_exit_from_fight() {
-        assert!(stops_music(&core::Event::SessionEnded { timestamp: Utc::now() }));
-        for to in ["COOLDOWN", "STANDBY", "OFF"] {
-            assert!(stops_music(&changed("FIGHT", to)), "FIGHT -> {to}");
-        }
-        assert!(!stops_music(&changed("SHOUT", "FIGHT")));
-        assert!(!stops_music(&changed("STANDBY", "SHOUT")));
-        assert!(!stops_music(&core::Event::EnergyFull));
     }
 }
 
