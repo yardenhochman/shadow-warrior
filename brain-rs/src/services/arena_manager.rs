@@ -761,6 +761,19 @@ mod tests {
         assert!(wait_state(&r.sm, ArenaState::Standby).await, "presence lost: SHOUT -> STANDBY");
     }
 
+    /// A fault wins over a presence event that was queued ahead of StateChanged(STANDBY): the
+    /// arena ends OFF even though presence moved STANDBY on to SHOUT first.
+    #[tokio::test]
+    async fn a_fault_wins_over_presence_queued_before_standby() {
+        let r = rig(|_| {}).await;
+        r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Error), reason: "test".into() });
+        assert!(wait_state(&r.sm, ArenaState::Off).await, "fault -> OFF");
+        present(&r.bus, true); // queued in the arena loop ahead of the StateChanged below
+        r.sm.transition(ArenaState::Standby).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Off, "fault still active: OFF");
+    }
+
     /// A cooldown timer belongs to the COOLDOWN it was started in: one left over from an
     /// earlier cooldown must not cut a later one short.
     #[tokio::test]
