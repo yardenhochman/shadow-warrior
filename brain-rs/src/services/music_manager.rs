@@ -1,10 +1,11 @@
 use anyhow::{Context, Result};
 use rand::seq::SliceRandom;
 use rand::{thread_rng, Rng};
-use rodio::{Decoder, Player, DeviceSinkBuilder};
+use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use std::fs::{self, File};
 use std::io::BufReader;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -27,6 +28,86 @@ fn log_output_stream_error(err: rodio::cpal::StreamError) {
     if should_log_stream_error(n) {
         error!("Music output stream error (#{}): {}", n + 1, err);
     }
+}
+
+/// Fade-in applied to a track that starts inside its file (a cut start would click).
+/// There is no fade-out: rodio's `fade_out` ramps from "now", not toward a known end.
+const SEGMENT_FADE_IN: Duration = Duration::from_millis(800);
+
+/// A section shorter than this is treated as a mistake and the whole track plays.
+const MIN_SEGMENT_SECS: f64 = 1.0;
+
+/// One entry of `segments.json` (written by the music picker page, `music/README.md`):
+/// seconds into the file; `end` null/absent = play to the end. Extra keys (`suggested`) are ignored.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+pub struct Segment {
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default)]
+    pub end: Option<f64>,
+}
+
+/// What to play of one file: skip `start`, then play `length` (None = to the end of the file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlayWindow {
+    pub start: Duration,
+    pub length: Option<Duration>,
+}
+
+impl PlayWindow {
+    /// A segment becomes a window; no segment, or a nonsensical one (NaN, negative length,
+    /// under `MIN_SEGMENT_SECS`), plays the whole track as before.
+    pub fn from_segment(seg: Option<&Segment>) -> PlayWindow {
+        let Some(seg) = seg else { return PlayWindow::default() };
+        let start = if seg.start.is_finite() { seg.start.max(0.0) } else { return PlayWindow::default() };
+        match seg.end {
+            None => PlayWindow { start: Duration::from_secs_f64(start), length: None },
+            Some(end) if end.is_finite() && end - start >= MIN_SEGMENT_SECS => PlayWindow {
+                start: Duration::from_secs_f64(start),
+                length: Some(Duration::from_secs_f64(end - start)),
+            },
+            Some(_) => PlayWindow::default(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_whole(&self) -> bool {
+        self.start.is_zero() && self.length.is_none()
+    }
+}
+
+/// Parse `segments.json` text: `{"file.mp3": {"start": s, "end": s|null}}`. Bad entries are
+/// skipped with a warning; bad JSON gives an empty map (everything plays whole).
+pub fn parse_segments(json: &str) -> HashMap<String, Segment> {
+    let raw: HashMap<String, serde_json::Value> = match serde_json::from_str(json) {
+        Ok(m) => m,
+        Err(e) => {
+            warn!("segments.json is not a JSON object, playing whole tracks: {}", e);
+            return HashMap::new();
+        }
+    };
+    raw.into_iter()
+        .filter_map(|(name, v)| match serde_json::from_value::<Segment>(v) {
+            Ok(seg) => Some((name, seg)),
+            Err(e) => {
+                warn!("segments.json: skipping {}: {}", name, e);
+                None
+            }
+        })
+        .collect()
+}
+
+/// `segments.json` in the playlist directory; missing file = no segments.
+pub fn load_segments(dir: &Path) -> HashMap<String, Segment> {
+    match fs::read_to_string(dir.join("segments.json")) {
+        Ok(text) => parse_segments(&text),
+        Err(_) => HashMap::new(),
+    }
+}
+
+/// The window for a track file, looked up by file name.
+pub fn window_for(segments: &HashMap<String, Segment>, path: &Path) -> PlayWindow {
+    PlayWindow::from_segment(segments.get(&track_name(path)))
 }
 
 /// Pure playlist cursor: decides which track follows the current one (wraps around).
@@ -80,11 +161,31 @@ pub fn should_queue_more(playing: bool, queued: usize) -> bool {
 pub trait AudioPlayer: Send + Sync {
     /// Number of tracks queued, including the one currently playing.
     fn queued(&self) -> usize;
-    /// Decode `path` and append it to the queue.
-    fn enqueue(&self, path: &Path) -> Result<()>;
+    /// Decode `path` and append it to the queue, playing only `window` of it.
+    fn enqueue(&self, path: &Path, window: PlayWindow) -> Result<()>;
     fn stop(&self);
     /// Output volume (linear), applied now and to tracks queued later.
     fn set_volume(&self, volume: f32);
+}
+
+/// Decode `path` and cut it to `window`: seek to the start (fade-in), stop after the length.
+/// The returned source ends at the section end, so the player's queue empties then.
+fn windowed_source(path: &Path, window: PlayWindow) -> Result<Box<dyn Source + Send>> {
+    let open = || -> Result<Decoder<BufReader<File>>> { Ok(Decoder::new(BufReader::new(File::open(path)?))?) };
+    let mut decoder = open()?;
+    let mut source: Box<dyn Source + Send> = if window.start.is_zero() {
+        Box::new(decoder)
+    } else if decoder.try_seek(window.start).is_ok() {
+        Box::new(decoder.fade_in(SEGMENT_FADE_IN))
+    } else {
+        // Not seekable: decode and drop the lead-in instead.
+        warn!("{:?} is not seekable, skipping to {:?} by decoding", path, window.start);
+        Box::new(open()?.skip_duration(window.start).fade_in(SEGMENT_FADE_IN))
+    };
+    if let Some(length) = window.length {
+        source = Box::new(source.take_duration(length));
+    }
+    Ok(source)
 }
 
 struct RodioPlayer(Player);
@@ -94,10 +195,8 @@ impl AudioPlayer for RodioPlayer {
         self.0.len()
     }
 
-    fn enqueue(&self, path: &Path) -> Result<()> {
-        let file = File::open(path)?;
-        let source = Decoder::new(BufReader::new(file))?;
-        self.0.append(source);
+    fn enqueue(&self, path: &Path, window: PlayWindow) -> Result<()> {
+        self.0.append(windowed_source(path, window)?);
         Ok(())
     }
 
@@ -126,6 +225,8 @@ pub struct MusicManager {
     /// Names of tracks held by the player; front is the one currently playing.
     queued_names: Arc<RwLock<VecDeque<String>>>,
     playing: Arc<RwLock<bool>>,
+    /// Sections from `<playlist_dir>/segments.json`, by file name (tracks without one play whole).
+    segments: Arc<RwLock<HashMap<String, Segment>>>,
     cursor: Arc<RwLock<PlaylistCursor>>,
     /// Ducking factor 0..1 from the sound manager, times `config.volume` (1.0 = not ducked).
     duck: Arc<RwLock<f32>>,
@@ -175,6 +276,7 @@ impl MusicManager {
             sink: Arc::new(RwLock::new(None)),
             queued_names: Arc::new(RwLock::new(VecDeque::new())),
             playing: Arc::new(RwLock::new(false)),
+            segments: Arc::new(RwLock::new(HashMap::new())),
             cursor: Arc::new(RwLock::new(PlaylistCursor::default())),
             duck: Arc::new(RwLock::new(1.0)),
             last_first: Arc::new(RwLock::new(None)),
@@ -233,7 +335,9 @@ impl MusicManager {
         let count = tracks.len();
         *self.playlist.write().await = tracks;
 
-        info!("Loaded {} tracks to playlist", count);
+        let segments = load_segments(&self.config.playlist_dir);
+        info!("Loaded {} tracks to playlist, {} with a section", count, segments.len());
+        *self.segments.write().await = segments;
         Ok(())
     }
 
@@ -280,7 +384,8 @@ impl MusicManager {
         let player = RodioPlayer(player);
 
         // Load and play track
-        match player.enqueue(&track_path) {
+        let window = window_for(&*self.segments.read().await, &track_path);
+        match player.enqueue(&track_path, window) {
             Ok(()) => {
                 info!("Playing: {}", track_name);
 
@@ -346,6 +451,7 @@ impl MusicManager {
         }
 
         let playlist = self.playlist.read().await.clone();
+        let segments = self.segments.read().await.clone();
         let len = playlist.len();
         // Try each track at most once per tick so a run of broken files cannot spin forever.
         let mut attempts = 0;
@@ -356,7 +462,7 @@ impl MusicManager {
             };
             let path = &playlist[idx];
             let name = track_name(path);
-            match player.enqueue(path) {
+            match player.enqueue(path, window_for(&segments, path)) {
                 Ok(()) => {
                     names.push_back(name.clone());
                     if names.len() == 1 {
@@ -530,6 +636,7 @@ mod tests {
     #[derive(Default)]
     struct FakePlayer {
         queue: Mutex<Vec<PathBuf>>,
+        windows: Mutex<Vec<PlayWindow>>,
         fail: Mutex<Vec<PathBuf>>,
         volume: Mutex<f32>,
     }
@@ -538,11 +645,12 @@ mod tests {
         fn queued(&self) -> usize {
             self.queue.lock().unwrap().len()
         }
-        fn enqueue(&self, path: &Path) -> Result<()> {
+        fn enqueue(&self, path: &Path, window: PlayWindow) -> Result<()> {
             if self.fail.lock().unwrap().iter().any(|p| p == path) {
                 anyhow::bail!("bad file");
             }
             self.queue.lock().unwrap().push(path.to_path_buf());
+            self.windows.lock().unwrap().push(window);
             Ok(())
         }
         fn stop(&self) {
@@ -573,7 +681,7 @@ mod tests {
         *m.playlist.write().await = tracks.iter().map(PathBuf::from).collect();
         let fake = Arc::new(FakePlayer::default());
         // Simulate play(): first track queued, cursor at 0.
-        fake.enqueue(Path::new(tracks[0])).unwrap();
+        fake.enqueue(Path::new(tracks[0]), PlayWindow::default()).unwrap();
         *m.sink.write().await = Some(Box::new(fake.clone()));
         *m.queued_names.write().await = VecDeque::from([track_name(Path::new(tracks[0]))]);
         *m.current_track.write().await = Some(track_name(Path::new(tracks[0])));
@@ -669,5 +777,114 @@ mod tests {
         assert!(matches!(rx.try_recv(), Some(Event::MusicTrackEnded { track_name }) if track_name == "a.mp3"));
         assert!(rx.try_recv().is_none(), "reported once");
         assert!(fake.names().is_empty(), "the song is never replaced");
+    }
+
+    fn seg(start: f64, end: Option<f64>) -> Segment {
+        Segment { start, end }
+    }
+
+    #[test]
+    fn no_segment_plays_the_whole_track() {
+        assert_eq!(PlayWindow::from_segment(None), PlayWindow::default());
+        assert!(PlayWindow::default().is_whole());
+    }
+
+    #[test]
+    fn a_segment_becomes_start_and_length() {
+        let w = PlayWindow::from_segment(Some(&seg(62.5, Some(180.0))));
+        assert_eq!(w.start, Duration::from_secs_f64(62.5));
+        assert_eq!(w.length, Some(Duration::from_secs_f64(117.5)));
+        let open = PlayWindow::from_segment(Some(&seg(38.74, None)));
+        assert_eq!(open.start, Duration::from_secs_f64(38.74));
+        assert_eq!(open.length, None, "null end plays to the end of the file");
+        assert!(!open.is_whole());
+    }
+
+    #[test]
+    fn a_nonsense_segment_plays_the_whole_track() {
+        for s in [seg(f64::NAN, None), seg(10.0, Some(10.5)), seg(10.0, Some(5.0)), seg(1.0, Some(f64::NAN))] {
+            assert!(PlayWindow::from_segment(Some(&s)).is_whole(), "{s:?}");
+        }
+        assert_eq!(PlayWindow::from_segment(Some(&seg(-3.0, None))), PlayWindow::default());
+    }
+
+    #[test]
+    fn segments_json_parses_and_ignores_the_suggested_flag_and_bad_entries() {
+        let m = parse_segments(
+            r#"{"a.mp3": {"start": 12.5, "end": 99, "suggested": true},
+                "b.mp3": {"start": 3, "end": null},
+                "c.mp3": {"start": "x"},
+                "d.mp3": {"end": 40}}"#,
+        );
+        assert_eq!(m["a.mp3"], seg(12.5, Some(99.0)));
+        assert_eq!(m["b.mp3"], seg(3.0, None));
+        assert!(!m.contains_key("c.mp3"), "a bad entry is skipped");
+        assert_eq!(m["d.mp3"], seg(0.0, Some(40.0)));
+        assert!(parse_segments("not json").is_empty());
+        assert!(parse_segments("[1]").is_empty());
+    }
+
+    #[test]
+    fn window_lookup_is_by_file_name_and_the_repo_file_parses() {
+        let m = parse_segments(r#"{"a.mp3": {"start": 5, "end": 20}}"#);
+        assert_eq!(window_for(&m, Path::new("/some/dir/a.mp3")).length, Some(Duration::from_secs(15)));
+        assert!(window_for(&m, Path::new("/some/dir/z.mp3")).is_whole());
+        let shipped = parse_segments(include_str!("../../../music/segments.json"));
+        assert_eq!(shipped.len(), 18, "every playlist track has a section");
+    }
+
+    #[tokio::test]
+    async fn queued_tracks_get_their_own_window() {
+        let (m, fake) = manager(&["a.mp3", "b.mp3", "c.mp3"]).await;
+        *m.segments.write().await = parse_segments(r#"{"b.mp3": {"start": 30, "end": 90}}"#);
+        m.tick().await;
+        let w = fake.windows.lock().unwrap().clone();
+        assert!(w[0].is_whole(), "a.mp3 was queued by the test helper");
+        assert_eq!(w[1].start, Duration::from_secs(30));
+        assert_eq!(w[1].length, Some(Duration::from_secs(60)));
+    }
+
+    #[tokio::test]
+    async fn load_playlist_reads_segments_json_next_to_the_tracks() {
+        let dir = std::env::temp_dir().join(format!("sw-music-seg-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.mp3"), b"x").unwrap();
+        fs::write(dir.join("segments.json"), r#"{"a.mp3": {"start": 7, "end": null}}"#).unwrap();
+        let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: false, volume: 1.0 };
+        let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
+        m.load_playlist().await.unwrap();
+        assert_eq!(m.segments.read().await["a.mp3"], seg(7.0, None));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn windowed_source_cuts_a_wav_to_the_section() {
+        // 4 s of mono 8 kHz 16-bit PCM, a rising ramp so the first sample shows where it started.
+        let rate = 8000u32;
+        let samples: Vec<i16> = (0..rate as i32 * 4).map(|i| (i / 8) as i16).collect();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + samples.len() as u32 * 2).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        for v in [16u32, 0x0001_0001, rate, rate * 2, 0x0010_0002] {
+            wav.extend_from_slice(&v.to_le_bytes());
+        }
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(samples.len() as u32 * 2).to_le_bytes());
+        for s in &samples {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        let path = std::env::temp_dir().join(format!("sw-window-{}.wav", std::process::id()));
+        fs::write(&path, &wav).unwrap();
+
+        let whole = windowed_source(&path, PlayWindow::default()).unwrap().count();
+        assert_eq!(whole, rate as usize * 4);
+        let w = PlayWindow { start: Duration::from_secs(1), length: Some(Duration::from_secs(2)) };
+        let n = windowed_source(&path, w).unwrap().count();
+        assert!((n as i64 - rate as i64 * 2).abs() <= 8, "section is 2 s long, got {n} samples");
+        let open_end = PlayWindow { start: Duration::from_secs(3), length: None };
+        let n = windowed_source(&path, open_end).unwrap().count();
+        assert!((n as i64 - rate as i64).abs() <= 8, "from 3 s to the end of 4 s, got {n}");
+        fs::remove_file(&path).ok();
     }
 }
