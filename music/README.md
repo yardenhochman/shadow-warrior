@@ -75,6 +75,8 @@ listed section in order with the game's fades and moves to the next track when a
 card is scrolled into view so its nudges and **Save** apply to what is playing.
 While paused, clicking the waveform only moves the cursor (no playback), so **Start here** marks
 exactly the clicked point; while playing, a click jumps there and keeps playing.
+Each card also has **Start** / **End** fields: type `m:ss.s` or seconds and press Enter (empty End
+= to the end of the track). A typed time is saved at once, like **Save**.
 
 (Stop it with Ctrl-C, or `simulator/live/live.py start --host 0.0.0.0 --no-ble` and `live.py stop`.)
 The MP3s must be in `music/` of the served checkout.

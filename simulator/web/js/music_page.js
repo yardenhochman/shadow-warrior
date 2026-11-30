@@ -60,6 +60,10 @@ function makeCard(track, i) {
       <button data-a="loop">Loop section</button>
       <button data-a="reset">Whole track</button>
       <span class="time"></span>
+    </div>
+    <div class="controls times">
+      <label>Start <input data-f="start" inputmode="decimal" autocomplete="off" placeholder="0:00.0" title="m:ss.s or seconds, Enter to save"></label>
+      <label>End <input data-f="end" inputmode="decimal" autocomplete="off" placeholder="end" title="m:ss.s or seconds; empty = to the end of the track"></label>
     </div>${review ? `
     <div class="controls nudge">
       <span class="lbl">Start</span>${NUDGES.map((d) => `<button data-a="s${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
@@ -70,6 +74,10 @@ function makeCard(track, i) {
   $('.title', el).textContent = track.title;
   const c = { track, el, canvas: $('canvas', el), peaks: null, feats: null, sugg: [], dur: null, pos: 0, loop: false, missing: false, drag: null };
   el.addEventListener('click', (e) => { const a = e.target.dataset?.a; if (a) action(c, a); });
+  el.querySelectorAll('input[data-f]').forEach((inp) => {
+    inp.addEventListener('change', () => typed(c, inp));
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); else if (e.key === 'Escape') { inp.value = ''; inp.blur(); update(c); } });
+  });
   bindCanvas(c);
   return c;
 }
@@ -134,6 +142,27 @@ function action(c, a) {
   }
 }
 
+// "1:23.4", "83.4" or "1:23" -> seconds; '' -> null; anything else -> NaN.
+export function parseTime(v) {
+  v = v.trim().replace(',', '.');
+  if (!v) return null;
+  const m = /^(?:(\d+):)?(\d+(?:\.\d*)?)$/.exec(v);
+  return m ? (+(m[1] || 0)) * 60 + +m[2] : NaN;
+}
+
+// A time typed into Start / End: saved at once (like Save, it drops the "suggested" flag).
+function typed(c, inp) {
+  const v = parseTime(inp.value), dur = c.dur ?? Infinity;
+  let start = startOf(c), end = segOf(c)?.end ?? null;
+  if (inp.dataset.f === 'start') start = v ?? 0; else end = v;
+  if (end != null && end >= dur - 0.05) end = null;
+  const bad = Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= dur - 3 || (end != null && end < start + 3);
+  inp.classList.toggle('bad', bad);
+  if (bad) { setStatus('Times are m:ss.s or seconds, and the end at least 3 s after the start'); return; }
+  setSeg(c, start, end);
+  if (review) $('.chip', c.el).textContent += ' saved';
+}
+
 // Review page: move the start or end in place (the entry stays "suggested" until Save).
 function nudge(c, which, d) {
   const s = segOf(c); if (!s) return;
@@ -189,6 +218,11 @@ function update(c) {
   $('[data-a=play]', c.el).textContent = cur === c && !audio.paused ? 'Pause' : 'Play';
   const t = cur === c ? audio.currentTime : c.pos;
   $('.time', c.el).textContent = c.dur ? `${fmt(t)} / ${fmt(c.dur)}` : '';
+  for (const inp of c.el.querySelectorAll('input[data-f]')) {   // never overwrite what is being typed
+    if (inp === document.activeElement || inp.classList.contains('bad')) continue;
+    const v = inp.dataset.f === 'start' ? (s ? s.start : null) : s?.end;
+    inp.value = v == null ? '' : fmt(v);
+  }
   draw(c);
 }
 

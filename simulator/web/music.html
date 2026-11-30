@@ -45,6 +45,12 @@
     header .player { margin-top: 8px; }
     .player button { min-width: 44px; min-height: 36px; font-size: 15px; }
     #pl-all.on { background: transparent; color: var(--accent); }
+    .times { margin: 8px 0; gap: 14px; }
+    .times label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+    .times input { width: 88px; min-height: 36px; background: #0f121b; color: var(--text); border: 1px solid var(--line);
+      border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .times input:focus { outline: none; border-color: var(--accent); }
+    .times input.bad { border-color: #ff5d5d; }
     #pl-now { flex: 1 1 200px; color: var(--text); font-variant-numeric: tabular-nums; }
   </style>
 </head>

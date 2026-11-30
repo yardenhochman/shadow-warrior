@@ -81,6 +81,26 @@ const g4 = (await get())[f4];
 const got = g4?.start;
 console.log('clicked', want.toFixed(2), 'start saved', got);
 if (!(Math.abs(got - want) <= 0.3)) problems.push(`Start here after a paused click: ${got} vs ${want}`);
+
+// Typed times: m:ss.s or seconds, saved on Enter; a bad value is refused and saves nothing.
+const c5 = (await page.$$('.card'))[4];
+const f5 = await page.evaluate(() => window.__musicPage.cards[4].track.file);
+await page.waitForFunction(() => window.__musicPage.cards[4].dur, null, { timeout: 10000 });
+const before5 = (await get())[f5];
+await (await c5.$('input[data-f="end"]')).fill('0:50');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(600);
+if (JSON.stringify((await get())[f5]) !== JSON.stringify(before5)) problems.push('end before start + 3 was saved');
+await (await c5.$('input[data-f="start"]')).fill('1:02.5');
+await page.keyboard.press('Enter');
+await (await c5.$('input[data-f="end"]')).fill('95');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(700);
+const typed5 = (await get())[f5];
+console.log('typed', f5, JSON.stringify(typed5));
+if (!typed5 || typed5.start !== 62.5 || typed5.end !== 95 || typed5.suggested) problems.push('typed times not saved: ' + JSON.stringify(typed5));
+const shown = await c5.$$eval('input[data-f]', (a) => a.map((e) => e.value).join(' '));
+if (shown !== '1:02.5 1:35.0') problems.push('inputs show ' + shown);
 await browser.close();
 console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'OK');
 process.exit(problems.length ? 1 : 0);
