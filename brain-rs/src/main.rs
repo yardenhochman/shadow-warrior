@@ -83,7 +83,7 @@ async fn main() -> Result<()> {
                 .parse::<Level>()
                 .unwrap_or(Level::INFO),
         )
-        .with_writer(|| BroadcastWriter)
+        .with_writer(|| core::log_stream::Writer)
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
@@ -509,30 +509,6 @@ async fn serve_index() -> axum::response::Html<String> {
     axum::response::Html(html)
 }
 
-fn strip_ansi(s: &str) -> String {
-    let mut result = String::with_capacity(s.len());
-    let mut in_escape = false;
-    let mut chars = s.chars().peekable();
-    
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if let Some(&'[') = chars.peek() {
-                chars.next(); // consume '['
-                in_escape = true;
-                continue;
-            }
-        }
-        if in_escape {
-            if c.is_ascii_alphabetic() {
-                in_escape = false;
-            }
-            continue;
-        }
-        result.push(c);
-    }
-    result
-}
-
 /// Start flags (bootstrap values that cannot live in the database).
 #[derive(Debug, Default)]
 struct StartFlags {
@@ -557,36 +533,13 @@ impl StartFlags {
                 "--port" => f.port = Some(val("--port")?.parse().map_err(|_| anyhow::anyhow!("--port: not a port number"))?),
                 "--bind" => f.bind = Some(val("--bind")?),
                 other => anyhow::bail!(
-                    "unknown argument {other}\nflags: --reset-config  --seed-config PATH (env SEED_CONFIG)  --port N  --bind ADDR\nsubcommands: config, eval-wav"
+                    "unknown argument {other}\nflags: --reset-config  --seed-config PATH (env SEED_CONFIG)  --port N  --bind ADDR\nsubcommands: config, eval-wav, shout-replay"
                 ),
             }
         }
         Ok(f)
     }
 }
-
-#[derive(Clone, Copy)]
-struct BroadcastWriter;
-
-impl std::io::Write for BroadcastWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let stdout = std::io::stdout();
-        let mut handle = stdout.lock();
-        let n = handle.write(buf)?;
-        
-        if let Ok(s) = std::str::from_utf8(&buf[..n]) {
-            let cleaned = strip_ansi(s);
-            let broadcaster = crate::api::status::get_log_broadcaster();
-            let _ = broadcaster.send(cleaned);
-        }
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        std::io::stdout().flush()
-    }
-}
-
 
 #[cfg(test)]
 mod music_stop_tests {
