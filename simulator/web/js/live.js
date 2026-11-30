@@ -32,12 +32,14 @@ export function resampleColumn(src, n, m, out, off, reverse = false) {
 }
 
 /**
- * Lay the columns (4 in the design sandbox, the brain's 5 by default) end to end on a strip of
- * `count` LEDs: column 1 first, each column base-first (`serpentine`: every other column runs
+ * Lay the first four columns (the bridge's layout; a 5-column brain rig drops its 5th) end to end
+ * on a strip of `count` LEDs: column 1 first, each column base-first (`serpentine`: every other column runs
  * top-down). Leftover LEDs stay dark.
  */
 export function stripFrame(rig, count, serpentine, out) {
-  const cols = rig.cols.length, per = Math.floor(count / cols);
+  // The bridge's strip layout is COLUMNS (4) wide (simulator/live/layout.py PAGE_COLUMNS); a 5-column
+  // brain rig mirrors its first four columns rather than squeezing five into four columns' LEDs.
+  const cols = Math.min(rig.cols.length, COLUMNS), per = Math.floor(count / COLUMNS);
   out.fill(0);
   for (let c = 0; c < cols; c++) resampleColumn(rig.cols[c], rig.n, per, out, c * per * 3, serpentine && c % 2 === 1);
   return out;

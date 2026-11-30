@@ -4,7 +4,7 @@ import { FRAME_SECS } from './audio_frontend.js';
 export class ShoutDetector {
   constructor() {
     this.lastIndex = null; this.hangoverLeft = 0; this.score = 0;
-    this.runFrames = 0; this.gap = 0; this.strengthSum = 0;
+    this.runFrames = 0; this.gap = 0; this.strengthSum = 0; this.dbSum = 0;
     this.last = null; // sim-only: diagnostics of the last frame for the meter
   }
 
@@ -50,11 +50,12 @@ export class ShoutDetector {
       this.gap = 0;
       this.runFrames += 1;
       this.strengthSum += strength;
+      this.dbSum += f.db_above_floor; // the brain's ShoutDetected carries the run's mean (shout_detector.rs)
       this.score += strength * cfg.shout_sensitivity;
       const dur = this.runFrames * FRAME_SECS;
       if (this.score >= cfg.shout_score_threshold && dur >= cfg.shout_min_duration_sec) {
         const avg = this.strengthSum / this.runFrames;
-        const det = { intensity: Math.min(Math.max(avg * 0.5, 0.25), 1), duration_sec: dur, level_db: f.band_db };
+        const det = { intensity: Math.min(Math.max(avg * 0.5, 0.25), 1), duration_sec: dur, level_db: f.band_db, db_above_floor: this.dbSum / this.runFrames };
         this.resetRun();
         this.score = 0;
         return det;
@@ -68,5 +69,5 @@ export class ShoutDetector {
     return null;
   }
 
-  resetRun() { this.runFrames = 0; this.gap = 0; this.strengthSum = 0; }
+  resetRun() { this.runFrames = 0; this.gap = 0; this.strengthSum = 0; this.dbSum = 0; }
 }
