@@ -64,7 +64,12 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   results.push(`[${tag}] fight punches ${fightStats.punches} max ${fightStats.max.toFixed(0)} hp ${fightStats.hp.toFixed(0)}`);
   if (fightStats.punches < 7) problems.push(`[${tag}] expected >=7 counted punches, got ${fightStats.punches}`);
 
-  // Effect presets: base preset, per-stage override, preview buttons, now-playing readout.
+  // Default LEDs: the brain's renderer (wasm) draws the FIGHT on the brain's 5 columns.
+  const bl = await page.evaluate(() => ({ cols: window.sim.rig.cols.length, preset: window.sim.brainLeds.preset, label: document.getElementById('effectLabel').textContent }));
+  if (bl.cols !== 5 || !bl.preset || !bl.label.includes('brain renderer')) problems.push(`[${tag}] brain LEDs in FIGHT: ${JSON.stringify(bl)}`);
+  else results.push(`[${tag}] FIGHT LEDs: brain renderer, ${bl.preset}, 5 columns`);
+  // Design sandbox: base preset, per-stage override, preview buttons, now-playing readout.
+  await page.click('#ledSandboxRow');
   await page.click('#fxPanel > summary');
   await page.selectOption('#ledMode', 'storm');
   await page.selectOption('#fxsel_warming', 'inferno');

@@ -52,9 +52,9 @@ results.push(`bridge received ${fps.toFixed(1)} frames/s, streaming=${s1.wled.st
 if (fps < 25 || fps > 45) problems.push(`frame rate ${fps.toFixed(1)} outside 25-45`);
 if (!s1.wled.streaming) problems.push('bridge not streaming');
 const cmp = await page.evaluate(() => {
-  const f = window.__lastFrame, cols = window.__lastCols, per = f.length / 3 / 4;
+  const f = window.__lastFrame, cols = window.__lastCols, per = Math.floor(f.length / 3 / cols.length);
   let maxErr = 0, lit = 0;
-  for (let c = 0; c < 4; c++) for (let j = 0; j < per; j++) for (let k = 0; k < 3; k++) {
+  for (let c = 0; c < cols.length; c++) for (let j = 0; j < per; j++) for (let k = 0; k < 3; k++) {
     const n = cols[c].length / 3, a = j * n / per, b = a + n / per; let s = 0;
     for (let i = Math.floor(a); i < Math.ceil(b); i++) s += cols[c][i * 3 + k];
     const want = Math.round(Math.min(1, s / (Math.ceil(b) - Math.floor(a))) * 255), got = f[(c * per + j) * 3 + k];

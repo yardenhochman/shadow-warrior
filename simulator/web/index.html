@@ -50,19 +50,22 @@
       <div class="panel strips">
         <div class="panelHead">
           <h2>LED columns</h2>
-          <select id="ledMode" aria-label="LED effect preset" title="Effect preset: the look of every stage (override single stages under Effects)">
-            <option value="brain-rs">brain-rs effects (config.yaml)</option>
+          <select id="brainPreset" class="brainOnly" aria-label="LED preset (brain renderer)" title="The brain picks a random preset on every SHOUT / FIGHT start and when the FIGHT bar fills; pin one here to look at it"></select>
+          <button class="btn small brainOnly" id="brainNext" type="button" title="Cut to another random preset, as a full FIGHT bar does">Next preset</button>
+          <select id="ledMode" class="sandboxOnly" aria-label="LED effect preset (design sandbox)" title="Effect preset: the look of every stage (override single stages under Effects)">
+            <option value="brain-rs">brain-rs effects (old config.yaml)</option>
             <option value="proposal">Sim proposal effects</option>
           </select>
         </div>
+        <label class="toggle sandboxToggle" id="ledSandboxRow" title="Sim-only JS looks that the brain does not have (proposal preset, idle / fight-start / victory effects, punch signatures, per-stage fine-tuning). Off: the LEDs are the brain's own renderer."><input type="checkbox" id="ledSandbox"><span class="sw"></span><span>Design sandbox (not in brain)</span></label>
         <div class="effectLabel" id="effectLabel"></div>
-        <canvas id="strips" aria-label="Per-LED view of the four columns"></canvas>
+        <canvas id="strips" aria-label="Per-LED view of the LED columns"></canvas>
         <div class="fxNowWrap" id="fxNowWrap">
           <div class="nowPlaying" id="fxNow" aria-label="Effects on the LEDs now"></div>
           <details class="fxHistory"><summary>Last 8 effects</summary><ol id="fxHistory"></ol></details>
         </div>
         <details class="fxPanel" id="fxPanel">
-          <summary>Effects: mix stages, preview, fine-tune</summary>
+          <summary>Effects: overlays<span class="sandboxOnly">; mix stages, preview, fine-tune</span></summary>
           <div class="fxTop">
             <label class="fxOverlay">Screen overlays
               <select id="overlayMode" aria-label="Screen overlays">
@@ -72,8 +75,9 @@
             </label>
             <button class="btn small ghost" id="fxReset" type="button">Reset effects</button>
           </div>
-          <p class="note">Each stage uses the preset above unless you pick another one here. Preview fires a stage's effect on the LEDs right away.</p>
-          <div id="fxStages"></div>
+          <p class="note sandboxOnly">Each stage uses the preset above unless you pick another one here. Preview fires a stage's effect on the LEDs right away.</p>
+          <p class="note brainOnly">The LEDs are the brain's renderer: its presets, picked as the brain picks them. Mixing stages, previews and fine-tuning are design tools for looks the brain does not have yet: turn on <b>Design sandbox (not in brain)</b>.</p>
+          <div id="fxStages" class="sandboxOnly"></div>
         </details>
         <div class="live" id="livePanel" hidden>
           <div class="liveRow">

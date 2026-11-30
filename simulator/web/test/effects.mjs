@@ -1,4 +1,9 @@
-// Headless check of the LED effect presets: every preset x stage is fired through the preview
+// Headless check of the LED columns.
+// 0. Default (brain) mode: the page loads the brain's renderer (wasm) with no page errors, draws the
+//    brain's 5 columns, renders every brain preset in SHOUT and FIGHT through the real page path
+//    (filmstrips: sheet-brain-shout.png / sheet-brain-fight.png, compare with the brain's
+//    render_filmstrips), runs the golden parity script in Chromium's wasm and times the renderer.
+// 1-6. Design sandbox (sim-only looks): every preset x stage is fired through the preview
 // buttons' code path, its frame mean level is measured (must stay <= 0.72 in WARMING/FIGHT),
 // punch hues must stay out of the shout teal band, and the victory sound must peak below 0 dBFS.
 // Writes contact sheets (LED columns per preset/stage, the victory sequence on the LEDs and in the
@@ -25,6 +30,119 @@ page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) problems.push(`console.error: ${m.text()}`); });
 await page.goto(URL);
 await page.waitForFunction(() => window.sim?.state === 'IDLE');
+
+// 0. Brain renderer (the default).
+const base = await page.evaluate(() => ({ sandbox: window.sim.sandbox, cols: window.sim.rig.cols.length, n: window.sim.rig.n, err: String(window.sim.brainLeds.picker ? '' : 'no picker') }));
+if (base.sandbox || base.cols !== 5 || base.n !== 180 || base.err) problems.push(`default LED mode: ${JSON.stringify(base)}, want the brain renderer on 5 x 180`);
+else results.push('default LED mode: brain renderer (wasm), 5 columns x 180 LEDs');
+// 0a. Parity and render time in Chromium's wasm: the golden script, every mode x preset.
+const parity = await page.evaluate(async () => {
+  const wasm = await import('./js/led-wasm/shadow_warrior_led_wasm.js');
+  const { runAll } = await import('./test/led_parity_run.js');
+  const [script, golden] = await Promise.all(['script.json', 'golden.txt'].map((f) => fetch(`../../brain-rs/led/testdata/${f}`).then((r) => r.text())));
+  const sc = JSON.parse(script);
+  runAll(wasm, sc, golden); // warm-up
+  const per = [];
+  for (let rep = 0; rep < 5; rep++) {
+    const t0 = performance.now();
+    const res = runAll(wasm, sc, golden);
+    per.push((performance.now() - t0) / (res.length * sc.frames));
+    if (rep === 0 && res.some((r) => r.got !== r.want)) return { bad: res.filter((r) => r.got !== r.want) };
+  }
+  // per case, one 5 x 180 frame (renderer only, no page drawing)
+  const cases = {};
+  for (const mode of ['shout', 'fight']) for (const p of wasm.preset_names()) {
+    const times = []; const t0 = performance.now();
+    for (let k = 0; k < 3; k++) (await import('./test/led_parity_run.js')).runCase(wasm, sc, mode, p);
+    cases[`${mode} ${p}`] = (performance.now() - t0) / (3 * sc.frames);
+  }
+  return { per, cases, n: 12 };
+});
+if (parity.bad) problems.push(`wasm in Chromium differs from the brain: ${JSON.stringify(parity.bad)}`);
+else {
+  const mean = parity.per.reduce((a, b) => a + b, 0) / parity.per.length;
+  results.push(`wasm parity in Chromium: ${parity.n} cases byte-identical to brain-rs/led/testdata/golden.txt`);
+  results.push(`wasm render, one 5 x 180 frame in headless Chromium: mean ${mean.toFixed(3)} ms over 5 runs of 12 x 300 frames (runs ${parity.per.map((x) => x.toFixed(3)).join(', ')}); per case ${Object.entries(parity.cases).map(([k, v]) => `${k} ${v.toFixed(3)}`).join(', ')}`);
+  writeFileSync(`${OUT}/wasm-timing.json`, JSON.stringify({ mean_ms: mean, runs_ms: parity.per, per_case_ms: parity.cases }, null, 1));
+}
+// 0b. Filmstrips through the real page: pin a preset, put the arena in SHOUT / FIGHT, feed it
+// like the brain's render_filmstrips script and sample the columns the page draws (15 rows/s).
+const brainPresets = await page.evaluate(async () => (await import('./js/brainleds.js')).PRESET_NAMES);
+await page.evaluate(() => window.sim.setSensor(true));
+const filmstrip = (mode, preset) => page.evaluate(async ([mode, preset]) => {
+  const sim = window.sim, S = { shout: 'WARMING', fight: 'FIGHT' }[mode];
+  document.getElementById('brainPreset').value = preset; document.getElementById('brainPreset').onchange();
+  // a fresh entry into the state, so the scene starts clean
+  for (const st of S === 'FIGHT' ? ['COOLDOWN', 'IDLE', 'WARMING', 'FIGHT'] : ['COOLDOWN', 'IDLE', 'WARMING']) { try { sim.sm.transition(st); } catch { /* not allowed from here */ } }
+  if (sim.state !== S) return { err: `state ${sim.state}, want ${S}` };
+  // the LEDs show energy / warming_energy_threshold; a huge bar max keeps shouts from filling it (no FIGHT)
+  const bar = sim.arena.energyBar, full = sim.cfg.warming_energy_threshold; if (bar) bar.max = 1e9;
+  const secs = mode === 'shout' ? 9 : 7.5, rows = [], t0 = performance.now(), fired = new Set();
+  const punches = [[0.5, 25], [1.5, 60], [2.5, 95], [4.0, 30], [4.3, 65], [4.6, 95], [4.9, 95], [5.2, 50], [5.5, 100]];
+  let next = 0;
+  while (performance.now() - t0 < secs * 1000) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const t = (performance.now() - t0) / 1000;
+    if (mode === 'shout') {
+      if (bar) bar.current = Math.min(0.99, t / 8) * full;
+      const k = Math.floor(t / 2); if (t % 2 < 0.1 && !fired.has(k)) { fired.add(k); sim.shoutFor(300); }
+    } else {
+      for (const [at, pw] of punches) if (t >= at && !fired.has(at)) { fired.add(at); sim.punch(pw); }
+      if (t >= 6 && !fired.has('s')) { fired.add('s'); sim.shoutFor(400); }
+    }
+    if (t >= next) { next += 1 / 15; rows.push(sim.rig.cols.map((c) => Array.from(c, (v) => Math.round(v * 255)))); }
+  }
+  return { rows, preset: sim.brainLeds.preset, state: sim.state };
+}, [mode, preset]);
+const strips = { shout: {}, fight: {} };
+for (const mode of ['shout', 'fight']) for (const p of brainPresets) {
+  const f = await filmstrip(mode, p);
+  if (f.err || f.preset !== p) problems.push(`brain ${mode} ${p}: ${f.err || `showing ${f.preset}`}`);
+  else strips[mode][p] = f.rows;
+}
+await page.evaluate(() => { document.getElementById('brainPreset').value = 'random'; document.getElementById('brainPreset').onchange(); window.sim.setSensor(false); for (const st of ['COOLDOWN', 'IDLE']) { try { window.sim.sm.transition(st); } catch { /* already there */ } } });
+const pageErrorsBrain = problems.filter((p) => p.startsWith('pageerror')).length;
+results.push(`brain mode filmstrips: ${Object.keys(strips.shout).length} SHOUT + ${Object.keys(strips.fight).length} FIGHT, page errors so far: ${pageErrorsBrain}`);
+const drawStrips = async (data, file, title) => {
+  const p2 = await ctx.newPage();
+  await p2.setContent('<body style="margin:0;background:#0b0b10"><canvas id=c></canvas></body>');
+  const size = await p2.evaluate(([data, title]) => {
+    const names = Object.keys(data), first = data[names[0]], cols = first[0].length, n = first[0][0].length / 3, gap = 4;
+    const stripW = cols * n + (cols - 1) * gap, rowsMax = Math.max(...names.map((k) => data[k].length));
+    const c = document.getElementById('c'); c.width = names.length * (stripW + 20) + 20; c.height = 60 + rowsMax * 2;
+    const g = c.getContext('2d'); g.fillStyle = '#0b0b10'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#ddd'; g.font = '700 14px system-ui'; g.fillText(title, 10, 20);
+    names.forEach((name, j) => {
+      const x0 = 20 + j * (stripW + 20);
+      g.fillStyle = '#ffcf5a'; g.font = '700 12px system-ui'; g.fillText(name, x0, 44);
+      data[name].forEach((row, r) => row.forEach((col, ci) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgb(${col[i * 3]},${col[i * 3 + 1]},${col[i * 3 + 2]})`; g.fillRect(x0 + ci * (n + gap) + i, 52 + r * 2, 1, 2); } }));
+    });
+    return [c.width, c.height];
+  }, [data, title]);
+  await p2.setViewportSize({ width: size[0], height: size[1] });
+  await (await p2.$('#c')).screenshot({ path: `${OUT}/${file}` });
+  await p2.close();
+  results.push(`sheet: ${OUT}/${file}`);
+};
+if (Object.keys(strips.shout).length) await drawStrips(strips.shout, 'sheet-brain-shout.png', 'Sim, brain renderer: SHOUT per preset (time down, 15 rows/s; 5 columns, LED 0 left; energy ramps, a shout every 2 s)');
+if (Object.keys(strips.fight).length) await drawStrips(strips.fight, 'sheet-brain-fight.png', 'Sim, brain renderer: FIGHT per preset (jab 0.5 s, hook 1.5 s, heavy 2.5 s, flurry 4-5.5 s, shout 6 s)');
+for (const [w, h, tag] of [[1280, 900, 'desktop'], [390, 844, 'phone']]) {
+  const c2 = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: tag === 'phone' ? 2 : 1 });
+  const p3 = await c2.newPage();
+  p3.on('pageerror', (e) => problems.push(`[${tag}] pageerror: ${e.message}`));
+  await p3.goto(URL); await p3.waitForFunction(() => window.sim?.state === 'IDLE');
+  await p3.addStyleTag({ content: '.topbar { position: static !important; }' });
+  await p3.evaluate(() => { for (const st of ['WARMING', 'FIGHT']) window.sim.sm.transition(st); window.sim.punch(95); });
+  await sleep(500);
+  await (await p3.$('.panel.strips')).screenshot({ path: `${OUT}/panel-brain-${tag}.png` });
+  const over = await p3.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (over > 0) problems.push(`[${tag}] brain mode: page scrolls sideways by ${over}px`);
+  results.push(`panel (brain mode, FIGHT): ${OUT}/panel-brain-${tag}.png`);
+  await c2.close();
+}
+
+// 1-6: the design sandbox (sim-only looks, 4 columns).
+await page.evaluate(() => window.sim.setSandbox(true));
 await page.click('#fxPanel > summary');
 
 // 1. Punch hues never in the shout band (150..200), for every preset and colour shift.
@@ -188,6 +306,7 @@ for (const [w, h, tag] of [[1280, 900, 'desktop'], [390, 844, 'phone']]) {
   const p3 = await c2.newPage();
   await p3.goto(URL); await p3.waitForFunction(() => window.sim?.state === 'IDLE');
   await p3.addStyleTag({ content: '.topbar { position: static !important; }' });
+  await p3.evaluate(() => window.sim.setSandbox(true));
   await p3.click('#fxPanel > summary');
   await p3.selectOption('#fxsel_warming', 'inferno');
   await p3.click('.fxStage[data-stage=heavy] .fxTune > summary');

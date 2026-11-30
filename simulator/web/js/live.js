@@ -32,13 +32,14 @@ export function resampleColumn(src, n, m, out, off, reverse = false) {
 }
 
 /**
- * Lay the four columns end to end on a strip of `count` LEDs: column 1 first, each column
- * base-first (`serpentine`: every other column runs top-down). Leftover LEDs stay dark.
+ * Lay the columns (4 in the design sandbox, the brain's 5 by default) end to end on a strip of
+ * `count` LEDs: column 1 first, each column base-first (`serpentine`: every other column runs
+ * top-down). Leftover LEDs stay dark.
  */
 export function stripFrame(rig, count, serpentine, out) {
-  const per = Math.floor(count / COLUMNS);
+  const cols = rig.cols.length, per = Math.floor(count / cols);
   out.fill(0);
-  for (let c = 0; c < COLUMNS; c++) resampleColumn(rig.cols[c], rig.n, per, out, c * per * 3, serpentine && c % 2 === 1);
+  for (let c = 0; c < cols; c++) resampleColumn(rig.cols[c], rig.n, per, out, c * per * 3, serpentine && c % 2 === 1);
   return out;
 }
 
@@ -49,6 +50,7 @@ export function stripFrame(rig, count, serpentine, out) {
  */
 export function unstripFrame(rgb, count, serpentine, rig) {
   const per = Math.floor(count / COLUMNS);
+  rig.setColumns(COLUMNS); // the bridge's canonical frame has four columns
   if (rig.n !== per) rig.resize(per);
   for (let c = 0; c < COLUMNS; c++) {
     const col = rig.cols[c], rev = serpentine && c % 2 === 1;

@@ -219,3 +219,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .mixRow .mixExtra select { width: 100%; }
 .mixRow.off .mixName b, .mixRow.off .mixVal { color: var(--dim); }
 .mixRow.off input[type=range] { opacity: .4; }
+
+/* LED panel: brain renderer (default) vs design sandbox */
+body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !important; }
+.sandboxToggle { margin: 2px 0 6px; font-size: 12px; }
+.strips .panelHead { flex-wrap: wrap; }

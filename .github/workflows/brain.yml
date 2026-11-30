@@ -6,9 +6,9 @@ name: brain
 on:
   push:
     branches: [main]
-    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", "simulator/web/js/led-wasm/**", "simulator/web/test/led_parity*", ".github/workflows/brain.yml"]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", "simulator/web/js/brainleds.js", "simulator/web/js/led-wasm/**", "simulator/web/test/led_parity*", ".github/workflows/brain.yml"]
   pull_request:
-    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", "simulator/web/js/led-wasm/**", "simulator/web/test/led_parity*", ".github/workflows/brain.yml"]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", "simulator/web/js/brainleds.js", "simulator/web/js/led-wasm/**", "simulator/web/test/led_parity*", ".github/workflows/brain.yml"]
 jobs:
   check:
     runs-on: ubuntu-24.04

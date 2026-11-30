@@ -102,6 +102,27 @@ fn led_crate_is_a_pure_renderer() {
     assert!(bad.is_empty(), "the led crate must stay a pure renderer:\n{}", bad.join("\n"));
 }
 
+/// The simulator feeds the brain's LED renderer (wasm) the brain's inputs, so the scoring and
+/// shout-meter numbers it mirrors (`BRAIN_DEFAULTS` in `simulator/web/js/brainleds.js`) are the
+/// brain's config defaults.
+#[test]
+fn sim_led_defaults_match_the_brain() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let js = fs::read_to_string(root.join("../simulator/web/js/brainleds.js")).unwrap();
+    let block = js.split("export const BRAIN_DEFAULTS = {").nth(1).and_then(|r| r.split("};").next()).unwrap();
+    let defaults = serde_json::to_value(crate::config::Config::default()).unwrap();
+    let mut checked = 0;
+    for line in block.lines().map(str::trim).filter(|l| l.starts_with('\'')) {
+        let (key, value) = line.trim_end_matches(',').split_once(':').unwrap();
+        let (section, name) = key.trim_matches('\'').split_once('.').unwrap();
+        let sim: f64 = value.trim().parse().unwrap();
+        let brain = defaults[section][name].as_f64().unwrap_or_else(|| panic!("{section}.{name} is not a brain config default"));
+        assert!((sim - brain).abs() <= 1e-4 * brain.abs().max(1.0), "{section}.{name}: sim {sim}, brain {brain}");
+        checked += 1;
+    }
+    assert!(checked >= 10, "parsed {checked} defaults");
+}
+
 #[test]
 fn services_do_not_use_the_api_layer() {
     let v = violations("services", &["api"], &[]);

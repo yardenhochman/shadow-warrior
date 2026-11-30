@@ -1,10 +1,12 @@
 // Arena scene (canvas 2D): participant's view of the bag with the shadow
-// opponent and the four LED columns in an arc behind it, plus a top-down inset.
+// opponent and the LED columns (4 in the design sandbox, the brain's 5 by default) in an arc behind
+// it, plus a top-down inset.
 import { ArenaState } from './state_machine.js';
-import { COLUMNS } from './wled.js';
 import { hsv, SHOUT_HUE, VICTORY } from './hitfx.js';
 
-const COL_ANGLES = [-62, -21, 21, 62].map((d) => d * Math.PI / 180); // around the bag, from "behind"
+const ANGLES = { 4: [-62, -21, 21, 62], 5: [-64, -32, 0, 32, 64] };
+/** Column angles around the bag, from "behind" (radians), for `k` columns. */
+const colAngles = (k) => (ANGLES[k] || Array.from({ length: k }, (_, c) => -64 + 128 * c / Math.max(1, k - 1))).map((d) => d * Math.PI / 180);
 const ARC_R = 2.2;      // m, bag -> columns
 const VIEW_Z = -2.3;    // m, participant eye in front of the bag
 const CAM_H = 1.6;      // m, eye height
@@ -89,7 +91,7 @@ export class Scene {
     }
   }
   /** screen point of column c at height h (m) */
-  colPoint(c, h) { const a = COL_ANGLES[c]; const [x, y] = this.proj(ARC_R * Math.sin(a), h, ARC_R * Math.cos(a)); return [x, y]; }
+  colPoint(c, h) { const A = colAngles(this.rig.cols.length), a = A[Math.min(c, A.length - 1)]; const [x, y] = this.proj(ARC_R * Math.sin(a), h, ARC_R * Math.cos(a)); return [x, y]; }
 
   hit(power, info, sig) {
     const p = power / 100;
@@ -307,7 +309,7 @@ export class Scene {
     this.drawStars(t);
 
     // Columns sorted far -> near
-    const cols = COL_ANGLES.map((a, c) => ({ c, x: ARC_R * Math.sin(a), z: ARC_R * Math.cos(a) }));
+    const cols = colAngles(this.rig.cols.length).map((a, c) => ({ c, x: ARC_R * Math.sin(a), z: ARC_R * Math.cos(a) }));
     cols.sort((a, b) => b.z - a.z);
     // floor glow first
     ctx.globalCompositeOperation = 'lighter';
@@ -698,7 +700,7 @@ export class Scene {
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     const sc = R / 3.0;
     // top-down: +z (behind bag) is up on the map
-    COL_ANGLES.forEach((a, c) => {
+    colAngles(this.rig.cols.length).forEach((a, c) => {
       const [r, g, b] = this.rig.average(c);
       const m = Math.max(r, g, b, 0.001), k = Math.min(1, 0.35 + m * 2.5) / m;
       const x = cx + ARC_R * Math.sin(a) * sc, y = cy - ARC_R * Math.cos(a) * sc;

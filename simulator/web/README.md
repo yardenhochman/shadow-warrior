@@ -1,8 +1,10 @@
 # Shadow Warrior: browser arena simulator
 
 Play and tune the installation with no hardware: shout into your mic to wake the
-shadow, fight it on screen, and watch the four LED columns react. Game logic is a
-JavaScript port of `brain-rs`, so tuning here carries over to `brain-rs/config.yaml`.
+shadow, fight it on screen, and watch the LED columns react. The LEDs are the brain's own
+renderer compiled to WebAssembly (see "LED columns" below), so SHOUT and FIGHT look here exactly
+as the brain draws them. Game logic is a JavaScript port of `brain-rs`, so tuning here carries
+over to `brain-rs/config.yaml`.
 
 ## Run
 
@@ -41,7 +43,7 @@ simulator/live/live.py start --wled <WLED IP>   # from the repo root; open http:
 Stop the brain first: BLE allows one central, and two writers fight over the strip.
 
 - **Strip**: each rendered frame (the same colours as the LED columns panel) goes over a
-  WebSocket at ~30 fps. The four columns are laid end to end on the strip (column 1 first,
+  WebSocket at ~30 fps. The columns (the brain's 5, or 4 in the design sandbox) are laid end to end on the strip (column 1 first,
   each base first; the sim draws 180 LEDs per column by default, like a real column: one 3 m strip at
   60 LEDs/m. A resampler area-averages when the strip length differs; the LED count comes from WLED
   at startup). The real installation is one WLED controller per column (4-5 columns), or controllers
@@ -189,6 +191,61 @@ floor, floor + margin, VAD, the four feature checks, score against threshold, su
 time); tunables with **Export YAML**; and an event log. `time_scale` fast-forwards
 the game clock so long fights and cooldowns go by quicker. The mic always runs in real time.
 
+## LED columns: the brain's renderer
+
+By default the SHOUT (WARMING) and FIGHT columns are drawn by the brain's own LED code: the
+`brain-rs/led` crate (`shadow-warrior-led`) compiled to WebAssembly in `js/led-wasm/` and driven by
+`js/brainleds.js` (ADR `docs/architecture/decisions/0005`). For the same inputs a sim frame is the
+brain's frame, byte for byte (`test/led_parity.mjs`). The build is committed, so the page still
+needs no build step. After a change under `brain-rs/led/` or `brain-rs/led-wasm/`, run `just wasm`
+in `brain-rs/` and commit `js/led-wasm/`; CI fails on a stale build.
+
+- **Layout**: the brain's 5 columns of 180 LEDs (its tests and filmstrips; the arena has 4-5).
+  `bag_distance` comes from that layout, so punches reach the middle column first.
+- **Presets**: the brain's rules. A random preset when SHOUT starts and when FIGHT starts, never
+  the one that ran last in that mode, and a cut to another one when the FIGHT bar fills. The menu
+  above the columns can pin one preset (or the classic look) to study it, like the dashboard's
+  force; **Next preset** does what a full FIGHT bar does.
+- **Inputs**, as the brain's realtime loop gets them: the SHOUT bar (the sim's energy) in SHOUT, the
+  FIGHT bar in FIGHT, `ShoutDetected` intensity, the live shout meter (`services/shout_meter.rs`,
+  ported, fed by the sim's front-end frames) and `PunchScored` intensity. The sim's game logic has
+  no FIGHT bar and no scoring, so `brainleds.js` mirrors the brain's scoring for the LEDs
+  (`punch_points`, the strong-punch modifier, `energy_bar_size` 1000). Its `BRAIN_DEFAULTS` are
+  checked against the brain's config defaults (`architecture_tests::sim_led_defaults_match_the_brain`).
+- **OFF / STANDBY / COOLDOWN** show what the brain asks WLED for, approximated in JS:
+  OFF dark (the fault light is not simulated), STANDBY the dim ember breathing to black (Solid
+  ember x Fade, brightness 40, gamma 1.8), COOLDOWN Fire 2012 / Lava / speed 150.
+- **Brightness cap**: the brain limits each strip's *preset* frame to a mean channel level of 0.72;
+  the live shout meter is screened on top afterwards, and the classic looks (empty preset list)
+  have no cap, so a full classic bar flashes white. The design sandbox's `FRAME_CAP` 0.72 is
+  the mean over all four columns together. Where they differ the brain wins: the default mode is
+  the brain's cap.
+- **Not shown in default mode**: named punch signatures on the arena and in the sound (the brain's
+  LEDs pick their own effect), the fight-start burst, the victory finale and the 10 s warning on
+  the LEDs. The **Punch lights** and **Varied effects** mixer rows only affect the design sandbox.
+- Brain mode (`live.py brain`) is unchanged: the page shows the frames the running brain sends.
+
+### Design sandbox (not in brain)
+
+The switch under the LED columns (off by default) brings back the sim's own JavaScript looks on
+four columns: the preset menu (`js/presets.js`, `js/hitfx.js`, `js/wled.js`), stage mixing,
+previews and fine-tuning. None of it runs on the strip. Candidates to port to the brain (or to
+delete; that is a product call):
+
+- the **Sim proposal** preset: violet idle, the 4-stage energy bar with sparks and arcs, the fire
+  fight with shockwaves from the bag, the six heavy signatures (THUNDER, GOLD RUSH, SHATTER,
+  STROBE, SPLIT, SUPERNOVA) and the white classic flash;
+- **idle / attract looks** per preset (the brain's STANDBY is a WLED effect);
+- the **fight-start "open"** effect (columns suck in, then explode into the fight);
+- the **victory finale** on the LEDs (crimson flood and shatter, the winner's colours, afterglow);
+- the **heavy signature variety** and hit direction of the JS presets;
+- **per-stage tunables**: Speed, Size, Intensity and Colour shift, and mixing stages from
+  different presets;
+- the **10 s red warning** at the top of the columns at the end of a FIGHT;
+- the JS copies of the five brain presets (Neon dojo, Storm, Retro arcade, Ice / ghost,
+  Inferno): the brain's ports are what the default mode shows. These copies can drift.
+- the old **brain-rs effects** preset (Breathe/Ocean, Rainbow, the red pulse): superseded.
+
 ## How it maps to brain-rs
 
 | Sim file | brain-rs source | Fidelity |
@@ -198,7 +255,9 @@ the game clock so long fights and cooldowns go by quicker. The mic always runs i
 | `js/audio_frontend.js` | `src/services/audio_frontend.rs` | Faithful: 4th-order band-pass 250 Hz-4 kHz, linear resampler to 16 kHz, 256-sample frames, asymmetric noise floor, FFT centroid/tilt/flatness, autocorrelation pitch. **VAD is a proxy** (see below) |
 | `js/shout_detector.js` | `src/services/shout_detector.rs` | Faithful: VAD gate with hangover, margin (+ playback margin), 4 feature checks, score, gap tolerance, min duration, intensity |
 | `js/presence.js` | `src/services/presence.rs` | Faithful: `MicSource`, `PunchSource`, `PresenceFusion` (leaky accumulator, enter threshold, leave timeout, force) |
-| `js/wled.js` | `src/services/wled_manager.rs`, `config.yaml wled.effects` | "brain-rs" mode: approximations of the OLD brain-rs looks (WLED Breathe/Ocean, Rainbow, Fire 2012/Lava, the red fight pulse). brain-rs has since moved: idle is Fade/ember, warming and fight are rendered by `src/led/` (see `brain-rs/docs/LEDS.md`); in brain mode the page shows the real frames. "Sim proposal" mode is new |
+| `js/led-wasm/` | `brain-rs/led` (via `brain-rs/led-wasm`) | **Identical**: the brain's renderer as WebAssembly, byte for byte (`test/led_parity.mjs`) |
+| `js/brainleds.js` | `wled_manager::Scene`, `led::presets::PresetSelector`, `services/shout_meter.rs`, `services/scoring.rs` | Faithful: the inputs the realtime loop feeds the renderer, the preset rules (the crate's `PresetPicker`), the shout meter and the punch scoring for the LEDs |
+| `js/wled.js` | `config.yaml wled.effects` | Default mode: OFF / STANDBY / COOLDOWN as the brain asks WLED for them (approximated). Design sandbox: the sim-only looks, including the superseded "brain-rs" approximations (Breathe/Ocean, Rainbow, the red fight pulse) |
 | `js/config.js` | `config.yaml`, `src/config.rs` defaults | Faithful defaults; export uses config.yaml key names and sections |
 | `js/scene.js`, `js/sfx.js`, `js/hitfx.js`, `js/presets.js`, `js/feature_source.js`, `js/main.js` | - | Simulator only |
 
@@ -359,8 +418,14 @@ punch counted in FIGHT and, with `WLED_HOST` set, WLED in realtime mode. `test/b
 drives a running brain through the page in brain mode (presence and SHOUT to FIGHT, LED columns
 equal to the brain's UDP frames, a page punch counted by the brain, state buttons).
 `test/connect.mjs` checks the static build offline and the Connect to device navigation.
+`test/led_parity.mjs` (plain node, also in CI) runs `brain-rs/led/testdata/script.json` through
+the wasm build and must hash exactly like `brain-rs/led/testdata/golden.txt`, which the brain's
+realtime path and the led crate are tested against too.
 `e2e.mjs` also covers preset switching, a per-stage override (kept across a reload), preview
-buttons, the now-playing readout and KO -> victory -> round 2. `test/effects.mjs` fires every
+buttons, the now-playing readout and KO -> victory -> round 2. `test/effects.mjs` first checks the
+default mode (wasm loads, 5 columns, every brain preset in SHOUT and FIGHT as filmstrips
+`sheet-brain-shout.png` / `sheet-brain-fight.png`, the parity script in Chromium and its render
+time), then turns on the design sandbox and fires every
 preset x stage, measures the frame mean level (fails over 0.72), checks that no punch hue is teal
 and that the victory sound peaks below 0 dBFS, and writes contact sheets (LEDs per preset and
 stage, the victory on the LEDs and in the arena, overlays minimal vs full, the effects panel at

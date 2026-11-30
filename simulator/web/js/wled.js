@@ -1,13 +1,16 @@
-// LED rendering for the four Perspex columns.
-// mode 'brain-rs': what brain-rs/src/services/wled_manager.rs + config.yaml `wled.effects`
-//   ask for per state (WLED built-ins approximated in JS, FIGHT realtime frame ported).
-// mode 'proposal': SIM PROPOSAL effects (energy-bar warming, punch shockwaves, ...).
-// Other presets (presets.js) and per-stage overrides: every stage (idle, warming, opening, fight,
-// jab/hook/heavy, shout, victory) is drawn by the preset chosen for it.
+// LED buffers for the Perspex columns, and the JS looks of the design sandbox.
+// Default (brain) mode: SHOUT and FIGHT come from the brain's own renderer (brainleds.js, wasm);
+//   this file only draws what the brain asks WLED for in OFF / STANDBY / COOLDOWN (renderBrainWled).
+// Design sandbox (sim only, not in the brain; README "Design sandbox"):
+//   mode 'brain-rs': what brain-rs used to ask WLED for (superseded, WLED built-ins approximated).
+//   mode 'proposal': SIM PROPOSAL effects (energy-bar warming, punch shockwaves, ...).
+//   Other presets (presets.js) and per-stage overrides: every stage (idle, warming, opening, fight,
+//   jab/hook/heavy, shout, victory) is drawn by the preset chosen for it. The sandbox draws 4 columns.
 // Each column is a Float32Array of RGB in 0..1, index 0 = bottom LED.
 import { ArenaState } from './state_machine.js';
 import { PRESETS, STAGE_BY_ID, fxParamDefaults } from './presets.js';
 
+/** Columns of the design sandbox's JS looks (the brain renders its own layout, BRAIN_COLUMNS). */
 export const COLUMNS = 4;
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -73,7 +76,7 @@ const HIT_TIERS = new Set(['jab', 'hook', 'heavy']);
 
 export class LedRig {
   constructor(numLeds) {
-    this.preset = 'proposal'; this.resize(numLeds);
+    this.preset = 'proposal'; this.ncols = COLUMNS; this.resize(numLeds);
     this.overrides = {};     // stage id -> preset id (per-stage mixing)
     this.params = {};        // stage id -> { speed, size, gain, hue } changed from the defaults
     this.history = [];       // last effects fired, newest first
@@ -105,11 +108,14 @@ export class LedRig {
 
   resize(n) {
     this.n = n;
-    this.cols = Array.from({ length: COLUMNS }, () => new Float32Array(n * 3));
-    this.fires = Array.from({ length: COLUMNS }, () => new Fire(n));
-    this.addBuf = Array.from({ length: COLUMNS }, () => new Float32Array(n * 3));
-    this.dimBuf = Array.from({ length: COLUMNS }, () => new Float32Array(n));
+    const k = Math.max(this.ncols, COLUMNS); // sandbox effects index columns 0..3 even when fewer are shown
+    this.cols = Array.from({ length: this.ncols }, () => new Float32Array(n * 3));
+    this.fires = Array.from({ length: k }, () => new Fire(n));
+    this.addBuf = Array.from({ length: k }, () => new Float32Array(n * 3));
+    this.dimBuf = Array.from({ length: k }, () => new Float32Array(n));
   }
+  /** Number of columns shown: the brain's layout in brain mode, COLUMNS in the design sandbox. */
+  setColumns(k) { if (k !== this.ncols) { this.ncols = k; this.resize(this.n); } }
 
   /**
    * Sim proposal: shockwave from the bag outwards (inner columns first) plus the punch's
@@ -258,7 +264,7 @@ export class LedRig {
   level() {
     let s = 0;
     for (const a of this.cols) for (let k = 0; k < a.length; k++) s += a[k];
-    return s / (COLUMNS * this.n * 3);
+    return s / (this.cols.length * this.n * 3);
   }
   limit(cap = FRAME_CAP) {
     const m = this.level(); this.lastLevel = m;
@@ -599,6 +605,31 @@ export class LedRig {
     }
   }
 
+  // ---------------------------------------------------------------- brain mode: WLED built-ins
+  /**
+   * What the brain asks WLED for outside SHOUT / FIGHT (brain-rs/config.yaml `wled.effects`,
+   * docs/LEDS.md), approximated in screen colours. OFF: power off (the fault light is not
+   * simulated). STANDBY: the two-segment look of WLED 16, a Solid ember [255,25,0] at segment
+   * brightness 90 multiplied by a white Fade at speed 0 (a 6.55 s triangle to true black), master
+   * brightness `standby_brightness` 40, through the controller's gamma 1.8. COOLDOWN: Fire 2012,
+   * palette Lava, speed 150 (the sandbox's fire approximation, which matches it).
+   */
+  renderBrainWled(state, t, frameScale) {
+    const n = this.n, k = this.cols.length;
+    if (state === ArenaState.Idle) {
+      const ph = (t * 1000 / 6553.6) % 1, fade = ph < 0.5 ? 2 * ph : 2 - 2 * ph; // WLED triwave16
+      // display value of LED light: ((colour x segment brightness x fade) ^ 1.8 x master) ^ (1 / 2.2)
+      const lit = (c) => Math.pow(Math.pow(c * (90 / 255) * fade, 1.8) * (40 / 255), 1 / 2.2);
+      const r = lit(1), g = lit(25 / 255);
+      for (let c = 0; c < k; c++) for (let i = 0; i < n; i++) this.set(c, i, r, g, 0);
+    } else if (state === ArenaState.Cooldown) {
+      for (let c = 0; c < k; c++) {
+        this.fires[c].step(255 - 150 - 50, 128, frameScale);
+        for (let i = 0; i < n; i++) { const [r, g, b] = samplePalClamp(LAVA_HEAT, this.fires[c].heat[i]); this.set(c, i, r, g, b); }
+      }
+    } else for (const a of this.cols) a.fill(0);
+  }
+
   // ---------------------------------------------------------------- proposal
   /** Shockwaves travelling up the column (inner columns 1,2 first), added into out [r,g,b]. */
   waveAt(c, i, t, out) {
@@ -766,6 +797,11 @@ export class LedRig {
 }
 
 export const EFFECT_LABELS = {
+  brain: {
+    SUSPENDED: 'off (set_power false)',
+    IDLE: 'WLED Solid ember x Fade (multiply), brightness 40',
+    COOLDOWN: 'WLED Fire 2012 / Lava / sx 150',
+  },
   'brain-rs': {
     SUSPENDED: 'off (set_power false)',
     IDLE: 'WLED breathe / ocean / sx 128',
