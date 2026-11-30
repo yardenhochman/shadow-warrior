@@ -42,13 +42,9 @@ Each item says what is waiting and why. None of them blocks the event.
    mirrors config.yaml.
    - **Options:** (a) sync the sim to the brain, which changes the sim's feel; (b) keep the sim's values
      as a "proposal" set and label them as such.
-2. **Two APIs for the same shout tunables, with different clamp ranges.**
-   - The Config tab posts `/api/arena/config`, clamped in `audio_manager::update_shout_tunables`: min
-     duration 0.05–0.28, gap ≤ 20.
-   - The Shout tuning sliders post `/api/audio/tuning`, clamped in `audio_tuning`: 0.02–1.0, gap 0–30.
-   - **Proposal:** drop the shout fields from the Config tab (keep the punch fields) and route
-     `/api/arena/config` through `audio_tuning`, which gives one clamp table. This changes which UI
-     owns the controls.
+2. **Two APIs for the same shout tunables: resolved 30.11.2026** (Yarden, card 915: the sliders own
+   them, one range). The Config tab keeps only the punch fields; `/api/arena/config` takes optional
+   shout keys and clamps them with the `audio_tuning` table (min duration 0.02–1.0, gap 0–30).
 3. **Avishai's leftovers (his call).**
    - Root: `read_punching_bag.py`, `wled_udp_test.ipynb`, the orphan `uv.lock` + `.python-version`,
      `opencode.json` / `.mcp.json` / `config/mcporter.json` (three copies of one MCP config with

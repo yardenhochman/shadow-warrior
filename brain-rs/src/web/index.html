@@ -324,43 +324,9 @@
                 </section>
 
                 <section class="config-section">
-                    <h2>Game Tunables</h2>
+                    <h2>Punch tuning</h2>
                     <form id="configForm" onsubmit="event.preventDefault(); saveConfig(event);">
-                        <div class="config-group">
-                            <h3>Shout Detection</h3>
-                            <div class="form-row">
-                                <label for="confShoutMargin">Margin above noise floor (dB, 3-40)</label>
-                                <input type="number" id="confShoutMargin" step="0.5" min="3" max="40" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confShoutPlaybackMargin">Extra margin during playback (dB, 0-30)</label>
-                                <input type="number" id="confShoutPlaybackMargin" step="0.5" min="0" max="30" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confShoutMinDuration">Min shout duration (s, 0.05-0.28)</label>
-                                <input type="number" id="confShoutMinDuration" step="0.01" min="0.05" max="0.28" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confShoutSensitivity">Sensitivity (score gain, 0.1-5)</label>
-                                <input type="number" id="confShoutSensitivity" step="0.1" min="0.1" max="5" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confShoutScoreThreshold">Fire score threshold (1-50)</label>
-                                <input type="number" id="confShoutScoreThreshold" step="0.5" min="1" max="50" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confShoutMinFeatures">Min voice features passed (1-4)</label>
-                                <input type="number" id="confShoutMinFeatures" step="1" min="1" max="4" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confShoutGapFrames">Gap tolerance (16ms frames, 0-20)</label>
-                                <input type="number" id="confShoutGapFrames" step="1" min="0" max="20" class="form-input">
-                            </div>
-                            <div class="form-row">
-                                <label for="confVadThreshold">VAD threshold (0.0-1.0)</label>
-                                <input type="number" id="confVadThreshold" step="0.01" min="0" max="1" class="form-input">
-                            </div>
-                        </div>
+                        <p class="form-hint">Shout detection is tuned in <b>Shout tuning</b> above (one range per value).</p>
 
                         <div class="config-group">
                             <h3>Punch Detection</h3>

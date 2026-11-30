@@ -1068,37 +1068,19 @@ async function loadConfig() {
 function populateConfigForm(tunables) {
     $('confPunchThreshold').value = tunables.punch_threshold;
     $('confPunchAlpha').value = tunables.punch_alpha;
-
-    // New shout fields
-    $('confShoutMargin').value = tunables.shout_margin_db;
-    $('confShoutPlaybackMargin').value = tunables.shout_playback_margin_db;
-    $('confShoutMinDuration').value = tunables.shout_min_duration_sec;
-    $('confShoutScoreThreshold').value = tunables.shout_score_threshold;
-    $('confShoutMinFeatures').value = tunables.shout_min_features;
-    $('confShoutGapFrames').value = tunables.shout_gap_frames;
-    $('confShoutSensitivity').value = tunables.shout_sensitivity;
-    $('confVadThreshold').value = tunables.vad_threshold;
 }
 
+// Punch keys only: the shout detector keys are owned by the Shout tuning sliders (card 915), and
+// /api/arena/config leaves keys it does not get alone.
 function saveConfig(ev) {
     const tunables = {
         punch_threshold: parseFloat($('confPunchThreshold').value),
         punch_alpha: parseFloat($('confPunchAlpha').value),
-
-        // New shout fields
-        shout_margin_db: parseFloat($('confShoutMargin').value),
-        shout_playback_margin_db: parseFloat($('confShoutPlaybackMargin').value),
-        shout_min_duration_sec: parseFloat($('confShoutMinDuration').value),
-        shout_score_threshold: parseFloat($('confShoutScoreThreshold').value),
-        shout_min_features: parseInt($('confShoutMinFeatures').value),
-        shout_gap_frames: parseInt($('confShoutGapFrames').value),
-        shout_sensitivity: parseFloat($('confShoutSensitivity').value),
-        vad_threshold: parseFloat($('confVadThreshold').value)
     };
 
     return runAction(btnOf(ev), () => api('POST', '/api/arena/config', tunables), {
         label: 'Failed to save configuration', key: 'config-save',
-        success: () => { currentTunables = tunables; },
+        success: () => { currentTunables = { ...currentTunables, ...tunables }; },
         okMsg: 'Configuration saved',
     });
 }

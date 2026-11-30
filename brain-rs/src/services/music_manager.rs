@@ -829,8 +829,13 @@ mod tests {
         let m = parse_segments(r#"{"a.mp3": {"start": 5, "end": 20}}"#);
         assert_eq!(window_for(&m, Path::new("/some/dir/a.mp3")).length, Some(Duration::from_secs(15)));
         assert!(window_for(&m, Path::new("/some/dir/z.mp3")).is_whole());
-        let shipped = parse_segments(include_str!("../../../music/segments.json"));
-        assert_eq!(shipped.len(), 18, "every playlist track has a section");
+        // Every entry of the shipped file parses (a track without an entry plays whole, e.g.
+        // Naruto Heavy Violence since Yarden's listening pass 5da125c).
+        let raw = include_str!("../../../music/segments.json");
+        let entries = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw).unwrap().len();
+        let shipped = parse_segments(raw);
+        assert!(shipped.len() >= 15, "the repo file has its sections");
+        assert_eq!(shipped.len(), entries, "every entry parses");
     }
 
     #[tokio::test]

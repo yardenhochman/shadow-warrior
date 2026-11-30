@@ -346,7 +346,10 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
   (writes the `arena` section through the ConfigStore, same as `/api/audio/tuning/save`). Old config keys
   `warming_energy_threshold` / `energy_decay_rate` are read as `energy_bar_size` / `energy_decay_per_sec` only when they
   differ from the old defaults (100 / 0.5); `shout_energy_multiplier` is ignored; saving drops them.
-  `GET/POST /api/arena/config` now only carries the shout detector and punch detector tunables.
+  `GET/POST /api/arena/config` now only carries the shout detector and punch detector tunables. In a POST the shout
+  keys are optional (absent = unchanged) and are clamped by the `/api/audio/tuning` table, so both APIs share one
+  range per key (e.g. `shout_min_duration_sec` 0.02–1.0). The dashboard edits shout keys only on the Shout tuning
+  sliders; its Config tab posts `punch_threshold` / `punch_alpha`.
 - `POST /api/arena/presence` - Trigger presence detection
   ```json
   {"detected": true}

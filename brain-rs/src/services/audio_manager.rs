@@ -517,24 +517,26 @@ impl AudioManager {
         });
     }
 
-    /// Apply shout-detector tunables live. The detector re-reads the shared
-    /// config every frame, so no restart is needed. Values are clamped to sane ranges.
+    /// Apply the shout keys of a `/api/arena/config` POST live, through the same clamp table as the
+    /// Shout tuning sliders (`audio_tuning`), so both paths share one range per key. Absent keys are
+    /// left alone. The detector re-reads the shared config every frame, so no restart is needed.
     pub async fn update_shout_tunables(&self, t: &crate::models::GameTunables) {
-        let mut c = self.config.write().await;
-        c.shout_margin_db = t.shout_margin_db.clamp(3.0, 40.0);
-        c.shout_playback_margin_db = t.shout_playback_margin_db.clamp(0.0, 30.0);
-        c.shout_min_duration_sec = t.shout_min_duration_sec.clamp(0.05, 0.28);
-        c.shout_min_features = t.shout_min_features.clamp(1, 4);
-        c.shout_gap_frames = t.shout_gap_frames.min(20);
-        c.shout_score_threshold = t.shout_score_threshold.clamp(1.0, 50.0);
-        c.shout_sensitivity = t.shout_sensitivity.clamp(0.1, 5.0);
-        c.vad_threshold = t.vad_threshold.clamp(0.0, 1.0);
-        info!(
-            "Shout tunables updated: margin={:.1}dB playback+={:.1}dB min_dur={:.2}s features>={} gap={} score>={:.1} sens={:.2} vad={:.2}",
-            c.shout_margin_db, c.shout_playback_margin_db, c.shout_min_duration_sec,
-            c.shout_min_features, c.shout_gap_frames, c.shout_score_threshold,
-            c.shout_sensitivity, c.vad_threshold
-        );
+        let updates = t.shout_updates();
+        if updates.is_empty() {
+            return;
+        }
+        match self.tuning_apply(&updates).await {
+            Ok(()) => {
+                let c = self.config.read().await;
+                info!(
+                    "Shout tunables updated: margin={:.1}dB playback+={:.1}dB min_dur={:.2}s features>={} gap={} score>={:.1} sens={:.2} vad={:.2}",
+                    c.shout_margin_db, c.shout_playback_margin_db, c.shout_min_duration_sec,
+                    c.shout_min_features, c.shout_gap_frames, c.shout_score_threshold,
+                    c.shout_sensitivity, c.vad_threshold
+                );
+            }
+            Err(e) => warn!("Shout tunables rejected: {e}"),
+        }
     }
 
     /// Live tuning (services/tuning.rs): current values, defaults and descriptors.
@@ -650,17 +652,40 @@ mod tests {
         assert!(fires(&base) > 0, "28 dB above floor fires at default margin");
 
         let mut t = tunables(&base);
-        t.shout_margin_db = 35.0;
-        t.shout_min_duration_sec = 5.0; // clamped
-        t.shout_min_features = 9; // clamped
-        t.vad_threshold = 2.0; // clamped
+        t.shout_margin_db = Some(35.0);
+        t.shout_min_duration_sec = Some(5.0); // clamped
+        t.shout_min_features = Some(9); // clamped
+        t.vad_threshold = Some(2.0); // clamped
         am.update_shout_tunables(&t).await;
         let c = am.config().read().await.clone();
         assert_eq!(c.shout_margin_db, 35.0);
-        assert_eq!(c.shout_min_duration_sec, 0.28);
+        // One range for both screens: the Shout tuning sliders' table (0.02-1.0 s, card 915).
+        assert_eq!(c.shout_min_duration_sec, 1.0);
         assert_eq!(c.shout_min_features, 4);
         assert_eq!(c.vad_threshold, 1.0);
         assert_eq!(fires(&c), 0, "raised margin silences the same input");
+    }
+
+    /// The /api/arena/config path clamps with the sliders' table: 0.03 s (below the old 0.05 floor)
+    /// is kept, and a body without shout keys (the Config tab now saves punch only) changes none.
+    #[tokio::test]
+    async fn arena_config_uses_slider_ranges_and_skips_absent_keys() {
+        let am = AudioManager::new(crate::config::Config::default().audio, Arc::new(EventBus::new(10)));
+        let mut t = tunables(&am.config().read().await.clone());
+        t.shout_min_duration_sec = Some(0.03);
+        t.shout_gap_frames = Some(25);
+        am.update_shout_tunables(&t).await;
+        let c = am.config().read().await.clone();
+        assert_eq!(c.shout_min_duration_sec, 0.03);
+        assert_eq!(c.shout_gap_frames, 25);
+
+        let punch_only: crate::models::GameTunables =
+            serde_json::from_str(r#"{"punch_threshold":2.0,"punch_alpha":0.4}"#).unwrap();
+        am.update_shout_tunables(&punch_only).await;
+        let after = am.config().read().await.clone();
+        assert_eq!(after.shout_min_duration_sec, 0.03, "absent key left as it was");
+        assert_eq!(after.shout_gap_frames, 25);
+        assert_eq!(after.shout_sensitivity, c.shout_sensitivity);
     }
 
     #[test]
@@ -677,13 +702,12 @@ mod tests {
             "shout_threshold_db":-15.0,"shout_sensitivity":1.0,"vad_threshold":0.5,
             "punch_threshold":1.0,"punch_alpha":0.5}"#;
         let o: crate::models::GameTunables = serde_json::from_str(old).unwrap();
-        let d = crate::config::AudioConfig::default();
-        assert_eq!(o.shout_sensitivity, 1.0, "posted keys are kept");
-        // Missing keys take the config defaults (one source: AudioConfig::default).
-        assert_eq!(o.shout_margin_db, d.shout_margin_db);
-        assert_eq!(o.shout_min_features, d.shout_min_features);
-        assert_eq!(o.shout_min_duration_sec, d.shout_min_duration_sec);
-        assert_eq!(o.shout_score_threshold, d.shout_score_threshold);
+        assert_eq!(o.shout_sensitivity, Some(1.0), "posted keys are kept");
+        // Missing keys stay unset, so the live value is left alone (the sliders own them).
+        assert_eq!(o.shout_margin_db, None);
+        assert_eq!(o.shout_min_features, None);
+        assert_eq!(o.shout_min_duration_sec, None);
+        assert_eq!(o.shout_score_threshold, None);
     }
 
     #[test]

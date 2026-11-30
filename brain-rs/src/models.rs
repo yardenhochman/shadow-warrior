@@ -193,51 +193,65 @@ pub struct StateTransitionRequest {
 }
 
 /// The shout and punch detector tunables of `GET/POST /api/arena/config`: a view of the live
-/// `audio` and `ble` config. A posted body must carry the four original keys; the newer detector
-/// keys are optional and take the config defaults (`AudioConfig::default`). Unknown keys (old
-/// arena timing keys, the legacy `shout_threshold_db`) are ignored.
+/// `audio` and `ble` config. GET fills every key. In a POST the shout keys are optional: an absent
+/// key leaves the live value alone, and present ones are clamped by the Shout tuning sliders' table
+/// (`audio_tuning`, one range per key; card 915). The dashboard edits them on the sliders only; the
+/// Config tab posts the punch keys. Unknown keys (old arena timing keys, the legacy
+/// `shout_threshold_db`) are ignored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameTunables {
-    pub shout_sensitivity: f32,
-    pub vad_threshold: f32,
-    #[serde(default = "d_audio::margin")]
-    pub shout_margin_db: f32,
-    #[serde(default = "d_audio::playback_margin")]
-    pub shout_playback_margin_db: f32,
-    #[serde(default = "d_audio::min_duration")]
-    pub shout_min_duration_sec: f32,
-    #[serde(default = "d_audio::min_features")]
-    pub shout_min_features: u32,
-    #[serde(default = "d_audio::gap_frames")]
-    pub shout_gap_frames: u32,
-    #[serde(default = "d_audio::score_threshold")]
-    pub shout_score_threshold: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_sensitivity: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vad_threshold: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_margin_db: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_playback_margin_db: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_min_duration_sec: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_min_features: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_gap_frames: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shout_score_threshold: Option<f32>,
     pub punch_threshold: f32,
     pub punch_alpha: f32,
 }
 
-/// Serde defaults for the optional `GameTunables` keys, read from the one source of defaults.
-mod d_audio {
-    use crate::config::AudioConfig;
-    pub fn margin() -> f32 { AudioConfig::default().shout_margin_db }
-    pub fn playback_margin() -> f32 { AudioConfig::default().shout_playback_margin_db }
-    pub fn min_duration() -> f32 { AudioConfig::default().shout_min_duration_sec }
-    pub fn min_features() -> u32 { AudioConfig::default().shout_min_features }
-    pub fn gap_frames() -> u32 { AudioConfig::default().shout_gap_frames }
-    pub fn score_threshold() -> f32 { AudioConfig::default().shout_score_threshold }
+impl GameTunables {
+    /// The shout keys that are set, as a live-tuning update (`audio_tuning` keys).
+    pub fn shout_updates(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        let mut put = |k: &str, v: Option<f64>| {
+            if let Some(v) = v {
+                m.insert(k.to_string(), serde_json::json!(v));
+            }
+        };
+        put("shout_sensitivity", self.shout_sensitivity.map(f64::from));
+        put("vad_threshold", self.vad_threshold.map(f64::from));
+        put("shout_margin_db", self.shout_margin_db.map(f64::from));
+        put("shout_playback_margin_db", self.shout_playback_margin_db.map(f64::from));
+        put("shout_min_duration_sec", self.shout_min_duration_sec.map(f64::from));
+        put("shout_min_features", self.shout_min_features.map(f64::from));
+        put("shout_gap_frames", self.shout_gap_frames.map(f64::from));
+        put("shout_score_threshold", self.shout_score_threshold.map(f64::from));
+        m
+    }
 }
 
 impl GameTunables {
     pub fn from_config(audio: &AudioConfig, ble: &BleConfig) -> Self {
         Self {
-            shout_sensitivity: audio.shout_sensitivity,
-            vad_threshold: audio.vad_threshold,
-            shout_margin_db: audio.shout_margin_db,
-            shout_playback_margin_db: audio.shout_playback_margin_db,
-            shout_min_duration_sec: audio.shout_min_duration_sec,
-            shout_min_features: audio.shout_min_features,
-            shout_gap_frames: audio.shout_gap_frames,
-            shout_score_threshold: audio.shout_score_threshold,
+            shout_sensitivity: Some(audio.shout_sensitivity),
+            vad_threshold: Some(audio.vad_threshold),
+            shout_margin_db: Some(audio.shout_margin_db),
+            shout_playback_margin_db: Some(audio.shout_playback_margin_db),
+            shout_min_duration_sec: Some(audio.shout_min_duration_sec),
+            shout_min_features: Some(audio.shout_min_features),
+            shout_gap_frames: Some(audio.shout_gap_frames),
+            shout_score_threshold: Some(audio.shout_score_threshold),
             punch_threshold: ble.threshold,
             punch_alpha: ble.alpha,
         }
