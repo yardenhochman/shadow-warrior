@@ -342,6 +342,7 @@
           "vad_threshold": 0.5
         },
         "modified": [
+          "adaptive_enabled",
           "shout_meter_lo_db",
           "shout_meter_hi_db",
           "shout_meter_shout_lo_db",
@@ -357,7 +358,7 @@
         ],
         "values": {
           "adaptive_deadband_db": 4.0,
-          "adaptive_enabled": true,
+          "adaptive_enabled": false,
           "adaptive_gain": 0.5,
           "adaptive_max_down_db": 10.0,
           "adaptive_max_up_db": 15.0,
@@ -429,6 +430,7 @@
           "vad_threshold": 0.5
         },
         "modified": [
+          "adaptive_enabled",
           "shout_meter_lo_db",
           "shout_meter_hi_db",
           "shout_meter_shout_lo_db",
@@ -444,7 +446,7 @@
         ],
         "values": {
           "adaptive_deadband_db": 4.0,
-          "adaptive_enabled": true,
+          "adaptive_enabled": false,
           "adaptive_gain": 0.5,
           "adaptive_max_down_db": 10.0,
           "adaptive_max_up_db": 15.0,

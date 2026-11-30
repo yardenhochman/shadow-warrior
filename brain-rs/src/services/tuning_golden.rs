@@ -64,7 +64,7 @@ async fn audio_run() -> Value {
     o.insert("in_range".into(), post(json!({"shout_margin_db": 20.0, "vad_hangover_frames": 7.6, "shout_meter_gate": false})).await);
     o.insert("clamped".into(), post(json!({"shout_margin_db": 999, "vad_threshold": -3, "shout_min_features": 0, "shout_score_decay": 0.12345678})).await);
     o.insert("hi_above_lo".into(), post(json!({"shout_meter_lo_db": 60.0, "shout_meter_hi_db": 20.0, "shout_meter_shout_lo_db": 70.0, "shout_meter_shout_hi_db": 5.0, "shout_f0_min_hz": 500.0, "shout_f0_max_hz": 210.0})).await);
-    o.insert("bool_from_number".into(), post(json!({"adaptive_enabled": 1, "shout_meter_gate": true})).await);
+    o.insert("bool_from_number".into(), post(json!({"adaptive_enabled": 0, "shout_meter_gate": true})).await);
     o.insert("unknown_key".into(), post(json!({"shout_margin_db": 11.0, "nope": 1})).await);
     o.insert("wrong_type".into(), post(json!({"shout_margin_db": 12.0, "shout_meter_lo_db": "x"})).await);
     o.insert("null_value".into(), post(json!({"shout_margin_db": null})).await);
