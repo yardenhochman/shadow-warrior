@@ -20,11 +20,17 @@ fn should_log_stream_error(n: u64) -> bool {
     n < 3 || (n + 1).is_power_of_two()
 }
 
+static OUTPUT_STREAM_ERRORS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Music output stream errors since start (performance diagnostics).
+pub fn output_stream_errors() -> u64 {
+    OUTPUT_STREAM_ERRORS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// rodio's default callback eprintln!s every stream error; on a broken ALSA
 /// device that is thousands per second (1.8M lines in a minute on the PC).
 fn log_output_stream_error(err: rodio::cpal::StreamError) {
-    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let n = OUTPUT_STREAM_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if should_log_stream_error(n) {
         error!("Music output stream error (#{}): {}", n + 1, err);
     }

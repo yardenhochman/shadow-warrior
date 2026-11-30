@@ -67,8 +67,16 @@ impl Subscription {
     }
 
     fn lagged(&self, n: u64) {
+        SKIPPED_EVENTS.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
         tracing::warn!("event subscriber at {} lagged: skipped {n} events", self.at);
     }
+}
+
+/// Events skipped by lagging subscribers since start, all buses (performance diagnostics).
+static SKIPPED_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn skipped_events_total() -> u64 {
+    SKIPPED_EVENTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Default for EventBus {

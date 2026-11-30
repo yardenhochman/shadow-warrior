@@ -275,6 +275,14 @@ async fn main() -> Result<()> {
     ));
     info!("Discovery manager initialized");
 
+    // Performance diagnostics: counters, host vitals every 5 s, a summary log line every 30 s.
+    let diagnostics = Arc::new(services::diagnostics::Diagnostics::new(
+        wled_manager.loop_stats(),
+        wled_manager.stats(),
+        audio_manager.input_stats(),
+    ));
+    diagnostics.clone().spawn();
+
     // Build shared state for API handlers
     let app_state = Arc::new(SharedState {
         event_bus: event_bus.clone(),
@@ -287,6 +295,7 @@ async fn main() -> Result<()> {
         health: health_registry.clone(),
         audio: audio_manager.clone(),
         presence,
+        diagnostics,
     });
 
     // Optional read-only BLE GATT status service (never fatal).
@@ -428,6 +437,7 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/events", get(status::get_events))
         .route("/api/logs", get(status::get_logs))
         .route("/api/stats", get(status::get_statistics))
+        .route("/api/diagnostics", get(status::get_diagnostics))
         .route("/api/arena/presence", post(arena::presence))
         .route("/api/presence/sensor", post(arena::presence_sensor))
         .route("/api/arena/suspend", post(arena::suspend))

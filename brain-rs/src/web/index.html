@@ -43,6 +43,7 @@
         </header>
 
         <div class="stale-notice" id="staleNotice" role="status" hidden></div>
+        <button type="button" class="perf-notice" id="perfNotice" onclick="showTab('hardware')" hidden></button>
 
         <nav class="tabs">
             <button class="tab-btn active" onclick="showTab('arena')">Arena</button>
@@ -134,6 +135,16 @@
             </div>
 
             <div id="hardwareTab" class="tab-content">
+                <!-- Performance diagnostics (GET /api/diagnostics, docs/DIAGNOSTICS.md) -->
+                <section class="perf-section" id="perfSection">
+                    <h2>Performance <span class="perf-badge" id="perfBadge">--</span></h2>
+                    <ul class="perf-issues" id="perfIssues" aria-live="polite"></ul>
+                    <div class="health-list perf-cards" id="perfCards">
+                        <div class="health-empty">Waiting for diagnostics...</div>
+                    </div>
+                    <div class="perf-foot" id="perfFoot"></div>
+                </section>
+
                 <!-- Hardware Status -->
                 <section class="hardware-section">
                     <h2>Hardware Status</h2>

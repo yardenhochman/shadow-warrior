@@ -66,6 +66,7 @@ async fn api() -> Api {
     sm.transition(crate::core::ArenaState::Standby).await.unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
 
+    let diagnostics = Arc::new(crate::services::diagnostics::Diagnostics::new(wled.loop_stats(), wled.stats(), audio.input_stats()));
     let state = Arc::new(SharedState {
         event_bus: bus,
         state_machine: sm,
@@ -75,6 +76,7 @@ async fn api() -> Api {
         wled,
         schedule,
         health,
+        diagnostics,
         audio,
         presence: None,
     });
@@ -102,6 +104,7 @@ async fn state_reports_a_dead_arena_manager_as_an_error() {
         health: s.health.clone(),
         audio: s.audio.clone(),
         presence: None,
+        diagnostics: s.diagnostics.clone(),
     });
     let dead = Api { app: crate::build_router(state.clone()), state };
     let (status, body) = dead.send(Method::GET, "/api/state", None).await;
@@ -563,6 +566,7 @@ async fn presence_sensor_switch_applies_and_persists() {
         health: s.health.clone(),
         audio: s.audio.clone(),
         presence: Some(svc.clone()),
+        diagnostics: s.diagnostics.clone(),
     });
     let with = Api { app: crate::build_router(state.clone()), state };
     let v = with.post("/api/presence/sensor", json!({"no_sensor": true})).await;
@@ -573,4 +577,21 @@ async fn presence_sensor_switch_applies_and_persists() {
     assert_eq!(v["success"], true, "{v}");
     assert!(!svc.config().await.no_sensor);
     assert!(!with.state.db.config().load_config().await.unwrap().presence.no_sensor);
+}
+
+/// GET /api/diagnostics: the report's sections are there before any sample (no vitals yet) and
+/// the verdict is OK on an idle test brain.
+#[tokio::test]
+async fn diagnostics_report_is_served() {
+    let api = api().await;
+    let v = api.get("/api/diagnostics").await;
+    assert_eq!(v["success"], true, "{v}");
+    let d = &v["data"];
+    assert_eq!(d["level"], "ok", "{d}");
+    assert_eq!(d["issues"], json!([]));
+    assert_eq!(d["realtime"]["running"], false);
+    assert!(d["controllers"].is_array());
+    assert!(d["system"].is_null(), "no sample taken yet: {d}");
+    assert!(d["audio"]["active"].is_boolean());
+    assert!(d["runtime"]["bus_skipped_total"].is_u64());
 }

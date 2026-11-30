@@ -19,6 +19,8 @@ async fn state_with(ips: &[&str]) -> AppState {
     let ble = Arc::new(BleManager::new(config.ble.clone(), bus.clone()));
     let wled = Arc::new(WledManager::new(config.wled.clone(), db.clone(), bus.clone()));
     wled.set_controllers_for_test(ips).await;
+    let audio = Arc::new(crate::services::AudioManager::new(config.audio.clone(), bus.clone()));
+    let diagnostics = Arc::new(crate::services::diagnostics::Diagnostics::new(wled.loop_stats(), wled.stats(), audio.input_stats()));
     let schedule = Arc::new(ScheduleManager::new(
         config.schedule.clone(),
         Arc::new(LocalClock),
@@ -35,8 +37,9 @@ async fn state_with(ips: &[&str]) -> AppState {
         discovery: Arc::new(DiscoveryManager::new(db, ble, bus.clone())),
         wled,
         schedule,
-        audio: Arc::new(crate::services::AudioManager::new(config.audio.clone(), bus.clone())),
+        audio,
         presence: None,
+        diagnostics,
     })
 }
 

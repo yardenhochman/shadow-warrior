@@ -969,7 +969,157 @@ async function deleteDevice(id, btn) {
 // Start periodic update loop (fallback)
 function startUpdateLoop() {
     setInterval(refreshState, 5000); // Refresh every 5 seconds
+    setInterval(refreshDiagnostics, 5000);
+    refreshDiagnostics();
     loadDevices(); // Initial load
+}
+
+// ---- Performance diagnostics (GET /api/diagnostics, docs/DIAGNOSTICS.md) ---------------
+// Read-only: the brain judges (issues, level); this only lays the report out. Network vs Pi vs
+// LED loop is the question it answers, so each card is one of those.
+let diagSeq = 0;
+async function refreshDiagnostics() {
+    const seq = ++diagSeq;
+    try {
+        const d = await api('GET', '/api/diagnostics');
+        if (seq === diagSeq) renderDiagnostics(d);
+    } catch (e) {
+        if (seq === diagSeq) $('perfBadge').textContent = 'no data';
+    }
+}
+
+const DIAG_LEVEL = { ok: ['OK', 'up'], warn: ['Warning', 'stale'], bad: ['Problem', 'down'] };
+const fx = (v, digits = 0, unit = '') => (v == null ? '-' : `${Number(v).toFixed(digits)}${unit}`);
+const worst = (...levels) => (levels.includes('bad') ? 'bad' : levels.includes('warn') ? 'warn' : 'ok');
+const factCls = { ok: '', warn: 'warn', bad: 'err' };
+
+function fmtUptime(sec) {
+    if (sec == null) return '-';
+    if (sec < 120) return `${sec}s`;
+    if (sec < 7200) return `${Math.round(sec / 60)}m`;
+    if (sec < 172800) return `${Math.round(sec / 3600)}h`;
+    return `${Math.round(sec / 86400)}d`;
+}
+
+function renderDiagnostics(d) {
+    const el = (tag, cls, text) => {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    };
+    const badge = $('perfBadge');
+    badge.textContent = DIAG_LEVEL[d.level][0];
+    badge.className = `perf-badge ${d.level}`;
+
+    const list = $('perfIssues');
+    list.replaceChildren(...d.issues.map((i) => {
+        const li = el('li', `perf-issue ${i.level}`);
+        li.appendChild(el('span', 'perf-area', i.area));
+        li.appendChild(el('span', '', i.text));
+        return li;
+    }));
+    const note = $('perfNotice');
+    note.hidden = d.issues.length === 0;
+    if (d.issues.length) {
+        const more = d.issues.length > 1 ? ` (+${d.issues.length - 1} more)` : '';
+        note.textContent = `Performance: ${d.issues[0].text}${more}`;
+        note.className = `perf-notice ${d.level}`;
+    }
+
+    // Level of a card = worst issue in its areas (and, for a controller, naming it).
+    const levelOf = (pred) => worst(...d.issues.filter(pred).map((i) => i.level));
+    const card = (title, level, facts) => {
+        const [text, cls] = DIAG_LEVEL[level];
+        const c = el('div', `health-row ${cls}`);
+        const head = el('div', 'health-head');
+        head.appendChild(el('span', 'health-name', title));
+        head.appendChild(el('span', `health-badge ${cls}`, text));
+        c.appendChild(head);
+        for (const [k, v, lvl] of facts) {
+            const row = el('div', `health-fact ${factCls[lvl || 'ok']}`);
+            row.appendChild(el('span', 'health-k', k));
+            row.appendChild(el('span', 'health-v', v));
+            c.appendChild(row);
+        }
+        return c;
+    };
+    const has = (key) => d.issues.find((i) => i.key === key)?.level;
+    const cards = [];
+
+    const rt = d.realtime;
+    const loopFacts = rt.running ? [
+        ['State', rt.state || '-'],
+        ['Frame rate', `${fx(rt.fps, 1)} / ${fx(rt.target_fps, 0)} fps`, has('loop.fps')],
+        ['Frame gap p50 / p99 / max', rt.interval ? `${fx(rt.interval.p50_ms)} / ${fx(rt.interval.p99_ms)} / ${fx(rt.interval.max_ms)} ms` : '-', has('loop.overruns')],
+        ['Late frames (30 s)', String(rt.overruns_window), has('loop.overruns')],
+        ['Freezes ≥ 250 ms (30 s)', String(rt.dt_capped_window), has('loop.freeze')],
+        ['Render p99', rt.render ? `${fx(rt.render.p99_ms, 2)} ms` : '-', has('loop.render')],
+        ['send() p99', rt.send ? `${fx(rt.send.p99_ms, 2)} ms` : '-', has('loop.send')],
+    ] : [
+        ['State', 'idle (realtime runs in SHOUT / FIGHT)'],
+        ['Late frames since start', String(rt.overruns_total)],
+        ['Freezes since start', String(rt.dt_capped_total)],
+    ];
+    cards.push(card('LED loop', levelOf((i) => i.area === 'render' || i.key === 'loop.send'), loopFacts));
+
+    for (const c of d.controllers) {
+        const k = (s) => has(`wled.${c.ip}.${s}`);
+        const route = c.iface ? `${c.iface}${c.gateway ? ` via router ${c.gateway}` : ' (direct link)'}` : '-';
+        cards.push(card(`WLED ${c.ip}`, levelOf((i) => i.key.startsWith(`wled.${c.ip}.`)), [
+            ['Route', route],
+            ['Sent', rt.running ? `${fx(c.fps, 1)} fps` : `${c.frames_total} frames`, k('fps')],
+            ['Send errors (30 s / total)', `${c.send_errors_window ?? '-'} / ${c.send_errors_total}`, k('send_errors')],
+            ['Dropped, buffer full', `${c.would_block_window ?? '-'} / ${c.would_block_total}`, k('would_block')],
+            ...(c.last_error ? [['Last send error', `${c.last_error} (${relativeTime(c.last_error_at) || '?'})`, 'warn']] : []),
+            ['HTTP round trip (last / max)', `${fx(c.poll_ms)} / ${fx(c.poll_ms_max)} ms`, k('latency')],
+            ['Polls failed (30 s / total)', `${c.polls_failed_window ?? '-'} / ${c.polls_failed}`, k('polls')],
+            ['Controller Wi-Fi', c.wifi_rssi == null ? '-' : `${c.wifi_rssi} dBm (${fx(c.wifi_signal)}%, ch ${fx(c.wifi_channel)})`, k('rssi')],
+            ['Controller fps / uptime', `${fx(c.wled_fps)} / ${fmtUptime(c.uptime_sec)}`],
+            ['Restarts seen', String(c.reboots), k('reboots')],
+        ]));
+    }
+    if (d.controllers.length === 0) cards.push(card('WLED', 'ok', [['Controllers', 'none known yet']]));
+
+    const s = d.system;
+    if (s) {
+        const t = s.throttled;
+        const thr = !t ? 'n/a (not a Raspberry Pi)'
+            : t.raw === 0 ? 'none'
+            : [t.under_voltage_now && 'UNDER-VOLTAGE', t.throttled_now && 'throttled', t.freq_capped_now && 'freq capped', t.soft_temp_limit_now && 'temp limit']
+                .filter(Boolean).join(', ') || `since boot only (0x${t.raw.toString(16)})`;
+        cards.push(card('Pi', levelOf((i) => i.area === 'pi'), [
+            ['Throttling / power', thr, has('pi.undervoltage') || has('pi.throttled') || has('pi.undervoltage_boot') || has('pi.throttled_boot')],
+            ['CPU temperature', fx(s.temp_c, 1, ' °C'), has('pi.temp')],
+            ['Load (1 / 5 / 15 min)', s.load ? `${s.load.map((v) => v.toFixed(2)).join(' / ')} on ${s.cpus} cores` : '-', has('pi.load')],
+            ['CPU all / busiest core', `${fx(s.cpu_pct, 0, '%')} / ${fx(s.busiest_core_pct, 0, '%')}`, has('pi.core')],
+            ['Brain process', `${fx(s.brain_cpu_pct, 0, '% of a core')}, ${fx(s.brain_rss_mb, 0, ' MB')}, ${s.brain_threads ?? '-'} threads`],
+            ['Clock / free memory', `${fx(s.cpu_mhz, 0, ' MHz')} / ${fx(s.mem_available_mb, 0, ' MB')}`, has('pi.mem')],
+        ]));
+        const net = [['UDP dropped by kernel (30 s / total)', `${s.udp_sndbuf_errors_window ?? '-'} / ${s.udp ? s.udp.sndbuf_errors : '-'}`, has('net.sndbuf')]];
+        for (const i of s.interfaces) {
+            const w = i.window;
+            const wifi = i.totals.wifi_level_dbm != null ? `, signal ${i.totals.wifi_level_dbm} dBm` : '';
+            net.push([i.name, w ? `rx err ${w.rx_errs} drop ${w.rx_drop}, tx err ${w.tx_errs} drop ${w.tx_drop} (30 s)${wifi}` : `collecting${wifi}`, has(`net.${i.name}.errors`)]);
+        }
+        cards.push(card('Network (Pi side)', levelOf((i) => i.key.startsWith('net.')), net));
+    } else {
+        cards.push(card('Pi', 'ok', [['Vitals', 'first sample in a few seconds']]));
+    }
+
+    const a = d.audio, r = d.runtime;
+    cards.push(card('Audio & brain runtime', levelOf((i) => i.area === 'audio' || i.area === 'runtime'), [
+        ['Mic samples/s', a.active ? `${fx(a.capture_rate)} of ${a.nominal_rate}` : 'no input', has('audio.rate')],
+        ['Longest callback gap', a.active ? fx(a.max_gap_ms, 0, ' ms') : '-', has('audio.gap')],
+        ['Input errors / xruns', `${a.stream_errors_window ?? '-'} (30 s), ${a.stream_errors_total} / ${a.xruns_total} total`, has('audio.errors')],
+        ['Blocks skipped (busy)', `${a.busy_drops_window ?? '-'} / ${a.busy_drops_total}`, has('audio.busy')],
+        ['Music output errors', `${a.music_output_errors_window ?? '-'} / ${a.music_output_errors_total}`, has('audio.music')],
+        ['Timer lateness p99 / max', r.lateness ? `${fx(r.lateness.p99_ms, 1)} / ${fx(r.lateness.max_ms, 0)} ms` : '-', has('rt.lag')],
+        ['Event bus skips (30 s / total)', `${r.bus_skipped_window ?? '-'} / ${r.bus_skipped_total}`, has('rt.bus')],
+    ]));
+
+    $('perfCards').replaceChildren(...cards);
+    $('perfFoot').textContent = `Window ${Math.round(d.window_sec)} s · brain up ${fmtUptime(d.uptime_sec)} · same numbers every 30 s in the brain log ("diag ...") · docs/DIAGNOSTICS.md`;
 }
 
 // ---- Manual controls ----------------------------------------------------------------

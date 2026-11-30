@@ -899,7 +899,7 @@ async fn remove_controller_keeps_the_columns_of_the_others() {
     // the freed column is the next one a discovered controller takes
     assert_eq!(next_free_column(&wled.controllers.read().await, Some(4)), Some(0));
     let sockets = wled.udp_sockets.read().await;
-    let cols: Vec<usize> = sockets.iter().flat_map(|(_, l)| l.iter().map(|c| c.column)).collect();
+    let cols: Vec<usize> = sockets.iter().flat_map(|(_, l, _)| l.iter().map(|c| c.column)).collect();
     assert_eq!(cols, vec![1, 2]);
 }
 
@@ -1077,4 +1077,73 @@ fn name_and_mac_are_optional_in_config() {
     let c: WledController = serde_yaml::from_str("{name: wled-ab12cd, mac: 'AA:BB:CC:DD:EE:FF', num_leds: 180}").unwrap();
     assert!(c.ip.is_empty());
     assert_eq!(c.name.as_deref(), Some("wled-ab12cd"));
+}
+
+/// The realtime loop feeds the diagnostics counters: frames and timing per controller, and a
+/// refused destination counts as send errors (the LED output itself is covered above).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn realtime_loop_counts_frames_timing_and_send_errors() {
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus).with_realtime_port(port);
+    wled.set_controllers_for_test(&["127.0.0.1"]).await;
+    wled.rebuild_sockets().await.unwrap();
+    wled.start_realtime_mode(ArenaState::Shout).await.unwrap();
+    let mut buf = [0u8; 2048];
+    for _ in 0..6 {
+        rx.recv_from(&mut buf).unwrap();
+    }
+    let c = wled.stats().snapshot()["127.0.0.1"].clone();
+    assert!(c.frames >= 5, "frames {}", c.frames);
+    assert_eq!(c.send_errors, 0);
+    assert_eq!(c.dest.map(|d| d.to_string()).as_deref(), Some("127.0.0.1"));
+    assert!(c.source.is_some(), "the local source address is recorded");
+    let r = wled.loop_stats().report(Duration::from_secs(30));
+    assert!(r.running);
+    assert_eq!(r.state.as_deref(), Some("SHOUT"));
+    assert_eq!(r.target_interval_ms, 33.0);
+    assert!(r.frames_total >= 5);
+    let interval = r.interval.expect("intervals recorded");
+    assert!(interval.p50_ms > 20.0 && interval.p50_ms < 60.0, "{interval:?}");
+
+    // Nobody listens any more: loopback answers with ICMP port unreachable, the next sends fail.
+    drop(rx);
+    let mut errors = 0;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        errors = wled.stats().snapshot()["127.0.0.1"].send_errors;
+        if errors > 0 {
+            break;
+        }
+    }
+    assert!(errors > 0, "refused sends are counted");
+    assert!(wled.stats().snapshot()["127.0.0.1"].last_error.is_some());
+
+    wled.stop_realtime_mode().await;
+    assert!(!wled.loop_stats().report(Duration::from_secs(30)).running);
+}
+
+/// The health poll records its round trip and the controller's Wi-Fi figures.
+#[tokio::test]
+async fn health_poll_records_latency_and_wifi() {
+    let info = r#"{"ver":"0.15.0","leds":{"count":30,"fps":29},"wifi":{"rssi":-67,"signal":66,"channel":11},"uptime":1234}"#;
+    let (addr, _routes, _seen) = mock_http(&[("GET /json/info", 200, info), ("GET /json/cfg", 404, "")]).await;
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    wled.set_controllers_for_test(&[addr.as_str()]).await;
+    wled.poll_health_once().await;
+    let dead = dead_addr().await;
+    wled.set_controllers_for_test(&[dead.as_str()]).await;
+    wled.poll_health_once().await;
+    let m = wled.stats().snapshot();
+    let c = &m[&addr];
+    assert_eq!((c.polls_ok, c.wifi_rssi, c.wled_fps, c.uptime_sec), (1, Some(-67), Some(29), Some(1234)));
+    assert_eq!(c.poll_ms.len(), 1);
+    assert_eq!(m[&dead].polls_failed, 1);
 }

@@ -1,5 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Stream, StreamConfig, BufferSize};
+use crate::services::diagnostics::counters::AudioInputStats;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -37,6 +38,8 @@ pub struct AudioManager {
     /// Arena state as last announced on the bus (selects the meter range; none in STANDBY).
     arena_state: Arc<std::sync::Mutex<ArenaState>>,
     arena_follower: AtomicBool,
+    /// Callback / sample / error counters (performance diagnostics).
+    input_stats: Arc<AudioInputStats>,
 }
 
 impl AudioManager {
@@ -59,7 +62,13 @@ impl AudioManager {
             recorder: SessionRecorder::default(),
             arena_state: Arc::new(std::sync::Mutex::new(ArenaState::Off)),
             arena_follower: AtomicBool::new(false),
+            input_stats: Arc::default(),
         }
+    }
+
+    /// Callback / sample / error counters of the audio input (read by the diagnostics report).
+    pub fn input_stats(&self) -> Arc<AudioInputStats> {
+        self.input_stats.clone()
     }
 
     /// Where "Save to config" writes (the `audio` section). Without one, saving is refused.
@@ -149,13 +158,17 @@ impl AudioManager {
 
         let err_bus = self.event_bus.clone();
         let err_connected = self.connected.clone();
+        let stats = self.input_stats.clone();
+        let err_stats = self.input_stats.clone();
+        stats.set_rate(actual_rate);
         let stream = device.build_input_stream(
             &stream_config,
             move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                Self::process_audio_sync(data, actual_ch, &frontend, &features_tx);
+                Self::process_audio_sync(data, actual_ch, &frontend, &features_tx, &stats);
             },
             move |err| {
                 error!("Audio stream error: {}", err);
+                err_stats.stream_error(err.to_string(), matches!(err, cpal::StreamError::BufferUnderrun));
                 Self::report_stream_error(&err_bus, &err_connected, &err);
             },
             None,
@@ -225,6 +238,7 @@ impl AudioManager {
     pub async fn attach_external(&self, source_name: &str, sample_rate: u32) {
         *self.actual_sample_rate.write().await = sample_rate;
         *self.actual_channels.write().await = 1;
+        self.input_stats.set_rate(sample_rate);
         *self.frontend.lock().unwrap() =
             Some(FrontEnd::new(sample_rate, FrontEndConfig::default(), Box::new(Detector::default())));
         self.connected.store(true, Ordering::Relaxed);
@@ -240,7 +254,7 @@ impl AudioManager {
 
     /// Feed mono samples (-1..1, at the rate given to `attach_external`).
     pub fn push_external(&self, mono: &[f32]) {
-        Self::process_audio_sync(mono, 1, &self.frontend, &self.features_tx);
+        Self::process_audio_sync(mono, 1, &self.frontend, &self.features_tx, &self.input_stats);
     }
 
     /// Translate a cpal stream error into health events. Device loss / invalidated
@@ -324,14 +338,19 @@ impl AudioManager {
         channels: u16,
         frontend: &Arc<std::sync::Mutex<Option<FrontEnd>>>,
         features_tx: &tokio::sync::watch::Sender<Option<FrameFeatures>>,
+        stats: &AudioInputStats,
     ) {
+        stats.callback(data.len() / channels.max(1) as usize);
         let mono = Self::mix_to_mono(data, channels);
         let frames = match frontend.try_lock() {
             Ok(mut g) => match g.as_mut() {
                 Some(fe) => fe.process(&mono),
                 None => return,
             },
-            Err(_) => return,
+            Err(_) => {
+                stats.busy_drop();
+                return;
+            }
         };
         for (_frame, feat) in frames {
             features_tx.send_replace(Some(feat));

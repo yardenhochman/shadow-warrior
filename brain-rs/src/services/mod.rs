@@ -11,6 +11,7 @@ pub mod ble_status;
 pub mod config_cli;
 pub mod config_store;
 pub mod database_manager;
+pub mod diagnostics;
 pub mod discovery_manager;
 pub mod fault_monitor;
 pub mod mdns_advert;

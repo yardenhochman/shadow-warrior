@@ -1231,3 +1231,57 @@ body.stale #arenaTab section { opacity: 0.45; filter: grayscale(0.6); transition
 @media (max-width: 480px) {
     .toasts { left: 16px; right: 16px; max-width: none; }
 }
+
+/* Performance diagnostics (Hardware tab, docs/DIAGNOSTICS.md) */
+.perf-section { margin-bottom: 2rem; }
+.perf-section h2 { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.perf-badge {
+    font-size: 0.8rem;
+    padding: 0.15rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    color: var(--text-secondary);
+}
+.perf-badge.ok { color: var(--success); }
+.perf-badge.warn { color: var(--warning); }
+.perf-badge.bad { color: var(--danger); background: rgba(255, 51, 102, 0.12); }
+.perf-issues { list-style: none; margin: 0 0 0.75rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.perf-issues:empty { display: none; }
+.perf-issue {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+    padding: 0.45rem 0.8rem;
+    border-radius: 8px;
+    border-left: 4px solid var(--warning);
+    background: rgba(255, 170, 0, 0.08);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+.perf-issue.bad { border-left-color: var(--danger); background: rgba(255, 51, 102, 0.1); }
+.perf-area {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+    min-width: 4.5rem;
+}
+.perf-cards .health-row.up { border-left-color: var(--success); }
+.perf-foot { margin-top: 0.6rem; font-size: 0.8rem; color: var(--text-secondary); }
+.perf-notice {
+    display: block;
+    width: 100%;
+    margin: 0 0 1rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--warning);
+    border-radius: 8px;
+    background: rgba(255, 170, 0, 0.12);
+    color: var(--warning);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.perf-notice.bad { border-color: var(--danger); background: rgba(255, 51, 102, 0.12); color: var(--danger); }
+.perf-notice[hidden] { display: none; }

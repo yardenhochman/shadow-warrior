@@ -151,6 +151,9 @@ LED modes per arena state (standby/cooldown built-in effects, shout/fight UDP re
 
 Sensor station (radar presence, remote microphones, levels): see [docs/STATION.md](docs/STATION.md).
 
+LEDs stutter or the station feels slow: [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) tells network, Pi and
+LED-loop problems apart.
+
 A WLED controller `ip` may carry an HTTP port (`"192.168.1.5:8090"`); realtime UDP still goes
 to that host's port 21324. The browser simulator's bridge uses this to stand in for WLED
 (see `simulator/web/README.md`, "Brain mode"). Any key can be overridden from the environment
@@ -336,6 +339,9 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
 - `GET /api/state` - Complete brain state snapshot
 - `GET /api/events` - SSE stream for real-time updates
 - `GET /api/stats` - Detailed statistics
+- `GET /api/diagnostics` - Performance report: LED loop timing, per-controller sends, Pi vitals, audio input,
+  runtime lag, and the problems they show. Also the dashboard's Hardware → Performance panel and a `diag ...`
+  log line every 30 s. How to read it: [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md)
 
 ### Control API
 - `GET /api/arena/tuning` - live values, defaults and descriptors of the scoring / timing keys of the `arena` section

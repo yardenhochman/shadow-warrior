@@ -34,6 +34,8 @@ pub struct SharedState {
     /// The fusion service: manual overrides and the "no sensor" switch (None when the
     /// presence service is disabled).
     pub presence: Option<Arc<crate::services::presence::PresenceService>>,
+    /// Performance counters and host vitals (GET /api/diagnostics).
+    pub diagnostics: Arc<crate::services::diagnostics::Diagnostics>,
 }
 
 /// GET /api/state - Get complete brain state
@@ -102,6 +104,12 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
     };
 
     Json(ApiResponse::success(brain_state))
+}
+
+/// GET /api/diagnostics - performance report: realtime LED loop timing, per-controller sends,
+/// host vitals, audio input and runtime lag, with the problems they show (docs/DIAGNOSTICS.md).
+pub async fn get_diagnostics(State(state): State<AppState>) -> Json<ApiResponse<crate::services::diagnostics::Report>> {
+    Json(ApiResponse::success(state.diagnostics.report()))
 }
 
 /// GET /api/events - SSE stream for real-time events

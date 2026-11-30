@@ -16,6 +16,8 @@ use crate::led::presets::{Mode as PresetMode, PresetSelector};
 use crate::led::{ColumnLayout, Inputs};
 use crate::models::{WledOutput, WledStatus};
 use crate::services::database_manager::SharedDatabaseManager;
+use crate::services::diagnostics::counters::{SendOutcome, WledStats};
+use crate::services::diagnostics::timing::LoopStats;
 
 mod health;
 mod probe;
@@ -31,8 +33,9 @@ use protocol::{
     resolve_palette_id, FAULT_RED, FAULT_YELLOW,
 };
 
-/// A controller's connected socket and the strips its frame covers.
-type ControllerSocket = (UdpSocket, Vec<ColumnLayout>);
+/// A controller's connected socket, the strips its frame covers and its configured address
+/// (the key of its diagnostics counters).
+type ControllerSocket = (UdpSocket, Vec<ColumnLayout>, String);
 
 pub struct WledManager {
     config: WledConfig,
@@ -68,6 +71,9 @@ pub struct WledManager {
     locator: Arc<dyn Locator>,
     /// Keeps the mDNS browse to once per `MIN_BROWSE_INTERVAL`.
     browse_gate: BrowseGate,
+    /// Performance counters: realtime loop timing, per-controller sends and polls (diagnostics).
+    loop_stats: Arc<LoopStats>,
+    stats: Arc<WledStats>,
 }
 
 impl WledManager {
@@ -98,7 +104,19 @@ impl WledManager {
             presets: Arc::new(PresetSelector::classic()),
             locator: Arc::new(MdnsLocator::new()),
             browse_gate: BrowseGate::new(rediscover::MIN_BROWSE_INTERVAL),
+            loop_stats: Arc::default(),
+            stats: Arc::default(),
         }
+    }
+
+    /// Realtime loop timing (read by the diagnostics report).
+    pub fn loop_stats(&self) -> Arc<LoopStats> {
+        self.loop_stats.clone()
+    }
+
+    /// Per-controller send / poll counters (read by the diagnostics report).
+    pub fn stats(&self) -> Arc<WledStats> {
+        self.stats.clone()
     }
 
     /// Set the look of the realtime scenes (shout meter colour / fight scale).
@@ -298,7 +316,9 @@ impl WledManager {
                     match socket.connect(&addr) {
                         Ok(()) => {
                             info!("UDP socket connected to {}", addr);
-                            sockets.push((socket, controller_strips(controller, index, columns)));
+                            let dest = socket.peer_addr().ok().map(|a| a.ip());
+                            self.stats.set_route(&controller.ip, dest, socket.local_addr().ok().map(|a| a.ip()));
+                            sockets.push((socket, controller_strips(controller, index, columns), controller.ip.clone()));
                         }
                         Err(e) => warn!("UDP connect to {} failed (offline?): {}", addr, e),
                     }
@@ -609,25 +629,32 @@ impl WledManager {
         let fps = self.config.udp_fps.max(1);
         let led = self.led.clone();
         let presets = self.presets.clone();
+        let period = Duration::from_millis(1000 / fps as u64);
+        let loop_stats = self.loop_stats.clone();
+        let stats = self.stats.clone();
+        loop_stats.start(&state.to_string(), period);
         // Warming and fight read events; subscribe before spawning so none are missed.
         let mut events = matches!(state, ArenaState::Shout | ArenaState::Fight)
             .then(|| self.event_bus.subscribe());
 
         let handle = tokio::spawn(async move {
-            let mut ticker = interval(Duration::from_millis(1000 / fps as u64));
+            let mut ticker = interval(period);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut scene = Scene::with_presets(state, &led, presets);
             let mut last_frame = Instant::now();
             // UDP send errors are reported at most once per second per controller.
             let mut last_report: std::collections::HashMap<std::net::IpAddr, std::time::Instant> =
                 std::collections::HashMap::new();
+            let mut first = true;
 
             loop {
                 ticker.tick().await;
                 let now = Instant::now();
                 // Real elapsed time, capped so a stall does not make animations jump.
-                let dt = now.duration_since(last_frame).as_secs_f32().min(0.25);
+                let elapsed = now.duration_since(last_frame);
+                let dt = elapsed.as_secs_f32().min(0.25);
                 last_frame = now;
+                let (mut render_time, mut send_time) = (Duration::ZERO, Duration::ZERO);
                 if let Some(rx) = events.as_mut() {
                     scene.drain_events(rx);
                 }
@@ -635,17 +662,24 @@ impl WledManager {
 
                 // Send to all controllers, each frame covering that controller's strips
                 let sockets_guard = sockets.read().await;
-                for (idx, (socket, strips)) in sockets_guard.iter().enumerate() {
+                let mut outcomes: Vec<(&str, SendOutcome)> = Vec::with_capacity(sockets_guard.len());
+                for (idx, (socket, strips, ip)) in sockets_guard.iter().enumerate() {
                     // Frames go out every tick even when nothing changed: WLED leaves
                     // realtime mode REALTIME_TIMEOUT_SEC after the last packet.
+                    let t_render = Instant::now();
                     let rgb = scene.render(idx, strips, &inputs, dt);
+                    let t_send = Instant::now();
+                    render_time += t_send - t_render;
+                    let mut outcome = SendOutcome::Sent;
                     for frame in encode_realtime_frames(&rgb, REALTIME_TIMEOUT_SEC) {
                         let Err(e) = socket.send(&frame) else {
                             continue;
                         };
                         if e.kind() == std::io::ErrorKind::WouldBlock {
+                            outcome = SendOutcome::WouldBlock;
                             continue;
                         }
+                        outcome = SendOutcome::Error(e.to_string());
                         debug!("UDP send error: {}", e);
                         if let Ok(peer) = socket.peer_addr() {
                             let due = last_report
@@ -658,7 +692,13 @@ impl WledManager {
                         }
                         break;
                     }
+                    send_time += t_send.elapsed();
+                    outcomes.push((ip.as_str(), outcome));
                 }
+                stats.record_frame(&outcomes);
+                drop(outcomes);
+                drop(sockets_guard);
+                loop_stats.record((!std::mem::take(&mut first)).then_some(elapsed), render_time, send_time);
             }
         });
 
@@ -671,6 +711,7 @@ impl WledManager {
     async fn stop_realtime_mode(&self) {
         if let Some(handle) = self.realtime_task_handle.write().await.take() {
             handle.abort();
+            self.loop_stats.stop();
             info!("Stopped realtime mode");
         }
     }
@@ -694,6 +735,7 @@ impl WledManager {
 
     async fn poll_one(&self, ip: &str) {
         let url = format!("http://{ip}/json/info");
+        let sent = Instant::now();
         match self
             .http_client
             .get(&url)
@@ -703,9 +745,11 @@ impl WledManager {
         {
             Ok(resp) => {
                 self.link.ok(ip);
+                let rtt = sent.elapsed();
                 // Layout first (once per connect), then the count as a fallback/check.
                 self.probe_layout_if_due(ip).await;
                 let info = resp.json::<serde_json::Value>().await.ok();
+                self.stats.record_poll(ip, rtt, info.as_ref());
                 if let Some(mac) = info.as_ref().and_then(|v| v["mac"].as_str()) {
                     self.learn_mac(ip, mac).await;
                 }
@@ -723,7 +767,10 @@ impl WledManager {
                     self.update_led_count(ip, n as usize).await;
                 }
             }
-            Err(e) => self.link.fail(ip, &e),
+            Err(e) => {
+                self.stats.record_poll_failure(ip);
+                self.link.fail(ip, &e)
+            }
         }
     }
 
@@ -804,6 +851,7 @@ impl WledManager {
             c.ip = new.to_string();
         }
         self.link.rename(old, new);
+        self.stats.rename(old, new);
         {
             let mut m = self.probed.lock().unwrap();
             if let Some(v) = m.remove(old) {

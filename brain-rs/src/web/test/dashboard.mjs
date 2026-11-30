@@ -1,5 +1,5 @@
 // Headless check of the brain dashboard's async feedback: pending states, failure toasts and
-// reverts, tuning save, SSE drop / reconnect and the stale marker. It starts its own throwaway
+// reverts, tuning save, SSE drop / reconnect, the stale marker and the Performance panel. It starts its own throwaway
 // brain (never real hardware) and kills only that PID.
 //   cd brain-rs && cargo build
 //   BRAIN_BIN=<target>/debug/shadow-warrior-brain PLAYWRIGHT_CORE=<path to playwright-core> \
@@ -46,6 +46,48 @@ async function stopBrain() {
   b.kill('SIGTERM');
   await new Promise((r) => { b.once('exit', r); setTimeout(() => { b.kill('SIGKILL'); r(); }, 5000); });
 }
+
+// A station in trouble for the Performance panel: one controller on the Pi's own Wi-Fi with send
+// errors and a weak link, one healthy controller behind the router, under-voltage on the Pi.
+const FAKE_DIAG = {
+  generated_at: new Date().toISOString(), uptime_sec: 5400, window_sec: 30, level: 'bad',
+  issues: [
+    { level: 'bad', area: 'network', key: 'wled.198.51.100.7.send_errors', text: 'WLED 198.51.100.7: 37 UDP send errors (No buffer space available (os error 105))' },
+    { level: 'bad', area: 'pi', key: 'pi.undervoltage', text: 'Pi under-voltage now: the power supply sags' },
+    { level: 'bad', area: 'network', key: 'wled.198.51.100.7.latency', text: 'WLED 198.51.100.7: HTTP round trip up to 1450 ms' },
+    { level: 'warn', area: 'render', key: 'loop.overruns', text: '14 late LED frames in 30 s (longest gap 180 ms)' },
+    { level: 'warn', area: 'network', key: 'wled.198.51.100.7.rssi', text: 'WLED 198.51.100.7: weak Wi-Fi at the controller (-81 dBm)' },
+  ],
+  realtime: { running: true, state: 'FIGHT', target_fps: 30.3, target_interval_ms: 33, fps: 29.1, window_sec: 30,
+    interval: { p50_ms: 33, p99_ms: 71, max_ms: 180 }, render: { p50_ms: 0.06, p99_ms: 0.11, max_ms: 0.4 },
+    send: { p50_ms: 0.02, p99_ms: 0.08, max_ms: 0.9 }, overruns_window: 14, overruns_total: 52, dt_capped_window: 0, dt_capped_total: 0, frames_total: 81234 },
+  controllers: [
+    { ip: '192.0.2.40', iface: 'eth0', gateway: '192.0.2.1', source_ip: '192.0.2.10', frames_total: 40610, fps: 29.1,
+      send_errors_total: 0, send_errors_window: 0, would_block_total: 0, would_block_window: 0, last_error: null, last_error_at: null,
+      polls_ok: 180, polls_failed: 0, polls_failed_window: 0, poll_ms: 9, poll_ms_max: 22, wifi_rssi: -58, wifi_signal: 84, wifi_channel: 6,
+      wled_fps: 30, uptime_sec: 86000, reboots: 0 },
+    { ip: '198.51.100.7', iface: 'wlan0', gateway: null, source_ip: '198.51.100.1', frames_total: 40100, fps: 27.9,
+      send_errors_total: 212, send_errors_window: 37, would_block_total: 0, would_block_window: 0,
+      last_error: 'No buffer space available (os error 105)', last_error_at: new Date(Date.now() - 4000).toISOString(),
+      polls_ok: 170, polls_failed: 6, polls_failed_window: 0, poll_ms: 380, poll_ms_max: 1450, wifi_rssi: -81, wifi_signal: 38, wifi_channel: 1,
+      wled_fps: 22, uptime_sec: 3100, reboots: 1 },
+  ],
+  system: { load: [1.12, 0.94, 0.80], cpus: 4, cpu_pct: 31, busiest_core_pct: 64, brain_cpu_pct: 18, brain_threads: 23, brain_rss_mb: 41,
+    temp_c: 64.8, cpu_mhz: 600, mem_available_mb: 512,
+    throttled: { raw: 0x50005, under_voltage_now: true, freq_capped_now: false, throttled_now: true, soft_temp_limit_now: false,
+      under_voltage_since_boot: true, freq_capped_since_boot: false, throttled_since_boot: true, soft_temp_limit_since_boot: false },
+    udp: { out_datagrams: 912345, sndbuf_errors: 212, in_errors: 0 }, udp_sndbuf_errors_window: 0,
+    interfaces: [
+      { name: 'eth0', totals: { rx_packets: 1e6, rx_errs: 0, rx_drop: 3, tx_packets: 2e6, tx_errs: 0, tx_drop: 0, wifi_link: null, wifi_level_dbm: null, wifi_discarded: null },
+        window: { rx_packets: 900, rx_errs: 0, rx_drop: 0, tx_packets: 1800, tx_errs: 0, tx_drop: 0, wifi_link: null, wifi_level_dbm: null, wifi_discarded: null } },
+      { name: 'wlan0', totals: { rx_packets: 5e5, rx_errs: 0, rx_drop: 40, tx_packets: 9e5, tx_errs: 0, tx_drop: 12, wifi_link: null, wifi_level_dbm: null, wifi_discarded: 0 },
+        window: { rx_packets: 400, rx_errs: 0, rx_drop: 2, tx_packets: 870, tx_errs: 0, tx_drop: 0, wifi_link: null, wifi_level_dbm: null, wifi_discarded: 0 } },
+    ], sampled_sec_ago: 2.1 },
+  audio: { active: true, nominal_rate: 16000, capture_rate: 15998, max_gap_ms: 22, callbacks_total: 540000, stream_errors_total: 0,
+    stream_errors_window: 0, xruns_total: 0, busy_drops_total: 0, busy_drops_window: 0, last_error: null,
+    music_output_errors_total: 0, music_output_errors_window: 0 },
+  runtime: { lateness: { p50_ms: 0.3, p99_ms: 2.1, max_ms: 9 }, bus_skipped_total: 0, bus_skipped_window: 0 },
+};
 
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 let browser;
@@ -215,6 +257,25 @@ try {
   check(!(await toastText()).some((t) => t.includes('State refresh failed')), 'condition toast "State refresh failed" cleared by itself');
   await sleep(800);
   await shot('7-recovered');
+
+  // Performance panel: the live (idle, hardware-less) brain is OK; then a faked bad report
+  // (fixed data, documentation addresses) must turn the badge, banner and cards red.
+  const live = await (await fetch(`${BASE}/api/diagnostics`)).json();
+  check(live.success && ['ok', 'warn', 'bad'].includes(live.data.level), `live /api/diagnostics answers (level ${live.data && live.data.level})`);
+  await page.click('.tab-btn:has-text("Hardware")');
+  await page.waitForFunction(() => !['--', 'no data'].includes(document.getElementById('perfBadge').textContent), null, { timeout: 10000 });
+  check(await page.locator('#perfCards .health-row').count() >= 3, 'performance cards rendered from the live brain');
+  await page.route('**/api/diagnostics', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data: FAKE_DIAG }) }));
+  await page.evaluate(() => refreshDiagnostics());
+  await page.waitForFunction(() => document.getElementById('perfBadge').textContent === 'Problem');
+  check(await page.locator('#perfIssues li.bad').count() === 3, 'bad issues listed first, in red');
+  check((await text('#perfNotice')).startsWith('Performance: WLED 198.51.100.7: 37 UDP send errors'), 'banner names the worst problem');
+  check(await page.locator('#perfCards .health-row.down').count() === 2, 'the bad controller and the Pi card are red');
+  check((await page.locator('#perfCards').innerText()).includes('wlan0 (direct link)'), 'controller route shown');
+  await page.locator('#perfSection').screenshot({ path: `${OUT}/8-performance-panel.png` });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: `${OUT}/9-performance-top.png` });
+  await page.unroute('**/api/diagnostics');
 } catch (e) {
   problems.push(`test aborted: ${e.stack || e}`);
 } finally {
