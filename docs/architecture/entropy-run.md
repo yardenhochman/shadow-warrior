@@ -107,21 +107,37 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
   for the rest).
 - Close nothing. No existing bead was finished by this run.
 
-## Backlog (not started, software-only)
+## Backlog (software-only)
 
 - **Tuning machinery duplicated:** done, round 10. The golden test also covers number-to-bool (expected output generated on the pre-refactor code). Was: `arena_tuning` and `audio_tuning` each have a `param!` table,
   `apply`/`reset`/`state`/`save_into_json` and a `tuning_base` in their manager. Extract one generic
   tuner.
-- **`ArenaManager` has about 20 `Arc<RwLock>` fields.** `ArenaStateHook` re-declares 7 of them. Use
-  one `Arc<Inner>`.
+- **`ArenaManager` shared fields:** done, round 10. The fields are plain locks, and `ArenaStateHook` holds a
+  `Weak<ArenaManager>`.
 - **API errors:** done. Every handler already uses `ApiResponse::error`. Rejected: a new error type,
   which would only forward to it. The one outlier is `/api/devices` (`{status}`/`{error}`, HTTP 500).
   Unifying it changes a client contract (the dashboard handles both shapes), so it is pending.
-- **`FightEnded` can be published twice** when the fight monitor and `MusicTrackEnded` race. Only one
-  transition happens, but the fight-end sound cue may play twice.
-- **`audio_manager::start_energy_decay_task` is an empty placeholder.**
-- **Sim ↔ brain contracts are hand-copied:** SSE event names in `simulator/web/js/brain.js` cover 16
-  of about 45, the `/api/state` shape, and the bag BLE UUIDs in 6 places.
+- **`FightEnded` published twice:** done, round 6. Only the transition's winner publishes it (933700d).
+- **Empty `audio_manager::start_energy_decay_task`:** deleted with the fight-end path (933700d). The
+  arena's decay task is the real one.
+- **Sim ↔ brain contracts:** done. Architecture tests pin the SSE names and BLE UUIDs, and
+  `api_state_has_the_fields_the_simulator_reads` pins the `/api/state` fields that the sim reads.
 - **Flaky under load:** `wled_manager::tests::fight_punch_pulse_reaches_the_inner_strip_first`, a real-time UDP frame test (40-frame window). It failed once while another build ran and passed 4 of 4 runs alone.
 - **Rejected:** a shared HTTP-client helper. Three call sites with different timeouts, so a helper
   would only forward to the builder.
+
+## Convergence check (2026-11-30, end of run)
+
+- **One implementation per concept:** config defaults, live tuning, arena transitions, event
+  subscription, the log stream, the fight-end path and the dashboard's API calls each have one.
+- **Layers:** the module layers are acyclic and enforced by `architecture_tests.rs` (ADR 0001).
+  The one exception (`config` takes preset names from `led`) is approved.
+- **Machine-checked conventions:** warnings are errors, layer rules, compare-and-set transitions,
+  config.yaml equals the defaults, golden tuning contract, SSE names, BLE UUIDs, `/api/state` fields
+  and CI.
+- **Left, by reason:**
+  - The five retry/backoff loops (BLE, audio, speaker, provisioner, WLED browse) are hardware-facing
+    and verifiable only on the rig. They are listed under "Pending: hardware-facing".
+  - The `/api/devices` envelope, the duplicate shout APIs and the sim tunables are product calls,
+    listed under "Pending: Yarden decisions".
+- **Result:** no further software-only cleanup is safe and high-value before the 9.12 event.

@@ -508,3 +508,35 @@ async fn led_preset_can_be_forced_and_is_in_the_state() {
     assert_eq!(r["success"], true);
     assert_ne!(r["data"]["fight"], before, "next is a different preset");
 }
+
+/// The simulator (`simulator/web/js/brain.js` `info()`) reads these `/api/state` fields. A rename
+/// on the brain side would silently zero the sim's HUD, so each one is pinned here per state.
+#[tokio::test]
+async fn api_state_has_the_fields_the_simulator_reads() {
+    let api = api().await;
+    let has = |v: &serde_json::Value, path: &[&str]| {
+        let mut cur = &v["data"];
+        for p in path {
+            cur = &cur[*p];
+        }
+        assert!(!cur.is_null(), "/api/state lacks data.{}: {v}", path.join("."));
+    };
+    let v = api.get("/api/state").await;
+    for f in ["current_state", "time_in_state_sec"] {
+        has(&v, &["arena", f]);
+    }
+    for f in ["current_session_punches", "current_session_max_power", "total_sessions"] {
+        has(&v, &["statistics", f]);
+    }
+    api.post("/api/arena/presence", json!({"detected": true})).await;
+    let v = api.get("/api/state").await;
+    for f in ["energy", "max_energy", "energy_percentage"] {
+        has(&v, &["arena", f]);
+    }
+    api.post("/api/arena/state", json!({"state": "Fight"})).await;
+    let v = api.get("/api/state").await;
+    assert!(v["data"]["arena"]["current_state"].as_str().unwrap().eq_ignore_ascii_case("fight"), "{v}");
+    for f in ["fight_remaining_sec", "time_since_last_activity_sec"] {
+        has(&v, &["arena", f]);
+    }
+}
