@@ -164,7 +164,6 @@ impl AudioManager {
         self.event_bus.publish(Event::AudioDeviceConnected { device_name });
 
         self.start_shout_detector();
-        self.start_energy_decay_task();
 
         Ok(())
     }
@@ -519,12 +518,6 @@ impl AudioManager {
             c.shout_min_features, c.shout_gap_frames, c.shout_score_threshold,
             c.shout_sensitivity, c.vad_threshold
         );
-    }
-
-    /// Start background task for energy decay
-    fn start_energy_decay_task(&self) {
-        // This will be used by arena manager to decay energy bar
-        // For now, just a placeholder
     }
 
     /// Live tuning (services/audio_tuning.rs): current values, defaults and descriptors.

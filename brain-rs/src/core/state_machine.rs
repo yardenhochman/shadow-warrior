@@ -127,7 +127,9 @@ impl StateMachine {
     }
 
     /// Transition only if `expect(current state, time it was entered)` holds, checked under the
-    /// transition lock. `Ok(false)` = precondition failed, nothing done.
+    /// transition lock. `Ok(false)` = precondition failed, nothing done. `expect` runs before the
+    /// hooks and `StateChanged`, so an event published from it (only when it returns true) is
+    /// published by the winner alone and precedes the state change.
     pub async fn transition_if(
         &self,
         to: ArenaState,

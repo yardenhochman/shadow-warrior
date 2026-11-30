@@ -258,14 +258,22 @@ impl ArenaManager {
         }
     }
 
-    /// End a running fight: publish why and go to COOLDOWN. Nothing happens outside FIGHT.
+    /// End a running fight: publish why and go to COOLDOWN. Nothing happens outside FIGHT. The
+    /// only fight-end path (song end, fight length, inactivity): when two race, only the one that
+    /// wins the transition publishes `FightEnded`, before `StateChanged`.
     async fn end_fight(&self, reason: FightEndReason) {
-        if self.state_machine.current_state().await != ArenaState::Fight {
-            return;
-        }
-        info!("Fight ended: {:?}", reason);
-        self.event_bus.publish(Event::FightEnded { reason, timestamp: Utc::now() });
-        let _ = self.state_machine.transition_from(ArenaState::Fight, ArenaState::Cooldown).await;
+        let bus = &self.event_bus;
+        let _ = self
+            .state_machine
+            .transition_if(ArenaState::Cooldown, |state, _| {
+                if state != ArenaState::Fight {
+                    return false;
+                }
+                info!("Fight ended: {:?}", reason);
+                bus.publish(Event::FightEnded { reason, timestamp: Utc::now() });
+                true
+            })
+            .await;
     }
 
     /// Handle presence detection. STANDBY <-> SHOUT is driven by presence alone: a player
@@ -419,14 +427,9 @@ impl ArenaManager {
                         let config = self.config.read().await;
                         // Check if fight duration exceeded
                         if elapsed.num_seconds() >= config.fight_duration_sec as i64 {
-                            info!("Fight duration elapsed, ending fight");
                             drop(config); // Release lock
                             drop(fight_started); // Release lock
-                            self.event_bus.publish(Event::FightEnded {
-                                reason: FightEndReason::TimeElapsed,
-                                timestamp: Utc::now(),
-                            });
-                            let _ = self.state_machine.transition_from(ArenaState::Fight, ArenaState::Cooldown).await;
+                            self.end_fight(FightEndReason::TimeElapsed).await;
                             continue;
                         }
 
@@ -437,14 +440,9 @@ impl ArenaManager {
                         if inactive_duration.num_seconds()
                             >= config.fight_inactivity_timeout_sec as i64
                         {
-                            info!("Fight inactivity timeout, ending fight");
                             drop(config); // Release lock
                             drop(fight_started); // Release lock
-                            self.event_bus.publish(Event::FightEnded {
-                                reason: FightEndReason::InactivityTimeout,
-                                timestamp: Utc::now(),
-                            });
-                            let _ = self.state_machine.transition_from(ArenaState::Fight, ArenaState::Cooldown).await;
+                            self.end_fight(FightEndReason::InactivityTimeout).await;
                         }
                     }
                 }
@@ -772,6 +770,39 @@ mod tests {
         r.sm.transition(ArenaState::Standby).await.unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(r.sm.current_state().await, ArenaState::Off, "fault still active: OFF");
+    }
+
+    /// Two fight-end causes at once (song end and fight length): one FightEnded, one COOLDOWN.
+    #[tokio::test]
+    async fn racing_fight_ends_publish_one_fight_ended() {
+        let r = rig(|c| c.arena.cooldown_duration_sec = 60).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        // A slow exit hook yields mid-transition, so the second caller runs while the first holds it.
+        struct SlowExit;
+        #[async_trait]
+        impl StateHook for SlowExit {
+            async fn on_exit(&self, _s: ArenaState) -> Result<(), Box<dyn std::error::Error>> {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok(())
+            }
+        }
+        r.sm.register_hook(Box::new(SlowExit)).await;
+        let mut rx = r.bus.subscribe();
+        let (a, b) = (r.arena.clone(), r.arena.clone());
+        tokio::join!(a.end_fight(FightEndReason::SongFinished), b.end_fight(FightEndReason::TimeElapsed));
+        let mut ended = 0;
+        let mut order = Vec::new();
+        while let Some(e) = rx.try_recv() {
+            match e {
+                Event::FightEnded { .. } => { ended += 1; order.push("FightEnded".to_string()) }
+                Event::StateChanged { to, .. } => order.push(to),
+                _ => {}
+            }
+        }
+        assert_eq!(ended, 1, "{order:?}");
+        assert_eq!(order, ["FightEnded", "COOLDOWN"]);
     }
 
     /// A cooldown timer belongs to the COOLDOWN it was started in: one left over from an
