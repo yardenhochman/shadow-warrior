@@ -27,6 +27,8 @@ writes need his OK.
 | 7 | Provisioner: a skipped station gets its final state instead of staying at "found". `/api/state` reports a dead arena manager as an error instead of a made-up OFF. | new tests |
 | 8 | `wled_manager.rs` tests moved to `wled_manager/tests.rs` (2321 → 1251 lines). Yarden's dead prototypes deleted. `AGENTS.md` stale claims fixed. CI workflow `.github/workflows/brain.yml`. | test count unchanged |
 | 9 | `core::log_stream` owns the live log channel, which used to be a global in the API layer with a writer in `main.rs`. The music event loop moved into `music_manager`, and the audio manager follows the music events itself. | new tests, 512 green |
+| 10 | One live-tuning implementation (`services/tuning.rs`): audio and arena are now just their parameter tables. The arena state hook holds a `Weak` handle to the manager instead of copying 10 shared fields. The flaky LED-timing test retries. | golden HTTP-contract test (byte-identical), independent review, 517 green |
+| 11 | **Card 853 (Yarden: fight starts by shout only).** Guard tests: punches never start a fight, and a mic missing from boot is a red-light error. `audio.device` picks the USB mic by name. GAME.md and SOUND.md updated. | new tests. The real mic is a rig check. |
 
 ## Pending: Yarden decisions
 
@@ -71,6 +73,10 @@ Each item says what is waiting and why. None of them blocks the event.
 
 ## Pending: hardware-facing (verify on the rig, not merged)
 
+- **Card 853:** the real USB mic (BOMGE U202 + cardioid, bead `abr`) is picked by `audio.device`,
+  shouts fill the bar, and unplugging it gives the red light after the fault grace period. Calibrate
+  the margin and sensitivity on site.
+
 These are state-machine gaps found by the audit. Each is a proposed bead.
 
 - **BLE bag shows "connected" with notifications never started.** `connected=true` is set before
@@ -101,13 +107,14 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
 
 ## Backlog (not started, software-only)
 
-- **Tuning machinery duplicated** (started and stopped when the run ended; branch `entropy-tuning` has a golden test of the tuning HTTP contract, not yet run in CI, to build on): `arena_tuning` and `audio_tuning` each have a `param!` table,
+- **Tuning machinery duplicated:** done, round 10. The golden test misses one path: number-to-bool with a value that actually changes (`adaptive_enabled: 0`). Was: `arena_tuning` and `audio_tuning` each have a `param!` table,
   `apply`/`reset`/`state`/`save_into_json` and a `tuning_base` in their manager. Extract one generic
   tuner.
 - **`ArenaManager` has about 20 `Arc<RwLock>` fields.** `ArenaStateHook` re-declares 7 of them. Use
   one `Arc<Inner>`.
-- **API error mapping is repeated inline** (`match … Json(json!{error})`). Use one error type
-  implementing `IntoResponse`.
+- **API errors:** done. Every handler already uses `ApiResponse::error`. Rejected: a new error type,
+  which would only forward to it. The one outlier is `/api/devices` (`{status}`/`{error}`, HTTP 500).
+  Unifying it changes a client contract (the dashboard handles both shapes), so it is pending.
 - **`FightEnded` can be published twice** when the fight monitor and `MusicTrackEnded` race. Only one
   transition happens, but the fight-end sound cue may play twice.
 - **`audio_manager::start_energy_decay_task` is an empty placeholder.**
