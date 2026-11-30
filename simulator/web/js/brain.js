@@ -41,8 +41,14 @@ export class BrainClient {
     setTimeout(() => this.poll(), this.pollMs);
   }
 
+  // Detector keys come from /api/arena/config; scoring and timing (cooldown, fight length,
+  // inactivity) moved to /api/arena/tuning (bead 0da), so both are merged.
   async loadTunables() {
-    try { const j = await (await fetch(`${this.base}/api/arena/config`)).json(); if (j.success) this.tunables = j.data; } catch { /* retried below */ }
+    try {
+      const [c, t] = await Promise.all([`${this.base}/api/arena/config`, `${this.base}/api/arena/tuning`]
+        .map(async (u) => (await fetch(u)).json()));
+      if (c.success && t.success) this.tunables = { ...c.data, ...t.data.values };
+    } catch { /* retried below */ }
     if (!this.tunables) setTimeout(() => this.loadTunables(), 2000);
   }
 
