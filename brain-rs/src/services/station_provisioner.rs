@@ -58,8 +58,9 @@ pub trait Scanner: Send {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// Station already joined Wi-Fi (or is joining): left alone.
-    Skipped(String),
+    /// Station already joined Wi-Fi (`up`) or is joining (`connecting`): left alone. `state`
+    /// is what the dashboard shows for it.
+    Skipped { state: &'static str, why: String },
     Up(String),
     Failed(String),
 }
@@ -130,8 +131,10 @@ impl<S: Scanner> Provisioner<S> {
                     self.publish(&f.key, "up", Some(who.clone()));
                     self.record(&f.key, now, true);
                 }
-                Outcome::Skipped(why) => {
+                Outcome::Skipped { state, why } => {
                     info!("station {} left alone: {why}", f.key);
+                    // Its final state, so the dashboard does not keep showing "found".
+                    self.publish(&f.key, state, Some(why.clone()));
                     self.record(&f.key, now, true);
                 }
                 Outcome::Failed(why) => {
@@ -169,8 +172,10 @@ impl<S: Scanner> Provisioner<S> {
         let st = try_io!("read status", link.status().await);
         info!("station {key}: {info}, link {:?}", st.link);
         match st.link {
-            LinkState::Up => return Outcome::Skipped(format!("already up at {}", ip_str(st.ip))),
-            LinkState::Connecting => return Outcome::Skipped("already connecting".into()),
+            LinkState::Up => {
+                return Outcome::Skipped { state: "up", why: format!("already up at {}", ip_str(st.ip)) }
+            }
+            LinkState::Connecting => return Outcome::Skipped { state: "connecting", why: "already connecting".into() },
             LinkState::Unconfigured | LinkState::Failed => {}
         }
         // A fresh challenge per attempt; the station rotates it after every write.
@@ -604,10 +609,27 @@ mod tests {
     async fn already_up_station_is_not_touched() {
         let (mut p, station) = prov("sw-test", st(LinkState::Up, [192, 168, 1, 7]), true);
         let r = p.cycle(Instant::now()).await.unwrap();
-        assert!(matches!(&r[0].1, Outcome::Skipped(m) if m.contains("192.168.1.7")));
+        assert!(matches!(&r[0].1, Outcome::Skipped { state: "up", why } if why.contains("192.168.1.7")));
         let s = station.lock().unwrap();
         assert_eq!(s.writes, 0);
         assert!(s.challenges_read.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_skipped_station_gets_a_final_state() {
+        let bus = Arc::new(EventBus::new(64));
+        let station = fake("sw-test", st(LinkState::Up, [192, 168, 1, 7]), true, bus.clone());
+        let sc = FakeScanner { found: vec![Found { key: "sw-station-0042".into(), address: "A".into() }], station, scans: 0 };
+        let mut rx = bus.subscribe();
+        let mut p = Provisioner::new(cfg(), "10.0.0.2:4210".into(), sc, bus).unwrap();
+        p.cycle(Instant::now()).await.unwrap();
+        let mut last = None;
+        while let Some(ev) = rx.try_recv() {
+            if let Event::StationProvision { state, .. } = ev {
+                last = Some(state);
+            }
+        }
+        assert_eq!(last.as_deref(), Some("up"), "not left at \"found\"");
     }
 
     #[tokio::test]

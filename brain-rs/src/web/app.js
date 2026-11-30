@@ -689,7 +689,7 @@ function stationCard(health) {
         const when = relativeTime(st.last_error_at);
         facts.push(['Last error', when ? `${st.last_error} (${when})` : st.last_error, 'err']);
     }
-    // BLE provisioning, one line per station: found | provisioning | up | failed(reason)
+    // BLE provisioning, one line per station: found | provisioning | connecting | up | failed(reason)
     const prov = Object.entries(health.station_provision || {});
     if (!f.provision_enabled) {
         facts.push(['Provisioning', 'off (station.provision.enabled: false)']);
