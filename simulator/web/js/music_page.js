@@ -2,7 +2,11 @@
 import { loadSegments, saveLocal, saveToBridge } from './segments.js';
 import { features, suggest, DECODE_RATE } from './suggest.js';
 
-const BASE = '../../music/';
+const mode = new URLSearchParams(location.search).get('review');
+const review = mode === 'suggested' || mode === 'candidates';   // listening pass (nudges + Save)
+const candidates = mode === 'candidates';   // new tracks not in the game yet: Keep / Skip each
+const BASE = '../../music/', LIST = candidates ? 'candidates.tsv' : 'playlist.tsv';
+const AUDIO = candidates ? BASE + 'candidates/' : BASE;
 const FADE_IN = 0.8, FADE_OUT = 1.5;
 const NUDGES = [-2, -0.5, 0.5, 2];
 const $ = (s, el = document) => el.querySelector(s);
@@ -16,7 +20,7 @@ let gameMode = false;    // playing "as in game": fades and stop/loop at the end
 let gameStart = 0;       // where that play began (the pick, or the suggestion)
 let saveTimer = null;
 let playAll = false;     // playlist mode: each section in order, the next starts when one ends
-const review = new URLSearchParams(location.search).get('review') === 'suggested';  // listening pass
+let choice = {};          // candidates: file -> 'keep' | 'skip' (music/candidates.json through the bridge)
 
 const fmt = (t) => {
   if (t == null || !isFinite(t)) return '–';
@@ -37,11 +41,11 @@ function save() {
 }
 
 async function loadTracks() {
-  const r = await fetch(BASE + 'playlist.tsv', { cache: 'no-store' });
-  if (!r.ok) throw new Error('playlist.tsv not found');
+  const r = await fetch(BASE + LIST, { cache: 'no-store' });
+  if (!r.ok) throw new Error(LIST + ' not found');
   return (await r.text()).split('\n').filter((l) => l.trim() && !l.startsWith('#'))
     .map((l) => l.split('\t')).filter((c) => c.length >= 3)
-    .map(([, file, title]) => ({ file: file.trim(), title: title.trim(), url: BASE + file.trim() }));
+    .map(([, file, title]) => ({ file: file.trim(), title: title.trim(), url: AUDIO + file.trim() }));
 }
 
 function makeCard(track, i) {
@@ -70,9 +74,14 @@ function makeCard(track, i) {
       <span class="lbl">End</span>${NUDGES.map((d) => `<button data-a="e${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
       <button data-a="segplay" class="primary">Play segment</button>
       <button data-a="done" class="save">Save</button>
+    </div>` : ''}${candidates ? `
+    <div class="controls pick">
+      <span class="lbl">In the game?</span>
+      <button data-a="keep" class="keep">Keep</button>
+      <button data-a="skip" class="skip">Skip</button>
     </div>` : ''}`;
   $('.title', el).textContent = track.title;
-  const c = { track, el, canvas: $('canvas', el), peaks: null, feats: null, sugg: [], dur: null, pos: 0, loop: false, missing: false, drag: null };
+  const c = { track, el, prefilled: false, canvas: $('canvas', el), peaks: null, feats: null, sugg: [], dur: null, pos: 0, loop: false, missing: false, drag: null };
   el.addEventListener('click', (e) => { const a = e.target.dataset?.a; if (a) action(c, a); });
   el.querySelectorAll('input[data-f]').forEach((inp) => {
     inp.addEventListener('change', () => typed(c, inp));
@@ -137,8 +146,11 @@ function action(c, a) {
   } else if (a === 'segplay') {
     playFrom(c, startOf(c), true);
   } else if (a === 'done') {
-    setSeg(c, startOf(c), s.end);   // setSeg writes a plain entry: the "suggested" flag is gone
+    setSeg(c, startOf(c), s?.end ?? null);   // setSeg writes a plain entry: the "suggested" flag is gone
     $('.chip', c.el).textContent += ' saved';
+    if (candidates) pick(c, 'keep');         // saving a section means he wants the track
+  } else if (a === 'keep' || a === 'skip') {
+    pick(c, choice[c.track.file] === a ? null : a);   // pressing the lit one again clears it
   }
 }
 
@@ -161,6 +173,23 @@ function typed(c, inp) {
   if (bad) { setStatus('Times are m:ss.s or seconds, and the end at least 3 s after the start'); return; }
   setSeg(c, start, end);
   if (review) $('.chip', c.el).textContent += ' saved';
+  if (candidates) pick(c, 'keep');
+}
+
+// Candidates: Keep / Skip, saved at once to music/candidates.json (and this browser).
+async function pick(c, v) {
+  if (v) choice[c.track.file] = v; else delete choice[c.track.file];
+  update(c);
+  try { localStorage.setItem('sw-music-candidates', JSON.stringify(choice)); } catch {}
+  setStatus('Saving…');
+  let ok = false;
+  try { ok = (await fetch('/live/music-candidates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choice) })).ok; } catch {}
+  const k = Object.values(choice).filter((x) => x === 'keep').length, sk = Object.values(choice).filter((x) => x === 'skip').length;
+  setStatus(`${ok ? 'Saved' : 'Saved in this browser'}: ${k} keep, ${sk} skip, ${cards.length - k - sk} to go`, true);
+}
+async function loadChoice() {
+  try { const r = await fetch('/live/music-candidates', { cache: 'no-store' }); if (r.ok) return await r.json(); } catch {}
+  try { return JSON.parse(localStorage.getItem('sw-music-candidates')) || {}; } catch { return {}; }
 }
 
 // Review page: move the start or end in place (the entry stays "suggested" until Save).
@@ -214,6 +243,12 @@ function update(c) {
   chip.textContent = c.missing && !s ? 'file missing' : s ? `${fmt(s.start)} – ${s.end != null ? fmt(s.end) : 'end'}${s.suggested ? ' (auto)' : ''}`
     : g ? `Suggested ${fmt(g.start)} – ${g.end != null ? fmt(g.end) : 'end'}` : 'Whole track';
   $('[data-a=accept]', c.el).hidden = !!s || !g;
+  if (candidates) {
+    const ch = choice[c.track.file];
+    $('[data-a=keep]', c.el).classList.toggle('on', ch === 'keep');
+    $('[data-a=skip]', c.el).classList.toggle('on', ch === 'skip');
+    c.el.classList.toggle('skipped', ch === 'skip');
+  }
   $('[data-a=loop]', c.el).classList.toggle('on', c.loop);
   $('[data-a=play]', c.el).textContent = cur === c && !audio.paused ? 'Pause' : 'Play';
   const t = cur === c ? audio.currentTime : c.pos;
@@ -294,10 +329,17 @@ async function pump() {
   busy = false; pump();
 }
 
-// Suggestions learn from the other tracks' picks, so they refresh whenever a pick changes.
+// Suggestions learn from the other tracks' hand picks (all of segments.json, also tracks not on this
+// page), so they refresh whenever a pick changes.
 function suggestFor(c) {
-  const picks = cards.filter((k) => k !== c && segOf(k)).map((k) => segOf(k));
+  const picks = Object.entries(segs).filter(([f, s]) => f !== c.track.file && !s.suggested).map(([, s]) => s);
   c.sugg = c.feats ? suggest(c.feats, picks) : [];
+  // Candidates start like the earlier listening pass: the first suggestion, flagged until saved.
+  if (candidates && !c.prefilled && !segOf(c) && c.sugg[0]) {   // once: Whole track later stays whole
+    c.prefilled = true;
+    segs[c.track.file] = { start: c.sugg[0].start, end: c.sugg[0].end ?? null, suggested: true };
+    save();
+  }
 }
 function refreshSuggestions() { cards.forEach((c) => { if (c.feats) { suggestFor(c); update(c); } }); }
 
@@ -338,7 +380,8 @@ function playCard(c) {
 function step(d) {
   if (!cards.length) return;
   const i = cur ? cards.indexOf(cur) : -1;
-  const j = i + d;
+  let j = i + d;
+  while (j >= 0 && j < cards.length && choice[cards[j].track.file] === 'skip') j += d;   // Play all skips Skip
   if (j >= cards.length) { playAll = false; audio.pause(); audio.volume = 1; setStatus('Playlist finished', true); updatePlayer(); return; }
   playCard(cards[Math.max(0, j)]);
 }
@@ -378,11 +421,17 @@ window.addEventListener('resize', () => cards.forEach(draw));
 
 (async () => {
   try {
-    const [tracks, s] = await Promise.all([loadTracks(), loadSegments()]);
-    segs = s;
+    const [tracks, s, ch] = await Promise.all([loadTracks(), loadSegments(), candidates ? loadChoice() : {}]);
+    segs = s; choice = ch;
     const list = $('#list');
     cards = tracks.map(makeCard);
-    if (review) {   // only the automatic picks, fixed at load so a saved row stays visible
+    if (candidates) {
+      $('h1').textContent = 'New tracks: keep or skip, and pick the part';
+      $('.help').innerHTML = `${cards.length} candidate tracks, not in the game yet. Each starts on a suggested section.
+        <b>Play segment</b> plays it with the game's fades; the ± buttons move the start and end, or type the times.
+        <b>Keep</b> / <b>Skip</b> says whether it goes in the game (<b>Save</b> or a typed time also counts as Keep).
+        <b>Play all</b> goes through them in order and leaves out the skipped ones.`;
+    } else if (review) {   // only the automatic picks, fixed at load so a saved row stays visible
       cards = cards.filter((c) => segs[c.track.file]?.suggested);
       $('h1').textContent = 'Review the suggested sections';
       $('.help').innerHTML = `${cards.length} automatic picks to check. <b>Play segment</b> plays from the start with the game's fades;
@@ -397,7 +446,7 @@ window.addEventListener('resize', () => cards.forEach(draw));
     cards.forEach((c) => io.observe(c.el));
     const n = Object.keys(segs).length;
     setStatus(n ? `${n} sections picked` : 'No sections yet', !!n);
-    window.__musicPage = { cards, segs: () => segs, suggest: (c) => c.sugg, audio, player: () => ({ playAll, cur: cur ? cards.indexOf(cur) : -1, paused: audio.paused, t: audio.currentTime }) };
+    window.__musicPage = { choice: () => choice, cards, segs: () => segs, suggest: (c) => c.sugg, audio, player: () => ({ playAll, cur: cur ? cards.indexOf(cur) : -1, paused: audio.paused, t: audio.currentTime }) };
   } catch (e) {
     setStatus('Music not found: serve the repo with the bridge and run music/fetch.sh');
   }

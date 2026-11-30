@@ -641,6 +641,27 @@ def make_app(hub):
         except (OSError, ValueError):
             return web.json_response({})
 
+    cand_file = seg_file.with_name("candidates.json")  # Keep / Skip for music/candidates.tsv (tracked)
+
+    async def music_candidates(req):
+        # GET: Yarden's Keep / Skip per candidate track; POST: replace them ({"file.mp3": "keep"|"skip"}).
+        if req.method == "POST":
+            try:
+                data = await req.json()
+                if not isinstance(data, dict) or any(v not in ("keep", "skip") for v in data.values()):
+                    raise ValueError('expected {"file.mp3": "keep"|"skip"}')
+                clean = {str(Path(k).name): v for k, v in data.items()}
+            except (ValueError, TypeError, json.JSONDecodeError) as e:
+                return web.json_response({"error": str(e)}, status=400)
+            tmp = cand_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(clean, indent=1, sort_keys=True))
+            tmp.replace(cand_file)
+            return web.json_response({"saved": len(clean)})
+        try:
+            return web.json_response(json.loads(cand_file.read_text()))
+        except (OSError, ValueError):
+            return web.json_response({})
+
     async def no_cache(request, handler):
         resp = await handler(request)
         if not resp.prepared:
@@ -654,6 +675,7 @@ def make_app(hub):
     app.router.add_post("/live/punch", test_punch)
     app.router.add_route("*", "/live/threshold", threshold)
     app.router.add_route("*", "/live/music-segments", music_segments)
+    app.router.add_route("*", "/live/music-candidates", music_candidates)
     if hub.brain:
         app.router.add_route("*", "/json/{path:.*}", hub.brain.wled_json)
         app.router.add_route("*", "/json", hub.brain.wled_json)

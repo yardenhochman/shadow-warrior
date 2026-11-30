@@ -1,5 +1,6 @@
 // Headless check of music.html?review=suggested against a bridge started with SW_MUSIC_DIR=<temp dir
-// holding a COPY of segments.json> (never the real file):
+// holding a COPY of segments.json> (never the real file). Use the pre-review file with 10 flagged rows:
+//   git show c3ae41c:music/segments.json > /tmp/x/segments.json
 //   SW_MUSIC_DIR=/tmp/x uv run simulator/live/bridge.py --no-ble --port 8199 &
 //   PLAYWRIGHT_CORE=<path to playwright-core> CHROMIUM=/usr/bin/chromium MUSIC_URL=http://127.0.0.1:8199 node simulator/web/test/music_review.mjs
 // Plays no audio, never opens a window. Exits 1 on any problem.

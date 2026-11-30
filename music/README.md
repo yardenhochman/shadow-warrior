@@ -95,3 +95,21 @@ starts), from `simulator/web/js/suggest.js`: it finds section changes (drums or 
 a riff starting) near where your picks usually start, and ends before a long quiet break. It
 learns from the picks already made, so it improves as more tracks are marked; **Use suggestion**
 keeps it.
+
+## New tracks (candidates)
+
+`candidates.tsv` lists tracks proposed for the game but not in it yet (same columns as
+`playlist.tsv`, files named `cNN-…`). Fetch them into their own folder, so brain-rs never plays them
+by accident, and open the candidates page through the bridge:
+
+```sh
+LIST=music/candidates.tsv music/fetch.sh music/candidates
+uv run simulator/live/bridge.py --host 0.0.0.0 --port 8090 --no-ble
+# http://yarden-omarchy.tailca6b5d.ts.net:8090/simulator/web/music.html?review=candidates
+```
+
+Each candidate starts on its first suggested section (flagged `suggested` in `segments.json`, as in
+the listening pass) and has the same tools, plus **Keep** / **Skip**, saved to `music/candidates.json`
+(`{"file.mp3": "keep"|"skip"}`, tracked). **Save** or a typed time also counts as Keep; Play all leaves
+out skipped tracks. Afterwards an agent moves the kept files into `music/` and their rows into
+`playlist.tsv` (renumbered), and drops the skipped rows and their `segments.json` entries.

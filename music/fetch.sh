@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download the fight playlist (music/playlist.tsv) as MP3s into this folder, loudness-
+# Download the fight playlist (music/playlist.tsv, or the list in $LIST) as MP3s into this folder, loudness-
 # normalised to -14 LUFS (originals kept in raw/) so tracks don't jump in volume.
 # Audio is not committed (copyright); run this locally on each machine.
 # Used by the browser simulator (serve the repo root) and by brain-rs
@@ -9,7 +9,8 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 out="${1:-$dir}"
 raw="$out/raw"
 mkdir -p "$raw"
-grep -v '^#' "$dir/playlist.tsv" | while IFS=$'\t' read -r id file title; do
+list="${LIST:-$dir/playlist.tsv}"   # LIST=music/candidates.tsv music/fetch.sh music/candidates
+grep -v '^#' "$list" | while IFS=$'\t' read -r id file title; do
   [ -z "$id" ] && continue
   # older fetches kept the unnormalised download here: move it to raw/ instead of re-downloading
   if [ ! -s "$raw/$file" ] && [ -s "$out/$file" ]; then mv "$out/$file" "$raw/$file"; fi
