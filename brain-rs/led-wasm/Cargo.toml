@@ -1,0 +1,16 @@
+[package]
+name = "shadow-warrior-led-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "WebAssembly build of the arena LED renderer for the browser simulator"
+publish = false
+
+# Built by `just wasm` into simulator/web/js/led-wasm/ (ADR 0005). The wasm-bindgen version must
+# equal the wasm-bindgen CLI that generates the JS glue (WASM_BINDGEN in the justfile).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+shadow-warrior-led = { path = "../led" }
+rand = { version = "0.8", default-features = false, features = ["std_rng"] }
+wasm-bindgen = "=0.2.130"

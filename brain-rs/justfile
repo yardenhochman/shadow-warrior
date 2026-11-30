@@ -10,11 +10,30 @@ check:
     cargo rustc --bin shadow-warrior-brain -- -D warnings
     cargo rustc --bin shadow-warrior-brain --profile test -- -D warnings
     cargo test
+    just wasm-check
 
 # Headless dashboard check against a throwaway brain (README "Test"): PLAYWRIGHT_CORE and CHROMIUM must be set
 dashboard-test:
     cargo build
     BRAIN_BIN=${CARGO_TARGET_DIR:-target}/debug/shadow-warrior-brain node src/web/test/dashboard.mjs
+
+# wasm-bindgen CLI version: must equal the `wasm-bindgen` crate version in led-wasm/Cargo.toml.
+wasm_bindgen := "0.2.130"
+wasm_out := "../simulator/web/js/led-wasm"
+
+# The simulator's LED renderer: the led crate as wasm + JS glue in simulator/web/js/led-wasm/ (commit it; ADR 0005).
+# Uses the wasm-bindgen CLI from mise, or $WASM_BINDGEN when set (CI).
+wasm:
+    cargo build -p shadow-warrior-led-wasm --target wasm32-unknown-unknown --profile wasm
+    ${WASM_BINDGEN:-mise x ubi:wasm-bindgen/wasm-bindgen@{{wasm_bindgen}} -- wasm-bindgen} --target web --no-typescript \
+        --remove-name-section --remove-producers-section --out-dir {{wasm_out}} \
+        ${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/wasm/shadow_warrior_led_wasm.wasm
+    ./deploy/led_wasm_stamp.sh > {{wasm_out}}/SOURCES.sha256
+
+# CI: the committed wasm is built from the current renderer sources (else run `just wasm` and commit)
+wasm-check:
+    @./deploy/led_wasm_stamp.sh | diff -q - {{wasm_out}}/SOURCES.sha256 >/dev/null || { echo "simulator/web/js/led-wasm is stale: run 'just wasm' in brain-rs/ and commit it"; exit 1; }
+    @echo "led-wasm build is fresh"
 
 # Build the podman build image
 image:

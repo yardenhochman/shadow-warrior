@@ -6,7 +6,7 @@ edition = "2021"
 # The LED renderer is its own crate so the browser simulator can run it as WebAssembly
 # (docs/architecture/decisions/0005). `cargo test` here tests the brain and the renderer.
 [workspace]
-members = [".", "led"]
+members = [".", "led", "led-wasm"]
 default-members = [".", "led"]
 
 [[bin]]
@@ -80,3 +80,11 @@ bluer = { version = "0.17", features = ["bluetoothd"] }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+
+# `just wasm`: the simulator's wasm renderer, small and without unwinding.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

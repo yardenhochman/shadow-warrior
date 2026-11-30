@@ -1,13 +1,14 @@
 # Quality gate for the Rust brain (same checks as `just check` in brain-rs/): warnings are errors,
 # then the full test suite (architecture, config-consistency and cross-repo contract tests included:
-# the paths below are the files those tests read).
+# the paths below are the files those tests read). The led-wasm job checks the simulator's wasm LED
+# renderer: built from the current led crate, and byte-identical to the brain's golden frames (ADR 0005).
 name: brain
 on:
   push:
     branches: [main]
-    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", ".github/workflows/brain.yml"]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", "simulator/web/js/led-wasm/**", "simulator/web/test/led_parity*", ".github/workflows/brain.yml"]
   pull_request:
-    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", ".github/workflows/brain.yml"]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", "punching_bag/**", "scan_ble.py", "simulator/live/bridge.py", "simulator/web/js/brain.js", "simulator/web/js/led-wasm/**", "simulator/web/test/led_parity*", ".github/workflows/brain.yml"]
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -24,3 +25,32 @@ jobs:
       - run: cargo rustc --bin shadow-warrior-brain -- -D warnings
       - run: cargo rustc --bin shadow-warrior-brain --profile test -- -D warnings
       - run: cargo test
+  led-wasm:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: brain-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: brain-rs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # wasm-bindgen must equal the crate version in led-wasm/Cargo.toml (justfile `wasm_bindgen`).
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,wasm-bindgen@0.2.130
+      - name: committed build is fresh
+        run: just wasm-check
+      - name: committed build equals the brain's golden frames
+        run: node ../simulator/web/test/led_parity.mjs
+      - name: a fresh build equals them too
+        run: |
+          WASM_BINDGEN=wasm-bindgen just wasm
+          node ../simulator/web/test/led_parity.mjs
+          git diff --stat -- ../simulator/web/js/led-wasm

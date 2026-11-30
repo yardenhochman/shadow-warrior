@@ -221,6 +221,13 @@ The browser simulator runs the same crate as WebAssembly (`brain-rs/led-wasm`), 
 FIGHT columns are brain frames. `arena::ArenaScene` (one mode on every strip, shared `LiveInputs`) is
 what `wled_manager`'s realtime loop and the wasm wrapper both draw through.
 
+The wasm build is committed (`simulator/web/js/led-wasm/`, no build step on the Pi). After any
+change under `led/` or `led-wasm/`, run `just wasm` and commit the result; `just wasm-check` (part of
+`just check` and CI) fails on a stale build. Parity: `led/testdata/script.json` through the brain's
+realtime path, the crate and the wasm build gives the hashes in `led/testdata/golden.txt`
+(`node simulator/web/test/led_parity.mjs`). The renderer's float maths is `libm` on every target
+(`led/src/math.rs`), so the bytes are the same on the PC, the Pi and in the browser.
+
 A small compositor renders into one RGB buffer per controller and the realtime loop sends it
 as UDP DRGB (port 21324). No dependency on a rendering crate; ideas come from
 `smart-led-effects-rs`, but long-lived effect iterators do not suit stacking several dynamic
