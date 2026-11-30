@@ -85,3 +85,28 @@ fn services_use_compare_and_set_transitions() {
     }
     assert!(bad.is_empty(), "use transition_from(from, to):\n{}", bad.join("\n"));
 }
+
+/// Every SSE event name a client listens for (the dashboard's `on('X', ...)`, the simulator's
+/// `EVENT_TYPES`) is one the brain publishes (`Event::event_type` in core/events.rs). A renamed
+/// or removed event would otherwise go silent in the client.
+#[test]
+fn sse_clients_listen_only_to_published_events() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let events = fs::read_to_string(root.join("src/core/events.rs")).unwrap();
+    let published: Vec<&str> = events
+        .lines()
+        .filter_map(|l| l.split("=> \"").nth(1).and_then(|r| r.split('"').next()))
+        .collect();
+    assert!(published.len() > 30, "parsed event_type names: {published:?}");
+    let quoted_after = |text: &str, marker: &str| -> Vec<String> {
+        text.split(marker).skip(1).filter_map(|r| r.split('\'').next().map(str::to_string)).collect()
+    };
+    let dashboard = fs::read_to_string(root.join("src/web/app.js")).unwrap();
+    let mut listened = quoted_after(&dashboard, "on('");
+    let sim = fs::read_to_string(root.join("../simulator/web/js/brain.js")).unwrap();
+    let list = sim.split("const EVENT_TYPES = [").nth(1).and_then(|r| r.split("];").next()).unwrap();
+    listened.extend(list.split('\'').skip(1).step_by(2).map(str::to_string));
+    assert!(listened.len() > 20, "parsed listeners: {listened:?}");
+    let unknown: Vec<&String> = listened.iter().filter(|n| !published.contains(&n.as_str())).collect();
+    assert!(unknown.is_empty(), "clients listen for events the brain never publishes: {unknown:?}");
+}
