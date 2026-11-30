@@ -100,7 +100,7 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
 
 ## Backlog (not started, software-only)
 
-- **Tuning machinery duplicated:** `arena_tuning` and `audio_tuning` each have a `param!` table,
+- **Tuning machinery duplicated** (started and stopped when the run ended; branch `entropy-tuning` has a golden test of the tuning HTTP contract, not yet run in CI, to build on): `arena_tuning` and `audio_tuning` each have a `param!` table,
   `apply`/`reset`/`state`/`save_into_json` and a `tuning_base` in their manager. Extract one generic
   tuner.
 - **`ArenaManager` has about 20 `Arc<RwLock>` fields.** `ArenaStateHook` re-declares 7 of them. Use
