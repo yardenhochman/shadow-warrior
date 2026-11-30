@@ -187,7 +187,8 @@ try {
   await page.waitForFunction(() => /Reconnecting \(attempt \d+\)/.test(document.getElementById('connectionText').textContent), null, { timeout: 15000 });
   check(true, 'indicator shows "Reconnecting (attempt n)"');
   await page.click('text=Enter Arena');
-  await page.waitForFunction(() => document.getElementById('toasts').textContent.includes('unreachable'), null, { timeout: 5000 });
+  // wait for this click's own toast: the state poll's "unreachable" toast may already be showing
+  await page.waitForFunction(() => document.getElementById('toasts').textContent.includes('Presence change failed'), null, { timeout: 5000 });
   check(!(await text('#presenceBadge')).includes('requested'), 'failed presence click reverted the optimistic badge');
   await page.waitForFunction(() => !document.getElementById('staleNotice').hidden, null, { timeout: 20000 });
   check(await page.evaluate(() => document.body.classList.contains('stale')), 'stale marker shown after ~10 s without data');
