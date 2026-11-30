@@ -27,6 +27,7 @@ pub mod shout_detector;
 pub mod shout_meter;
 pub mod shout_replay;
 pub mod tasmota_manager;
+pub mod tuning;
 #[cfg(test)]
 mod tuning_golden;
 pub mod wav_eval;

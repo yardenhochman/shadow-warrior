@@ -277,7 +277,7 @@ pub(crate) fn default_standby_brightness() -> u8 {
 }
 
 /// Game scoring and timing (docs/GAME.md, Scoring / Fight / Tunables). Every numeric key is
-/// live-tunable from the dashboard (services/arena_tuning.rs) and saved in the `arena` section.
+/// live-tunable from the dashboard (services/tuning.rs, services/arena_tuning.rs) and saved in the `arena` section.
 ///
 /// Old keys (`warming_energy_threshold`, `energy_decay_rate`) are read as aliases of
 /// `energy_bar_size` / `energy_decay_per_sec`, but only when they differ from their old defaults

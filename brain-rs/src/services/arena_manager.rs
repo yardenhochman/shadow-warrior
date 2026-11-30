@@ -12,7 +12,8 @@ use crate::core::{
 };
 use crate::models::{ArenaStateInfo, GameTunables, Statistics};
 use crate::services::scoring::{self, Bars};
-use crate::services::{arena_tuning, AudioManager, BleManager};
+use crate::services::tuning::{TuningBase, TuningState};
+use crate::services::{AudioManager, BleManager};
 
 /// Live scoring / timing tuning operations (`/api/arena/tuning`).
 pub enum TuningOp {
@@ -32,7 +33,7 @@ pub enum ArenaCommand {
     /// Scoring / timing tuning: one writer, the arena manager.
     Tuning {
         op: TuningOp,
-        reply: oneshot::Sender<Result<arena_tuning::TuningState, String>>,
+        reply: oneshot::Sender<Result<TuningState<ArenaConfig>, String>>,
     },
     UpdateTunables(GameTunables),
 }
@@ -48,7 +49,7 @@ pub struct ArenaManager {
     // State-specific data: the SHOUT and FIGHT energy bars (services/scoring.rs)
     bars: Arc<std::sync::Mutex<Bars>>,
     /// The values `reset` returns to: the defaults, or what was last saved.
-    tuning_base: Arc<std::sync::RwLock<ArenaConfig>>,
+    tuning_base: TuningBase<ArenaConfig>,
     store: Option<Arc<super::config_store::ConfigStore>>,
     fight_started_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     last_activity_at: Arc<RwLock<DateTime<Utc>>>,
@@ -80,7 +81,7 @@ impl ArenaManager {
         ble_manager: Arc<BleManager>,
     ) -> Self {
         Self {
-            tuning_base: Arc::new(std::sync::RwLock::new(config.arena.clone())),
+            tuning_base: TuningBase::new(config.arena.clone()),
             store: None,
             config: Arc::new(RwLock::new(config.arena)),
             state_machine,
@@ -534,28 +535,16 @@ impl ArenaManager {
         *self.current_session_max_power.write().await = 0.0;
     }
 
-    /// Live tuning of the scoring and timing (services/arena_tuning.rs). Values are validated and
+    /// Live tuning of the scoring and timing (services/tuning.rs). Values are validated and
     /// clamped, applied to the running config at once and persisted only by `Save`.
-    pub async fn tuning(&self, op: TuningOp) -> Result<arena_tuning::TuningState, String> {
+    pub async fn tuning(&self, op: TuningOp) -> Result<TuningState<ArenaConfig>, String> {
         match op {
             TuningOp::Get => {}
-            TuningOp::Apply(updates) => arena_tuning::apply(&mut *self.config.write().await, &updates)?,
-            TuningOp::Reset => {
-                let base = self.tuning_base.read().unwrap().clone();
-                arena_tuning::reset(&mut *self.config.write().await, &base);
-            }
-            TuningOp::Save => {
-                let store = self.store.clone().ok_or("no config database attached")?;
-                let cur = self.config.read().await.clone();
-                store
-                    .update_section("arena", "tuning", |v| arena_tuning::save_into_json(v, &cur))
-                    .await
-                    .map_err(|e| format!("{e:#}"))?;
-                *self.tuning_base.write().unwrap() = cur;
-            }
+            TuningOp::Apply(updates) => self.tuning_base.apply(&self.config, &updates).await?,
+            TuningOp::Reset => self.tuning_base.reset(&self.config).await,
+            TuningOp::Save => self.tuning_base.save(&self.config, self.store.as_ref()).await?,
         }
-        let cur = self.config.read().await;
-        Ok(arena_tuning::state(&cur, &self.tuning_base.read().unwrap()))
+        Ok(self.tuning_base.state(&self.config).await)
     }
 
     /// Get current game tunables

@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use earshot::Detector;
 
 use super::audio_source;
-use super::audio_tuning;
+use super::tuning::{TuningBase, TuningState};
 use super::adaptive::{self, AmbientTracker};
 use super::shout_detector::ShoutDetector;
 use super::shout_meter::{MeterMode, ShoutMeter};
@@ -23,7 +23,7 @@ use crate::core::{ArenaState, Event, SharedEventBus};
 pub struct AudioManager {
     config: Arc<RwLock<AudioConfig>>,
     /// Values the live tuning resets to: the config as loaded, or as last saved to disk.
-    tuning_base: std::sync::RwLock<AudioConfig>,
+    tuning_base: TuningBase<AudioConfig>,
     store: Option<Arc<super::config_store::ConfigStore>>,
     event_bus: SharedEventBus,
     _stream: Arc<RwLock<Option<Stream>>>,
@@ -41,7 +41,7 @@ pub struct AudioManager {
 
 impl AudioManager {
     pub fn new(config: AudioConfig, event_bus: SharedEventBus) -> Self {
-        let tuning_base = std::sync::RwLock::new(config.clone());
+        let tuning_base = TuningBase::new(config.clone());
         let config = Arc::new(RwLock::new(config));
 
         Self {
@@ -516,33 +516,23 @@ impl AudioManager {
         );
     }
 
-    /// Live tuning (services/audio_tuning.rs): current values, defaults and descriptors.
-    pub async fn tuning_state(&self) -> audio_tuning::TuningState {
-        let cur = self.config.read().await;
-        audio_tuning::state(&cur, &self.tuning_base.read().unwrap())
+    /// Live tuning (services/tuning.rs): current values, defaults and descriptors.
+    pub async fn tuning_state(&self) -> TuningState<AudioConfig> {
+        self.tuning_base.state(&self.config).await
     }
 
     /// Apply a partial update to the live config (next frame picks it up).
     pub async fn tuning_apply(&self, updates: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
-        audio_tuning::apply(&mut *self.config.write().await, updates)
+        self.tuning_base.apply(&self.config, updates).await
     }
 
     pub async fn tuning_reset(&self) {
-        let base = self.tuning_base.read().unwrap().clone();
-        audio_tuning::reset(&mut *self.config.write().await, &base);
+        self.tuning_base.reset(&self.config).await
     }
 
     /// Write the live values into the stored `audio` config section; they become the new reset target.
     pub async fn tuning_save(&self) -> Result<(), String> {
-        let store = self.store.clone().ok_or("no config database attached")?;
-        let cur = self.config.read().await.clone();
-        let defaults = crate::config::Config::default().audio;
-        store
-            .update_section("audio", "tuning", |v| audio_tuning::save_into_json(v, &cur, &defaults))
-            .await
-            .map_err(|e| format!("{e:#}"))?;
-        *self.tuning_base.write().unwrap() = cur;
-        Ok(())
+        self.tuning_base.save(&self.config, self.store.as_ref()).await
     }
 
     /// Get current config

@@ -1,75 +1,16 @@
-//! Live tuning of the shout meter and detector from the dashboard.
+//! Live tuning of the shout meter and detector from the dashboard (`/api/audio/tuning*`).
 //!
-//! The running brain already shares one `Arc<RwLock<AudioConfig>>` that the meter and the
-//! detector re-read every frame (services/audio_manager.rs), so "live" means writing validated
-//! values into it: they take effect on the next 16 ms frame, no restart. This module holds
-//!
-//! * [`PARAMS`], the single descriptor table (key, label, range, step, unit, help). The HTTP
-//!   API and the dashboard are generated from it: a new numeric `audio.*` key appears in the UI
-//!   by adding one row here;
-//! * [`apply`] / [`values`] / [`reset`]: partial update with clamping, readout, defaults;
-//! * [`save_into_json`]: merges values into the stored `audio` config section (services/config_store.rs).
+//! The running brain shares one `Arc<RwLock<AudioConfig>>` that the meter and the detector
+//! re-read every frame (services/audio_manager.rs), so "live" means writing validated values into
+//! it: they take effect on the next 16 ms frame, no restart. This module is the parameter table
+//! and the cross-key invariants; the machinery is services/tuning.rs. Add a row to [`PARAMS`] to
+//! expose a new `audio.*` key in the API and the dashboard.
 
-use crate::config::AudioConfig;
-use serde::Serialize;
-use serde_json::{Map, Value};
+use crate::config::{AudioConfig, Config};
+use crate::services::tuning::{param, Param, Tunable};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Float,
-    Int,
-    Bool,
-}
-
-/// One tunable `audio.*` key.
-#[derive(Serialize)]
-pub struct Param {
-    pub key: &'static str,
-    pub label: &'static str,
-    /// UI group: "meter" or "detector".
-    pub group: &'static str,
-    pub kind: Kind,
-    pub min: f64,
-    pub max: f64,
-    pub step: f64,
-    pub unit: &'static str,
-    pub help: &'static str,
-    #[serde(skip)]
-    get: fn(&AudioConfig) -> f64,
-    #[serde(skip)]
-    set: fn(&mut AudioConfig, f64),
-}
-
-macro_rules! param {
-    (f32, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
-        Param {
-            key: stringify!($field), label: $label, group: $group, kind: Kind::Float,
-            min: $min, max: $max, step: $step, unit: $unit, help: $help,
-            get: |c| c.$field as f64,
-            set: |c, v| c.$field = v as f32,
-        }
-    };
-    (u32, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
-        Param {
-            key: stringify!($field), label: $label, group: $group, kind: Kind::Int,
-            min: $min, max: $max, step: $step, unit: $unit, help: $help,
-            get: |c| c.$field as f64,
-            set: |c, v| c.$field = v as u32,
-        }
-    };
-    (bool, $field:ident, $group:expr, $label:expr, $help:expr) => {
-        Param {
-            key: stringify!($field), label: $label, group: $group, kind: Kind::Bool,
-            min: 0.0, max: 1.0, step: 1.0, unit: "", help: $help,
-            get: |c| if c.$field { 1.0 } else { 0.0 },
-            set: |c, v| c.$field = v >= 0.5,
-        }
-    };
-}
-
-/// All live-tunable keys, in UI order. Add a row here to expose a new numeric `audio.*` key.
-pub static PARAMS: &[Param] = &[
+/// All live-tunable keys, in UI order.
+static PARAMS: &[Param<AudioConfig>] = &[
     param!(bool, adaptive_enabled, "adaptive", "Adaptive sensitivity",
         "relax the meter/detector thresholds in a quiet room and tighten them in a noisy one"),
     param!(f32, adaptive_ref_db, "adaptive", "Reference ambient", -120.0, 0.0, 0.5, "dB",
@@ -136,106 +77,38 @@ pub static PARAMS: &[Param] = &[
         "maximum spectral flatness; lower rejects noise-like frames (wind, crowd) more strictly"),
 ];
 
-pub fn param(key: &str) -> Option<&'static Param> {
-    PARAMS.iter().find(|p| p.key == key)
-}
+impl Tunable for AudioConfig {
+    const SECTION: &'static str = "audio";
+    const ACCEPTS_BOOL: bool = true;
+    const SAVE_ALL: bool = false;
 
-fn json_value(p: &Param, v: f64) -> Value {
-    match p.kind {
-        Kind::Bool => Value::Bool(v >= 0.5),
-        Kind::Int => Value::from(v.round() as i64),
-        // Round-trip through f32 so 0.12f32 shows as 0.12, not 0.11999999731779099.
-        Kind::Float => Value::from(format!("{}", v as f32).parse::<f64>().unwrap_or(v)),
+    fn params() -> &'static [Param<Self>] {
+        PARAMS
     }
-}
 
-/// Current values of all params, keyed by name.
-pub fn values(cfg: &AudioConfig) -> Map<String, Value> {
-    PARAMS.iter().map(|p| (p.key.to_string(), json_value(p, (p.get)(cfg)))).collect()
-}
+    fn builtin_defaults() -> Self {
+        Config::default().audio
+    }
 
-/// Full state for the API: values, defaults and descriptors.
-#[derive(Serialize)]
-pub struct TuningState {
-    pub values: Map<String, Value>,
-    pub defaults: Map<String, Value>,
-    pub params: &'static [Param],
-    /// Keys whose current value differs from the default.
-    pub modified: Vec<&'static str>,
-}
-
-pub fn state(cfg: &AudioConfig, defaults: &AudioConfig) -> TuningState {
-    let modified = PARAMS.iter().filter(|p| (p.get)(cfg) != (p.get)(defaults)).map(|p| p.key).collect();
-    TuningState { values: values(cfg), defaults: values(defaults), params: PARAMS, modified }
-}
-
-fn as_number(key: &str, v: &Value) -> Result<f64, String> {
-    match v {
-        Value::Number(n) => n.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("{key}: not a finite number")),
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        _ => Err(format!("{key}: expected a number or boolean")),
-    }
-}
-
-/// Apply a partial update, clamping every value to its range. Unknown keys or non-numeric values
-/// reject the whole request (nothing is applied). Keeps `hi >= lo + 1` and `f0_max >= f0_min`.
-pub fn apply(cfg: &mut AudioConfig, updates: &Map<String, Value>) -> Result<(), String> {
-    let mut staged = Vec::with_capacity(updates.len());
-    for (k, v) in updates {
-        let p = param(k).ok_or_else(|| format!("unknown tuning key '{k}'"))?;
-        let n = as_number(k, v)?;
-        let n = match p.kind {
-            Kind::Bool => if n >= 0.5 { 1.0 } else { 0.0 },
-            Kind::Int => n.round().clamp(p.min, p.max),
-            Kind::Float => n.clamp(p.min, p.max),
-        };
-        staged.push((p, n));
-    }
-    for (p, n) in staged {
-        (p.set)(cfg, n);
-    }
-    if cfg.shout_meter_hi_db < cfg.shout_meter_lo_db + 1.0 {
-        cfg.shout_meter_hi_db = cfg.shout_meter_lo_db + 1.0;
-    }
-    if cfg.shout_meter_shout_hi_db < cfg.shout_meter_shout_lo_db + 1.0 {
-        cfg.shout_meter_shout_hi_db = cfg.shout_meter_shout_lo_db + 1.0;
-    }
-    if cfg.shout_f0_max_hz < cfg.shout_f0_min_hz {
-        cfg.shout_f0_max_hz = cfg.shout_f0_min_hz;
-    }
-    Ok(())
-}
-
-/// Copy every tunable from `defaults` into `cfg`.
-pub fn reset(cfg: &mut AudioConfig, defaults: &AudioConfig) {
-    for p in PARAMS {
-        (p.set)(cfg, (p.get)(defaults));
-    }
-}
-
-/// Write the tunables into the stored `audio` section (a JSON object). A key is written when it is
-/// already stored or differs from `defaults` (the built-in `Config::default().audio`), so keys the
-/// operator never touched keep following the defaults.
-pub fn save_into_json(section: &mut Value, cfg: &AudioConfig, defaults: &AudioConfig) -> Result<(), String> {
-    if section.is_null() {
-        *section = Value::Object(Map::new());
-    }
-    let obj = section
-        .as_object_mut()
-        .ok_or("stored 'audio' section is not an object; fix it with `config set audio '{}'`")?;
-    for p in PARAMS {
-        if obj.contains_key(p.key) || (p.get)(cfg) != (p.get)(defaults) {
-            obj.insert(p.key.to_string(), json_value(p, (p.get)(cfg)));
+    /// Keeps `hi >= lo + 1` for both meter ranges and `f0_max >= f0_min`.
+    fn constrain(&mut self) {
+        if self.shout_meter_hi_db < self.shout_meter_lo_db + 1.0 {
+            self.shout_meter_hi_db = self.shout_meter_lo_db + 1.0;
+        }
+        if self.shout_meter_shout_hi_db < self.shout_meter_shout_lo_db + 1.0 {
+            self.shout_meter_shout_hi_db = self.shout_meter_shout_lo_db + 1.0;
+        }
+        if self.shout_f0_max_hz < self.shout_f0_min_hz {
+            self.shout_f0_max_hz = self.shout_f0_min_hz;
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
-    use serde_json::json;
+    use crate::services::tuning::{apply, reset, save_into_json, state, values};
+    use serde_json::{json, Map, Value};
 
     fn cfg() -> AudioConfig {
         Config::default().audio

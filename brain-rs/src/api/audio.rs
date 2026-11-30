@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::status::AppState;
 use crate::models::ApiResponse;
 use crate::services::session_recorder::RecordStatus;
-use crate::services::audio_tuning::TuningState;
+use crate::config::AudioConfig;
+use crate::services::tuning::TuningState;
 use crate::services::AudioManager;
 
 #[derive(Debug, Default, Deserialize)]
@@ -84,7 +85,7 @@ async fn record(audio: &AudioManager, req: ClipRequest) -> ApiResponse<ClipRespo
 }
 
 /// GET /api/audio/tuning - live values, defaults and descriptors of the tunable audio keys
-pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<TuningState<AudioConfig>>> {
     Json(ApiResponse::success(state.audio.tuning_state().await))
 }
 
@@ -92,7 +93,7 @@ pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<Tunin
 pub async fn tuning_set(
     State(state): State<AppState>,
     Json(body): Json<serde_json::Map<String, serde_json::Value>>,
-) -> Json<ApiResponse<TuningState>> {
+) -> Json<ApiResponse<TuningState<AudioConfig>>> {
     if let Err(e) = state.audio.tuning_apply(&body).await {
         return Json(ApiResponse::error(e));
     }
@@ -100,13 +101,13 @@ pub async fn tuning_set(
 }
 
 /// POST /api/audio/tuning/reset - back to the config defaults
-pub async fn tuning_reset(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+pub async fn tuning_reset(State(state): State<AppState>) -> Json<ApiResponse<TuningState<AudioConfig>>> {
     state.audio.tuning_reset().await;
     Json(ApiResponse::success(state.audio.tuning_state().await))
 }
 
 /// POST /api/audio/tuning/save - persist the live values into the `audio` config section in the database
-pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<TuningState<AudioConfig>>> {
     match state.audio.tuning_save().await {
         Ok(()) => Json(ApiResponse::success(state.audio.tuning_state().await)),
         Err(e) => Json(ApiResponse::error(e)),

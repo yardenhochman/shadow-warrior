@@ -1,57 +1,16 @@
-//! Live tuning of the game scoring and timing (the `arena` config section) from the dashboard.
+//! Live tuning of the game scoring and timing (the `arena` config section) from the dashboard
+//! (`/api/arena/tuning*`).
 //!
-//! Same shape as `audio_tuning.rs`: [`PARAMS`] is the single descriptor table, the HTTP API
-//! (`/api/arena/tuning`) and the dashboard card are generated from it, and [`apply`] / [`reset`] /
-//! [`state`] / [`save_into_json`] work on an [`ArenaConfig`]. The arena manager keeps the live
-//! config in one `Arc<RwLock<ArenaConfig>>` that every scoring step re-reads, so a change applies
-//! to the next shout, punch or tick. The only writer of the stored section is the ConfigStore,
-//! through [`save_into_json`].
+//! [`PARAMS`] is the parameter table; the machinery is services/tuning.rs. The arena manager keeps
+//! the live config in one `Arc<RwLock<ArenaConfig>>` that every scoring step re-reads, so a change
+//! applies to the next shout, punch or tick. The only writer of the stored section is the
+//! ConfigStore, through `tuning::save_into_json`.
 
 use crate::config::ArenaConfig;
-use crate::services::audio_tuning::Kind;
-use serde::Serialize;
-use serde_json::{Map, Value};
-
-/// One tunable `arena.*` key.
-#[derive(Serialize)]
-pub struct Param {
-    pub key: &'static str,
-    pub label: &'static str,
-    /// UI group: "bars", "shout", "punch" or "timing".
-    pub group: &'static str,
-    pub kind: Kind,
-    pub min: f64,
-    pub max: f64,
-    pub step: f64,
-    pub unit: &'static str,
-    pub help: &'static str,
-    #[serde(skip)]
-    get: fn(&ArenaConfig) -> f64,
-    #[serde(skip)]
-    set: fn(&mut ArenaConfig, f64),
-}
-
-macro_rules! param {
-    (f32, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
-        Param {
-            key: stringify!($field), label: $label, group: $group, kind: Kind::Float,
-            min: $min, max: $max, step: $step, unit: $unit, help: $help,
-            get: |c| c.$field as f64,
-            set: |c, v| c.$field = v as f32,
-        }
-    };
-    (u64, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
-        Param {
-            key: stringify!($field), label: $label, group: $group, kind: Kind::Int,
-            min: $min, max: $max, step: $step, unit: $unit, help: $help,
-            get: |c| c.$field as f64,
-            set: |c, v| c.$field = v as u64,
-        }
-    };
-}
+use crate::services::tuning::{param, Param, Tunable};
 
 /// All live-tunable keys, in UI order.
-pub static PARAMS: &[Param] = &[
+static PARAMS: &[Param<ArenaConfig>] = &[
     param!(f32, energy_bar_size, "bars", "Energy bar size", 100.0, 10000.0, 50.0, "pts",
         "size of both bars: the SHOUT bar starts the fight when full, the FIGHT bar cuts to another effect preset"),
     param!(f32, energy_decay_per_sec, "bars", "SHOUT bar decay", 0.0, 100.0, 0.5, "pts/s",
@@ -78,98 +37,36 @@ pub static PARAMS: &[Param] = &[
         "COOLDOWN lasts this long, then SHOUT (or STANDBY if the player left)"),
 ];
 
-pub fn param(key: &str) -> Option<&'static Param> {
-    PARAMS.iter().find(|p| p.key == key)
-}
+impl Tunable for ArenaConfig {
+    const SECTION: &'static str = "arena";
+    const ACCEPTS_BOOL: bool = false;
+    /// Every key is written, and the pre-0da aliases are dropped, so a stale legacy value can
+    /// never override a saved one (see `ArenaConfig`). Foreign keys (`fault_grace_sec`, ...) stay.
+    const SAVE_ALL: bool = true;
+    const LEGACY_KEYS: &'static [&'static str] =
+        &["warming_energy_threshold", "energy_decay_rate", "shout_energy_multiplier", "warming_timeout_sec"];
 
-fn json_value(p: &Param, v: f64) -> Value {
-    match p.kind {
-        Kind::Bool => Value::Bool(v >= 0.5),
-        Kind::Int => Value::from(v.round() as i64),
-        // Round-trip through f32 so 33.3f32 shows as 33.3, not 33.29999923706055.
-        Kind::Float => Value::from(format!("{}", v as f32).parse::<f64>().unwrap_or(v)),
+    fn params() -> &'static [Param<Self>] {
+        PARAMS
     }
-}
 
-/// Current values of all params, keyed by name.
-pub fn values(cfg: &ArenaConfig) -> Map<String, Value> {
-    PARAMS.iter().map(|p| (p.key.to_string(), json_value(p, (p.get)(cfg)))).collect()
-}
+    fn builtin_defaults() -> Self {
+        ArenaConfig::default()
+    }
 
-/// Full state for the API: values, defaults and descriptors.
-#[derive(Serialize)]
-pub struct TuningState {
-    pub values: Map<String, Value>,
-    pub defaults: Map<String, Value>,
-    pub params: &'static [Param],
-    /// Keys whose current value differs from the saved / default value.
-    pub modified: Vec<&'static str>,
-}
-
-pub fn state(cfg: &ArenaConfig, defaults: &ArenaConfig) -> TuningState {
-    let modified = PARAMS.iter().filter(|p| (p.get)(cfg) != (p.get)(defaults)).map(|p| p.key).collect();
-    TuningState { values: values(cfg), defaults: values(defaults), params: PARAMS, modified }
-}
-
-fn as_number(key: &str, v: &Value) -> Result<f64, String> {
-    match v {
-        Value::Number(n) => n.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("{key}: not a finite number")),
-        _ => Err(format!("{key}: expected a number")),
+    /// Keeps `full_db > ref_db`.
+    fn constrain(&mut self) {
+        if self.shout_strong_full_db < self.shout_strong_ref_db + 1.0 {
+            self.shout_strong_full_db = self.shout_strong_ref_db + 1.0;
+        }
     }
-}
-
-/// Apply a partial update, clamping every value to its range. Unknown keys or non-numeric values
-/// reject the whole request (nothing is applied). Keeps `full_db > ref_db`.
-pub fn apply(cfg: &mut ArenaConfig, updates: &Map<String, Value>) -> Result<(), String> {
-    let mut staged = Vec::with_capacity(updates.len());
-    for (k, v) in updates {
-        let p = param(k).ok_or_else(|| format!("unknown tuning key '{k}'"))?;
-        let n = as_number(k, v)?;
-        let n = match p.kind {
-            Kind::Int => n.round().clamp(p.min, p.max),
-            _ => n.clamp(p.min, p.max),
-        };
-        staged.push((p, n));
-    }
-    for (p, n) in staged {
-        (p.set)(cfg, n);
-    }
-    if cfg.shout_strong_full_db < cfg.shout_strong_ref_db + 1.0 {
-        cfg.shout_strong_full_db = cfg.shout_strong_ref_db + 1.0;
-    }
-    Ok(())
-}
-
-/// Copy every tunable from `defaults` into `cfg`.
-pub fn reset(cfg: &mut ArenaConfig, defaults: &ArenaConfig) {
-    for p in PARAMS {
-        (p.set)(cfg, (p.get)(defaults));
-    }
-}
-
-/// Write the tunables into the stored `arena` section (a JSON object): every key is written and
-/// the pre-0da aliases are dropped, so a stale legacy value can never override a saved one
-/// (see `ArenaConfig`). Foreign keys (`fault_grace_sec`, ...) are left alone.
-pub fn save_into_json(section: &mut Value, cfg: &ArenaConfig) -> Result<(), String> {
-    if section.is_null() {
-        *section = Value::Object(Map::new());
-    }
-    let obj = section
-        .as_object_mut()
-        .ok_or("stored 'arena' section is not an object; fix it with `config set arena '{}'`")?;
-    for p in PARAMS {
-        obj.insert(p.key.to_string(), json_value(p, (p.get)(cfg)));
-    }
-    for legacy in ["warming_energy_threshold", "energy_decay_rate", "shout_energy_multiplier", "warming_timeout_sec"] {
-        obj.remove(legacy);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::services::tuning::{apply, reset, save_into_json, state, values};
+    use serde_json::{json, Map, Value};
 
     fn upd(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
@@ -239,7 +136,7 @@ mod tests {
             "fault_grace_sec": 12, "warming_energy_threshold": 500.0, "energy_decay_rate": 2.0,
             "shout_energy_multiplier": 10.0
         });
-        save_into_json(&mut stored, &c).unwrap();
+        save_into_json(&mut stored, &c, &ArenaConfig::default()).unwrap();
         assert_eq!(stored["fault_grace_sec"], json!(12), "foreign keys untouched");
         assert!(stored.get("warming_energy_threshold").is_none() && stored.get("energy_decay_rate").is_none());
         let back: ArenaConfig = serde_json::from_value(stored.clone()).unwrap();
@@ -248,11 +145,11 @@ mod tests {
         assert_eq!(back.fault_grace_sec, 12);
         // idempotent, and a null section becomes an object
         let again = stored.clone();
-        save_into_json(&mut stored, &c).unwrap();
+        save_into_json(&mut stored, &c, &ArenaConfig::default()).unwrap();
         assert_eq!(stored, again);
         let mut n = Value::Null;
-        save_into_json(&mut n, &c).unwrap();
+        save_into_json(&mut n, &c, &ArenaConfig::default()).unwrap();
         assert_eq!(n["punch_points"], json!(40.0));
-        assert!(save_into_json(&mut json!(5), &c).is_err());
+        assert!(save_into_json(&mut json!(5), &c, &ArenaConfig::default()).is_err());
     }
 }

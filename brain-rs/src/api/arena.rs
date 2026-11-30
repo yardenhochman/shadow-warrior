@@ -2,7 +2,8 @@ use axum::{extract::State, Json};
 
 use crate::api::status::AppState;
 use crate::services::arena_manager::{ArenaCommand, TuningOp};
-use crate::services::arena_tuning::TuningState;
+use crate::config::ArenaConfig;
+use crate::services::tuning::TuningState;
 use crate::core::Event;
 use crate::models::{
     ApiResponse, GameTunables, PresenceRequest, PunchRequest, ShoutRequest, StateTransitionRequest,
@@ -109,7 +110,7 @@ pub async fn update_config(
     Json(ApiResponse::<()>::ok())
 }
 
-async fn tuning(state: &AppState, op: TuningOp) -> Json<ApiResponse<TuningState>> {
+async fn tuning(state: &AppState, op: TuningOp) -> Json<ApiResponse<TuningState<ArenaConfig>>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let _ = state.arena_tx.send(ArenaCommand::Tuning { op, reply: tx });
     match rx.await {
@@ -120,7 +121,7 @@ async fn tuning(state: &AppState, op: TuningOp) -> Json<ApiResponse<TuningState>
 }
 
 /// GET /api/arena/tuning - live values, defaults and descriptors of the scoring / timing keys
-pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<TuningState<ArenaConfig>>> {
     tuning(&state, TuningOp::Get).await
 }
 
@@ -128,16 +129,16 @@ pub async fn tuning_get(State(state): State<AppState>) -> Json<ApiResponse<Tunin
 pub async fn tuning_set(
     State(state): State<AppState>,
     Json(body): Json<serde_json::Map<String, serde_json::Value>>,
-) -> Json<ApiResponse<TuningState>> {
+) -> Json<ApiResponse<TuningState<ArenaConfig>>> {
     tuning(&state, TuningOp::Apply(body)).await
 }
 
 /// POST /api/arena/tuning/reset - back to the saved (or default) values
-pub async fn tuning_reset(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+pub async fn tuning_reset(State(state): State<AppState>) -> Json<ApiResponse<TuningState<ArenaConfig>>> {
     tuning(&state, TuningOp::Reset).await
 }
 
 /// POST /api/arena/tuning/save - persist the live values into the `arena` config section in the database
-pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<TuningState>> {
+pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<TuningState<ArenaConfig>>> {
     tuning(&state, TuningOp::Save).await
 }
