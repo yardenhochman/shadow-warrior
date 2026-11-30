@@ -29,6 +29,7 @@ writes need his OK.
 | 9 | `core::log_stream` owns the live log channel, which used to be a global in the API layer with a writer in `main.rs`. The music event loop moved into `music_manager`, and the audio manager follows the music events itself. | new tests, 512 green |
 | 10 | One live-tuning implementation (`services/tuning.rs`): audio and arena are now just their parameter tables. The arena state hook holds a `Weak` handle to the manager instead of copying 10 shared fields. The flaky LED-timing test retries. | golden HTTP-contract test (byte-identical), independent review, 517 green |
 | 11 | **Card 853 (Yarden: fight starts by shout only).** Guard tests: punches never start a fight, and a mic missing from boot is a red-light error. `audio.device` picks the USB mic by name. GAME.md and SOUND.md updated. | new tests. The real mic is a rig check. |
+| 12 | **Card 854 (Yarden: accept the automatic sections).** The 10 sections picked automatically go in `music/segments.json`, which is now tracked and marks them `suggested`. The brain plays each track's section, with a fade-in, and the fight ends at the end of the section. `music.html?review=suggested` is the listening pass: play, nudge, save. | 526 green, the WAV cut test, a headless review-page round-trip on a copy |
 
 ## Pending: Yarden decisions
 
@@ -76,6 +77,7 @@ Each item says what is waiting and why. None of them blocks the event.
 - **Card 853:** the real USB mic (BOMGE U202 + cardioid, bead `abr`) is picked by `audio.device`,
   shouts fill the bar, and unplugging it gives the red light after the fault grace period. Calibrate
   the margin and sensitivity on site.
+- **Card 854:** listen to the sections on the speaker. Check the fade-in. There is no fade-out at the end of a section, so the fight cuts off there. Copy `segments.json` next to the MP3s on the Pi.
 
 These are state-machine gaps found by the audit. Each is a proposed bead.
 
