@@ -1,0 +1,1066 @@
+//! WledManager tests (kept out of wled_manager.rs so the manager stays readable).
+use super::*;
+use crate::config::Config;
+use crate::core::status_registry::StatusRegistry;
+use crate::core::EventBus;
+use crate::services::database_manager::DatabaseManager;
+use crate::test_util::{dead_addr, mock_http};
+
+async fn wait_connected(reg: &StatusRegistry, addr: &str, want: bool) -> bool {
+    for _ in 0..100 {
+        if reg
+            .snapshot()
+            .wled
+            .get(addr)
+            .is_some_and(|d| d.connected == want)
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// Failing controller -> disconnected after N failures; device coming back
+/// -> reconnected. Registry fed from the real bus.
+#[tokio::test]
+async fn http_failures_disconnect_and_success_reconnects() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let reg = Arc::new(StatusRegistry::new());
+    reg.spawn(&bus);
+    tokio::task::yield_now().await;
+    let wled = WledManager::new(config.wled.clone(), db, bus.clone());
+
+    let (addr, routes, _) =
+        mock_http(&[("*", 200, "{}"), ("GET /json/effects", 200, r#"["Solid"]"#)]).await;
+    wled.set_controllers_for_test(&[&addr]).await;
+    let fx = WledEffect {
+        effect: "solid".into(),
+        ..Default::default()
+    };
+
+    assert_eq!(wled.apply_effect(&fx).await.unwrap(), 1);
+    assert!(wait_connected(&reg, &addr, true).await);
+
+    // device starts failing (HTTP 500): below the threshold stays connected
+    routes.lock().await.insert("*".into(), (500, "{}".into()));
+    for _ in 0..health::FAIL_THRESHOLD - 1 {
+        wled.apply_effect(&fx).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(reg.snapshot().wled[&addr].connected);
+    wled.apply_effect(&fx).await.unwrap();
+    assert!(wait_connected(&reg, &addr, false).await);
+    let d = reg.snapshot().wled[&addr].clone();
+    assert!(d.error_count >= health::FAIL_THRESHOLD as u64);
+    assert!(d.disconnect_reason.is_some());
+
+    // recovery
+    routes.lock().await.insert("*".into(), (200, "{}".into()));
+    wled.apply_effect(&fx).await.unwrap();
+    assert!(wait_connected(&reg, &addr, true).await);
+    assert!(reg.snapshot().wled[&addr].disconnect_reason.is_none());
+}
+
+/// A controller adopted at runtime gets the current state's effect resolved like any
+/// other (device list, then protocol table), not through a stale private id table.
+#[tokio::test]
+async fn reapply_after_add_resolves_effect_by_device_list() {
+    let mut config = Config::default();
+    config.wled.effects.cooldown = WledEffect { effect: "Fire 2012".into(), ..Default::default() };
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let (addr, _routes, seen) = mock_http(&[
+        ("*", 200, "{}"),
+        ("GET /json/effects", 200, r#"["Solid","Blink","Fire 2012"]"#),
+    ])
+    .await;
+    wled.set_controllers_for_test(&[&addr]).await;
+    *wled.current_state.write().await = ArenaState::Cooldown;
+
+    wled.reapply_state_effect().await;
+
+    let seen = seen.lock().await;
+    let post = seen.iter().find(|r| r.starts_with("POST /json/state")).expect("state posted");
+    assert!(post.contains(r#""fx":2"#), "fx must be the device index of Fire 2012: {post}");
+}
+
+const INFO_16: &str = include_str!("fixtures/info_16_0_1.json");
+const INFO_0: &str = include_str!("fixtures/info_0_15_4.json");
+
+async fn idle_manager(info: &str, strips: usize) -> (WledManager, crate::test_util::Seen) {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let (addr, _routes, seen) = mock_http(&[
+        ("*", 200, "{}"),
+        ("GET /json/info", 200, info),
+        ("GET /json/effects", 200, r#"["Solid","Blink","Breathe","Wipe","Wipe Random","Random Colors","Sweep","Dynamic","Colorloop","Rainbow","Scan","Scan Dual","Fade"]"#),
+    ])
+    .await;
+    wled.set_controllers_for_test(&[&addr]).await;
+    if strips > 0 {
+        let mut c = wled.controllers.write().await;
+        c[0].strips = (0..strips).map(|i| StripConfig { column: i, leds: 180, reverse: false }).collect();
+        c[0].num_leds = 180 * strips;
+    }
+    (wled, seen)
+}
+
+async fn last_state_post(seen: &crate::test_util::Seen) -> serde_json::Value {
+    let seen = seen.lock().await;
+    let post = seen.iter().rev().find(|r| r.starts_with("POST /json/state")).expect("state posted");
+    serde_json::from_str(&post[post.find("\r\n\r\n").unwrap() + 4..]).unwrap()
+}
+
+#[tokio::test]
+async fn idle_posts_overlaid_segments_to_a_wled_16_controller() {
+    let (wled, seen) = idle_manager(INFO_16, 0).await;
+    wled.set_state_effect(ArenaState::Standby).await.unwrap();
+    let p = last_state_post(&seen).await;
+    let seg = p["seg"].as_array().unwrap();
+    assert_eq!(seg[0]["fx"], 0);
+    assert_eq!(seg[0]["bm"], 0);
+    assert_eq!(seg[1]["fx"], 12, "Fade by device index");
+    assert_eq!(seg[1]["bm"], 6);
+    assert_eq!(seg[1]["sx"], 0);
+    assert_eq!((seg[1]["start"].as_u64(), seg[1]["stop"].as_u64()), (Some(0), Some(10)));
+}
+
+#[tokio::test]
+async fn idle_overlay_covers_every_strip_of_a_controller() {
+    let (wled, seen) = idle_manager(INFO_16, 2).await;
+    wled.set_state_effect(ArenaState::Standby).await.unwrap();
+    let p = last_state_post(&seen).await;
+    let seg = p["seg"].as_array().unwrap();
+    assert_eq!(seg.len(), 16, "4 layers + removal of ids 4..=15");
+    assert_eq!((seg[2]["id"].as_u64(), seg[2]["start"].as_u64(), seg[2]["stop"].as_u64()), (Some(2), Some(180), Some(360)));
+    assert_eq!((seg[3]["id"].as_u64(), seg[3]["bm"].as_u64()), (Some(3), Some(6)));
+}
+
+#[tokio::test]
+async fn pre_16_controller_gets_the_single_segment_fallback() {
+    let (wled, seen) = idle_manager(INFO_0, 0).await;
+    wled.set_state_effect(ArenaState::Standby).await.unwrap();
+    let p = last_state_post(&seen).await;
+    assert_eq!(p["bri"], 40, "standby_brightness overrides the fallback's own");
+    let seg = p["seg"].as_array().unwrap();
+    let seg0 = seg.iter().find(|s| s["id"] == 0 && s.get("fx").is_some()).unwrap();
+    assert_eq!(seg0["sx"], 48);
+    assert!(seg.iter().all(|s| s["bm"] != 6), "no multiply layer on 0.15.4");
+    assert!(seg.iter().filter(|s| s["id"] != 0).all(|s| s["stop"] == 0));
+}
+
+#[tokio::test]
+async fn leaving_idle_for_cooldown_removes_the_multiply_layer() {
+    let (wled, seen) = idle_manager(INFO_16, 0).await;
+    wled.set_state_effect(ArenaState::Standby).await.unwrap();
+    wled.set_state_effect(ArenaState::Cooldown).await.unwrap();
+    let p = last_state_post(&seen).await;
+    let seg = p["seg"].as_array().unwrap();
+    assert!(seg.iter().any(|s| s["id"] == 1 && s["stop"] == 0), "segment 1 removed: {p}");
+    let seg0 = seg.iter().find(|s| s["id"] == 0).unwrap();
+    assert_eq!(seg0["bm"], 0);
+    assert_eq!(seg0["fx"], 66, "Fire 2012 from the static table");
+}
+
+#[tokio::test]
+async fn version_is_stored_by_the_health_poll() {
+    let (wled, _seen) = idle_manager(INFO_16, 0).await;
+    wled.poll_health_once().await;
+    let ip = wled.controllers.read().await[0].ip.clone();
+    assert_eq!(wled.versions.lock().unwrap().get(&ip).map(String::as_str), Some("16.0.1"));
+}
+
+#[tokio::test]
+async fn connection_refused_counts_as_failure() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let mut rx = bus.subscribe();
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let dead = dead_addr().await;
+    wled.set_controllers_for_test(&[&dead]).await;
+    let fx = WledEffect {
+        effect: "solid".into(),
+        ..Default::default()
+    };
+    for _ in 0..health::FAIL_THRESHOLD {
+        assert_eq!(wled.apply_effect(&fx).await.unwrap(), 0);
+    }
+    let mut kinds = Vec::new();
+    while let Some(e) = rx.try_recv() {
+        kinds.push(e.event_type().to_string());
+    }
+    assert!(kinds.contains(&"WledDisconnected".to_string()), "{kinds:?}");
+}
+
+/// Idle controller: the health poll refreshes last_seen, and failures
+/// eventually mark it disconnected without any effect traffic.
+#[tokio::test]
+async fn health_poll_tracks_idle_controller() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let reg = Arc::new(StatusRegistry::new());
+    reg.spawn(&bus);
+    tokio::task::yield_now().await;
+    let wled = WledManager::new(config.wled.clone(), db, bus.clone());
+    let (addr, routes, _) = mock_http(&[("GET /json/info", 200, "{}")]).await;
+    wled.set_controllers_for_test(&[&addr]).await;
+
+    wled.poll_health_once().await;
+    assert!(wait_connected(&reg, &addr, true).await);
+
+    routes
+        .lock()
+        .await
+        .insert("GET /json/info".into(), (500, "{}".into()));
+    for _ in 0..health::FAIL_THRESHOLD {
+        wled.poll_health_once().await;
+    }
+    assert!(wait_connected(&reg, &addr, false).await);
+
+    routes
+        .lock()
+        .await
+        .insert("GET /json/info".into(), (200, "{}".into()));
+    wled.poll_health_once().await;
+    assert!(wait_connected(&reg, &addr, true).await);
+}
+
+/// No network / bad host must not abort startup.
+#[tokio::test]
+async fn start_survives_unconnectable_controller() {
+    let mut config = Config::default();
+    config.wled.controllers = vec![crate::config::WledController {
+        ip: "no-such-host.invalid".into(),
+        num_leds: 10,
+        ..Default::default()
+    }];
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    wled.start().await.expect("start must not fail offline");
+    assert_eq!(wled.get_status().await.len(), 1);
+    assert!(!wled.get_status().await[0].connected);
+}
+
+/// A controller without a UDP socket (skipped at boot) gets one once it is
+/// seen alive again.
+#[tokio::test]
+async fn ensure_sockets_recovers_missing_socket() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    wled.set_controllers_for_test(&["127.0.0.1"]).await;
+    assert!(!wled.get_status().await[0].connected);
+    wled.ensure_sockets().await;
+    assert!(wled.get_status().await[0].connected);
+}
+
+#[test]
+fn realtime_frames_use_drgb_up_to_490_leds() {
+    let rgb: Vec<u8> = (0..150 * 3).map(|i| i as u8).collect();
+    let frames = encode_realtime_frames(&rgb, 2);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(&frames[0][..2], &[2, 2], "protocol 2 = DRGB, then timeout");
+    assert_eq!(&frames[0][2..], &rgb[..]);
+    assert_eq!(encode_realtime_frames(&vec![0; 490 * 3], 2).len(), 1);
+}
+
+#[test]
+fn realtime_frames_use_dnrgb_chunks_above_490_leds() {
+    let leds = 1000;
+    let rgb: Vec<u8> = (0..leds * 3).map(|i| (i % 251) as u8).collect();
+    let frames = encode_realtime_frames(&rgb, 2);
+    assert_eq!(frames.len(), 3); // 489 + 489 + 22
+    let mut rebuilt = Vec::new();
+    for (i, f) in frames.iter().enumerate() {
+        assert_eq!(f[0], 4, "protocol 4 = DNRGB");
+        let start = u16::from_be_bytes([f[2], f[3]]) as usize;
+        assert_eq!(start, i * 489);
+        assert!(f.len() - 4 <= 489 * 3);
+        rebuilt.extend_from_slice(&f[4..]);
+    }
+    assert_eq!(rebuilt, rgb);
+}
+
+/// Each controller gets a frame sized to its own strip, not the first one's.
+/// Multi-threaded: the blocking `recv_from` must not starve the sender task.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn realtime_sends_per_controller_led_counts() {
+    // Both controllers are 127.0.0.1 (the only loopback address on macOS), so one
+    // socket hears both; the frame sizes tell them apart.
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus).with_realtime_port(port);
+    *wled.controllers.write().await = vec![
+        WledController {
+            ip: "127.0.0.1".into(),
+            num_leds: 30,
+            ..Default::default()
+        },
+        WledController {
+            ip: "127.0.0.1".into(),
+            num_leds: 200,
+            ..Default::default()
+        },
+    ];
+    wled.rebuild_sockets().await.unwrap();
+    wled.start_realtime_mode(ArenaState::Fight).await.unwrap();
+    let mut buf = [0u8; 2048];
+    let mut sizes = std::collections::BTreeSet::new();
+    for _ in 0..20 {
+        let (n, _) = rx.recv_from(&mut buf).unwrap();
+        assert_eq!(buf[0], 2, "DRGB");
+        sizes.insert(n);
+        if sizes.len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(sizes, [2 + 30 * 3, 2 + 200 * 3].into_iter().collect());
+    wled.stop_realtime_mode().await;
+}
+
+/// Read `n` consecutive packets and return the last RGB payload (after the 2 byte header).
+fn last_of(rx: &std::net::UdpSocket, n: usize) -> Vec<u8> {
+    let mut buf = [0u8; 2048];
+    let mut last = Vec::new();
+    for _ in 0..n {
+        let (len, _) = rx.recv_from(&mut buf).expect("frames keep arriving");
+        assert_eq!(buf[0], 2, "DRGB");
+        last = buf[2..len].to_vec();
+    }
+    last
+}
+
+fn lit(rgb: &[u8]) -> usize {
+    rgb.chunks(3).filter(|p| p[0] > 20).count()
+}
+
+fn total(rgb: &[u8]) -> u32 {
+    rgb.iter().map(|&b| b as u32).sum()
+}
+
+/// WARMING over the real event path: StateChanged starts the scene, EnergyChanged sets the
+/// bar length, ShoutDetected adds a glow that fades, and frames never stop. Uses
+/// a free port on 127.0.0.1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warming_draws_energy_bar_and_shout_glow() {
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let mut config = Config::default();
+    config.wled.effects.shout.effect = "realtime".into();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port));
+    *wled.controllers.write().await = vec![WledController {
+        ip: "127.0.0.1".into(),
+        num_leds: 60,
+        ..Default::default()
+    }];
+    wled.rebuild_sockets().await.unwrap();
+    wled.clone().start_event_loop();
+    bus.publish(Event::state_changed("IDLE", "WARMING"));
+
+    let empty = last_of(&rx, 5);
+    assert_eq!(empty.len(), 60 * 3);
+    assert_eq!(lit(&empty), 0, "no energy, no bar");
+
+    bus.publish(Event::energy_changed(50.0, 100.0));
+    let half = last_of(&rx, 30);
+    let half_lit = lit(&half);
+    assert!(
+        (25..=35).contains(&half_lit),
+        "half bar of 60 LEDs, got {half_lit}"
+    );
+    assert!(half[..3].iter().any(|&b| b > 100), "bar starts at LED 0");
+
+    bus.publish(Event::energy_changed(30.0, 60.0)); // same ratio, tuned threshold
+    assert_eq!(lit(&last_of(&rx, 30)), half_lit);
+
+    bus.publish(Event::energy_changed(90.0, 100.0));
+    let big = last_of(&rx, 30);
+    assert!(
+        lit(&big) > half_lit + 15,
+        "bar grows with energy: {half_lit} -> {}",
+        lit(&big)
+    );
+
+    let quiet = total(&big);
+    bus.publish(Event::shout_detected(1.0, 0.5, -20.0));
+    let glow = (0..6).map(|_| total(&last_of(&rx, 1))).max().unwrap();
+    assert!(glow > quiet, "shout adds light: {quiet} -> {glow}");
+    let after = total(&last_of(&rx, 60));
+    assert!(
+        after < glow && after <= quiet + 30,
+        "glow fades: {glow} -> {after} (was {quiet})"
+    );
+
+    // leaving warming stops the packets
+    wled.stop_realtime_mode().await;
+    rx.set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let mut buf = [0u8; 2048];
+    while rx.recv_from(&mut buf).is_ok() {}
+    assert!(rx.recv_from(&mut buf).is_err(), "no frames after stop");
+}
+
+/// `ShoutLevel` on the bus reaches the very next frame's inputs (warming and fight).
+#[test]
+fn shout_level_events_feed_the_next_frame() {
+    for state in [ArenaState::Shout, ArenaState::Fight] {
+        let bus = crate::core::EventBus::new(16);
+        let mut rx = bus.subscribe();
+        let mut scene = Scene::new(state, &LedConfig::default());
+        bus.publish(Event::ShoutLevel { level: 0.6, db_above_floor: 20.0 });
+        scene.drain_events(&mut rx);
+        assert_eq!(scene.begin_frame(1.0 / 30.0).shout_level, 0.6);
+    }
+}
+
+/// SHOUT / FIGHT start with a random enabled preset; FightBarFull cuts to a different one;
+/// a forced preset replaces the scene on the next frame.
+#[test]
+fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
+    let bus = Arc::new(crate::core::EventBus::new(64));
+    let led = LedConfig::default();
+    let sel = Arc::new(PresetSelector::from_config(&led, Some(bus.clone())));
+    let mut rx = bus.subscribe();
+    let mut scene = Scene::with_presets(ArenaState::Fight, &led, sel.clone());
+    let first = sel.current(PresetMode::Fight).expect("picked on entry");
+    let inputs = Inputs::default();
+    let strips = [ColumnLayout::new(0, 4, 60, false)];
+    scene.begin_frame(0.033);
+    assert_eq!(scene.render(0, &strips, &inputs, 0.033).len(), 180);
+    for _ in 0..20 {
+        let before = sel.current(PresetMode::Fight).unwrap();
+        bus.publish(Event::FightBarFull { n: 1 });
+        scene.drain_events(&mut rx);
+        let after = sel.current(PresetMode::Fight).unwrap();
+        assert_ne!(before, after, "bar full cuts to a different preset");
+        scene.begin_frame(0.033);
+        let Scene::Fight { active, .. } = &scene else { unreachable!() };
+        assert_eq!(*active, Some(after), "the scene follows");
+    }
+    let _ = first;
+    sel.force(PresetMode::Fight, PresetId::Inferno);
+    scene.begin_frame(0.033);
+    let Scene::Fight { active, scenes, .. } = &scene else { unreachable!() };
+    assert_eq!(*active, Some(PresetId::Inferno));
+    assert!(scenes.is_empty(), "rebuilt on the next render");
+    // shout: same mechanism
+    let mut sh = Scene::with_presets(ArenaState::Shout, &led, sel.clone());
+    sel.force(PresetMode::Shout, PresetId::Storm);
+    sh.begin_frame(0.033);
+    let Scene::Shout { active, .. } = &sh else { unreachable!() };
+    assert_eq!(*active, Some(PresetId::Storm));
+    // FightBarFull is ignored outside fight
+    let before = sel.current(PresetMode::Fight);
+    bus.publish(Event::FightBarFull { n: 2 });
+    sh.drain_events(&mut rx);
+    assert_eq!(sel.current(PresetMode::Fight), before);
+}
+
+/// A controller that reports a different LED count gets a bar of the new length.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warming_rebuilds_the_compositor_when_the_led_count_changes() {
+    let mut scene = Scene::new(ArenaState::Shout, &LedConfig::default());
+    let inputs = Inputs {
+        energy: 1.0,
+        ..Default::default()
+    };
+    let a = scene.render(0, &[ColumnLayout::single(30)], &inputs, 0.033);
+    assert_eq!(a.len(), 90);
+    let b = scene.render(0, &[ColumnLayout::single(120)], &inputs, 0.033);
+    assert_eq!(b.len(), 360);
+    let c = scene.render(1, &[ColumnLayout::single(10)], &inputs, 0.033);
+    assert_eq!(c.len(), 30, "second controller is independent");
+}
+
+/// A controller hosting two strips: one frame, each half is its own bar rising from its
+/// own bottom; a `reverse` strip is flipped.
+#[test]
+fn multi_strip_frame_has_an_independent_bar_per_strip() {
+    let mut scene = Scene::new(ArenaState::Shout, &LedConfig::default());
+    let inputs = Inputs {
+        energy: 0.5,
+        ..Default::default()
+    };
+    let strips = [
+        ColumnLayout::new(0, 4, 60, false),
+        ColumnLayout::new(1, 4, 60, true),
+    ];
+    let mut frame = Vec::new();
+    for _ in 0..30 {
+        frame = scene.render(0, &strips, &inputs, 0.033);
+    }
+    assert_eq!(frame.len(), 120 * 3);
+    let (a, b) = frame.split_at(60 * 3);
+    assert!((25..=35).contains(&lit(a)), "first strip half lit: {}", lit(a));
+    assert!((25..=35).contains(&lit(b)), "second strip half lit: {}", lit(b));
+    assert!(a[..3].iter().any(|&v| v > 100), "forward strip: bar starts at its first LED");
+    assert!(a[59 * 3..].iter().all(|&v| v < 20));
+    assert!(b[59 * 3..].iter().any(|&v| v > 100), "reversed strip: bar starts at its last LED");
+    assert!(b[..3].iter().all(|&v| v < 20));
+}
+
+/// Over UDP: the controller's one DRGB frame covers both strips; the single-strip
+/// controller next to it is unchanged. Uses 127.0.0.1 only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn realtime_sends_one_frame_for_a_multi_strip_controller() {
+    use crate::config::StripConfig;
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port));
+    *wled.controllers.write().await = vec![WledController {
+        ip: "127.0.0.1".into(),
+        num_leds: 120,
+        strips: vec![
+            StripConfig { column: 0, leds: 60, reverse: false },
+            StripConfig { column: 1, leds: 60, reverse: true },
+        ],
+        auto_layout: false,
+        ..Default::default()
+    }];
+    wled.rebuild_sockets().await.unwrap();
+    {
+        let socks = wled.udp_sockets.read().await;
+        let strips = &socks[0].1;
+        assert_eq!(strips.len(), 2);
+        assert_eq!(strips[0].columns_total, 2);
+    }
+    wled.start_realtime_mode(ArenaState::Shout).await.unwrap();
+    bus.publish(Event::energy_changed(50.0, 100.0));
+    let frame = last_of(&rx, 40);
+    assert_eq!(frame.len(), 120 * 3);
+    let (a, b) = frame.split_at(60 * 3);
+    assert!((25..=35).contains(&lit(a)) && (25..=35).contains(&lit(b)), "{} {}", lit(a), lit(b));
+    assert!(a[..3].iter().any(|&v| v > 100));
+    assert!(b[59 * 3..].iter().any(|&v| v > 100), "second strip is reversed");
+    wled.stop_realtime_mode().await;
+}
+
+/// FIGHT over the real event path: PunchDetected makes a bright pulse that shows on the
+/// strip nearest the bag before the outer one (both strips hang off one controller), a
+/// heavy punch is brighter than a jab, the ember base alone stays dim, and the packets
+/// stop when the realtime task is stopped (cooldown's HTTP effect takes over).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fight_punch_pulse_reaches_the_inner_strip_first() {
+    use crate::config::StripConfig;
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let mut config = Config::default();
+    config.wled.effects.fight.effect = "realtime".into();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port));
+    // three columns: column 1 hangs at the bag (distance 0), column 2 is the outermost
+    *wled.controllers.write().await = vec![WledController {
+        ip: "127.0.0.1".into(),
+        num_leds: 120,
+        strips: vec![
+            StripConfig { column: 1, leds: 60, reverse: false },
+            StripConfig { column: 2, leds: 60, reverse: false },
+        ],
+        auto_layout: false,
+        ..Default::default()
+    }];
+    wled.rebuild_sockets().await.unwrap();
+    wled.clone().start_event_loop();
+    bus.publish(Event::state_changed("WARMING", "FIGHT"));
+
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let calm = last_of(&rx, 10);
+    assert_eq!(calm.len(), 120 * 3);
+    assert!(calm.iter().all(|&b| b < 140), "ember alone stays dim");
+
+    // Packets from before the punch may be queued; drop them.
+    let drain = |rx: &std::net::UdpSocket| {
+        rx.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        let mut buf = [0u8; 2048];
+        while rx.recv_from(&mut buf).is_ok() {}
+        rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    };
+    // peak of the pulse per half over the next 40 frames and the first frame each half is bright
+    let capture = |rx: &std::net::UdpSocket| {
+        let (mut peak, mut first) = ([0u8; 2], [None::<usize>; 2]);
+        for k in 0..40 {
+            let f = last_of(rx, 1);
+            for (h, half) in f.chunks(60 * 3).enumerate() {
+                let m = *half.iter().max().unwrap();
+                peak[h] = peak[h].max(m);
+                // the LED at bag height (0.45 of the strip) has no ember at rest
+                let at_bag = half[26 * 3..26 * 3 + 3].iter().max().unwrap();
+                if *at_bag > 60 && first[h].is_none() {
+                    first[h] = Some(k);
+                }
+            }
+        }
+        (peak, first)
+    };
+    drain(&rx);
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 30.0 });
+    let (jab, _) = capture(&rx);
+    drain(&rx);
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0 });
+    let (heavy, _) = capture(&rx);
+    assert!(heavy[0] > jab[0], "heavy brighter than jab: {jab:?} {heavy:?}");
+    // a hook has no whole-strip flash: its arrival time shows the per-column delay
+    drain(&rx);
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0 });
+    let (_, first) = capture(&rx);
+    let (inner, outer) = (first[0].expect("inner strip lit"), first[1].expect("outer strip lit"));
+    assert!(inner < outer, "inner strip first: {inner} vs {outer}");
+
+    // pulses end: back to dim ember
+    let after = last_of(&rx, 90);
+    assert!(after.iter().all(|&b| b < 140), "pulse is over");
+
+    wled.stop_realtime_mode().await;
+    rx.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    let mut buf = [0u8; 2048];
+    while rx.recv_from(&mut buf).is_ok() {}
+    assert!(rx.recv_from(&mut buf).is_err(), "no frames after stop");
+}
+
+/// A device reporting another count resizes a single-strip controller but not a
+/// multi-strip one (which strip would be off?).
+#[tokio::test]
+async fn led_count_adoption_scales_single_strip_only() {
+    use crate::config::StripConfig;
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    *wled.controllers.write().await = vec![
+        WledController { ip: "a".into(), num_leds: 120, strips: vec![
+            StripConfig { column: 0, leds: 60, reverse: false },
+            StripConfig { column: 1, leds: 60, reverse: false },
+        ], auto_layout: false, ..Default::default() },
+        WledController { ip: "b".into(), num_leds: 180, strips: vec![
+            StripConfig { column: 2, leds: 180, reverse: false },
+        ], auto_layout: false, ..Default::default() },
+    ];
+    wled.update_led_count("a", 90).await;
+    wled.update_led_count("b", 150).await;
+    let cs = wled.controllers.read().await;
+    assert_eq!(cs[0].num_leds, 120, "multi-strip keeps its configuration");
+    assert_eq!((cs[1].num_leds, cs[1].strips[0].leds), (150, 150));
+}
+
+#[test]
+fn realtime_addr_strips_an_http_port() {
+    assert_eq!(realtime_addr("192.168.1.203", REALTIME_PORT), "192.168.1.203:21324");
+    assert_eq!(realtime_addr("wled.local", REALTIME_PORT), "wled.local:21324");
+    assert_eq!(realtime_addr("127.0.0.1:8090", REALTIME_PORT), "127.0.0.1:21324");
+    assert_eq!(realtime_addr("pi.local:8090", REALTIME_PORT), "pi.local:21324");
+}
+
+/// A controller given as host:port (HTTP port) gets realtime on the realtime port of that
+/// host, not on its HTTP port.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn realtime_goes_to_the_realtime_port_of_a_host_port_controller() {
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus).with_realtime_port(port);
+    *wled.controllers.write().await = vec![WledController {
+        ip: "127.0.0.1:8090".into(),
+        num_leds: 12,
+        ..Default::default()
+    }];
+    wled.rebuild_sockets().await.unwrap();
+    assert!(wled.get_status().await[0].connected);
+    wled.start_realtime_mode(ArenaState::Fight).await.unwrap();
+    let mut buf = [0u8; 256];
+    let (n, _) = rx.recv_from(&mut buf).unwrap();
+    assert_eq!((buf[0], n), (2, 2 + 12 * 3));
+    wled.stop_realtime_mode().await;
+}
+
+/// The device's own LED count replaces the 180 guess (discovery) and the
+/// frames are resized; a device that does not report one keeps its value.
+#[tokio::test]
+async fn health_poll_adopts_reported_led_count() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let (addr, routes, _) =
+        mock_http(&[("GET /json/info", 200, r#"{"leds":{"count":180}}"#)]).await;
+    wled.set_controllers_for_test(&[&addr]).await;
+    assert_eq!(wled.controllers.read().await[0].num_leds, 10);
+
+    wled.poll_health_once().await;
+    assert_eq!(wled.controllers.read().await[0].num_leds, 180);
+
+    routes
+        .lock()
+        .await
+        .insert("GET /json/info".into(), (200, "{}".into()));
+    wled.poll_health_once().await;
+    assert_eq!(
+        wled.controllers.read().await[0].num_leds,
+        180,
+        "missing count keeps the known one"
+    );
+}
+
+const CFG_ONE: &str = include_str!("fixtures/cfg_0_15_4_one_strip.json");
+const CFG_TWO: &str = include_str!("fixtures/cfg_two_outputs.json");
+const INFO_REAL: &str = include_str!("fixtures/info_0_15_4.json");
+
+async fn probe_manager(controllers: Vec<WledController>, cfg: &str, info: &str) -> (WledManager, crate::test_util::Seen) {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let (addr, _routes, seen) =
+        mock_http(&[("GET /json/cfg", 200, cfg), ("GET /json/info", 200, info)]).await;
+    let controllers = controllers
+        .into_iter()
+        .map(|mut c| {
+            c.ip = addr.clone();
+            c
+        })
+        .collect();
+    *wled.controllers.write().await = controllers;
+    (wled, seen)
+}
+
+async fn cfg_gets(seen: &crate::test_util::Seen) -> usize {
+    seen.lock().await.iter().filter(|r| r.starts_with("GET /json/cfg")).count()
+}
+
+fn one_strip(leds: usize) -> WledController {
+    WledController {
+        num_leds: leds,
+        strips: vec![StripConfig { column: 0, leds, reverse: false }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn probe_matching_the_config_changes_nothing_and_runs_once() {
+    let (wled, seen) = probe_manager(vec![one_strip(180)], CFG_ONE, INFO_REAL).await;
+    wled.poll_health_once().await;
+    wled.poll_health_once().await;
+    wled.poll_health_once().await;
+    assert_eq!(cfg_gets(&seen).await, 1, "layout is probed once per connect, not polled");
+    assert_eq!(wled.controllers.read().await[0].num_leds, 180);
+    let st = wled.get_status().await;
+    assert_eq!(st[0].outputs, vec![WledOutput { start: 0, len: 180, rev: false, order: 0 }]);
+}
+
+#[tokio::test]
+async fn probe_fills_in_the_length_of_a_single_strip() {
+    // the info answer has no count, so only the probe can know
+    let (wled, _) = probe_manager(vec![one_strip(90)], CFG_ONE, "{}").await;
+    wled.poll_health_once().await;
+    let c = wled.controllers.read().await;
+    assert_eq!((c[0].num_leds, c[0].strips[0].leds), (180, 180));
+}
+
+#[tokio::test]
+async fn auto_layout_builds_one_strip_per_output_and_ignores_wled_rev() {
+    let c = WledController { num_leds: 180, auto_layout: true, ..Default::default() };
+    let (wled, _) = probe_manager(vec![c], CFG_TWO, "{}").await;
+    wled.poll_health_once().await;
+    {
+        let c = wled.controllers.read().await;
+        assert_eq!(c[0].num_leds, 360);
+        let specs = c[0].strip_specs(0);
+        // WLED says the second output is rev; the brain's own `reverse` stays false
+        assert_eq!(
+            specs,
+            vec![
+                StripConfig { column: 0, leds: 180, reverse: false },
+                StripConfig { column: 1, leds: 180, reverse: false },
+            ]
+        );
+    }
+    let st = wled.get_status().await;
+    assert!(st[0].outputs[1].rev, "probed rev is reported");
+    let socks = wled.udp_sockets.read().await;
+    assert_eq!(socks[0].1.len(), 2);
+}
+
+#[tokio::test]
+async fn probe_disagreeing_with_a_multi_strip_config_keeps_the_config() {
+    let two = WledController {
+        num_leds: 120,
+        strips: vec![
+            StripConfig { column: 0, leds: 60, reverse: false },
+            StripConfig { column: 1, leds: 60, reverse: true },
+        ],
+        ..Default::default()
+    };
+    let (wled, _) = probe_manager(vec![two.clone()], CFG_ONE, "{}").await;
+    wled.poll_health_once().await;
+    assert_eq!(wled.controllers.read().await[0].strips, two.strips);
+    // the same strips against a 2 x 180 device: still the config, no silent override
+    let (wled, _) = probe_manager(vec![two.clone()], CFG_TWO, "{}").await;
+    wled.poll_health_once().await;
+    assert_eq!(wled.controllers.read().await[0].strips, two.strips);
+    assert_eq!(wled.get_status().await[0].outputs.len(), 2);
+}
+
+#[tokio::test]
+async fn unusable_cfg_falls_back_to_the_info_count() {
+    for cfg in ["not json", "{}", r#"{"hw":{"led":{"ins":[]}}}"#] {
+        let (wled, seen) = probe_manager(vec![one_strip(90)], cfg, INFO_REAL).await;
+        wled.poll_health_once().await;
+        wled.poll_health_once().await;
+        assert_eq!(wled.controllers.read().await[0].num_leds, 180, "{cfg}");
+        assert!(wled.get_status().await[0].outputs.is_empty());
+        assert_eq!(cfg_gets(&seen).await, 1, "an unusable answer is not retried until reconnect");
+    }
+}
+
+#[tokio::test]
+async fn unreachable_cfg_is_retried_on_the_next_poll() {
+    let (wled, seen) = probe_manager(vec![one_strip(180)], CFG_ONE, INFO_REAL).await;
+    // the mock cannot refuse a connection for one path only: mark the probe as failed by hand
+    wled.poll_health_once().await;
+    wled.link.probe_failed(&wled.controllers.read().await[0].ip);
+    wled.poll_health_once().await;
+    assert_eq!(cfg_gets(&seen).await, 2);
+}
+
+fn ctrl(ip: &str, strips: Vec<StripConfig>) -> WledController {
+    WledController { ip: ip.into(), num_leds: 180, strips, auto_layout: false, ..Default::default() }
+}
+
+#[test]
+fn next_free_column_skips_taken_and_respects_limit() {
+    let strip = |column| StripConfig { column, leds: 180, reverse: false };
+    // implicit controller 0 drives column 0; an explicit strip drives column 2
+    let cs = vec![ctrl("a", vec![]), ctrl("b", vec![strip(2)])];
+    assert_eq!(next_free_column(&cs, None), Some(1));
+    assert_eq!(next_free_column(&cs, Some(4)), Some(1));
+    let full = vec![ctrl("a", vec![]), ctrl("b", vec![strip(1)])];
+    assert_eq!(next_free_column(&full, Some(2)), None, "all configured columns taken");
+    assert_eq!(next_free_column(&full, None), Some(2), "unconfigured arena grows");
+    assert_eq!(next_free_column(&[], Some(4)), Some(0));
+}
+
+#[tokio::test]
+async fn remove_controller_keeps_the_columns_of_the_others() {
+    let config = Config::default().wled;
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = Arc::new(WledManager::new(config, db, bus));
+    let strip = |column| StripConfig { column, leds: 180, reverse: false };
+    // implicit columns 0 and 1, then an explicit strip on column 2
+    *wled.controllers.write().await =
+        vec![ctrl("127.0.0.1:1", vec![]), ctrl("127.0.0.1:2", vec![]), ctrl("127.0.0.1:3", vec![strip(2)])];
+    wled.remove_controller("127.0.0.1:1").await.unwrap();
+    {
+        let cs = wled.controllers.read().await;
+        assert_eq!(cs.len(), 2);
+        assert_eq!(cs[0].ip, "127.0.0.1:2");
+        // would be column 0 by list index, and collide with nothing yet, but it was column 1
+        assert_eq!(cs[0].strip_specs(0)[0].column, 1);
+        assert_eq!(cs[1].strip_specs(1)[0].column, 2);
+    }
+    // the freed column is the next one a discovered controller takes
+    assert_eq!(next_free_column(&wled.controllers.read().await, Some(4)), Some(0));
+    let sockets = wled.udp_sockets.read().await;
+    let cols: Vec<usize> = sockets.iter().flat_map(|(_, l)| l.iter().map(|c| c.column)).collect();
+    assert_eq!(cols, vec![1, 2]);
+}
+
+#[tokio::test]
+async fn add_controller_takes_free_column_and_rejects_dupes_and_full() {
+    let mut config = Config::default().wled;
+    config.columns = Some(3);
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = Arc::new(WledManager::new(config, db, bus));
+    let strip = |column| StripConfig { column, leds: 180, reverse: false };
+    // configured: implicit column 0 and a two-column-gap layout (column 1 taken explicitly)
+    *wled.controllers.write().await = vec![ctrl("127.0.0.1:1", vec![]), ctrl("127.0.0.1:2", vec![strip(1)])];
+
+    let a = dead_addr().await;
+    wled.add_controller(a.clone()).await.unwrap();
+    wled.add_controller(a.clone()).await.unwrap(); // duplicate address: ignored
+    let b = dead_addr().await;
+    wled.add_controller(b.clone()).await.unwrap(); // columns full: rejected
+
+    let cs = wled.controllers.read().await;
+    assert_eq!(cs.len(), 3);
+    assert_eq!(cs[2].ip, a);
+    assert_eq!(cs[2].strip_specs(2)[0].column, 2);
+    assert!(!cs.iter().any(|c| c.ip == b));
+}
+
+// ---- IP change / mDNS re-discovery ----
+
+use super::rediscover::fake::{found, FakeLocator};
+use std::sync::atomic::Ordering;
+
+async fn manager_with(loc: Arc<FakeLocator>, interval: Duration) -> (WledManager, Arc<StatusRegistry>) {
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let reg = Arc::new(StatusRegistry::new());
+    reg.spawn(&bus);
+    tokio::task::yield_now().await;
+    (WledManager::new(Config::default().wled, db, bus).with_locator(loc, interval), reg)
+}
+
+fn port_of(addr: &str) -> u16 {
+    addr.rsplit_once(':').unwrap().1.parse().unwrap()
+}
+
+async fn poll_n(wled: &WledManager, n: u32) {
+    for _ in 0..n {
+        wled.poll_health_once().await;
+    }
+}
+
+#[tokio::test]
+async fn moved_controller_is_found_by_name() {
+    let loc = Arc::new(FakeLocator::default());
+    let (wled, reg) = manager_with(loc.clone(), Duration::ZERO).await;
+    let dead = dead_addr().await;
+    let (live, _, _) = mock_http(&[("*", 200, r#"{"ver":"16.0.1","mac":"aabbccddeeff"}"#)]).await;
+    *wled.controllers.write().await =
+        vec![WledController { ip: dead.clone(), name: Some("wled-ab12cd".into()), num_leds: 10, ..Default::default() }];
+    loc.found.lock().unwrap().push({
+        let mut f = found("wled-ab12cd", "127.0.0.1");
+        f.port = port_of(&live);
+        f
+    });
+
+    // Below the threshold nothing is browsed.
+    poll_n(&wled, health::FAIL_THRESHOLD - 1).await;
+    assert_eq!(loc.browses.load(Ordering::SeqCst), 0);
+    assert_eq!(wled.controllers.read().await[0].ip, dead);
+
+    poll_n(&wled, 1).await;
+    assert_eq!(wled.controllers.read().await[0].ip, live);
+    assert_eq!(wled.get_status().await[0].ip, live);
+    assert!(wait_connected(&reg, &live, true).await, "re-polled at the new address");
+    assert!(!reg.snapshot().wled.contains_key(&dead), "old registry key dropped");
+    // Config-given name stays, MAC learned from the device after the move.
+    assert_eq!(wled.controllers.read().await[0].mac.as_deref(), Some("aabbccddeeff"));
+}
+
+#[tokio::test]
+async fn ip_only_controller_learns_mac_then_is_found_by_it() {
+    let loc = Arc::new(FakeLocator::default());
+    let (wled, _reg) = manager_with(loc.clone(), Duration::ZERO).await;
+    let (old, old_routes, _) = mock_http(&[("*", 200, r#"{"ver":"16.0.1","mac":"AA:BB:CC:DD:EE:FF"}"#)]).await;
+    let (new, _, _) = mock_http(&[("*", 200, r#"{"ver":"16.0.1","mac":"aabbccddeeff"}"#)]).await;
+    *wled.controllers.write().await = vec![WledController { ip: old.clone(), num_leds: 10, ..Default::default() }];
+
+    wled.poll_health_once().await;
+    assert_eq!(wled.controllers.read().await[0].mac.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+
+    // The device vanishes from `old`; mDNS lists some other unknown WLED and the real one.
+    old_routes.lock().await.insert("*".into(), (500, "{}".into()));
+    loc.found.lock().unwrap().extend([found("wled-other", "10.9.9.9"), {
+        let mut f = found("wled-new", "127.0.0.1");
+        f.port = port_of(&new);
+        f
+    }]);
+    loc.macs.lock().unwrap().insert("10.9.9.9".into(), "001122334455".into());
+    loc.macs.lock().unwrap().insert("127.0.0.1".into(), "aabbccddeeff".into());
+    poll_n(&wled, health::FAIL_THRESHOLD).await;
+    assert_eq!(wled.controllers.read().await[0].ip, new);
+}
+
+#[tokio::test]
+async fn no_match_leaves_state_untouched() {
+    let loc = Arc::new(FakeLocator::default());
+    let (wled, _reg) = manager_with(loc.clone(), Duration::ZERO).await;
+    let dead = dead_addr().await;
+    *wled.controllers.write().await = vec![WledController {
+        ip: dead.clone(),
+        name: Some("wled-ab12cd".into()),
+        mac: Some("aabbccddeeff".into()),
+        num_leds: 10,
+        ..Default::default()
+    }];
+    loc.found.lock().unwrap().push(found("wled-someone-else", "10.9.9.9"));
+    loc.macs.lock().unwrap().insert("10.9.9.9".into(), "001122334455".into());
+    poll_n(&wled, health::FAIL_THRESHOLD + 2).await;
+    assert!(loc.browses.load(Ordering::SeqCst) >= 1);
+    assert_eq!(wled.controllers.read().await[0].ip, dead);
+    assert_eq!(wled.controllers.read().await.len(), 1);
+}
+
+#[tokio::test]
+async fn mdns_browse_is_rate_limited() {
+    let loc = Arc::new(FakeLocator::default());
+    let (wled, _reg) = manager_with(loc.clone(), Duration::from_secs(10)).await;
+    let dead = dead_addr().await;
+    *wled.controllers.write().await =
+        vec![WledController { ip: dead, name: Some("wled-ab12cd".into()), num_leds: 10, ..Default::default() }];
+    poll_n(&wled, health::FAIL_THRESHOLD + 5).await;
+    assert_eq!(loc.browses.load(Ordering::SeqCst), 1, "failing every poll still browses once per interval");
+}
+
+#[tokio::test]
+async fn ip_swap_repoints_the_realtime_sender() {
+    let loc = Arc::new(FakeLocator::default());
+    let (wled, _reg) = manager_with(loc, Duration::ZERO).await;
+    let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    listener.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let wled = wled.with_realtime_port(listener.local_addr().unwrap().port());
+    // UDP connect() sends nothing, so a made-up old address is fine.
+    *wled.controllers.write().await =
+        vec![WledController { ip: "10.254.254.1".into(), name: Some("n".into()), num_leds: 10, ..Default::default() }];
+    wled.rebuild_sockets().await.unwrap();
+    assert_eq!(wled.udp_sockets.read().await[0].0.peer_addr().unwrap().ip().to_string(), "10.254.254.1");
+
+    wled.apply_move("10.254.254.1", "127.0.0.1", Some("n")).await;
+
+    let socks = wled.udp_sockets.read().await;
+    assert_eq!(socks.len(), 1);
+    assert_eq!(socks[0].0.peer_addr().unwrap().ip().to_string(), "127.0.0.1");
+    socks[0].0.send(b"ping").unwrap();
+    let mut buf = [0u8; 8];
+    assert_eq!(listener.recv(&mut buf).unwrap(), 4);
+}
+
+#[tokio::test]
+async fn address_less_controller_is_resolved_at_start() {
+    let loc = Arc::new(FakeLocator::default());
+    loc.found.lock().unwrap().push(found("wled-ab12cd", "10.254.254.7"));
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let mut config = Config::default();
+    config.wled.controllers = vec![WledController { name: Some("wled-ab12cd".into()), num_leds: 10, ..Default::default() }];
+    let wled = WledManager::new(config.wled, db, bus).with_locator(loc, Duration::ZERO);
+    wled.start().await.unwrap();
+    assert_eq!(wled.controllers.read().await[0].ip, "10.254.254.7");
+}
+
+#[test]
+fn name_and_mac_are_optional_in_config() {
+    let c: WledController = serde_yaml::from_str("{ip: 10.0.0.5, num_leds: 180}").unwrap();
+    assert!(c.name.is_none() && c.mac.is_none());
+    let c: WledController = serde_yaml::from_str("{name: wled-ab12cd, mac: 'AA:BB:CC:DD:EE:FF', num_leds: 180}").unwrap();
+    assert!(c.ip.is_empty());
+    assert_eq!(c.name.as_deref(), Some("wled-ab12cd"));
+}
