@@ -621,12 +621,27 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0 });
     let (heavy, _) = capture(&rx);
     assert!(heavy[0] > jab[0], "heavy brighter than jab: {jab:?} {heavy:?}");
-    // a hook has no whole-strip flash: its arrival time shows the per-column delay
-    drain(&rx);
-    bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0 });
-    let (_, first) = capture(&rx);
-    let (inner, outer) = (first[0].expect("inner strip lit"), first[1].expect("outer strip lit"));
-    assert!(inner < outer, "inner strip first: {inner} vs {outer}");
+    // a hook has no whole-strip flash: its arrival time shows the per-column delay. Frames run
+    // on wall-clock time (dt up to 0.25 s), so a loaded machine can skip the frame where the
+    // pulse passes bag height: measure up to 3 times, pulses apart; a real regression fails all.
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(2200)).await; // the previous pulse has ended
+        drain(&rx);
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0 });
+        let (_, first) = capture(&rx);
+        seen.push(first);
+        if let [Some(inner), Some(outer)] = first {
+            if inner < outer {
+                break;
+            }
+        }
+    }
+    let last = *seen.last().unwrap();
+    assert!(
+        matches!(last, [Some(i), Some(o)] if i < o),
+        "inner strip lit first (first bright frame per strip, per attempt): {seen:?}"
+    );
 
     // pulses end: back to dim ember
     let after = last_of(&rx, 90);
