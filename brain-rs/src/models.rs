@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::config::{AudioConfig, BleConfig};
 use crate::core::ArenaState;
 
 /// Complete brain state snapshot for API responses
@@ -191,40 +192,57 @@ pub struct StateTransitionRequest {
     pub state: ArenaState,
 }
 
+/// The shout and punch detector tunables of `GET/POST /api/arena/config`: a view of the live
+/// `audio` and `ble` config. A posted body must carry the four original keys; the newer detector
+/// keys are optional and take the config defaults (`AudioConfig::default`). Unknown keys (old
+/// arena timing keys, the legacy `shout_threshold_db`) are ignored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameTunables {
-    // The arena scoring and timing tunables (bar size, decay, points, fight / cooldown length)
-    // moved to `/api/arena/tuning` (services/arena_tuning.rs). Old posted bodies that still
-    // carry those keys are accepted: unknown fields are ignored.
-    // Shout detector (applied live to the running detector). A legacy
-    // `shout_threshold_db` key in posted JSON is ignored; missing fields
-    // fall back to the defaults.
     pub shout_sensitivity: f32,
     pub vad_threshold: f32,
-    #[serde(default = "d_margin")]
+    #[serde(default = "d_audio::margin")]
     pub shout_margin_db: f32,
-    #[serde(default = "d_playback_margin")]
+    #[serde(default = "d_audio::playback_margin")]
     pub shout_playback_margin_db: f32,
-    #[serde(default = "d_min_duration")]
+    #[serde(default = "d_audio::min_duration")]
     pub shout_min_duration_sec: f32,
-    #[serde(default = "d_min_features")]
+    #[serde(default = "d_audio::min_features")]
     pub shout_min_features: u32,
-    #[serde(default = "d_gap_frames")]
+    #[serde(default = "d_audio::gap_frames")]
     pub shout_gap_frames: u32,
-    #[serde(default = "d_score_threshold")]
+    #[serde(default = "d_audio::score_threshold")]
     pub shout_score_threshold: f32,
-
-    // BLE/Punch
     pub punch_threshold: f32,
     pub punch_alpha: f32,
 }
 
-fn d_margin() -> f32 { 30.0 }
-fn d_playback_margin() -> f32 { 8.0 }
-fn d_min_duration() -> f32 { 0.2 }
-fn d_min_features() -> u32 { 3 }
-fn d_gap_frames() -> u32 { 3 }
-fn d_score_threshold() -> f32 { 8.0 }
+/// Serde defaults for the optional `GameTunables` keys, read from the one source of defaults.
+mod d_audio {
+    use crate::config::AudioConfig;
+    pub fn margin() -> f32 { AudioConfig::default().shout_margin_db }
+    pub fn playback_margin() -> f32 { AudioConfig::default().shout_playback_margin_db }
+    pub fn min_duration() -> f32 { AudioConfig::default().shout_min_duration_sec }
+    pub fn min_features() -> u32 { AudioConfig::default().shout_min_features }
+    pub fn gap_frames() -> u32 { AudioConfig::default().shout_gap_frames }
+    pub fn score_threshold() -> f32 { AudioConfig::default().shout_score_threshold }
+}
+
+impl GameTunables {
+    pub fn from_config(audio: &AudioConfig, ble: &BleConfig) -> Self {
+        Self {
+            shout_sensitivity: audio.shout_sensitivity,
+            vad_threshold: audio.vad_threshold,
+            shout_margin_db: audio.shout_margin_db,
+            shout_playback_margin_db: audio.shout_playback_margin_db,
+            shout_min_duration_sec: audio.shout_min_duration_sec,
+            shout_min_features: audio.shout_min_features,
+            shout_gap_frames: audio.shout_gap_frames,
+            shout_score_threshold: audio.shout_score_threshold,
+            punch_threshold: ble.threshold,
+            punch_alpha: ble.alpha,
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct ApiResponse<T> {

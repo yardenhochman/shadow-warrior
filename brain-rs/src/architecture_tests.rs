@@ -63,3 +63,4 @@ fn services_do_not_use_the_api_layer() {
     let v = violations("services", &["api"], &[]);
     assert!(v.is_empty(), "services must not use api (move shared types down):\n{}", v.join("\n"));
 }
+

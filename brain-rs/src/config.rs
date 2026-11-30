@@ -5,7 +5,10 @@ use figment::{
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+/// The whole configuration. Every section owns its defaults (`impl Default` next to it) and
+/// `#[serde(default)]` fills what a stored section or a YAML file leaves out.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Config {
     pub server: ServerConfig,
     pub arena: ArenaConfig,
@@ -14,19 +17,12 @@ pub struct Config {
     pub music: MusicConfig,
     pub wled: WledConfig,
     pub tasmota: TasmotaConfig,
-    #[serde(default)]
     pub schedule: ScheduleConfig,
-    #[serde(default)]
     pub presence: PresenceConfig,
-    #[serde(default)]
     pub ble_status: BleStatusConfig,
-    #[serde(default)]
     pub speaker: SpeakerConfig,
-    #[serde(default)]
     pub sound: SoundConfig,
-    #[serde(default)]
     pub station: StationConfig,
-    #[serde(default)]
     pub led: LedConfig,
 }
 
@@ -240,19 +236,29 @@ impl Default for SoundConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
     pub log_level: String,
     /// A connected device with no event for this long is reported `stale` in
     /// `hardware.health`.
-    #[serde(default = "default_health_stale_sec")]
     pub health_stale_sec: u64,
     /// Advertise the brain as `<mdns_name>._shadow-brain._tcp` (host `<mdns_name>.local`); empty disables.
-    #[serde(default = "default_mdns_name")]
     pub mdns_name: String,
 }
 
+impl Default for ServerConfig {
+    fn default() -> Self {
+        ServerConfig {
+            host: "0.0.0.0".to_string(),
+            port: 8000,
+            log_level: "info".to_string(),
+            health_stale_sec: 300,
+            mdns_name: default_mdns_name(),
+        }
+    }
+}
 /// Default mDNS instance / host name of the brain (`shadow-brain.local`).
 pub const DEFAULT_MDNS_NAME: &str = "shadow-brain";
 
@@ -268,10 +274,6 @@ pub(crate) fn default_fault_grace_sec() -> u64 {
 /// Master brightness (0..255) of the STANDBY ambient light.
 pub(crate) fn default_standby_brightness() -> u8 {
     40
-}
-
-fn default_health_stale_sec() -> u64 {
-    300
 }
 
 /// Game scoring and timing (docs/GAME.md, Scoring / Fight / Tunables). Every numeric key is
@@ -388,6 +390,7 @@ impl From<ArenaConfigRaw> for ArenaConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct BleConfig {
     pub auto_connect: bool,
     pub scan_timeout_sec: u64,
@@ -396,7 +399,6 @@ pub struct BleConfig {
     /// BlueZ adapter to use: `hci1`, a numeric index (`1`), a name substring, or a
     /// hardware selector that survives `hciN` renumbering across boots: `usb`,
     /// `usb:VVVV:PPPP` (e.g. `usb:2357:0604`) or `builtin`. Unset = first adapter.
-    #[serde(default)]
     pub adapter: Option<String>,
 
     // Punching bag parameters
@@ -404,12 +406,27 @@ pub struct BleConfig {
     pub threshold: f32,
     /// After a punch, further above-threshold samples within this window are the
     /// same hit (the bag keeps swinging) and are not counted again.
-    #[serde(default = "default_punch_refractory_ms")]
     pub punch_refractory_ms: u64,
 }
 
-fn default_punch_refractory_ms() -> u64 {
-    350
+impl Default for BleConfig {
+    fn default() -> Self {
+        BleConfig {
+            auto_connect: true,
+            scan_timeout_sec: 5,
+            retry_interval_sec: 10,
+            device_name_patterns: vec![
+                "shadow".to_string(),
+                "warrior".to_string(),
+                "punch".to_string(),
+                "bag".to_string(),
+            ],
+            adapter: None,
+            alpha: 0.8,
+            threshold: 2.0,
+            punch_refractory_ms: 350,
+        }
+    }
 }
 
 /// Read-only BLE GATT status service (BlueZ peripheral role, Linux only).
@@ -447,10 +464,10 @@ impl Default for BleStatusConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct AudioConfig {
-    pub sample_rate: u32,
-    pub channels: u16,
-    pub buffer_size: usize,
+    // `sample_rate`, `channels` and `buffer_size` were never read (the capture negotiates the
+    // device format itself); stored databases may still carry them and they are ignored.
     // Legacy `shout_threshold_db` (absolute dB) was replaced by `shout_margin_db`
     // above the adaptive noise floor. Old config files may still contain the key;
     // serde ignores unknown fields, so it is accepted and dropped.
@@ -459,183 +476,147 @@ pub struct AudioConfig {
     pub shout_sensitivity: f32,
     pub vad_threshold: f32,
     /// Required band level above the adaptive noise floor, dB.
-    #[serde(default = "d_margin")]
     pub shout_margin_db: f32,
     /// Extra margin added while our own speakers are playing, dB.
-    #[serde(default = "d_playback_margin")]
     pub shout_playback_margin_db: f32,
     /// VAD gate stays open this many frames (16ms each) after the last VAD-positive frame.
-    #[serde(default = "d_hangover")]
     pub vad_hangover_frames: u32,
     /// Voiced F0 range for a shout, Hz.
-    #[serde(default = "d_f0_min")]
     pub shout_f0_min_hz: f32,
-    #[serde(default = "d_f0_max")]
     pub shout_f0_max_hz: f32,
     /// Minimum autocorrelation pitch confidence (0..1) to count as voiced.
-    #[serde(default = "d_pitch_conf")]
     pub shout_pitch_conf_min: f32,
     /// Minimum spectral centroid, Hz (shouts are bright).
-    #[serde(default = "d_centroid")]
     pub shout_centroid_min_hz: f32,
     /// Minimum spectral tilt, dB/kHz (shouts are less steeply falling than speech/bass).
-    #[serde(default = "d_tilt")]
     pub shout_tilt_min_db_per_khz: f32,
     /// Maximum spectral flatness (0..1); high values are noise (wind, crowd).
-    #[serde(default = "d_flatness")]
     pub shout_flatness_max: f32,
     /// How many of the 4 spectral/pitch checks (voiced, centroid, tilt, flatness) must pass.
-    #[serde(default = "d_min_features")]
     pub shout_min_features: u32,
     /// Score at which ShoutDetected fires (each shouty frame adds 1-2 x sensitivity).
-    #[serde(default = "d_score_threshold")]
     pub shout_score_threshold: f32,
     /// Per-frame multiplicative score decay on non-shouty frames.
-    #[serde(default = "d_score_decay")]
     pub shout_score_decay: f32,
     /// Non-shouty frames tolerated inside a sustained shout.
-    #[serde(default = "d_gap_frames")]
     pub shout_gap_frames: u32,
     /// Shout meter (`ShoutLevel` events, services/shout_meter.rs): the meter reads 0 at
     /// `floor + shout_meter_lo_db` and 1 at `floor + shout_meter_hi_db` above the adaptive
     /// noise floor.
-    #[serde(default = "d_meter_lo")]
     pub shout_meter_lo_db: f32,
-    #[serde(default = "d_meter_hi")]
     pub shout_meter_hi_db: f32,
     /// SHOUT mode has its own range (the meter is silent in STANDBY and runs on the two keys
     /// above only in FIGHT): low enough that ordinary talking (~28 dB above the floor) shows.
-    #[serde(default = "d_meter_shout_lo")]
     pub shout_meter_shout_lo_db: f32,
-    #[serde(default = "d_meter_shout_hi")]
     pub shout_meter_shout_hi_db: f32,
     /// Attack time constant (ms) in SHOUT mode; short so talking looks responsive.
-    #[serde(default = "d_meter_shout_attack")]
     pub shout_meter_shout_attack_ms: f32,
     /// Dim the meter for frames that do not look like a shout (voiced / centroid / tilt /
     /// flatness). `false`: level only.
-    #[serde(default = "d_true")]
     pub shout_meter_gate: bool,
     /// Meter release time constant, milliseconds (attack is immediate).
-    #[serde(default = "d_meter_release")]
     pub shout_meter_release_ms: f32,
     /// Attack time constant (ms): how fast the meter rises. 0 = jump to the new level. A few tens of ms keeps
     /// key clicks and claps (shorter than the constant) from reaching full scale.
-    #[serde(default = "d_meter_attack")]
     pub shout_meter_attack_ms: f32,
     /// Adaptive sensitivity (services/adaptive.rs, docs/SOUND.md): a slow ambient-level
     /// estimate shifts `shout_margin_db` and the meter `lo`/`hi` by `adaptive_offset_db`
     /// (negative in a quiet room, positive in a noisy one). `false`: offset is always 0.
-    #[serde(default = "d_true")]
     pub adaptive_enabled: bool,
     /// Ambient band level (dBFS) at which the configured values apply unchanged.
-    #[serde(default = "d_adapt_ref")]
     pub adaptive_ref_db: f32,
     /// dB of threshold change per dB of ambient change.
-    #[serde(default = "d_adapt_gain")]
     pub adaptive_gain: f32,
     /// Largest tightening (positive offset), dB.
-    #[serde(default = "d_adapt_up")]
     pub adaptive_max_up_db: f32,
     /// Largest relaxing (negative offset), dB.
-    #[serde(default = "d_adapt_down")]
     pub adaptive_max_down_db: f32,
     /// Ambient deviation from the reference ignored around it (no breathing), dB.
-    #[serde(default = "d_adapt_deadband")]
     pub adaptive_deadband_db: f32,
     /// Time constant of the ambient estimate, seconds.
-    #[serde(default = "d_adapt_window")]
     pub adaptive_window_sec: f32,
     /// Largest change of the offset, dB per second.
-    #[serde(default = "d_adapt_slew")]
     pub adaptive_slew_db_per_sec: f32,
     /// Directory where audio clips (wav + feature json) are written.
-    #[serde(default = "default_clip_dir")]
     pub clip_dir: PathBuf,
     /// Length of recorded clips in seconds.
-    #[serde(default = "default_clip_seconds")]
     pub clip_seconds: f32,
     /// Automatically record a clip whenever a shout is detected.
-    #[serde(default = "default_clip_on_shout")]
     pub clip_on_shout: bool,
     /// Minimum seconds between automatic shout clips.
-    #[serde(default = "default_clip_cooldown_sec")]
     pub clip_cooldown_sec: f32,
     /// Also write a raw (pre band-pass, device-rate) WAV next to each clip by default.
-    #[serde(default = "d_true")]
     pub clip_raw: bool,
     /// Capture the default microphone. `false` (env `BRAIN_AUDIO='{input=false}'`): no
     /// capture at all, e.g. on a dev machine whose default source is a headset; shouts then
     /// come only from `POST /api/arena/shout`.
-    #[serde(default = "d_true")]
     pub input: bool,
     /// Refuse a sink-monitor / loopback capture (the brain would hear its own playback):
     /// audio health becomes an error ("no microphone: only null/monitor devices present") and shout detection stays off.
-    #[serde(default = "d_true")]
     pub reject_monitor: bool,
     /// Long-session recorder: seconds of raw audio per WAV chunk.
-    #[serde(default = "d_record_chunk")]
     pub record_chunk_sec: f32,
     /// Long-session recorder: stop when free disk space drops below this (MiB).
-    #[serde(default = "d_record_min_free")]
     pub record_min_free_mb: u64,
     /// Long-session recorder: hard cap on session length, seconds.
-    #[serde(default = "d_record_max")]
     pub record_max_session_sec: f32,
     /// Long-session recorder: bounded queue (audio callbacks) between the audio
     /// thread and the writer; overflow drops frames and counts them.
-    #[serde(default = "d_record_queue")]
     pub record_queue_len: usize,
 }
 
-fn d_true() -> bool { true }
-fn d_record_chunk() -> f32 { 60.0 }
-fn d_record_min_free() -> u64 { 500 }
-fn d_record_max() -> f32 { 4.0 * 3600.0 }
-fn d_record_queue() -> usize { 512 }
-
-fn d_margin() -> f32 { 30.0 }
-fn d_playback_margin() -> f32 { 8.0 }
-fn d_hangover() -> u32 { 6 }
-fn d_f0_min() -> f32 { 150.0 }
-fn d_f0_max() -> f32 { 700.0 }
-fn d_pitch_conf() -> f32 { 0.4 }
-fn d_centroid() -> f32 { 900.0 }
-fn d_tilt() -> f32 { -25.0 }
-fn d_flatness() -> f32 { 0.5 }
-fn d_min_features() -> u32 { 3 }
-fn d_score_threshold() -> f32 { 12.0 }
-fn d_score_decay() -> f32 { 0.9 }
-fn d_gap_frames() -> u32 { 3 }
-fn d_meter_lo() -> f32 { 45.0 }
-fn d_meter_hi() -> f32 { 65.0 }
-fn d_meter_attack() -> f32 { 50.0 }
-fn d_meter_shout_lo() -> f32 { 13.0 }
-fn d_meter_shout_hi() -> f32 { 50.0 }
-fn d_meter_shout_attack() -> f32 { 30.0 }
-fn d_meter_release() -> f32 { 200.0 }
-fn d_adapt_ref() -> f32 { -85.0 }
-fn d_adapt_gain() -> f32 { 0.5 }
-fn d_adapt_up() -> f32 { 15.0 }
-fn d_adapt_down() -> f32 { 10.0 }
-fn d_adapt_deadband() -> f32 { 4.0 }
-fn d_adapt_window() -> f32 { 120.0 }
-fn d_adapt_slew() -> f32 { 1.0 }
-
-fn default_clip_dir() -> PathBuf {
-    PathBuf::from("./clips")
-}
-fn default_clip_seconds() -> f32 {
-    5.0
-}
-fn default_clip_on_shout() -> bool {
-    true
-}
-fn default_clip_cooldown_sec() -> f32 {
-    10.0
+impl Default for AudioConfig {
+    fn default() -> Self {
+        AudioConfig {
+            shout_min_duration_sec: 0.12,
+            shout_sensitivity: 0.4,
+            vad_threshold: 0.5,
+            shout_margin_db: 30.0,
+            shout_playback_margin_db: 8.0,
+            vad_hangover_frames: 6,
+            shout_f0_min_hz: 150.0,
+            shout_f0_max_hz: 700.0,
+            shout_pitch_conf_min: 0.4,
+            shout_centroid_min_hz: 900.0,
+            shout_tilt_min_db_per_khz: -25.0,
+            shout_flatness_max: 0.5,
+            shout_min_features: 3,
+            shout_score_threshold: 12.0,
+            shout_score_decay: 0.9,
+            shout_gap_frames: 3,
+            shout_meter_lo_db: 45.0,
+            shout_meter_hi_db: 65.0,
+            shout_meter_shout_lo_db: 13.0,
+            shout_meter_shout_hi_db: 50.0,
+            shout_meter_shout_attack_ms: 30.0,
+            shout_meter_gate: false,
+            shout_meter_release_ms: 200.0,
+            shout_meter_attack_ms: 50.0,
+            adaptive_enabled: true,
+            adaptive_ref_db: -85.0,
+            adaptive_gain: 0.5,
+            adaptive_max_up_db: 15.0,
+            adaptive_max_down_db: 10.0,
+            adaptive_deadband_db: 4.0,
+            adaptive_window_sec: 120.0,
+            adaptive_slew_db_per_sec: 1.0,
+            clip_dir: PathBuf::from("./clips"),
+            clip_seconds: 5.0,
+            clip_on_shout: true,
+            clip_cooldown_sec: 10.0,
+            clip_raw: true,
+            input: true,
+            reject_monitor: true,
+            record_chunk_sec: 60.0,
+            record_min_free_mb: 500,
+            record_max_session_sec: 4.0 * 3600.0,
+            record_queue_len: 512,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct MusicConfig {
     pub playlist_dir: PathBuf,
     pub formats: Vec<String>,
@@ -643,16 +624,89 @@ pub struct MusicConfig {
     pub volume: f32,
 }
 
+impl Default for MusicConfig {
+    fn default() -> Self {
+        MusicConfig {
+            playlist_dir: PathBuf::from("./music"),
+            formats: vec!["mp3".to_string(), "flac".to_string(), "wav".to_string(), "m4a".to_string()],
+            shuffle: true,
+            volume: 0.8,
+        }
+    }
+}
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct WledConfig {
     pub controllers: Vec<WledController>,
     /// Number of columns in the arena (4-5). Default: highest configured column + 1.
-    #[serde(default)]
     pub columns: Option<usize>,
     pub udp_fps: u32,
     pub effects: WledEffects,
 }
 
+impl Default for WledConfig {
+    fn default() -> Self {
+        WledConfig {
+            controllers: vec![],
+            columns: None,
+            udp_fps: 30,
+            effects: WledEffects {
+                // Same looks as config.yaml (see docs/LEDS.md): standby and cooldown are
+                // built-in WLED effects, shout and fight are UDP realtime.
+                // Standby on WLED 16+: a dim ember Solid under a white Fade (slowest, ~6 s)
+                // blended by multiply. `fallback` is the single-segment Tri Fade for 0.x.
+                standby: WledEffect {
+                    effect: "Solid".to_string(),
+                    segments: vec![
+                        WledSegment {
+                            effect: "Solid".to_string(),
+                            colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
+                            brightness: Some(90),
+                            blend: Some("normal".to_string()),
+                            ..Default::default()
+                        },
+                        WledSegment {
+                            effect: "Fade".to_string(),
+                            speed: Some(0),
+                            intensity: Some(128),
+                            colors: Some(vec![[255, 255, 255], [0, 0, 0], [0, 0, 0]]),
+                            brightness: Some(255),
+                            blend: Some("multiply".to_string()),
+                            ..Default::default()
+                        },
+                    ],
+                    fallback: Some(Box::new(WledEffect {
+                        effect: "Tri Fade".to_string(),
+                        speed: Some(48), // slow breathing
+                        brightness: Some(44), // keeps the peak under the 1000 mA ABL limit
+                        colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                },
+                standby_brightness: default_standby_brightness(),
+                shout: WledEffect {
+                    effect: "realtime".to_string(),
+                    palette: None,
+                    speed: None,
+                    ..Default::default()
+                },
+                fight: WledEffect {
+                    effect: "realtime".to_string(),
+                    palette: None,
+                    speed: None,
+                    ..Default::default()
+                },
+                cooldown: WledEffect {
+                    effect: "Fire 2012".to_string(),
+                    palette: Some("Lava".to_string()),
+                    speed: Some(150),
+                    ..Default::default()
+                },
+            },
+        }
+    }
+}
 /// One WLED controller. Without `strips` it drives one strip of `num_leds` that is column
 /// number "this controller's index". With `strips` (a controller hosting several columns)
 /// the strips are laid out consecutively in the controller's LED order and `num_leds` may be
@@ -889,10 +943,16 @@ pub fn blend_mode_id(name: &str) -> Option<u8> {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct TasmotaConfig {
     pub plugs: Vec<TasmotaPlug>,
 }
 
+impl Default for TasmotaConfig {
+    fn default() -> Self {
+        TasmotaConfig { plugs: vec![] }
+    }
+}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct TasmotaPlug {
     pub ip: String,
@@ -1032,162 +1092,42 @@ impl Config {
     }
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            server: ServerConfig {
-                host: "0.0.0.0".to_string(),
-                port: 8000,
-                log_level: "info".to_string(),
-                health_stale_sec: default_health_stale_sec(),
-                mdns_name: default_mdns_name(),
-            },
-            arena: ArenaConfig::default(),
-            ble: BleConfig {
-                auto_connect: true,
-                scan_timeout_sec: 5,
-                retry_interval_sec: 10,
-                device_name_patterns: vec![
-                    "shadow".to_string(),
-                    "warrior".to_string(),
-                    "punch".to_string(),
-                    "bag".to_string(),
-                ],
-                adapter: None,
-                alpha: 0.8,
-                threshold: 2.0,
-                punch_refractory_ms: default_punch_refractory_ms(),
-            },
-            audio: AudioConfig {
-                sample_rate: 44100,
-                channels: 1,
-                buffer_size: 1024,
-                shout_min_duration_sec: 0.12,
-                shout_sensitivity: 0.4,
-                vad_threshold: 0.5,
-                shout_margin_db: d_margin(),
-                shout_playback_margin_db: d_playback_margin(),
-                vad_hangover_frames: d_hangover(),
-                shout_f0_min_hz: d_f0_min(),
-                shout_f0_max_hz: d_f0_max(),
-                shout_pitch_conf_min: d_pitch_conf(),
-                shout_centroid_min_hz: d_centroid(),
-                shout_tilt_min_db_per_khz: d_tilt(),
-                shout_flatness_max: d_flatness(),
-                shout_min_features: d_min_features(),
-                shout_score_threshold: d_score_threshold(),
-                shout_score_decay: d_score_decay(),
-                shout_gap_frames: d_gap_frames(),
-                shout_meter_lo_db: d_meter_lo(),
-                shout_meter_hi_db: d_meter_hi(),
-                shout_meter_shout_lo_db: d_meter_shout_lo(),
-                shout_meter_shout_hi_db: d_meter_shout_hi(),
-                shout_meter_shout_attack_ms: d_meter_shout_attack(),
-                shout_meter_gate: false,
-                shout_meter_release_ms: d_meter_release(),
-                shout_meter_attack_ms: d_meter_attack(),
-                adaptive_enabled: d_true(),
-                adaptive_ref_db: d_adapt_ref(),
-                adaptive_gain: d_adapt_gain(),
-                adaptive_max_up_db: d_adapt_up(),
-                adaptive_max_down_db: d_adapt_down(),
-                adaptive_deadband_db: d_adapt_deadband(),
-                adaptive_window_sec: d_adapt_window(),
-                adaptive_slew_db_per_sec: d_adapt_slew(),
-                clip_dir: default_clip_dir(),
-                clip_seconds: default_clip_seconds(),
-                clip_on_shout: default_clip_on_shout(),
-                clip_cooldown_sec: default_clip_cooldown_sec(),
-                clip_raw: d_true(),
-                input: d_true(),
-                reject_monitor: d_true(),
-                record_chunk_sec: d_record_chunk(),
-                record_min_free_mb: d_record_min_free(),
-                record_max_session_sec: d_record_max(),
-                record_queue_len: d_record_queue(),
-            },
-            music: MusicConfig {
-                playlist_dir: PathBuf::from("./music"),
-                formats: vec!["mp3".to_string(), "flac".to_string(), "wav".to_string()],
-                shuffle: true,
-                volume: 0.8,
-            },
-            wled: WledConfig {
-                controllers: vec![],
-                columns: None,
-                udp_fps: 30,
-                effects: WledEffects {
-                    // Same looks as config.yaml (see docs/LEDS.md): standby and cooldown are
-                    // built-in WLED effects, shout and fight are UDP realtime.
-                    // Standby on WLED 16+: a dim ember Solid under a white Fade (slowest, ~6 s)
-                    // blended by multiply. `fallback` is the single-segment Tri Fade for 0.x.
-                    standby: WledEffect {
-                        effect: "Solid".to_string(),
-                        segments: vec![
-                            WledSegment {
-                                effect: "Solid".to_string(),
-                                colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
-                                brightness: Some(90),
-                                blend: Some("normal".to_string()),
-                                ..Default::default()
-                            },
-                            WledSegment {
-                                effect: "Fade".to_string(),
-                                speed: Some(0),
-                                intensity: Some(128),
-                                colors: Some(vec![[255, 255, 255], [0, 0, 0], [0, 0, 0]]),
-                                brightness: Some(255),
-                                blend: Some("multiply".to_string()),
-                                ..Default::default()
-                            },
-                        ],
-                        fallback: Some(Box::new(WledEffect {
-                            effect: "Tri Fade".to_string(),
-                            speed: Some(48), // slow breathing
-                            brightness: Some(44), // keeps the peak under the 1000 mA ABL limit
-                            colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
-                            ..Default::default()
-                        })),
-                        ..Default::default()
-                    },
-                    standby_brightness: default_standby_brightness(),
-                    shout: WledEffect {
-                        effect: "realtime".to_string(),
-                        palette: None,
-                        speed: None,
-                        ..Default::default()
-                    },
-                    fight: WledEffect {
-                        effect: "realtime".to_string(),
-                        palette: None,
-                        speed: None,
-                        ..Default::default()
-                    },
-                    cooldown: WledEffect {
-                        effect: "Fire 2012".to_string(),
-                        palette: Some("Lava".to_string()),
-                        speed: Some(150),
-                        ..Default::default()
-                    },
-                },
-            },
-            tasmota: TasmotaConfig { plugs: vec![] },
-            schedule: ScheduleConfig::default(),
-            presence: PresenceConfig::default(),
-            ble_status: BleStatusConfig::default(),
-            speaker: SpeakerConfig::default(),
-            sound: SoundConfig::default(),
-            station: StationConfig::default(),
-            led: LedConfig::default(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod load_tests {
     use super::*;
 
     const REAL_YAML: &str = include_str!("../config.yaml");
+
+    /// `config.yaml` (the seed of every new database) spells out the built-in defaults: a value
+    /// changed in one must change in the other. Floats compare to 4 significant digits (the YAML
+    /// writes 1000/30 as 33.3333).
+    #[test]
+    fn config_yaml_matches_the_built_in_defaults() {
+        fn diff(path: &str, a: &serde_json::Value, b: &serde_json::Value, out: &mut Vec<String>) {
+            use serde_json::Value::*;
+            match (a, b) {
+                (Object(x), Object(y)) => {
+                    for k in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
+                        diff(&format!("{path}.{k}"), x.get(k).unwrap_or(&Null), y.get(k).unwrap_or(&Null), out);
+                    }
+                }
+                (Number(x), Number(y)) => {
+                    let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+                    if (x - y).abs() > 1e-4 * x.abs().max(y.abs()).max(1.0) {
+                        out.push(format!("{path}: default {x} vs yaml {y}"));
+                    }
+                }
+                _ if a != b => out.push(format!("{path}: default {a} vs yaml {b}")),
+                _ => {}
+            }
+        }
+        // As a seeded database loads it: the YAML sections over the defaults (services/config_store.rs).
+        let sections: serde_json::Value = serde_yaml::from_str(REAL_YAML).unwrap();
+        let yaml = Config::from_sections(sections.as_object().unwrap()).unwrap();
+        let mut out = Vec::new();
+        diff("", &serde_json::to_value(Config::default()).unwrap(), &serde_json::to_value(yaml).unwrap(), &mut out);
+        assert!(out.is_empty(), "config.yaml and Config::default() disagree:\n{}", out.join("\n"));
+    }
 
     #[test]
     fn configured_effect_replaces_default_not_merges() {

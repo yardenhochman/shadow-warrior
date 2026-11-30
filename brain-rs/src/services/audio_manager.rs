@@ -608,18 +608,7 @@ mod tests {
     }
 
     fn tunables(am_cfg: &AudioConfig) -> crate::models::GameTunables {
-        crate::models::GameTunables {
-            shout_sensitivity: am_cfg.shout_sensitivity,
-            vad_threshold: am_cfg.vad_threshold,
-            shout_margin_db: am_cfg.shout_margin_db,
-            shout_playback_margin_db: am_cfg.shout_playback_margin_db,
-            shout_min_duration_sec: am_cfg.shout_min_duration_sec,
-            shout_min_features: am_cfg.shout_min_features,
-            shout_gap_frames: am_cfg.shout_gap_frames,
-            shout_score_threshold: am_cfg.shout_score_threshold,
-            punch_threshold: 1.0,
-            punch_alpha: 0.5,
-        }
+        crate::models::GameTunables::from_config(am_cfg, &crate::config::BleConfig::default())
     }
 
     fn shout_frame(i: u64) -> crate::services::audio_frontend::FrameFeatures {
@@ -679,8 +668,13 @@ mod tests {
             "shout_threshold_db":-15.0,"shout_sensitivity":1.0,"vad_threshold":0.5,
             "punch_threshold":1.0,"punch_alpha":0.5}"#;
         let o: crate::models::GameTunables = serde_json::from_str(old).unwrap();
-        assert_eq!(o.shout_margin_db, 30.0);
-        assert_eq!(o.shout_min_features, 3);
+        let d = crate::config::AudioConfig::default();
+        assert_eq!(o.shout_sensitivity, 1.0, "posted keys are kept");
+        // Missing keys take the config defaults (one source: AudioConfig::default).
+        assert_eq!(o.shout_margin_db, d.shout_margin_db);
+        assert_eq!(o.shout_min_features, d.shout_min_features);
+        assert_eq!(o.shout_min_duration_sec, d.shout_min_duration_sec);
+        assert_eq!(o.shout_score_threshold, d.shout_score_threshold);
     }
 
     #[test]

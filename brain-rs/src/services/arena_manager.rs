@@ -559,29 +559,17 @@ impl ArenaManager {
     }
 
     /// Get current game tunables
-    pub async fn get_tunables(&self) -> crate::models::GameTunables {
+    pub async fn get_tunables(&self) -> GameTunables {
         let audio_config_lock = self.audio_manager.config();
         let audio_config = audio_config_lock.read().await;
         let ble_config_lock = self.ble_manager.config();
         let ble_config = ble_config_lock.read().await;
-        
-        crate::models::GameTunables {
-            shout_sensitivity: audio_config.shout_sensitivity,
-            vad_threshold: audio_config.vad_threshold,
-            shout_margin_db: audio_config.shout_margin_db,
-            shout_playback_margin_db: audio_config.shout_playback_margin_db,
-            shout_min_duration_sec: audio_config.shout_min_duration_sec,
-            shout_min_features: audio_config.shout_min_features,
-            shout_gap_frames: audio_config.shout_gap_frames,
-            shout_score_threshold: audio_config.shout_score_threshold,
-            punch_threshold: ble_config.threshold,
-            punch_alpha: ble_config.alpha,
-        }
+        GameTunables::from_config(&audio_config, &ble_config)
     }
 
     /// Update the shout detector and punch tunables (the arena scoring / timing tunables are
     /// `tuning`).
-    pub async fn update_tunables(&self, tunables: crate::models::GameTunables) {
+    pub async fn update_tunables(&self, tunables: GameTunables) {
         info!("Updating game tunables");
 
         // Update hardware managers
