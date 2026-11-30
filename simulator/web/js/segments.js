@@ -1,7 +1,7 @@
 // Music sections: the part of each fight track that plays in FIGHT, picked on music.html.
 // Keyed by file name: { "07-pantera-walk.mp3": { start: 62.5, end: 180 } } (seconds; end
 // optional = to the end). Kept in this browser (localStorage) and, when the page is served
-// by the live bridge, in music/segments.json next to the tracks (gitignored, like the MP3s).
+// by the live bridge, in music/segments.json next to the tracks (tracked in git; the MP3s are not).
 const KEY = 'sw.musicSegments';
 
 export function loadLocal() {
