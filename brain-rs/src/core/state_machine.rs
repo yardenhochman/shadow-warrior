@@ -80,6 +80,10 @@ pub struct StateMachine {
     state_entered_at: Arc<RwLock<DateTime<Utc>>>,
     event_bus: SharedEventBus,
     hooks: Arc<RwLock<Vec<Box<dyn StateHook>>>>,
+    /// Held for a whole transition (validity check, hooks, state write, event): concurrent
+    /// callers (fight monitor, schedule, faults, API, cooldown timer) are applied one at a time,
+    /// each checked against the state the previous one left.
+    transition_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl StateMachine {
@@ -90,6 +94,7 @@ impl StateMachine {
             state_entered_at: Arc::new(RwLock::new(Utc::now())),
             event_bus,
             hooks: Arc::new(RwLock::new(Vec::new())),
+            transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -108,12 +113,34 @@ impl StateMachine {
         self.hooks.write().await.push(hook);
     }
 
-    /// Transition to a new state
+    /// Transition to a new state. Hooks must not call `transition` themselves (they would wait
+    /// on the lock): follow-up transitions go through a spawned task, like the cooldown timer.
     pub async fn transition(&self, to: ArenaState) -> Result<(), StateTransitionError> {
+        self.transition_if(to, |_, _| true).await.map(|_| ())
+    }
+
+    /// Automatic transitions (timers, presence, faults) say which state they leave: applied only
+    /// if the machine is still in `from`, so a reaction to an old event cannot act on a newer
+    /// state. `Ok(false)` = the machine had moved on, nothing done.
+    pub async fn transition_from(&self, from: ArenaState, to: ArenaState) -> Result<bool, StateTransitionError> {
+        self.transition_if(to, |state, _| state == from).await
+    }
+
+    /// Transition only if `expect(current state, time it was entered)` holds, checked under the
+    /// transition lock. `Ok(false)` = precondition failed, nothing done.
+    pub async fn transition_if(
+        &self,
+        to: ArenaState,
+        expect: impl FnOnce(ArenaState, DateTime<Utc>) -> bool,
+    ) -> Result<bool, StateTransitionError> {
+        let _serial = self.transition_lock.lock().await;
         let from = self.current_state().await;
+        if !expect(from, self.state_entered_at().await) {
+            return Ok(false);
+        }
 
         if from == to {
-            return Ok(()); // Already in target state
+            return Ok(true); // Already in target state
         }
 
         if !from.can_transition_to(to) {
@@ -158,7 +185,7 @@ impl StateMachine {
             }
         }
 
-        Ok(())
+        Ok(true)
     }
 
 }
@@ -195,6 +222,43 @@ pub enum StateTransitionError {
 
 #[cfg(test)]
 mod tests {
+    /// Two transitions racing from the same state: exactly one wins, and the published
+    /// StateChanged events always chain (each `from` is the previous `to`).
+    #[tokio::test]
+    async fn concurrent_transitions_are_serialised() {
+        struct SlowExit;
+        #[async_trait]
+        impl StateHook for SlowExit {
+            async fn on_exit(&self, _s: ArenaState) -> Result<(), Box<dyn std::error::Error>> {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                Ok(())
+            }
+        }
+        let bus = Arc::new(crate::core::EventBus::new(64));
+        let sm = Arc::new(StateMachine::new(bus.clone()));
+        sm.register_hook(Box::new(SlowExit)).await;
+        let mut rx = bus.subscribe();
+        for s in [ArenaState::Standby, ArenaState::Shout, ArenaState::Fight] {
+            sm.transition(s).await.unwrap();
+        }
+        let (a, b) = (sm.clone(), sm.clone());
+        let (ra, rb) = tokio::join!(a.transition(ArenaState::Cooldown), b.transition(ArenaState::Off));
+        // FIGHT -> COOLDOWN and FIGHT -> OFF both valid; afterwards COOLDOWN -> OFF is valid too,
+        // OFF -> COOLDOWN is not: so either both succeed in order, or OFF first and COOLDOWN fails.
+        assert!(rb.is_ok());
+        let mut prev = "OFF".to_string();
+        let mut chain = Vec::new();
+        while let Some(crate::core::Event::StateChanged { from, to, .. }) = rx.try_recv() {
+            assert_eq!(from, prev, "events chain: {chain:?} then {from}->{to}");
+            chain.push(format!("{from}->{to}"));
+            prev = to;
+        }
+        assert_eq!(prev, sm.current_state().await.to_string(), "last event is the current state");
+        if ra.is_ok() {
+            assert_eq!(chain.last().unwrap(), "COOLDOWN->OFF");
+        }
+    }
+
     use super::*;
     use crate::core::EventBus;
 

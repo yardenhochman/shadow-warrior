@@ -196,7 +196,7 @@ impl ScheduleManager {
         if active {
             info!("Schedule: game enabled");
             if previous.is_some() && current == ArenaState::Off {
-                let _ = self.state_machine.transition(ArenaState::Standby).await;
+                let _ = self.state_machine.transition_from(ArenaState::Off, ArenaState::Standby).await;
             }
         } else {
             info!("Schedule: game disabled, suspending arena");

@@ -64,3 +64,24 @@ fn services_do_not_use_the_api_layer() {
     assert!(v.is_empty(), "services must not use api (move shared types down):\n{}", v.join("\n"));
 }
 
+
+/// Services move the arena only with `transition_from` / `transition_if` (compare-and-set under
+/// the transition lock), so a late reaction to an old event cannot act on a newer state. Plain
+/// `transition` is for OFF (valid from anywhere) and for the API / tests.
+#[test]
+fn services_use_compare_and_set_transitions() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/services");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut bad = Vec::new();
+    for f in files {
+        let text = fs::read_to_string(&f).unwrap();
+        let prod = text.split("#[cfg(test)]").next().unwrap_or("");
+        for (i, line) in prod.lines().enumerate() {
+            if line.contains(".transition(ArenaState::") && !line.contains(".transition(ArenaState::Off)") {
+                bad.push(format!("{}:{}: {}", f.display(), i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "use transition_from(from, to):\n{}", bad.join("\n"));
+}
