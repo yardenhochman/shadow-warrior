@@ -84,6 +84,33 @@ async fn api() -> Api {
     }
 }
 
+/// A dead arena manager is reported as an error, not as a normal-looking OFF state.
+#[tokio::test]
+async fn state_reports_a_dead_arena_manager_as_an_error() {
+    let api = api().await;
+    let (dead_tx, dead_rx) = tokio::sync::mpsc::unbounded_channel();
+    drop(dead_rx);
+    let s = &api.state;
+    let state = Arc::new(SharedState {
+        event_bus: s.event_bus.clone(),
+        state_machine: s.state_machine.clone(),
+        arena_tx: dead_tx,
+        db: s.db.clone(),
+        discovery: s.discovery.clone(),
+        wled: s.wled.clone(),
+        schedule: s.schedule.clone(),
+        health: s.health.clone(),
+        audio: s.audio.clone(),
+        presence_manual: None,
+    });
+    let dead = Api { app: crate::build_router(state.clone()), state };
+    let (status, body) = dead.send(Method::GET, "/api/state", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["success"], false, "{body}");
+    assert!(v["error"].as_str().unwrap().contains("arena manager"), "{body}");
+}
+
 impl Api {
     async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, String) {
         let mut req = Request::builder().method(method).uri(uri);

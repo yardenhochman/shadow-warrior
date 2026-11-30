@@ -15,7 +15,7 @@ use crate::services::arena_manager::ArenaCommand;
 
 use crate::core::SharedEventBus;
 use crate::models::{
-    ApiResponse, ArenaStateInfo, BrainState, ConnectionStatus, HardwareStatus, MusicStatus,
+    ApiResponse, BrainState, ConnectionStatus, HardwareStatus, MusicStatus,
     Statistics,
 };
 
@@ -45,22 +45,10 @@ pub async fn get_state(State(state): State<AppState>) -> Json<ApiResponse<BrainS
     let _ = state.arena_tx.send(ArenaCommand::GetState(state_tx));
     let _ = state.arena_tx.send(ArenaCommand::GetStatistics(stats_tx));
 
-    let arena_state = state_rx.await.unwrap_or_else(|_| ArenaStateInfo {
-        current_state: crate::core::ArenaState::Off,
-        state_entered_at: chrono::Utc::now(),
-        time_in_state_sec: 0.0,
-        energy: None,
-        max_energy: None,
-        energy_percentage: None,
-        shout_energy: None,
-        fight_energy: None,
-        fight_bar_fills: None,
-        fight_elapsed_sec: None,
-        fight_remaining_sec: None,
-        time_since_last_activity_sec: None,
-        off_reason: None,
-        fault_reason: None,
-    });
+    // No answer = the arena manager is gone: say so instead of reporting a made-up OFF.
+    let Ok(arena_state) = state_rx.await else {
+        return Json(ApiResponse::error("arena manager is not running"));
+    };
 
     let statistics = stats_rx.await.unwrap_or_default();
 
