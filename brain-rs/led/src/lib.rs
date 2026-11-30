@@ -23,6 +23,7 @@ mod blend;
 mod compositor;
 mod input;
 mod layer;
+mod math;
 pub mod layout;
 pub mod layers;
 mod px;

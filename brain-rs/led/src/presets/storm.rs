@@ -1,5 +1,6 @@
 //! Storm: rain and lightning, a dark sky that gets wilder the harder you hit.
 //! Port of `PRESETS.storm` (presets.js).
+use crate::math::DetMath;
 use super::rig::{fract, hash, hsv, hx, pal, phase, scale, smooth, Fx, Rgb, Rig, Tier};
 use super::{kd, kicks, warm_base, KindDef, Look};
 
@@ -27,12 +28,12 @@ impl Look for Storm {
         r.fill(|x, _| {
             if x < e {
                 let rel = x / e.max(0.01);
-                let churn = 0.5 + 0.5 * (x * 14.0 - t * (1.0 + 2.0 * e) + c * 2.0).sin() * (x * 5.0 + t * 0.7).sin();
+                let churn = 0.5 + 0.5 * (x * 14.0 - t * (1.0 + 2.0 * e) + c * 2.0).sin_d() * (x * 5.0 + t * 0.7).sin_d();
                 let col = cloud(0.45 + 0.4 * rel + 0.15 * churn + 0.3 * sk);
                 return [col[0] + 0.5 * fl * rel, col[1] + 0.5 * fl * rel, col[2] + 0.6 * fl * rel];
             }
             if x < e + 0.012 {
-                return hsv(235.0, 0.45, 0.8 + 0.2 * (t * 12.0).sin());
+                return hsv(235.0, 0.45, 0.8 + 0.2 * (t * 12.0).sin_d());
             }
             scale(cloud(0.4), 0.25 * (1.0 - (x - e) * 3.0).max(0.0))
         });
@@ -109,12 +110,12 @@ impl Look for Storm {
                 if ac < 0.0 {
                     return;
                 }
-                let env = if ac < 0.02 { ac / 0.02 } else { (-(ac - 0.02) / 0.1).exp() };
+                let env = if ac < 0.02 { ac / 0.02 } else { (-(ac - 0.02) / 0.1).exp_d() };
                 let x = f.x0 + 0.08 * j - 0.1;
                 r.band_s(x - 0.1, x + 0.1, hsv(f.hue, 0.55, 1.0), 0.55 * env, 0.06);
             }
             (Tier::Hook, _) => {
-                let env = (-a / 0.2).exp() * (0.6 + 0.4 * (a * 55.0 + c).sin());
+                let env = (-a / 0.2).exp_d() * (0.6 + 0.4 * (a * 55.0 + c).sin_d());
                 r.band_s(f.x0 - 0.2, f.x0 + 0.2, hsv(f.hue, 0.7, 1.0), 0.4 * env, 0.08);
             }
             (Tier::Heavy, 0) => {
@@ -127,7 +128,7 @@ impl Look for Storm {
                 if a_s < 0.0 {
                     return;
                 }
-                let env = if a_s < 0.05 { 1.0 } else { (-(a_s - 0.05) / 0.07).exp() };
+                let env = if a_s < 0.05 { 1.0 } else { (-(a_s - 0.05) / 0.07).exp_d() };
                 let fl = if a_s > 0.025 && a_s < 0.04 { 0.3 } else { 1.0 };
                 for i in 0..r.n {
                     let x = r.x(i);
@@ -148,8 +149,8 @@ impl Look for Storm {
                 }
                 let ab = a - b;
                 r.dim_all(0.1 + 0.9 * smooth((ab - 0.15) / 0.9));
-                r.band_s(0.0, 1.0, hsv(f.hue, 0.12, 1.0), 0.85 * (-ab / 0.06).exp(), 0.01);
-                r.band_s(0.0, 1.0, hsv(f.hue + 25.0, 0.7, 1.0), 0.25 * (-ab / 0.4).exp() * (0.6 + 0.4 * (ab * 40.0 + c).sin()), 0.05);
+                r.band_s(0.0, 1.0, hsv(f.hue, 0.12, 1.0), 0.85 * (-ab / 0.06).exp_d(), 0.01);
+                r.band_s(0.0, 1.0, hsv(f.hue + 25.0, 0.7, 1.0), 0.25 * (-ab / 0.4).exp_d() * (0.6 + 0.4 * (ab * 40.0 + c).sin_d()), 0.05);
             }
             (Tier::Heavy, _) => {
                 r.dim_all(0.4 + 0.6 * smooth(a / f.dur));
@@ -178,7 +179,7 @@ impl Look for Storm {
                         continue;
                     }
                     let rr = (0.55 + 0.6 * k) * ac;
-                    let env = (0.6 - 0.2 * jf) * k * (-ac / 0.33).exp();
+                    let env = (0.6 - 0.2 * jf) * k * (-ac / 0.33).exp_d();
                     r.blob(f.x0 + rr, 0.022, hsv(170.0 + 10.0 * jf, 0.55, 1.0), env);
                     r.blob(f.x0 - rr, 0.022, hsv(170.0 + 10.0 * jf, 0.55, 1.0), env);
                 }

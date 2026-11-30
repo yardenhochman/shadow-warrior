@@ -1,4 +1,5 @@
 //! The FIGHT base: a low, slow, dark-red/orange flicker rising from the bottom of the column.
+use crate::math::DetMath;
 use crate::layer::{Ctx, Layer};
 use crate::px::{lerp3, Px, Smoother};
 
@@ -104,7 +105,7 @@ impl Layer for Ember {
             // Fire rises: the noise field scrolls upwards over time.
             let y = i as f32 / s.cell - self.phase;
             let flick = 0.65 * noise(y, 0.0) + 0.35 * noise(y * 2.3 + 7.0, 3.0);
-            let heat = (1.0 - h).powf(1.6) * (0.35 + 0.65 * flick);
+            let heat = (1.0 - h).powf_d(1.6) * (0.35 + 0.65 * flick);
             let c = lerp3(s.dark, s.hot, flick * (1.0 - h));
             let k = (heat * level).min(level);
             *px = Px::rgba(c[0] * k, c[1] * k, c[2] * k, 1.0);

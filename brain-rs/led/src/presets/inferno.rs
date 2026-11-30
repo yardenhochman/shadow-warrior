@@ -2,6 +2,7 @@
 //! Port of `PRESETS.inferno` (presets.js): warming = heat gauge, fight = rising lava,
 //! jab ember / cinder, hook flame lick / heat ring, heavy eruption / meltdown / firestorm,
 //! shout = steam ripple.
+use crate::math::DetMath;
 use super::rig::{hash, hsv, hx, pal, phase, scale, smooth, Fx, Rgb, Rig, Tier};
 use super::{kd, kicks, warm_base, KindDef, Look};
 
@@ -27,15 +28,15 @@ impl Look for Inferno {
             let i = i as f32;
             if x < e - 0.01 {
                 let rel = x / e.max(0.01);
-                let fl = 0.8 + 0.2 * (t * (5.0 + 9.0 * e) + i * 0.9 + c * 2.0).sin();
+                let fl = 0.8 + 0.2 * (t * (5.0 + 9.0 * e) + i * 0.9 + c * 2.0).sin_d();
                 let mut h = (0.28 + 0.5 * rel) * (0.5 + 0.5 * e) * fl + 0.3 * sk;
                 if stage >= 3 {
-                    h += 0.12 * (x * 46.0 - t * 26.0 + c).sin() + 0.1 * hash(i + c * 99.0, (t * 24.0).floor());
+                    h += 0.12 * (x * 46.0 - t * 26.0 + c).sin_d() + 0.1 * hash(i + c * 99.0, (t * 24.0).floor());
                 }
                 return heat(h.min(0.97));
             }
             if x < e + 0.012 {
-                return heat(0.85 + 0.1 * (t * 13.0).sin());
+                return heat(0.85 + 0.1 * (t * 13.0).sin_d());
             }
             let ab = x - e;
             if stage >= 2 && ab < 0.12 && hash(c * 31.0 + i, (t * 14.0).floor()) > 0.45 {
@@ -53,13 +54,13 @@ impl Look for Inferno {
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;
         let c = r.cf;
-        let lv = (0.08 + 0.72 * rg.powf(0.8)).min(0.95);
+        let lv = (0.08 + 0.72 * rg.powf_d(0.8)).min(0.95);
         let br = 0.3 + 0.7 * rg;
         r.fill(|x, _| {
-            let surf = lv + 0.025 * (t * 3.0 + c * 1.7).sin() + 0.02 * (t * 7.1 + c + x * 3.0).sin();
+            let surf = lv + 0.025 * (t * 3.0 + c * 1.7).sin_d() + 0.02 * (t * 7.1 + c + x * 3.0).sin_d();
             if x < surf {
                 let d = surf - x;
-                scale(heat(0.3 + 0.45 * (-d * 7.0).exp() + 0.12 * (x * 28.0 - t * 4.0 + c).sin() * rg), br)
+                scale(heat(0.3 + 0.45 * (-d * 7.0).exp_d() + 0.12 * (x * 28.0 - t * 4.0 + c).sin_d() * rg), br)
             } else {
                 [0.03 * (1.0 - (x - surf) * 6.0).max(0.0), 0.004, 0.0]
             }
@@ -89,7 +90,7 @@ impl Look for Inferno {
         let inner_delay = |slow: f32| if inner { 0.0 } else { slow };
         match (f.tier, f.kind) {
             (Tier::Jab, 0) => {
-                let x = f.x0 + 0.15 * (1.0 - (-a / 0.15).exp());
+                let x = f.x0 + 0.15 * (1.0 - (-a / 0.15).exp_d());
                 let k = 1.0 - a / f.dur;
                 r.blob(x, 0.03, hsv(f.hue, 0.85, 1.0), 0.85 * k);
                 r.blob(x - 0.035, 0.035, hsv(f.hue - 8.0, 1.0, 1.0), 0.3 * k);
@@ -100,7 +101,7 @@ impl Look for Inferno {
                         f.x0 + j * 0.09 * (a / 0.15).min(1.0),
                         0.015,
                         hsv(f.hue + 10.0 * j, 0.8, 1.0),
-                        0.85 * (-a / 0.1).exp(),
+                        0.85 * (-a / 0.1).exp_d(),
                     );
                 }
             }
@@ -109,7 +110,7 @@ impl Look for Inferno {
                 if ac < 0.0 {
                     return;
                 }
-                let env = if ac < 0.03 { ac / 0.03 } else { (-(ac - 0.03) / 0.13).exp() };
+                let env = if ac < 0.03 { ac / 0.03 } else { (-(ac - 0.03) / 0.13).exp_d() };
                 let top = f.x0 + 0.25 * smooth(ac / 0.15);
                 r.band_s(f.x0 - 0.06, top, hsv(f.hue, 0.95, 1.0), 0.55 * env, 0.04);
                 r.blob(top, 0.03, hsv(f.hue + 18.0, 0.5, 1.0), 0.6 * env);
@@ -120,7 +121,7 @@ impl Look for Inferno {
                     return;
                 }
                 let rr = 1.1 * ac;
-                let env = 0.65 * (-ac / 0.2).exp();
+                let env = 0.65 * (-ac / 0.2).exp_d();
                 for s in [1.0f32, -1.0] {
                     r.blob(f.x0 + s * rr, 0.035, hsv(f.hue + 12.0, 0.75, 1.0), env);
                     r.band(f.x0.min(f.x0 + s * rr), f.x0.max(f.x0 + s * rr), hsv(f.hue - 10.0, 1.0, 1.0), 0.15 * env);
@@ -138,7 +139,7 @@ impl Look for Inferno {
                 if fr < 0.0 {
                     return;
                 }
-                let env = (-ab / 0.45).exp();
+                let env = (-ab / 0.45).exp_d();
                 r.band_s(0.0, fr.min(1.0), hsv(f.hue, 1.0, 1.0), 0.6 * env, 0.03);
                 r.blob(fr.min(1.0), 0.06, hsv(48.0, 0.35, 1.0), 0.95 * env);
                 for j in 0..5 {
@@ -148,7 +149,7 @@ impl Look for Inferno {
                             1.0 - 2.2 * t2 * t2 - 0.25 * t2 * hash(c, j as f32),
                             0.02,
                             hsv(30.0, 0.9, 1.0),
-                            0.7 * (-t2 / 0.6).exp(),
+                            0.7 * (-t2 / 0.6).exp_d(),
                         );
                     }
                 }
@@ -161,7 +162,7 @@ impl Look for Inferno {
                 }
                 let ad = a - 0.08;
                 let lvl = (1.0 - 0.9 * ad * ad * 2.2).max(0.0);
-                let env = (-ad / 0.7).exp();
+                let env = (-ad / 0.7).exp_d();
                 r.band_s(0.0, lvl, hsv(f.hue - 15.0, 1.0, 1.0), 0.4 * env, 0.06);
                 for j in 0..4 {
                     let jf = j as f32;
@@ -180,21 +181,21 @@ impl Look for Inferno {
                         continue;
                     }
                     let x = f.x0 - 0.3 + 0.12 * j as f32 * 0.6 + tj * 0.4;
-                    let env = (-tj / 0.3).exp();
+                    let env = (-tj / 0.3).exp_d();
                     r.band_s(x - 0.09, x + 0.09, hsv(f.hue + 6.0 * j as f32, 1.0, 1.0), 0.7 * env, 0.04);
                     r.blob(x + 0.09, 0.025, hsv(45.0, 0.4, 1.0), 0.8 * env);
                 }
             }
             (Tier::Shout, _) => {
                 let k = f.k;
-                r.dim_all(1.0 - 0.35 * k * (-a / 0.3).exp());
+                r.dim_all(1.0 - 0.35 * k * (-a / 0.3).exp_d());
                 for j in 0..2 {
                     let ac = a - inner_delay(0.06) - j as f32 * 0.12;
                     if ac < 0.0 {
                         continue;
                     }
                     let rr = (0.5 + 0.6 * k) * ac;
-                    let env = (0.65 - 0.2 * j as f32) * k * (-ac / 0.35).exp();
+                    let env = (0.65 - 0.2 * j as f32) * k * (-ac / 0.35).exp_d();
                     r.blob(f.x0 + rr, 0.025, hsv(176.0, 0.5, 1.0), env);
                     r.blob(f.x0 - rr, 0.025, hsv(176.0, 0.5, 1.0), env);
                     r.blob(f.x0 + 0.4 * ac, 0.05, hsv(185.0, 0.12, 1.0), 0.25 * env);

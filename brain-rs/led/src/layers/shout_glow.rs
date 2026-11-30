@@ -1,4 +1,5 @@
 //! Live shout feedback: a glow at the bar's head that follows the instantaneous level.
+use crate::math::DetMath;
 use crate::layer::{Ctx, Layer};
 use crate::px::{Px, Smoother};
 
@@ -58,7 +59,7 @@ impl Layer for ShoutGlow {
         let sigma = self.style.min_sigma + (self.style.max_sigma - self.style.min_sigma) * lvl;
         for (i, px) in out.iter_mut().enumerate() {
             let d = (i as f32 + 0.5 - head) / sigma;
-            let g = (-d * d).exp() * lvl;
+            let g = (-d * d).exp_d() * lvl;
             let w = lvl * self.style.wash_gain;
             let c = [
                 (self.style.glow[0] * g + self.style.wash[0] * w).min(1.0),

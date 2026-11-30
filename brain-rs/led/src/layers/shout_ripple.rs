@@ -1,5 +1,6 @@
 //! Fight-mode shout feedback: a cool teal glow around the bag with ripples running out of it.
 //! Teal is reserved for shouts; punches stay in the amber/white range.
+use crate::math::DetMath;
 use crate::layer::{Ctx, Layer};
 use crate::px::{Px, Smoother};
 
@@ -68,9 +69,9 @@ impl Layer for ShoutRipple {
         let sigma = s.min_sigma + (s.max_sigma - s.min_sigma) * lvl;
         for (i, px) in out.iter_mut().enumerate() {
             let d = (i as f32 - centre).abs();
-            let env = (-(d / sigma).powi(2)).exp();
+            let env = (-(d / sigma).powi(2)).exp_d();
             let ripple =
-                0.5 + 0.5 * ((d - self.phase) * std::f32::consts::TAU / s.ripple_period).cos();
+                0.5 + 0.5 * ((d - self.phase) * std::f32::consts::TAU / s.ripple_period).cos_d();
             let k = s.gain * lvl * env * (0.35 + 0.65 * ripple);
             *px = Px::rgba(s.color[0], s.color[1], s.color[2], k);
         }

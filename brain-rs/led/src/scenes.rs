@@ -1,4 +1,5 @@
 //! Scene constructors: which layers, in which order, for each arena state.
+use crate::math::DetMath;
 use super::layers::{
     Ember, EmberStyle, EnergyBar, EnergyBarStyle, PunchPulse, PunchStyle, ShoutGlow,
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
@@ -233,9 +234,9 @@ mod tests {
                     let age = t - t0;
                     // a 0.9 s burst: fast attack, then a flutter, then decay
                     shout = shout.max(
-                        (1.0 - (-age * 40.0).exp())
-                            * (-age / 0.35).exp()
-                            * (0.8 + 0.2 * (age * 25.0).sin()),
+                        (1.0 - (-age * 40.0).exp_d())
+                            * (-age / 0.35).exp_d()
+                            * (0.8 + 0.2 * (age * 25.0).sin_d()),
                     );
                     if age < dt {
                         energy = (energy + gain).min(1.0);
@@ -590,11 +591,11 @@ mod tests {
                     rage = (rage + power / 100.0 * 0.35).min(1.0);
                 }
             }
-            rage *= (-DT / 4.0f32).exp();
+            rage *= (-DT / 4.0f32).exp_d();
             inp.rage = rage;
             if (5.2..6.4).contains(&t) {
                 let age = t - 5.2;
-                inp.shout = (1.0 - (-age * 40.0).exp()) * (-age / 0.5).exp();
+                inp.shout = (1.0 - (-age * 40.0).exp_d()) * (-age / 0.5).exp_d();
             }
             // one row: all columns side by side with a dark gap
             let mut row = Vec::new();

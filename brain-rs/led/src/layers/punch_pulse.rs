@@ -1,4 +1,5 @@
 //! One punch: a shockwave that leaves the bag and runs up and down the column.
+use crate::math::DetMath;
 use crate::layer::{Ctx, Layer};
 use crate::px::Px;
 
@@ -143,13 +144,13 @@ impl Layer for PunchPulse {
         let front = self.age * t.speed;
         // the front thins and fades as it travels; the core and flash fade much faster
         let amp = t.peak * self.gain * life * life;
-        let core = (-self.age / 0.07).exp();
-        let flash = t.flash * self.gain * (-self.age / t.flash_tau).exp();
+        let core = (-self.age / 0.07).exp_d();
+        let flash = t.flash * self.gain * (-self.age / t.flash_tau).exp_d();
         for (i, px) in out.iter_mut().enumerate() {
             let d = (i as f32 - self.centre).abs();
             let w = (d - front) / (t.sigma * (1.0 + 0.5 * self.age / t.life));
-            let mut k = amp * (-w * w).exp();
-            k += t.peak * self.gain * core * (-(d / self.core_sigma).powi(2)).exp();
+            let mut k = amp * (-w * w).exp_d();
+            k += t.peak * self.gain * core * (-(d / self.core_sigma).powi(2)).exp_d();
             k += flash;
             if k > 0.002 {
                 *px = Px::rgba(t.color[0], t.color[1], t.color[2], k.min(1.5));

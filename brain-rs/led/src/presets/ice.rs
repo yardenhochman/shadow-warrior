@@ -1,5 +1,6 @@
 //! Ice / ghost: cold palette, frost that crawls up the columns, ice that shatters.
 //! Port of `PRESETS.ice` (presets.js).
+use crate::math::DetMath;
 use super::rig::{hash, hsv, hx, pal, phase, scale, smooth, Fx, Rgb, Rig, Tier};
 use super::{kd, kicks, warm_base, KindDef, Look};
 
@@ -28,11 +29,11 @@ impl Look for Ice {
                 let sp = if hash(i + c * 131.0, (t * (2.0 + 6.0 * e)).floor()) > 0.9 { 0.3 } else { 0.0 };
                 let mut v = 0.24 + 0.36 * rel + sp + 0.3 * sk;
                 if stage >= 2 {
-                    v += 0.15 * (x * 22.0 - t * 6.0 + c).sin().max(0.0);
+                    v += 0.15 * (x * 22.0 - t * 6.0 + c).sin_d().max(0.0);
                 }
                 let col = frost((v * (0.6 + 0.4 * e)).min(0.98));
                 return if stage >= 3 {
-                    [col[0] + 0.12 * (t * 17.0 + c).sin().max(0.0), col[1], col[2] + 0.05]
+                    [col[0] + 0.12 * (t * 17.0 + c).sin_d().max(0.0), col[1], col[2] + 0.05]
                 } else {
                     col
                 };
@@ -60,11 +61,11 @@ impl Look for Ice {
         r.fill(|x, i| {
             let base = if x < top { 0.22 + 0.5 * rg * (1.0 - x / top) } else { 0.12 * (1.0 - (x - top) * 5.0).max(0.0) };
             let tw = if hash(i as f32 + c * 211.0, (t * (3.0 + 10.0 * rg)).floor()) > 0.95 - 0.08 * rg { 0.35 } else { 0.0 };
-            frost((base + tw + 0.05 * (t * 2.0 + c).sin()).min(0.97))
+            frost((base + tw + 0.05 * (t * 2.0 + c).sin_d()).min(0.97))
         });
         for j in 0..(1 + (3.0 * rg).round() as i32) {
             let ph = phase(t, c, j as f32, 0.15 + 0.4 * rg);
-            r.glow(ph, 0.05, hsv(265.0, 0.3, 1.0), 0.22 * (std::f32::consts::PI * ph).sin());
+            r.glow(ph, 0.05, hsv(265.0, 0.3, 1.0), 0.22 * (std::f32::consts::PI * ph).sin_d());
         }
     }
 
@@ -87,12 +88,12 @@ impl Look for Ice {
         let inner_delay = |slow: f32| if inner { 0.0 } else { slow };
         match (f.tier, f.kind) {
             (Tier::Jab, 0) => {
-                let k = (-a / 0.08).exp();
+                let k = (-a / 0.08).exp_d();
                 r.blob(f.x0, 0.025, hsv(f.hue, 0.45, 1.0), 0.9 * k);
                 r.blob(f.x0 + 0.04, 0.01, [1.0; 3], 0.7 * k * if a < 0.1 { 1.0 } else { 0.3 });
             }
             (Tier::Jab, _) => {
-                let k = (1.0 - a / f.dur) * (0.7 + 0.3 * (a * 60.0).sin());
+                let k = (1.0 - a / f.dur) * (0.7 + 0.3 * (a * 60.0).sin_d());
                 for d in [-0.05f32, 0.0, 0.05] {
                     let side = d != 0.0;
                     r.blob(f.x0 + d, 0.012, hsv(f.hue, if side { 0.6 } else { 0.2 }, 1.0), if side { 0.6 } else { 0.95 } * k);
@@ -103,7 +104,7 @@ impl Look for Ice {
                 if ac < 0.0 {
                     return;
                 }
-                let env = if ac < 0.02 { ac / 0.02 } else { (-(ac - 0.02) / 0.15).exp() };
+                let env = if ac < 0.02 { ac / 0.02 } else { (-(ac - 0.02) / 0.15).exp_d() };
                 r.band_s(f.x0 - 0.14, f.x0 + 0.14, hsv(f.hue, 0.55, 1.0), 0.5 * env, 0.05);
                 for k in 0..4 {
                     let kf = k as f32;
@@ -116,7 +117,7 @@ impl Look for Ice {
                     return;
                 }
                 let rr = 1.2 * ac;
-                let env = 0.6 * (-ac / 0.22).exp();
+                let env = 0.6 * (-ac / 0.22).exp_d();
                 for s in [1.0f32, -1.0] {
                     r.blob(f.x0 + s * rr, 0.025, hsv(f.hue, 0.4, 1.0), env);
                     r.blob(f.x0 + s * rr * 0.8, 0.03, hsv(f.hue + 40.0, 0.8, 1.0), 0.4 * env);
@@ -128,7 +129,7 @@ impl Look for Ice {
                 if fr > 1.0 {
                     return;
                 }
-                let env = (-a / 0.55).exp();
+                let env = (-a / 0.55).exp_d();
                 r.band_s(fr.max(0.0), 1.0, hsv(f.hue, 0.3, 1.0), 0.45 * env, 0.02);
                 r.blob(fr, 0.05, [1.0; 3], 0.9 * env);
                 for j in 0..4 {
@@ -143,7 +144,7 @@ impl Look for Ice {
                     return;
                 }
                 let rr = (1.6 * ac).min(0.5);
-                let env = if ac < 0.5 { 1.0 } else { (-(ac - 0.5) / 0.2).exp() };
+                let env = if ac < 0.5 { 1.0 } else { (-(ac - 0.5) / 0.2).exp_d() };
                 r.band_s(f.x0 - rr, f.x0 + rr, hsv(f.hue, 0.6, 1.0), 0.55 * env, 0.006);
                 for k in 0..5 {
                     let kf = k as f32;
@@ -161,11 +162,11 @@ impl Look for Ice {
                 }
                 let ab = a - b;
                 r.dim_all(0.25 + 0.75 * smooth(ab / 0.9));
-                r.band_s(0.0, 1.0, hsv(f.hue, 0.15, 1.0), 0.65 * (-ab / 0.07).exp(), 0.01);
+                r.band_s(0.0, 1.0, hsv(f.hue, 0.15, 1.0), 0.65 * (-ab / 0.07).exp_d(), 0.01);
                 for j in 0..3 {
                     let jf = j as f32;
-                    let x = f.x0 + (jf - 1.0) * 0.2 + 0.25 * (ab * 5.0 + c + jf).sin();
-                    let env = (-ab / 0.55).exp();
+                    let x = f.x0 + (jf - 1.0) * 0.2 + 0.25 * (ab * 5.0 + c + jf).sin_d();
+                    let env = (-ab / 0.55).exp_d();
                     r.blob(x + ab * 0.5, 0.06, hsv(f.hue - 15.0 * jf, 0.55, 1.0), 0.6 * env);
                 }
             }
@@ -178,7 +179,7 @@ impl Look for Ice {
                         continue;
                     }
                     let rr = (0.5 + 0.6 * k) * ac;
-                    let env = (0.6 - 0.15 * jf) * k * (-ac / 0.3).exp();
+                    let env = (0.6 - 0.15 * jf) * k * (-ac / 0.3).exp_d();
                     r.blob(f.x0 + rr, 0.02, hsv(178.0 + 8.0 * jf, 0.45, 1.0), env);
                     r.blob(f.x0 - rr, 0.02, hsv(178.0 + 8.0 * jf, 0.45, 1.0), env);
                     if hash(c + jf, (a * 40.0).floor()) > 0.6 {

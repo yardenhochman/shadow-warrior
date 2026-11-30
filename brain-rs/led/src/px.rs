@@ -1,4 +1,5 @@
 //! Pixel type and small animation helpers.
+use crate::math::DetMath;
 
 /// One pixel: display-space colour in 0..1 plus straight (non-premultiplied) alpha.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -45,7 +46,7 @@ impl Smoother {
 
     pub fn step(&mut self, target: f32, dt: f32) -> f32 {
         let tau = if target > self.value { self.attack } else { self.release };
-        let k = if tau <= 0.0 { 1.0 } else { 1.0 - (-dt / tau).exp() };
+        let k = if tau <= 0.0 { 1.0 } else { 1.0 - (-dt / tau).exp_d() };
         self.value += (target - self.value) * k;
         self.value
     }

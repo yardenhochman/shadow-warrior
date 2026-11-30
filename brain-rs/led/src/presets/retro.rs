@@ -1,5 +1,6 @@
 //! Retro arcade: chunky 8-bit pixel blocks (12 per column), scanline sweeps, a power-up meter.
 //! Port of `PRESETS.retro` (presets.js).
+use crate::math::DetMath;
 use super::rig::{fract, hsv, smooth, Fx, Rig, Tier};
 use super::{kd, kicks, warm_base, KindDef, Look};
 
@@ -32,7 +33,7 @@ impl Look for Retro {
                 );
             }
             if bf == nb.floor() {
-                return hsv(hue, 0.6, 0.15 + 0.6 * fract(nb) * (0.6 + 0.4 * (t * 14.0).sin()));
+                return hsv(hue, 0.6, 0.15 + 0.6 * fract(nb) * (0.6 + 0.4 * (t * 14.0).sin_d()));
             }
             if stage >= 3 && ((t * 8.0).floor() as i32 + b + c).rem_euclid(4) == 0 {
                 return hsv(0.0, 0.9, 0.18);
@@ -48,7 +49,7 @@ impl Look for Retro {
         let scan = fract(t * 0.8) * NB;
         r.fill_blocks(|b, _| {
             let bf = b as f32;
-            let h = (0.12 + 0.75 * rg * (0.55 + 0.45 * (t * (3.0 + 3.0 * c) + c * 2.0).sin())) * NB;
+            let h = (0.12 + 0.75 * rg * (0.55 + 0.45 * (t * (3.0 + 3.0 * c) + c * 2.0).sin_d())) * NB;
             let s = (1.0 - (bf - scan).abs()).max(0.0) * 0.12;
             if bf < h {
                 let hue = if bf > 0.75 * NB {
@@ -126,7 +127,7 @@ impl Look for Retro {
                 }
                 let ab = a - bt;
                 let rr = (ab * 16.0).floor() as i32;
-                let env = (-ab / 0.5).exp();
+                let env = (-ab / 0.5).exp_d();
                 r.dim_all(0.2 + 0.8 * smooth(ab / 0.9));
                 for s in [1i32, -1] {
                     r.block(b0 + s * rr, hsv(f.hue + 50.0 * rr as f32, 0.9, 1.0), 0.9 * env);
@@ -140,7 +141,7 @@ impl Look for Retro {
                     return;
                 }
                 let b = (f.x0 * NB + at * 14.0).floor() as i32;
-                let env = (-at / 0.6).exp();
+                let env = (-at / 0.6).exp_d();
                 r.block(b, hsv(f.hue + 25.0, 0.6, 1.0), 0.95 * env);
                 r.block(b - 1, hsv(f.hue, 0.95, 1.0), 0.6 * env);
                 r.block(b - 2, hsv(f.hue - 15.0, 1.0, 1.0), 0.25 * env);

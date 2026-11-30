@@ -1,4 +1,5 @@
 //! Turns the arena's discrete events into the continuous [`Inputs`] a scene renders from.
+use crate::math::DetMath;
 use super::layer::{Inputs, Punch};
 
 /// How long a single shout event keeps the live level up (exponential time constant, seconds).
@@ -78,18 +79,18 @@ impl LiveInputs {
             rage: self.rage,
             punches: std::mem::take(&mut self.pending),
         };
-        self.rage *= (-dt.max(0.0) / RAGE_DECAY_TAU).exp();
+        self.rage *= (-dt.max(0.0) / RAGE_DECAY_TAU).exp_d();
         if self.rage < 0.003 {
             self.rage = 0.0;
         }
         self.shout_level_age += dt.max(0.0);
         if self.shout_level_age > SHOUT_LEVEL_HOLD {
-            self.shout_level *= (-dt.max(0.0) / SHOUT_LEVEL_STALE_TAU).exp();
+            self.shout_level *= (-dt.max(0.0) / SHOUT_LEVEL_STALE_TAU).exp_d();
             if self.shout_level < 0.003 {
                 self.shout_level = 0.0;
             }
         }
-        self.shout *= (-dt.max(0.0) / SHOUT_DECAY_TAU).exp();
+        self.shout *= (-dt.max(0.0) / SHOUT_DECAY_TAU).exp_d();
         if self.shout < 0.003 {
             self.shout = 0.0;
         }

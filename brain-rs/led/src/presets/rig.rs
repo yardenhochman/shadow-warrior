@@ -6,6 +6,7 @@
 //! Two buffers like the sim: `buf` is the ambient frame (`set` / `glow`), `add` the light of
 //! the one-shot effects (`blob` / `band` / `add_px`) and `dim` what effects dim the ambient
 //! by (`dim_all`). Fight frame = `buf * dim + add`; the shout frame is `buf` alone.
+use crate::math::DetMath;
 
 pub type Rgb = [f32; 3];
 
@@ -24,7 +25,7 @@ pub fn fract(x: f32) -> f32 {
 }
 /// Deterministic noise 0..1 (the sim's `hash`), evaluated in f64 like JS.
 pub fn hash(a: f32, b: f32) -> f32 {
-    let x = (f64::from(a) * 127.1 + f64::from(b) * 311.7).sin() * 43758.5453;
+    let x = (f64::from(a) * 127.1 + f64::from(b) * 311.7).sin_d() * 43758.5453;
     (x - x.floor()) as f32
 }
 /// Stateless particle: phase 0..1 of particle `k` of column `c` at time `t`.
@@ -171,7 +172,7 @@ impl Rig {
         let (lo, hi) = self.range(xc - 2.2 * w, xc + 2.2 * w);
         for i in lo..=hi {
             let d = (self.x(i) - xc) / w;
-            let e = k * (-d * d).exp();
+            let e = k * (-d * d).exp_d();
             let p = &mut self.buf[i];
             p[0] += rgb[0] * e;
             p[1] += rgb[1] * e;
@@ -208,7 +209,7 @@ impl Rig {
         let (lo, hi) = self.range(xc - 2.2 * w, xc + 2.2 * w);
         for i in lo..=hi {
             let d = (self.x(i) - xc) / w;
-            self.add_px(i, rgb, k * (-d * d).exp());
+            self.add_px(i, rgb, k * (-d * d).exp_d());
         }
     }
     pub fn band(&mut self, x0: f32, x1: f32, rgb: Rgb, k: f32) {

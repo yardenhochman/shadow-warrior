@@ -7,8 +7,10 @@ publish = false
 
 # Pure renderer: no async runtime, no config store, no event bus (docs/architecture/decisions/0005).
 # rand without its default features: no OS entropy, so it builds for wasm32-unknown-unknown.
+# libm: the same float maths on every target (src/math.rs), so wasm frames equal brain frames.
 [dependencies]
 rand = { version = "0.8", default-features = false, features = ["std_rng"] }
+libm = { version = "0.2.16", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"

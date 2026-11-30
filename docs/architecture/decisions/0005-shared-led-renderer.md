@@ -18,9 +18,15 @@ inputs, so a look judged in the simulator is the look on the strip.
 
 ## Rules
 
-- The crate is a pure renderer. Its only dependency is `rand` without default features, so it
-  builds for `wasm32-unknown-unknown`. No tokio, axum, tracing, config store or event bus. Inputs
-  arrive as plain values (`LiveInputs`, `SceneStyle`, `ColumnLayout`, `PresetId`).
+- The crate is a pure renderer. Its only dependencies are `rand` and `libm` without default
+  features, so it builds for `wasm32-unknown-unknown`. No tokio, axum, tracing, config store or
+  event bus. Inputs arrive as plain values (`LiveInputs`, `SceneStyle`, `ColumnLayout`, `PresetId`).
+- Float maths goes through `math::DetMath`: the pure-Rust `libm` on every target, never std's
+  `exp`, `sin`, `cos` or `powf`. Those call the platform library (glibc with or without FMA on the PC
+  and the Pi, a musl port in wasm), which rounds differently in rare cases. With std maths, the wasm
+  build differed from the brain in 1 byte, by 1 level, over the whole parity script. Switching the
+  brain to `libm` changed that same byte and nothing else. The PC and the Pi now render the same
+  bytes too.
 - What needs the brain stays in the brain's `led` module (`brain-rs/src/led`). That covers
   `PresetSelector` (a shared `PresetPicker` that publishes `Event::PresetChanged`), the config to
   style mapping, and controller layouts from `wled.controllers`. The brain's `led` module

@@ -1,5 +1,6 @@
 //! Neon dojo: thin neon lines on black, chasing segments, slashes, outlines.
 //! Port of `PRESETS.neon` (presets.js).
+use crate::math::DetMath;
 use super::rig::{fract, hash, hsv, lerp, smooth, Fx, Rig, Tier};
 use super::{kd, kicks, warm_base, KindDef, Look};
 
@@ -85,7 +86,7 @@ impl Look for Neon {
         let inner_delay = |slow: f32| if inner { 0.0 } else { slow };
         match (f.tier, f.kind) {
             (Tier::Jab, 0) => {
-                r.band_s(f.x0 - 0.02, f.x0 + 0.02, hsv(f.hue, 0.85, 1.0), 0.95 * (-a / 0.09).exp(), 0.003);
+                r.band_s(f.x0 - 0.02, f.x0 + 0.02, hsv(f.hue, 0.85, 1.0), 0.95 * (-a / 0.09).exp_d(), 0.003);
             }
             (Tier::Jab, _) => {
                 let x = f.x0 + 0.9 * a;
@@ -98,13 +99,13 @@ impl Look for Neon {
                     return;
                 }
                 let x = f.x0 + 0.08 * (j - 1.5);
-                let env = if ac < 0.015 { 1.0 } else { (-(ac - 0.015) / 0.12).exp() };
+                let env = if ac < 0.015 { 1.0 } else { (-(ac - 0.015) / 0.12).exp_d() };
                 r.band_s(x - 0.012, x + 0.012, [1.0, 0.9, 1.0], env, 0.003);
                 r.band_s(x - 0.05, x + 0.05, hsv(f.hue, 0.9, 1.0), 0.3 * env, 0.004);
             }
             (Tier::Hook, _) => {
-                let rr = 0.25 * (-a / 0.08).exp();
-                let env = if a < 0.25 { 1.0 } else { (-(a - 0.25) / 0.08).exp() };
+                let rr = 0.25 * (-a / 0.08).exp_d();
+                let env = if a < 0.25 { 1.0 } else { (-(a - 0.25) / 0.08).exp_d() };
                 r.band_s(f.x0 + rr, f.x0 + rr + 0.02, hsv(f.hue, 0.85, 1.0), 0.8 * env, 0.003);
                 r.band_s(f.x0 - rr - 0.02, f.x0 - rr, hsv(f.hue, 0.85, 1.0), 0.8 * env, 0.003);
             }
@@ -114,7 +115,7 @@ impl Look for Neon {
                 if at < 0.0 {
                     return;
                 }
-                let env = (-at / 0.5).exp();
+                let env = (-at / 0.5).exp_d();
                 let gap = (at * 0.5).min(0.12);
                 if at < 0.12 {
                     r.band_s(f.x0 - 0.008, f.x0 + 0.008, [1.0; 3], 1.0, 0.002);
@@ -151,7 +152,7 @@ impl Look for Neon {
                 for k in 0..4 {
                     let kf = k as f32;
                     let rr = (1.2 + 0.5 * kf) * ab;
-                    let env = (-ab / 0.45).exp();
+                    let env = (-ab / 0.45).exp_d();
                     for s in [1.0f32, -1.0] {
                         r.band_s(f.x0 + s * rr - 0.015, f.x0 + s * rr + 0.015, hsv(f.hue - 25.0 * kf, 0.75, 1.0), 0.85 * env, 0.003);
                     }
@@ -166,7 +167,7 @@ impl Look for Neon {
                         continue;
                     }
                     let rr = (0.55 + 0.6 * k) * ac;
-                    let env = (0.75 - 0.2 * jf) * k * (-ac / 0.3).exp();
+                    let env = (0.75 - 0.2 * jf) * k * (-ac / 0.3).exp_d();
                     for s in [1.0f32, -1.0] {
                         r.band_s(f.x0 + s * rr - 0.008, f.x0 + s * rr + 0.008, hsv(174.0 + 8.0 * jf, 0.6, 1.0), env, 0.003);
                     }

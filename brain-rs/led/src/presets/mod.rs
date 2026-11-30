@@ -13,6 +13,7 @@
 //! Not ported from the sim (no brain equivalent yet): the idle / standby looks (standby is a WLED
 //! effect), the fight-start "open" effect, the victory finale, per-stage speed / size /
 //! intensity / colour-shift tunables, and the heavy "signature" variety of the plain proposal preset.
+use crate::math::DetMath;
 mod ice;
 mod inferno;
 mod layer;
@@ -204,7 +205,7 @@ pub(crate) fn kicks(r: &mut Rig, e: f32, rgb: Rgb, w: f32) {
         if xf < e + 0.04 {
             r.glow(xf, w + 0.02 * k, rgb, 0.6 * k);
         } else {
-            r.glow(e, w + 0.01 + 0.06 * k, rgb, 0.7 * k * (-(a - (e + 0.04) / (2.2 + e)) / 0.12).exp());
+            r.glow(e, w + 0.01 + 0.06 * k, rgb, 0.7 * k * (-(a - (e + 0.04) / (2.2 + e)) / 0.12).exp_d());
         }
     }
 }

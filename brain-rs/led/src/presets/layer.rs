@@ -4,6 +4,7 @@
 //! effect a punch is, on which column a jab lands, where a shout ripple starts) are pure
 //! functions of the punch id / shout counter, and the "not the same twice in a row" chains are
 //! advanced by every strip over the same shared inputs. So all columns draw the same event.
+use crate::math::DetMath;
 use super::rig::{clamp01, Fx, Rig, Tier};
 use super::{Look, Mode, PresetId};
 use crate::layer::{Ctx, Layer};
@@ -226,8 +227,8 @@ impl Layer for PresetLayer {
             }
         }
         self.rig.shout_waves.retain(|(t0, _)| t - t0 < 1.2);
-        self.rig.rage *= 0.72f32.powf(dt);
-        self.rig.stage_kick *= 0.02f32.powf(dt);
+        self.rig.rage *= 0.72f32.powf_d(dt);
+        self.rig.stage_kick *= 0.02f32.powf_d(dt);
 
         self.rig.compose(&mut self.frame, self.mode == Mode::Fight);
         let n = self.frame.len().max(1) as f32;

@@ -62,8 +62,10 @@ fn config_models_and_led_do_not_use_services_or_api() {
 }
 
 /// The renderer crate builds for wasm32 and runs in the browser simulator (ADR 0005): its only
-/// dependency is `rand` without default features (no OS entropy), and its code names nothing
-/// of the brain (async runtime, web server, config store, event bus, logging).
+/// dependencies are `rand` and `libm` without default features (no OS entropy), its code names
+/// nothing of the brain (async runtime, web server, config store, event bus, logging), and its
+/// float maths goes through `math::DetMath` (std `exp` / `sin` / `cos` / `powf` round differently
+/// per platform, so wasm frames would drift from brain frames).
 #[test]
 fn led_crate_is_a_pure_renderer() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("led");
@@ -79,15 +81,18 @@ fn led_crate_is_a_pure_renderer() {
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
-    assert_eq!(deps.len(), 1, "led crate dependencies: {deps:?}");
+    assert_eq!(deps.len(), 2, "led crate dependencies: {deps:?}");
     assert!(deps[0].starts_with("rand ") && deps[0].contains("default-features = false"), "{deps:?}");
+    assert!(deps[1].starts_with("libm ") && deps[1].contains("default-features = false"), "{deps:?}");
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
     let mut bad = Vec::new();
     for f in files {
+        let std_maths: &[&str] = if f.ends_with("math.rs") { &[] } else { &[".exp()", ".sin()", ".cos()", ".powf("] };
         for (i, line) in fs::read_to_string(&f).unwrap().lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
-            for m in ["tokio", "axum", "tracing", "shadow_warrior_brain", "crate::config", "crate::core", "crate::services", "EventBus"] {
+            let brain = ["tokio", "axum", "tracing", "shadow_warrior_brain", "crate::config", "crate::core", "crate::services", "EventBus"];
+            for m in brain.iter().chain(std_maths) {
                 if code.contains(m) {
                     bad.push(format!("{}:{}: {}", f.display(), i + 1, line.trim()));
                 }
