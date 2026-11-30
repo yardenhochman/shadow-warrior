@@ -39,9 +39,38 @@ orange edges, and **Play as in game** plays the section with the game's fades. T
 starts each track at its section (fade in), and at the section's end fades out and goes to the
 next track's section. A track without a section plays from the beginning.
 
-Picks are saved in the browser and, through the bridge, in `music/segments.json` (gitignored;
-`{"file.mp3": {"start": s, "end": s|null}}`). **Download picks** saves the same file.
-brain-rs does not read it yet.
+Picks are saved in the browser and, through the bridge, in `music/segments.json`
+(`{"file.mp3": {"start": s, "end": s|null}}`, seconds). **Download picks** saves the same file.
+
+`music/segments.json` is **tracked in git** (unlike the MP3s: section times are not copyrighted,
+and the brain needs them on the Pi). An entry with `"suggested": true` is an automatic pick that
+nobody has listened to yet (the 10 tracks without a hand-picked section on 30.11.2026 got the
+suggester's first candidate); saving it on the review page removes the flag.
+
+**brain-rs reads it.** `music_manager` loads `<music.playlist_dir>/segments.json` when it loads
+the playlist and plays each track from `start` to `end` (null = to the end; a fade-in of 0.8 s
+when it starts inside the file). The section ends by cutting the source, so the song-end report
+(`MusicTrackEnded`, which ends the fight) fires at the section end. A track with no entry plays
+whole. There is no fade-out in the brain yet (rodio's `fade_out` cannot be aimed at a known end).
+To get the times to the Pi, copy the file next to the MP3s (`scp music/segments.json
+<brain>:<brain-rs dir>/music/`) or point `playlist_dir` at this folder. The brain reads it at
+start-up only: restart it after changing the file.
+
+## Review the automatic picks (listening pass)
+
+`simulator/web/music.html?review=suggested` lists only the tracks still flagged `suggested`:
+song, start - end, **Play segment** (with the game's fades), start and end nudges (-2, -0.5,
++0.5, +2 s; a start nudge replays from the new start) and **Save** (writes
+`music/segments.json` through the bridge and drops the flag). Serve it with saving on, from the
+repo root on the PC:
+
+```sh
+uv run simulator/live/bridge.py --host 0.0.0.0 --port 8090 --no-ble
+# phone over Tailscale / PC: http://yarden-omarchy.tailca6b5d.ts.net:8090/simulator/web/music.html?review=suggested
+```
+
+(Stop it with Ctrl-C, or `simulator/live/live.py start --host 0.0.0.0 --no-ble` and `live.py stop`.)
+The MP3s must be in `music/` of the served checkout.
 
 ## Adding a track
 

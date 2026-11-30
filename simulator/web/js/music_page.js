@@ -4,6 +4,7 @@ import { features, suggest, DECODE_RATE } from './suggest.js';
 
 const BASE = '../../music/';
 const FADE_IN = 0.8, FADE_OUT = 1.5;
+const NUDGES = [-2, -0.5, 0.5, 2];
 const $ = (s, el = document) => el.querySelector(s);
 const status = $('#status');
 const audio = new Audio(); audio.preload = 'auto';
@@ -14,6 +15,7 @@ let cur = null;          // card whose track is loaded in `audio`
 let gameMode = false;    // playing "as in game": fades and stop/loop at the end
 let gameStart = 0;       // where that play began (the pick, or the suggestion)
 let saveTimer = null;
+const review = new URLSearchParams(location.search).get('review') === 'suggested';  // listening pass
 
 const fmt = (t) => {
   if (t == null || !isFinite(t)) return '–';
@@ -57,7 +59,13 @@ function makeCard(track, i) {
       <button data-a="loop">Loop section</button>
       <button data-a="reset">Whole track</button>
       <span class="time"></span>
-    </div>`;
+    </div>${review ? `
+    <div class="controls nudge">
+      <span class="lbl">Start</span>${NUDGES.map((d) => `<button data-a="s${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
+      <span class="lbl">End</span>${NUDGES.map((d) => `<button data-a="e${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
+      <button data-a="segplay" class="primary">Play segment</button>
+      <button data-a="done" class="save">Save</button>
+    </div>` : ''}`;
   $('.title', el).textContent = track.title;
   const c = { track, el, canvas: $('canvas', el), peaks: null, feats: null, sugg: [], dur: null, pos: 0, loop: false, missing: false, drag: null };
   el.addEventListener('click', (e) => { const a = e.target.dataset?.a; if (a) action(c, a); });
@@ -108,7 +116,25 @@ function action(c, a) {
     c.loop = !c.loop; update(c);
   } else if (a === 'reset') {
     setSeg(c, 0, null);
+  } else if (review && /^[se]-?[\d.]+$/.test(a)) {
+    nudge(c, a[0], +a.slice(1));
+  } else if (a === 'segplay') {
+    playFrom(c, startOf(c), true);
+  } else if (a === 'done') {
+    setSeg(c, startOf(c), s.end);   // setSeg writes a plain entry: the "suggested" flag is gone
+    $('.chip', c.el).textContent += ' saved';
   }
+}
+
+// Review page: move the start or end in place (the entry stays "suggested" until Save).
+function nudge(c, which, d) {
+  const s = segOf(c); if (!s) return;
+  const dur = c.dur ?? Infinity;
+  if (which === 's') s.start = Math.max(0, Math.min(+(s.start + d).toFixed(2), (s.end ?? dur) - 3));
+  else s.end = Math.min(dur, Math.max(+((s.end ?? dur) + d).toFixed(2), s.start + 3));
+  if (s.end != null && s.end >= dur - 0.05) s.end = null;
+  update(c);
+  if (which === 's') playFrom(c, s.start, true);   // hear the new start; the end nudge just moves the edge
 }
 
 // Canvas: click to seek and play, drag the section edges.
@@ -145,7 +171,7 @@ function update(c) {
   chip.classList.toggle('set', !!s);
   const g = c.sugg[0];
   chip.classList.toggle('guess', !s && !!g);
-  chip.textContent = c.missing ? 'file missing' : s ? `${fmt(s.start)} – ${s.end != null ? fmt(s.end) : 'end'}`
+  chip.textContent = c.missing && !s ? 'file missing' : s ? `${fmt(s.start)} – ${s.end != null ? fmt(s.end) : 'end'}${s.suggested ? ' (auto)' : ''}`
     : g ? `Suggested ${fmt(g.start)} – ${g.end != null ? fmt(g.end) : 'end'}` : 'Whole track';
   $('[data-a=accept]', c.el).hidden = !!s || !g;
   $('[data-a=loop]', c.el).classList.toggle('on', c.loop);
@@ -263,6 +289,12 @@ window.addEventListener('resize', () => cards.forEach(draw));
     segs = s;
     const list = $('#list');
     cards = tracks.map(makeCard);
+    if (review) {   // only the automatic picks, fixed at load so a saved row stays visible
+      cards = cards.filter((c) => segs[c.track.file]?.suggested);
+      $('h1').textContent = 'Review the suggested sections';
+      $('.help').innerHTML = `${cards.length} automatic picks to check. <b>Play segment</b> plays from the start with the game's fades;
+        the start nudges (±0.5 s, ±2 s) replay from the new start; the end nudges move the end. <b>Save</b> keeps the row and marks it reviewed.`;
+    }
     cards.forEach((c) => { list.append(c.el); update(c); });
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (!e.isIntersecting) return;

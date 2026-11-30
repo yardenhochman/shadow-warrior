@@ -1,0 +1,40 @@
+// Headless check of music.html?review=suggested against a bridge started with SW_MUSIC_DIR=<temp dir
+// holding a COPY of segments.json> (never the real file):
+//   SW_MUSIC_DIR=/tmp/x uv run simulator/live/bridge.py --no-ble --port 8199 &
+//   PLAYWRIGHT_CORE=<path to playwright-core> CHROMIUM=/usr/bin/chromium MUSIC_URL=http://127.0.0.1:8199 node simulator/web/test/music_review.mjs
+// Plays no audio, never opens a window. Exits 1 on any problem.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+const BASE = process.env.MUSIC_URL || 'http://127.0.0.1:8199';
+const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env, args: ['--ozone-platform=headless'] });
+const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+const problems = [];
+page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+const get = async () => (await fetch(BASE + '/live/music-segments')).json();
+const before = await get();
+const flagged = Object.keys(before).filter((k) => before[k].suggested);
+await page.goto(BASE + '/simulator/web/music.html?review=suggested');
+await page.waitForSelector('.card');
+const rows = await page.$$eval('.card', (c) => c.map((e) => e.querySelector('.title').textContent + ' | ' + e.querySelector('.chip').textContent));
+console.log(rows.join('\n'));
+if (rows.length !== flagged.length || rows.length !== 10) problems.push(`expected 10 rows, got ${rows.length} (flagged ${flagged.length})`);
+const card = (await page.$$('.card'))[0];
+const first = await card.$eval('.title', (e) => e.textContent);
+const file = flagged[0];
+await (await card.$('[data-a="e2"]')).click();
+await (await card.$('[data-a="s0.5"]')).click();
+await (await card.$('[data-a="done"]')).click();
+await page.waitForFunction(() => /Saved/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });
+const after = await get();
+const a = before[file], b = after[file];
+console.log(first, JSON.stringify(a), '->', JSON.stringify(b));
+if (b.suggested) problems.push('flag not cleared on save');
+if (Math.abs(b.start - (a.start + 0.5)) > 0.01) problems.push('start nudge not saved');
+if (a.end != null && b.end !== null && Math.abs(b.end - (a.end + 2)) > 0.01) problems.push('end nudge not saved');
+for (const k of flagged.slice(1)) if (!after[k].suggested || after[k].start !== before[k].start) problems.push('untouched row changed: ' + k);
+for (const k of Object.keys(before)) if (!before[k].suggested && JSON.stringify(after[k]) !== JSON.stringify(before[k])) problems.push('hand pick changed: ' + k);
+await browser.close();
+console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'OK');
+process.exit(problems.length ? 1 : 0);
