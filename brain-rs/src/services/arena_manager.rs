@@ -245,7 +245,9 @@ impl ArenaManager {
     /// player who is already there on to SHOUT.
     async fn handle_standby_entered(&self) {
         if self.fault.read().await.is_some() {
-            let _ = self.state_machine.transition_from(ArenaState::Standby, ArenaState::Off).await;
+            // From wherever the machine is by now (a queued presence event may already have
+            // moved STANDBY on to SHOUT): a fault always wins.
+            let _ = self.state_machine.transition(ArenaState::Off).await;
             return;
         }
         if self.present.load(std::sync::atomic::Ordering::SeqCst)
@@ -763,24 +765,24 @@ mod tests {
     /// earlier cooldown must not cut a later one short.
     #[tokio::test]
     async fn a_stale_cooldown_timer_does_not_end_a_later_cooldown() {
-        let r = rig(|c| c.arena.cooldown_duration_sec = 1).await;
+        let r = rig(|c| c.arena.cooldown_duration_sec = 3).await;
         let mut ev = r.bus.subscribe();
         present(&r.bus, true);
         assert!(wait_state(&r.sm, ArenaState::Shout).await);
         r.sm.transition(ArenaState::Fight).await.unwrap();
-        r.sm.transition(ArenaState::Cooldown).await.unwrap(); // timer A: fires at ~1.0 s
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        r.sm.transition(ArenaState::Cooldown).await.unwrap(); // timer A: fires at ~3.0 s
+        tokio::time::sleep(Duration::from_millis(1500)).await;
         r.sm.transition(ArenaState::Off).await.unwrap();
         for s in [ArenaState::Standby, ArenaState::Shout, ArenaState::Fight, ArenaState::Cooldown] {
-            r.sm.transition(s).await.unwrap(); // timer B: fires at ~1.5 s
+            r.sm.transition(s).await.unwrap(); // timer B: fires at ~4.5 s
         }
-        tokio::time::sleep(Duration::from_millis(750)).await; // ~1.25 s: A has fired, B not yet
+        tokio::time::sleep(Duration::from_millis(2250)).await; // ~3.75 s: A has fired, B not yet
         let mut chain = Vec::new();
         while let Some(e) = ev.try_recv() {
             if let Event::StateChanged { from, to, timestamp } = e { chain.push(format!("{from}->{to}@{}", timestamp.format("%S%.3f"))); }
         }
         assert_eq!(r.sm.current_state().await, ArenaState::Cooldown, "the second cooldown runs its full length: {chain:?}");
-        assert!(wait_state(&r.sm, ArenaState::Shout).await, "and then ends normally");
+        assert!(wait_state_for(&r.sm, ArenaState::Shout, 2500).await, "and then ends normally");
     }
 
     /// A player who left during the fight takes SHOUT on to STANDBY after the cooldown.
