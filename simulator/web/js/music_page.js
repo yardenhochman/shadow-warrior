@@ -91,6 +91,13 @@ function load(c) {
   }
 }
 
+function seek(c, t) {
+  load(c);
+  const go = () => { audio.currentTime = t; update(c); };
+  if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
+  update(c);
+}
+
 function playFrom(c, t, asGame = false) {
   load(c);
   gameMode = asGame; if (asGame) gameStart = t;
@@ -153,7 +160,10 @@ function bindCanvas(c) {
       else if (s.end != null && Math.abs(x - xOf(s.end)) < 12) c.drag = 'end';
     }
     if (c.drag) { c.canvas.setPointerCapture(e.pointerId); return; }
-    c.pos = tAt(e); playFrom(c, c.pos);
+    // Playing: jump there and keep playing. Paused: only move the cursor, so Start here / End here
+    // mark exactly the clicked point (Play then listens from it).
+    c.pos = tAt(e);
+    if (cur === c && !audio.paused) playFrom(c, c.pos, gameMode); else seek(c, c.pos);
   });
   c.canvas.addEventListener('pointermove', (e) => {
     if (!c.drag) return;

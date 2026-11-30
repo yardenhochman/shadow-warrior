@@ -60,6 +60,27 @@ await until(() => window.__musicPage.player().cur === 2 && !window.__musicPage.p
 const now = await page.$eval('#pl-now', (e) => e.textContent);
 console.log('now playing:', now);
 if (!/^3\/10 /.test(now)) problems.push('now playing text: ' + now);
+
+// Paused: a waveform click only moves the cursor, and Start here marks exactly that point.
+await page.keyboard.press('Space');
+await until(() => window.__musicPage.player().paused, 'pause before marking');
+const c4 = (await page.$$('.card'))[3];
+await c4.$eval('canvas', (e) => e.scrollIntoView({ block: 'center' }));
+await page.waitForTimeout(700);
+await page.waitForFunction(() => window.__musicPage.cards[3].dur, null, { timeout: 10000 });
+const box = await (await c4.$('canvas')).boundingBox();
+await page.mouse.click(box.x + box.width * 0.6, box.y + box.height / 2);
+await page.waitForTimeout(800);
+const p4 = await P();
+if (!p4.paused) problems.push('waveform click while paused started playback');
+const want = await page.evaluate(() => window.__musicPage.cards[3].dur * 0.6);
+await (await c4.$('[data-a="start"]')).click();
+const f4 = await page.evaluate(() => window.__musicPage.cards[3].track.file);
+await page.waitForTimeout(600);
+const g4 = (await get())[f4];
+const got = g4?.start;
+console.log('clicked', want.toFixed(2), 'start saved', got);
+if (!(Math.abs(got - want) <= 0.3)) problems.push(`Start here after a paused click: ${got} vs ${want}`);
 await browser.close();
 console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'OK');
 process.exit(problems.length ? 1 : 0);
