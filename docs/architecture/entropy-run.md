@@ -26,6 +26,7 @@ writes need his OK.
 | 6 | State machine: a transition lock plus `transition_from`/`transition_if` for every automatic transition. This fixes the race of two transitions at once, a stale cooldown timer cutting a later cooldown short, and late reactions to old events (ADR 0002). | 3 tests that fail before the fix, independent review (its finding is fixed with a regression test) |
 | 7 | Provisioner: a skipped station gets its final state instead of staying at "found". `/api/state` reports a dead arena manager as an error instead of a made-up OFF. | new tests |
 | 8 | `wled_manager.rs` tests moved to `wled_manager/tests.rs` (2321 → 1251 lines). Yarden's dead prototypes deleted. `AGENTS.md` stale claims fixed. CI workflow `.github/workflows/brain.yml`. | test count unchanged |
+| 9 | `core::log_stream` owns the live log channel, which used to be a global in the API layer with a writer in `main.rs`. The music event loop moved into `music_manager`, and the audio manager follows the music events itself. | new tests, 512 green |
 
 ## Pending: Yarden decisions
 
@@ -112,5 +113,6 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
 - **`audio_manager::start_energy_decay_task` is an empty placeholder.**
 - **Sim ↔ brain contracts are hand-copied:** SSE event names in `simulator/web/js/brain.js` cover 16
   of about 45, the `/api/state` shape, and the bag BLE UUIDs in 6 places.
+- **Flaky under load:** `wled_manager::tests::fight_punch_pulse_reaches_the_inner_strip_first`, a real-time UDP frame test (40-frame window). It failed once while another build ran and passed 4 of 4 runs alone.
 - **Rejected:** a shared HTTP-client helper. Three call sites with different timeouts, so a helper
   would only forward to the builder.
