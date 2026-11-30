@@ -98,8 +98,7 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
 - **Speaker supervisor never re-opens a stale BlueZ link** (`speaker_manager.rs` ~165).
 - **`BleManager::connect` has no overall timeout** while holding `ADAPTER_LOCK`.
 - **`music_manager` leaks one audio device handle per fight** (`Box::leak`, ~252).
-- **Error handling is uneven.** Five separate retry/backoff implementations (ble, audio, speaker,
-  provisioner, wled browse gate) could become one `Backoff`.
+- **Retry loops:** reviewed. One shared `Backoff` was rejected; see "Convergence check".
 
 ## Proposed beads (not filed; need Yarden's OK)
 
@@ -136,8 +135,16 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
   config.yaml equals the defaults, golden tuning contract, SSE names, BLE UUIDs, `/api/state` fields
   and CI.
 - **Left, by reason:**
-  - The five retry/backoff loops (BLE, audio, speaker, provisioner, WLED browse) are hardware-facing
-    and verifiable only on the rig. They are listed under "Pending: hardware-facing".
+  - **Rejected: one shared `Backoff`.** The retry loops are different concepts:
+    - `audio_manager` sleeps asynchronously, doubling from 5 s to 60 s.
+    - `speaker_manager` counts ticks with a cap, publishes `SpeakerBackoff` events and keeps a
+      passive reconnect check running during the wait.
+    - `station_provisioner` keeps one backoff per station in a map.
+
+    All they share is the one-line `(base * 2^n).min(cap)`. A common type would only forward to it,
+    so it fails the deletion test. Changing their timing could also only be checked on the rig.
   - The `/api/devices` envelope, the duplicate shout APIs and the sim tunables are product calls,
     listed under "Pending: Yarden decisions".
+- **Shout-tuning duplicate (pending decision 2)** is the one known duplicate of the same meaning.
+  Merging it decides which dashboard screen owns the shout controls, which is a product call.
 - **Result:** no further software-only cleanup is safe and high-value before the 9.12 event.
