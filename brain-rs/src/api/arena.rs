@@ -6,7 +6,8 @@ use crate::config::ArenaConfig;
 use crate::services::tuning::TuningState;
 use crate::core::Event;
 use crate::models::{
-    ApiResponse, GameTunables, PresenceRequest, PunchRequest, ShoutRequest, StateTransitionRequest,
+    ApiResponse, GameTunables, PresenceRequest, PresenceSensorRequest, PunchRequest, ShoutRequest,
+    StateTransitionRequest,
 };
 
 /// Apply a manual presence override. With the fusion service running, the
@@ -14,8 +15,8 @@ use crate::models::{
 /// publishes `PresenceDetected` only if the state changes. Without the
 /// service (presence disabled) the event is published directly.
 fn set_presence(state: &AppState, detected: bool) {
-    match &state.presence_manual {
-        Some(tx) if tx.send(detected).is_ok() => {}
+    match &state.presence {
+        Some(svc) if svc.manual_sender().send(detected).is_ok() => {}
         _ => state.event_bus.publish(Event::PresenceDetected { detected }),
     }
 }
@@ -29,6 +30,32 @@ pub async fn presence(
     set_presence(&state, payload.detected);
 
     Json(ApiResponse::<()>::ok())
+}
+
+/// POST /api/presence/sensor - The dashboard "no sensor" switch: ignore the station radar
+/// (voice and punches wake the arena, 30 s without them goes back to STANDBY). Applied at once
+/// and saved in the config database (`presence.no_sensor`).
+pub async fn presence_sensor(
+    State(state): State<AppState>,
+    Json(payload): Json<PresenceSensorRequest>,
+) -> Json<ApiResponse<()>> {
+    let Some(svc) = &state.presence else {
+        return Json(ApiResponse::error("presence service is off (presence.enabled = false)"));
+    };
+    let on = payload.no_sensor;
+    svc.set_no_sensor(on).await;
+    let saved = state
+        .db
+        .config()
+        .update_section("presence", "dashboard", |v| {
+            v.as_object_mut().ok_or("presence section is not an object")?.insert("no_sensor".into(), on.into());
+            Ok(())
+        })
+        .await;
+    match saved {
+        Ok(()) => Json(ApiResponse::<()>::ok()),
+        Err(e) => Json(ApiResponse::error(format!("applied but not saved: {e:#}"))),
+    }
 }
 
 /// POST /api/arena/suspend - Force the arena OFF (reason `manual`). Presence is cleared too;

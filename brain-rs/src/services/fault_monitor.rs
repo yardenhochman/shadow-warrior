@@ -6,7 +6,9 @@
 //! * The hardware health registry (`core::status_registry`), polled once a second. A fault is
 //!   derived from it (see [`derive`]):
 //!   - **network** (yellow): every WLED controller that ever reported is down, or the sensor
-//!     station is enabled and its link is down.
+//!     station streams the microphone and its link is down. A station that only gives the
+//!     radar is not a fault: presence falls back to voice and punches (services/presence.rs,
+//!     no-sensor mode).
 //!   - **error** (red): the audio input is lost (microphone gone; ignored while the station
 //!     stream is the audio source and the station itself is down, that is a network fault), or
 //!     the punching bag disconnected.
@@ -54,7 +56,7 @@ pub fn derive(h: &HardwareHealth) -> Vec<Raised> {
     let station_down = f.station_enabled
         && !h.station.link.connected
         && (h.station.link.disconnected_at.is_some() || h.station.link.last_error.is_some());
-    if station_down {
+    if station_down && f.station_stream_audio {
         out.push(raised("station", FaultKind::Network, "sensor station does not answer".into()));
     }
 
@@ -230,13 +232,17 @@ mod tests {
         assert_eq!(d[0].kind, FaultKind::Network);
     }
 
+    /// The game runs without the presence sensor (Yarden 30.11, no-sensor mode A): a dead
+    /// station is a fault only when it is also the microphone.
     #[test]
-    fn station_is_network_only_when_enabled() {
+    fn dead_station_is_a_fault_only_when_it_is_the_microphone() {
         let reg = StatusRegistry::new();
         reg.apply(&Event::StationConnected { station_id: None, fw_version: None }, t(0));
         reg.apply(&Event::StationDisconnected { reason: "timeout".into() }, t(1));
         assert!(derive(&reg.snapshot()).is_empty(), "no station configured");
         reg.set_features(FeatureFlags { station_enabled: true, ..Default::default() });
+        assert!(derive(&reg.snapshot()).is_empty(), "radar only: the arena keeps running");
+        reg.set_features(FeatureFlags { station_enabled: true, station_stream_audio: true, ..Default::default() });
         let d = derive(&reg.snapshot());
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].source.as_str(), d[0].kind), ("station", FaultKind::Network));

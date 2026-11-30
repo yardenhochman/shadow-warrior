@@ -216,15 +216,14 @@ async fn main() -> Result<()> {
         None
     };
     audio_manager.clone().start_shout_clip_trigger();
-    let presence_manual = if config.presence.enabled {
+    let presence = if config.presence.enabled {
         let svc = Arc::new(services::presence::PresenceService::new(
             config.presence.clone(),
             event_bus.clone(),
         ));
-        let manual = svc.manual_sender();
-        svc.start(audio_manager.subscribe_features());
+        svc.clone().start(audio_manager.subscribe_features());
         info!("Presence service started");
-        Some(manual)
+        Some(svc)
     } else {
         None
     };
@@ -287,7 +286,7 @@ async fn main() -> Result<()> {
         schedule: schedule_manager.clone(),
         health: health_registry.clone(),
         audio: audio_manager.clone(),
-        presence_manual,
+        presence,
     });
 
     // Optional read-only BLE GATT status service (never fatal).
@@ -430,6 +429,7 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/logs", get(status::get_logs))
         .route("/api/stats", get(status::get_statistics))
         .route("/api/arena/presence", post(arena::presence))
+        .route("/api/presence/sensor", post(arena::presence_sensor))
         .route("/api/arena/suspend", post(arena::suspend))
         .route("/api/arena/shout", post(arena::shout))
         .route("/api/arena/punch", post(arena::punch))

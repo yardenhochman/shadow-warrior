@@ -177,6 +177,12 @@ pub struct PresenceRequest {
     pub detected: bool,
 }
 
+/// POST /api/presence/sensor: the dashboard "no sensor" switch.
+#[derive(Debug, Deserialize)]
+pub struct PresenceSensorRequest {
+    pub no_sensor: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ShoutRequest {
     pub intensity: f32,

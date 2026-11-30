@@ -351,6 +351,9 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
   range per key (e.g. `shout_min_duration_sec` 0.02–1.0). The dashboard edits shout keys only on the Shout tuning
   sliders; its Config tab posts `punch_threshold` / `punch_alpha`.
 - `POST /api/arena/presence` - Trigger presence detection
+- `POST /api/presence/sensor` - `{"no_sensor": true}` ignores the station radar (voice and punches only,
+  30 s to leave); saved as `presence.no_sensor`. A station that does not answer gives the same mode
+  automatically and is not a fault unless it is the microphone (docs/GAME.md)
   ```json
   {"detected": true}
   ```

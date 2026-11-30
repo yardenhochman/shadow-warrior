@@ -76,7 +76,7 @@ async fn api() -> Api {
         schedule,
         health,
         audio,
-        presence_manual: None,
+        presence: None,
     });
     Api {
         app: crate::build_router(state.clone()),
@@ -101,7 +101,7 @@ async fn state_reports_a_dead_arena_manager_as_an_error() {
         schedule: s.schedule.clone(),
         health: s.health.clone(),
         audio: s.audio.clone(),
-        presence_manual: None,
+        presence: None,
     });
     let dead = Api { app: crate::build_router(state.clone()), state };
     let (status, body) = dead.send(Method::GET, "/api/state", None).await;
@@ -539,4 +539,38 @@ async fn api_state_has_the_fields_the_simulator_reads() {
     for f in ["fight_remaining_sec", "time_since_last_activity_sec"] {
         has(&v, &["arena", f]);
     }
+}
+
+/// The dashboard "no sensor" switch: applied to the running presence service and saved in the
+/// config database, so it survives a restart. Without the service it is refused.
+#[tokio::test]
+async fn presence_sensor_switch_applies_and_persists() {
+    let api = api().await;
+    let (status, body) = api.send(Method::POST, "/api/presence/sensor", Some(json!({"no_sensor": true}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("\"success\":false"), "no presence service: {body}");
+
+    let s = &api.state;
+    let svc = Arc::new(crate::services::presence::PresenceService::new(Default::default(), s.event_bus.clone()));
+    let state = Arc::new(SharedState {
+        event_bus: s.event_bus.clone(),
+        state_machine: s.state_machine.clone(),
+        arena_tx: s.arena_tx.clone(),
+        db: s.db.clone(),
+        discovery: s.discovery.clone(),
+        wled: s.wled.clone(),
+        schedule: s.schedule.clone(),
+        health: s.health.clone(),
+        audio: s.audio.clone(),
+        presence: Some(svc.clone()),
+    });
+    let with = Api { app: crate::build_router(state.clone()), state };
+    let v = with.post("/api/presence/sensor", json!({"no_sensor": true})).await;
+    assert_eq!(v["success"], true, "{v}");
+    assert!(svc.config().await.no_sensor);
+    assert!(with.state.db.config().load_config().await.unwrap().presence.no_sensor);
+    let v = with.post("/api/presence/sensor", json!({"no_sensor": false})).await;
+    assert_eq!(v["success"], true, "{v}");
+    assert!(!svc.config().await.no_sensor);
+    assert!(!with.state.db.config().load_config().await.unwrap().presence.no_sensor);
 }

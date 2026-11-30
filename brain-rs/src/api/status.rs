@@ -31,9 +31,9 @@ pub struct SharedState {
     pub schedule: Arc<crate::services::schedule_manager::ScheduleManager>,
     pub health: Arc<crate::core::status_registry::StatusRegistry>,
     pub audio: Arc<crate::services::audio_manager::AudioManager>,
-    /// Manual presence overrides into the fusion service (None when the
+    /// The fusion service: manual overrides and the "no sensor" switch (None when the
     /// presence service is disabled).
-    pub presence_manual: Option<UnboundedSender<bool>>,
+    pub presence: Option<Arc<crate::services::presence::PresenceService>>,
 }
 
 /// GET /api/state - Get complete brain state

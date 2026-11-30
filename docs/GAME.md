@@ -35,6 +35,11 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
 - **STANDBY to SHOUT** when presence is detected (radar, station, microphone, punches: the fused presence service).
 - **SHOUT to STANDBY** only when presence is lost. There is no timeout for silence (today's
   `warming_timeout_sec` goes away).
+- **Without the presence sensor** (Yarden, 30.11, answer A): when the station does not answer, or the dashboard
+  "No sensor" box is ticked (for a radar that answers but is wrong), the radar is ignored. Voice or a punch then
+  wakes SHOUT, and **30 s without voice or a punch** goes back to STANDBY (`presence.no_sensor_leave_timeout_sec`;
+  60 s with the radar). The fight is unchanged. A station that only gives the radar is not a fault: the arena
+  keeps running instead of going OFF yellow.
 - **SHOUT to FIGHT** when the energy bar reaches 1000 points. **Only shouts fill it** (Yarden, 30.11,
   board card 853: "shout only, with a USB microphone"; no punch fallback). Punches in SHOUT add nothing. So the
   game depends on the microphone: with none (or not the configured `audio.device`), the arena is OFF with the red
@@ -89,7 +94,8 @@ One energy bar, **1000 points**.
 - The error light **always runs in WLED itself** (stored segments on the controller), never as frames streamed from
   the brain, so it stays lit when the brain or the network is the thing that failed. If a controller cannot do the
   mid-strip area, use something simpler that WLED does support, e.g. the **whole strip solid red or yellow**.
-- **Network error** = the brain has no network, or no WLED controller or station answers. **Error** = anything else
+- **Network error** = the brain has no network, or no WLED controller answers, or the station does not answer
+  while it is the microphone (a radar-only station is not a fault, see "Without the presence sensor"). **Error** = anything else
   (audio device lost, bag gone for good, internal failure). If WLED itself is unreachable no light can be shown.
 
 ## Shout meter

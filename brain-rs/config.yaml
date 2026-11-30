@@ -271,3 +271,7 @@ presence:
   decay_per_sec: 0.2          # accumulator leak; rejects sporadic bursts
   max_score: 2.0
   leave_timeout_sec: 60.0       # no evidence this long -> not present
+  # Without the radar (the station does not answer, or this switch is on) only voice and
+  # punches count, and the short timeout applies. The dashboard "No sensor" box sets it.
+  no_sensor: false              # true = ignore the station radar (it answers but is wrong)
+  no_sensor_leave_timeout_sec: 30.0

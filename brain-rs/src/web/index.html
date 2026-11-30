@@ -81,6 +81,12 @@
                     </div>
                     <div class="presence-numbers" id="presenceNumbers">no data yet</div>
                     <div class="presence-sources" id="presenceSources"></div>
+                    <div class="presence-sensor">
+                        <label title="Ignore the station radar (for a radar that answers but is wrong). Voice or a punch wakes the arena; 30 s without them goes back to STANDBY.">
+                            <input type="checkbox" id="noSensorSwitch" onchange="setNoSensor(this.checked, this)"> No sensor
+                        </label>
+                        <span class="presence-sensor-mode" id="presenceSensorMode"></span>
+                    </div>
                 </section>
 
                 <!-- Energy Bar: the SHOUT bar in SHOUT, the FIGHT bar in FIGHT -->

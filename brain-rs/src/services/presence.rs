@@ -23,6 +23,7 @@
 
 use super::audio_frontend::{FrameFeatures, FRAME_SECS};
 use crate::config::PresenceConfig;
+pub use crate::core::events::SensorMode;
 use crate::core::events::PresenceSourceAge;
 use crate::core::{Event, SharedEventBus};
 use std::sync::Arc;
@@ -108,6 +109,29 @@ impl PresenceSource for RadarSource {
     }
 }
 
+/// Which sensor counts right now: the dashboard switch wins, otherwise the radar counts only
+/// while the station answers (Yarden 30.11, no-sensor mode A).
+pub fn sensor_mode(cfg: &PresenceConfig, station_up: bool) -> SensorMode {
+    if cfg.no_sensor {
+        SensorMode::NoSensorSwitch
+    } else if station_up {
+        SensorMode::Radar
+    } else {
+        SensorMode::NoSensorAuto
+    }
+}
+
+/// The fusion config for `mode`: without the radar, radar evidence weighs nothing and the
+/// arena goes back to STANDBY after `no_sensor_leave_timeout_sec` without voice or a punch.
+pub fn effective(cfg: &PresenceConfig, mode: SensorMode) -> PresenceConfig {
+    let mut c = cfg.clone();
+    if mode != SensorMode::Radar {
+        c.source_weights.insert(SOURCE_RADAR.to_string(), 0.0);
+        c.leave_timeout_sec = cfg.no_sensor_leave_timeout_sec;
+    }
+    c
+}
+
 /// Pure fusion core. Time is passed in (monotonic, since an arbitrary epoch),
 /// so tests drive it with synthetic clocks.
 #[derive(Debug, Default)]
@@ -146,7 +170,7 @@ impl PresenceFusion {
     }
 
     /// Detail for the dashboard at `now` (see `Event::PresenceStatus`).
-    pub fn status(&self, now: Duration, cfg: &PresenceConfig) -> Event {
+    pub fn status(&self, now: Duration, cfg: &PresenceConfig, sensor: SensorMode) -> Event {
         let leave_in_sec = self
             .present
             .then(|| (cfg.leave_timeout_sec - now.saturating_sub(self.last_evidence).as_secs_f32()).max(0.0));
@@ -162,6 +186,7 @@ impl PresenceFusion {
                 .iter()
                 .map(|(k, t)| PresenceSourceAge { source: (*k).to_string(), age_sec: now.saturating_sub(*t).as_secs_f32() })
                 .collect(),
+            sensor,
         }
     }
 
@@ -271,6 +296,17 @@ impl PresenceService {
         }
     }
 
+    /// The live config (the switch below changes it).
+    #[cfg(test)]
+    pub async fn config(&self) -> PresenceConfig {
+        self.config.read().await.clone()
+    }
+
+    /// The dashboard "no sensor" switch; the running loop picks it up on its next step.
+    pub async fn set_no_sensor(&self, on: bool) {
+        self.config.write().await.no_sensor = on;
+    }
+
     /// Handle for additional sensors (radar, motion...) to report evidence.
     #[allow(dead_code)] // reserved for additional sensors (motion)
     pub fn evidence_sender(&self) -> mpsc::UnboundedSender<Evidence> {
@@ -306,8 +342,10 @@ impl PresenceService {
             let mut ticker = tokio::time::interval(Duration::from_millis(250));
             let mut last_status = tokio::time::Instant::now() - Duration::from_secs(10);
             let mut features_open = true;
+            let mut station_up = false;
             loop {
                 let mut st = Step::default();
+                // Sources read the raw config; the fusion gets the mode's config (below).
                 let cfg = self.config.read().await.clone();
                 tokio::select! {
                     r = features.changed(), if features_open => {
@@ -334,11 +372,14 @@ impl PresenceService {
                                 }
                             }
                             Some(Event::StationRadar { present, .. }) => {
+                                station_up = true; // radar data proves the link
                                 if let Some(u) = radar.observe(&present, &cfg) {
                                     st.evidence.push(Evidence { source: radar.name(), units: u });
                                 }
                             }
                             Some(Event::ScheduleChanged { active: true }) => st.schedule_resumed = true,
+                            Some(Event::StationConnected { .. }) => station_up = true,
+                            Some(Event::StationDisconnected { .. }) => station_up = false,
                             None => break,
                             _ => {}
                         }
@@ -347,6 +388,8 @@ impl PresenceService {
                     Some(p) = manual_rx.recv() => st.force = Some(p),
                     _ = ticker.tick() => {}
                 }
+                let mode = sensor_mode(&cfg, station_up);
+                let cfg = effective(&cfg, mode);
                 let changes = step(&mut fusion, epoch.elapsed(), &cfg, st);
                 let changed = !changes.is_empty();
                 for detected in changes {
@@ -356,7 +399,7 @@ impl PresenceService {
                 // The dashboard detail: at most once a second, and right after a change.
                 if changed || last_status.elapsed() >= Duration::from_secs(1) {
                     last_status = tokio::time::Instant::now();
-                    self.event_bus.publish(fusion.status(epoch.elapsed(), &cfg));
+                    self.event_bus.publish(fusion.status(epoch.elapsed(), &cfg, mode));
                 }
             }
         });
@@ -754,7 +797,7 @@ mod tests {
         let big = Evidence { source: SOURCE_RADAR, units: 100.0 };
         assert_eq!(f.add(t0, &big, &c), Some(true));
         let Event::PresenceStatus { present, score, enter_threshold, leave_in_sec, sources, .. } =
-            f.status(t0 + Duration::from_secs(2), &c)
+            f.status(t0 + Duration::from_secs(2), &c, SensorMode::Radar)
         else {
             panic!("not a PresenceStatus")
         };
@@ -767,7 +810,110 @@ mod tests {
         assert!((sources[0].age_sec - 2.0).abs() < 0.01);
         // Absent: no leave timer.
         let g = PresenceFusion::new();
-        let Event::PresenceStatus { present, leave_in_sec, sources, .. } = g.status(t0, &c) else { panic!() };
+        let Event::PresenceStatus { present, leave_in_sec, sources, .. } = g.status(t0, &c, SensorMode::Radar) else { panic!() };
         assert!(!present && leave_in_sec.is_none() && sources.is_empty());
+    }
+
+    // ---- No-sensor mode (Yarden 30.11, answer A): voice or a punch wakes SHOUT, 30 s without
+    // either goes back to STANDBY; radar is ignored when the switch is on or the station is down.
+
+    #[test]
+    fn sensor_mode_follows_switch_and_station_link() {
+        let mut c = cfg();
+        assert_eq!(sensor_mode(&c, true), SensorMode::Radar);
+        assert_eq!(sensor_mode(&c, false), SensorMode::NoSensorAuto);
+        c.no_sensor = true;
+        assert_eq!(sensor_mode(&c, true), SensorMode::NoSensorSwitch);
+        assert_eq!(sensor_mode(&c, false), SensorMode::NoSensorSwitch);
+    }
+
+    #[test]
+    fn without_sensor_voice_wakes_and_30s_quiet_leaves() {
+        let c = effective(&cfg(), SensorMode::NoSensorAuto);
+        assert_eq!(c.leave_timeout_sec, 30.0);
+        let mut f = PresenceFusion::new();
+        // Two seconds of near-field voice, then silence.
+        let ev = run_mic(&mut f, &c, (0..frames_for(2.0)).map(|i| frame(i, 15.0, 0.9)));
+        assert_eq!(ev.len(), 1);
+        assert!(ev[0].1);
+        assert_eq!(f.tick(Duration::from_secs_f32(2.0 + 29.0), &c), None);
+        assert_eq!(f.tick(Duration::from_secs_f32(2.0 + 30.5), &c), Some(false));
+    }
+
+    #[test]
+    fn a_punch_alone_wakes_without_sensor() {
+        let c = effective(&cfg(), SensorMode::NoSensorSwitch);
+        let mut f = PresenceFusion::new();
+        let u = PunchSource.observe(&50.0, &c).unwrap();
+        assert_eq!(f.add(Duration::from_secs(1), &Evidence { source: SOURCE_PUNCH, units: u }, &c), Some(true));
+    }
+
+    #[test]
+    fn switch_ignores_a_radar_that_always_sees_someone() {
+        let c = effective(&cfg(), SensorMode::NoSensorSwitch);
+        let mut f = PresenceFusion::new();
+        for i in 0..100 {
+            let u = RadarSource.observe(&true, &c).unwrap();
+            assert_eq!(f.add(Duration::from_millis(500 * i), &Evidence { source: SOURCE_RADAR, units: u }, &c), None);
+        }
+        assert!(!f.present());
+        // With the radar trusted the leave timeout stays the configured one.
+        assert_eq!(effective(&cfg(), SensorMode::Radar).leave_timeout_sec, cfg().leave_timeout_sec);
+    }
+
+    #[tokio::test]
+    async fn service_switch_ignores_radar_and_reports_the_mode() {
+        let bus: SharedEventBus = Arc::new(crate::core::EventBus::new(100));
+        let mut rx = bus.subscribe();
+        let svc = Arc::new(PresenceService::new(PresenceConfig::default(), bus.clone()));
+        svc.set_no_sensor(true).await;
+        let (_ftx, frx) = tokio::sync::watch::channel(None);
+        svc.clone().start(frx);
+        tokio::task::yield_now().await;
+        bus.publish(Event::StationConnected { station_id: None, fw_version: None });
+        for _ in 0..6 {
+            bus.publish(Event::StationRadar { present: true, distance_cm: Some(300), moving_energy: 0, static_energy: 25 });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let mode = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match rx.recv().await {
+                    Some(Event::PresenceDetected { detected }) => panic!("radar counted: {detected}"),
+                    Some(Event::PresenceStatus { sensor, .. }) => return sensor,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(mode, SensorMode::NoSensorSwitch);
+    }
+
+    async fn wait_mode(rx: &mut crate::core::events::Subscription, m: SensorMode) {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(Event::PresenceStatus { sensor, .. }) = rx.recv().await {
+                    if sensor == m {
+                        return;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("no status with {m:?}"));
+    }
+
+    #[tokio::test]
+    async fn service_falls_back_when_the_station_drops() {
+        let bus: SharedEventBus = Arc::new(crate::core::EventBus::new(100));
+        let mut rx = bus.subscribe();
+        let svc = Arc::new(PresenceService::new(PresenceConfig::default(), bus.clone()));
+        let (_ftx, frx) = tokio::sync::watch::channel(None);
+        svc.clone().start(frx);
+        tokio::task::yield_now().await;
+        bus.publish(Event::StationConnected { station_id: None, fw_version: None });
+        wait_mode(&mut rx, SensorMode::Radar).await;
+        bus.publish(Event::StationDisconnected { reason: "timeout".into() });
+        wait_mode(&mut rx, SensorMode::NoSensorAuto).await;
     }
 }

@@ -1700,6 +1700,27 @@ const arenaTuner = new Tuner({
     resetOk: 'Reset to the saved values.',
 });
 
+// "No sensor" switch and the sensor the fusion uses. The checkbox follows the server
+// (PresenceStatus.sensor) unless a change is in flight.
+const SENSOR_TEXT = {
+    radar: 'radar + voice + punches',
+    no_sensor_auto: 'station not answering: voice and punches only, 30 s to leave',
+    no_sensor_switch: 'radar ignored: voice and punches only, 30 s to leave',
+};
+function showSensorMode(mode) {
+    const box = document.getElementById('noSensorSwitch');
+    if (!box || !mode) return;
+    if (box.getAttribute('aria-busy') !== 'true') box.checked = mode === 'no_sensor_switch';
+    document.getElementById('presenceSensorMode').textContent = SENSOR_TEXT[mode] || mode;
+}
+
+function setNoSensor(on, box) {
+    return runAction(box, () => api('POST', '/api/presence/sensor', { no_sensor: on }), {
+        label: 'No sensor switch failed', key: 'no-sensor',
+        revert: () => { box.checked = !on; },
+    });
+}
+
 // Presence panel: the fused state, the evidence score against the enter threshold, the time left
 // before it times out, and when each source (mic, radar, punch) last gave evidence.
 function showPresence(p) {
@@ -1715,6 +1736,7 @@ function showPresence(p) {
     const leave = p.leave_in_sec == null ? '' : ` · leaves in ${Math.ceil(p.leave_in_sec)} s without new evidence`;
     document.getElementById('presenceNumbers').textContent =
         `${p.score.toFixed(1)} / ${p.enter_threshold.toFixed(1)} to enter${leave}`;
+    showSensorMode(p.sensor);
     const box = document.getElementById('presenceSources');
     box.textContent = '';
     if (!p.sources.length) {

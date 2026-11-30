@@ -89,8 +89,9 @@ These are state-machine gaps found by the audit. Each is a proposed bead.
 - **WLED controller that reboots in STANDBY/COOLDOWN/fault light keeps its default look** until the
   next state change, because `WledConnected` for a known IP returns early. HTTP effect POSTs are also
   serial with a 5 s timeout each, so several dead controllers delay the next state's look by seconds.
-- **Lost microphone needs a restart** (bead `8ev`). A radar that sees a static object keeps presence
-  forever.
+- **Lost microphone needs a restart** (bead `8ev`). A radar that sees a static object kept presence
+  forever; since 30.11 the dashboard "No sensor" box ignores the radar (docs/GAME.md, "Without the
+  presence sensor").
 - **Speaker supervisor never re-opens a stale BlueZ link** (`speaker_manager.rs` ~165).
 - **`BleManager::connect` has no overall timeout** while holding `ADAPTER_LOCK`.
 - **`music_manager` leaks one audio device handle per fight** (`Box::leak`, ~252).

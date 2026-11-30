@@ -1140,6 +1140,10 @@ body {
 .presence-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.8; }
 .presence-numbers { margin-top: 0.4rem; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 .presence-sources { margin-top: 0.4rem; display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.8rem; }
+.presence-sensor { margin-top: 0.5rem; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
+.presence-sensor label { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; width: auto; font-size: 0.85rem; cursor: pointer; }
+.presence-sensor input[type=checkbox] { width: auto; margin: 0; }
+.presence-sensor-mode { opacity: 0.8; }
 .presence-chip { padding: 0.1rem 0.5rem; border-radius: 999px; background: rgba(128,128,128,0.25); }
 .presence-chip.fresh { background: #1f8a4c; color: #fff; }
 

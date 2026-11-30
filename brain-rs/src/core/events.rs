@@ -79,6 +79,18 @@ impl Default for EventBus {
 
 /// System-wide event types
 /// One presence source and how long ago it last gave evidence (see `Event::PresenceStatus`).
+/// Which presence sensor the fusion uses (see `Event::PresenceStatus`, services/presence.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SensorMode {
+    /// The station radar counts, with the normal leave timeout.
+    Radar,
+    /// The station does not answer: voice and punches only, short leave timeout.
+    NoSensorAuto,
+    /// The dashboard switch is on: the radar is ignored, short leave timeout.
+    NoSensorSwitch,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PresenceSourceAge {
     pub source: String,
@@ -115,6 +127,7 @@ pub enum Event {
         max_score: f32,
         leave_in_sec: Option<f32>,
         sources: Vec<PresenceSourceAge>,
+        sensor: SensorMode,
     },
 
     // Energy bar events. `EnergyChanged` reports the ACTIVE bar: the SHOUT bar while in SHOUT,

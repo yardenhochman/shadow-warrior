@@ -82,6 +82,18 @@ try {
   await page.waitForFunction(() => !document.getElementById('presenceBadge').textContent.includes('requested'), null, { timeout: 8000 });
   check(true, 'presence badge reconciled with the server');
 
+  // "No sensor" switch: no station here, so the fusion runs without the radar on its own;
+  // ticking the box switches to the explicit mode and the server reports it back.
+  await page.waitForFunction(() => document.getElementById('presenceSensorMode').textContent.includes('station not answering'), null, { timeout: 8000 });
+  check(!(await page.locator('#noSensorSwitch').isChecked()), 'no-sensor box unticked, auto mode shown');
+  await page.locator('#noSensorSwitch').check();
+  await page.waitForFunction(() => document.getElementById('presenceSensorMode').textContent.includes('radar ignored'), null, { timeout: 8000 });
+  check(await page.locator('#noSensorSwitch').isChecked(), 'no-sensor switch applied by the server');
+  await shot('2b-no-sensor');
+  await page.locator('#noSensorSwitch').uncheck();
+  await page.waitForFunction(() => document.getElementById('presenceSensorMode').textContent.includes('station not answering'), null, { timeout: 8000 });
+  check(true, 'no-sensor switch off again');
+
   // force state: "requested -> FIGHT" until the state really changes
   await page.route('**/api/arena/state', async (r) => { await sleep(700); await r.continue(); });
   await page.selectOption('#stateSelect', 'Fight');

@@ -1001,6 +1001,12 @@ pub struct PresenceConfig {
     pub max_score: f32,
     /// Seconds without any evidence before leaving.
     pub leave_timeout_sec: f32,
+    /// Dashboard "no sensor" switch: ignore the station radar (one that answers but is wrong,
+    /// e.g. it keeps seeing a static object). Voice and punches wake the arena.
+    pub no_sensor: bool,
+    /// Leave timeout while the radar is not used (the switch is on or the station does not
+    /// answer): seconds without voice or a punch before going back to STANDBY.
+    pub no_sensor_leave_timeout_sec: f32,
 }
 
 impl Default for PresenceConfig {
@@ -1024,6 +1030,8 @@ impl Default for PresenceConfig {
             decay_per_sec: 0.2,
             max_score: 2.0,
             leave_timeout_sec: 60.0,
+            no_sensor: false,
+            no_sensor_leave_timeout_sec: 30.0,
         }
     }
 }
