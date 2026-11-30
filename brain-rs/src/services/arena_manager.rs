@@ -862,6 +862,21 @@ mod tests {
         assert_eq!(r.arena.get_state_info().await.energy, Some(0.0));
     }
 
+    /// Shouting is the only way into a fight (card 853, Yarden 30.11): any number of punches
+    /// in SHOUT adds nothing to the bar and never starts the FIGHT.
+    #[tokio::test]
+    async fn punches_never_start_a_fight() {
+        let r = rig(|c| c.arena.energy_bar_size = 200.0).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        for _ in 0..50 {
+            r.bus.publish(Event::punch_detected(100.0, 0.0, 0.0, 100.0));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(r.sm.current_state().await, ArenaState::Shout);
+        assert_eq!(r.arena.get_state_info().await.energy, Some(0.0), "punches add nothing in SHOUT");
+    }
+
     /// Shouts fill the SHOUT bar; a full bar starts the FIGHT.
     #[tokio::test]
     async fn shouts_fill_the_bar_and_start_the_fight() {

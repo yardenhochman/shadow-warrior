@@ -58,8 +58,9 @@ pub fn derive(h: &HardwareHealth) -> Vec<Raised> {
         out.push(raised("station", FaultKind::Network, "sensor station does not answer".into()));
     }
 
-    // The mic counts only when it was there once and went away; with the station stream as the
-    // audio source its loss is already the station fault above.
+    // The mic is down when it went away or was never found (`AudioInputMissing` marks it down
+    // too): fights start by shouting only, so no mic means no game. With the station stream as
+    // the audio source its loss is already the station fault above.
     let audio_lost = f.audio_input
         && !h.audio.connected
         && h.audio.disconnected_at.is_some()
@@ -254,6 +255,27 @@ mod tests {
         let mut srcs: Vec<_> = d.iter().map(|r| (r.source.as_str(), r.kind)).collect();
         srcs.sort_by_key(|x| x.0);
         assert_eq!(srcs, [("audio", FaultKind::Error), ("ble", FaultKind::Error)]);
+    }
+
+    /// Fights start by shouting only (card 853): no microphone at boot is a red-light error, not
+    /// a game that waits in SHOUT forever.
+    #[test]
+    fn a_microphone_missing_from_boot_is_an_error() {
+        let reg = StatusRegistry::new();
+        reg.set_features(FeatureFlags { audio_input: true, ..Default::default() });
+        reg.apply(&Event::AudioInputMissing { reason: "no microphone: no input device available".into() }, t(0));
+        let d = derive(&reg.snapshot());
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!((d[0].source.as_str(), d[0].kind), ("audio", FaultKind::Error));
+        assert!(d[0].reason.contains("no microphone"), "{}", d[0].reason);
+    }
+
+    #[test]
+    fn no_fault_when_capture_is_switched_off() {
+        let reg = StatusRegistry::new();
+        reg.set_features(FeatureFlags { audio_input: false, ..Default::default() });
+        reg.apply(&Event::AudioInputMissing { reason: "no microphone".into() }, t(0));
+        assert!(derive(&reg.snapshot()).is_empty());
     }
 
     #[test]
