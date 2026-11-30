@@ -4,7 +4,7 @@
 //   cd brain-rs && cargo build
 //   BRAIN_BIN=<target>/debug/shadow-warrior-brain PLAYWRIGHT_CORE=<path to playwright-core> \
 //     CHROMIUM=/usr/bin/chromium node src/web/test/dashboard.mjs
-// Screenshots go to $SHOTS (default dash-shots). Exits 1 on any problem. Never opens a window
+// WIDTH=390 runs at phone width. Screenshots go to $SHOTS (default dash-shots). Exits 1 on any problem. Never opens a window
 // (DISPLAY/WAYLAND_DISPLAY are removed for the browser).
 import { createRequire } from 'module';
 import { mkdirSync, mkdtempSync } from 'fs';
@@ -29,7 +29,10 @@ async function startBrain() {
   brain = spawn(BIN, [], {
     cwd: process.env.BRAIN_CWD || process.cwd(), stdio: 'ignore',
     env: { ...process.env, DATABASE_URL: `sqlite:${dbDir}/dash.db?mode=rwc`, BRAIN_SERVER: `{port=${PORT}}`,
-      BRAIN_AUDIO: '{input=false}', BRAIN_BLE: '{auto_connect=false}', BRAIN_MUSIC: '{playlist_dir="/nonexistent"}' },
+      BRAIN_AUDIO: '{input=false}', BRAIN_BLE: '{auto_connect=false}', BRAIN_MUSIC: '{playlist_dir="/nonexistent"}',
+      BRAIN_STATION: '{enabled=false}',
+      // never import the repo's config.yaml (real WLED controllers, plugs, speaker): defaults are all empty/off
+      SEED_CONFIG: `${dbDir}/no-seed.yaml` },
   });
   for (let i = 0; i < 100; i++) {
     try { if ((await fetch(`${BASE}/api/state`)).ok) return; } catch { /* not yet */ }
@@ -49,7 +52,7 @@ let browser;
 try {
   await startBrain();
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env, args: ['--ozone-platform=headless'] });
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: +(process.env.WIDTH || 1280), height: 1000 } })).newPage();
   let outage = false; // expected failures (injected errors, brain down): browser logs them as console errors
   page.on('console', (m) => { if (m.type() === 'error' && !outage) problems.push(`console.error: ${m.text()}`); });
   page.on('response', (r) => { if (r.status() === 404) console.log('404:', r.url()); });
@@ -64,6 +67,9 @@ try {
   check(true, 'dashboard loads, state rendered, SSE connected');
   await sleep(1500);
   await shot('1-normal');
+
+  const tuneBoot = await (await fetch(`${BASE}/api/audio/tuning`)).json();
+  check(!!tuneBoot.data, 'test brain runs with built-in defaults (no seeded hardware)');
 
   // presence toggle: pending + optimistic, then reconciled by PresenceStatus
   await page.route('**/api/arena/presence', async (r) => { await sleep(900); await r.continue(); });
@@ -109,6 +115,31 @@ try {
   await page.click('#tuneSave');
   await page.waitForFunction(() => document.getElementById('tuneOk').textContent.startsWith('Saved'));
   check(true, 'tuning Save reports success');
+
+  // Reset right after a typed edit: the dropped edit must not stay "(sending...)"
+  await page.evaluate(() => { audioTuner.set(audioTuner.s.params[0].key, audioTuner.s.params[0].min); });
+  const k0 = await page.evaluate(() => audioTuner.s.params[0].key);
+  check(await page.locator(`.tune-row[data-key="${k0}"].pending`).count() === 1, 'edit marks the row pending');
+  const hBefore = await page.evaluate((k) => document.querySelector(`.tune-row[data-key="${k}"]`).getBoundingClientRect().height, k0);
+  await page.locator(`.tune-row[data-key="${k0}"]`).screenshot({ path: `${OUT}/3a-pending-row.png` });
+  await page.waitForFunction((k) => !document.querySelector(`.tune-row[data-key="${k}"]`).classList.contains('pending'), k0);
+  const hAfter = await page.evaluate((k) => document.querySelector(`.tune-row[data-key="${k}"]`).getBoundingClientRect().height, k0);
+  check(Math.abs(hBefore - hAfter) < 1, `pending state does not change row height (${hBefore} vs ${hAfter})`);
+  await page.evaluate(() => { audioTuner.set(audioTuner.s.params[0].key, audioTuner.s.params[0].min + 1); });
+  await page.evaluate(() => audioTuner.reset(document.getElementById('tuneReset')));
+  await page.waitForFunction(() => document.getElementById('tuneOk').textContent.startsWith('Reset'));
+  check(await page.locator('.tune-row.pending').count() === 0, 'Reset un-marks the dropped pending edit');
+
+  // Save in flight: inputs disabled (an edit cannot race it), re-enabled afterwards
+  await page.route('**/api/audio/tuning/save', async (r) => { await sleep(900); await r.continue(); });
+  await page.evaluate(() => document.getElementById('tuneSave').click());
+  await sleep(200);
+  check(await page.evaluate(() => [...document.querySelectorAll('#tuneGroups input')].every((i) => i.disabled)), 'tuner inputs disabled while Save is in flight');
+  check(await page.locator('#tuneGroups.tuner-locked').count() === 1, 'locked tuner is visibly marked');
+  await shot('3b-tuner-locked');
+  await page.waitForFunction(() => document.getElementById('tuneOk').textContent.startsWith('Saved'));
+  check(await page.evaluate(() => [...document.querySelectorAll('#tuneGroups input')].every((i) => !i.disabled)), 'tuner inputs enabled again after Save');
+  await page.unroute('**/api/audio/tuning/save');
 
   outage = true;
   // failing tuning edit: reverted, row marked failed, Save must not report success
@@ -168,6 +199,7 @@ try {
   await page.waitForFunction(() => document.getElementById('staleNotice').hidden, null, { timeout: 10000 });
   outage = false;
   check(true, 'SSE reconnected and stale marker cleared');
+  check(!(await toastText()).some((t) => t.includes('State refresh failed')), 'condition toast "State refresh failed" cleared by itself');
   await sleep(800);
   await shot('7-recovered');
 } catch (e) {

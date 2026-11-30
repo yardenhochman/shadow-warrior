@@ -107,6 +107,7 @@ async function runAction(control, fn, opts = {}) {
         if (opts.inline) showMsg(opts.inline, msg);
         return { ok: false, error };
     }
+    if (opts.key) dismissToast(opts.key);      // the failure this toast reported is gone
     try {
         if (opts.success) opts.success(value);
     } catch (e) {
@@ -216,15 +217,18 @@ function openStream(name, url, bind, onOpen) {
     function connect() {
         if (es) es.close();
         es = new EventSource(url);
+        let healthy = null;   // backoff resets only once the stream proved itself
+        const proven = () => { if (healthy) { clearTimeout(healthy); healthy = null; } c.attempt = 0; };
         es.onopen = () => {
             console.log(`${name} stream connected`);
-            c.attempt = 0;
+            healthy = setTimeout(proven, 5000);
             c.state = 'connected';
             renderConnection();
             if (onOpen) onOpen();
         };
         es.onerror = () => {
             es.close();
+            clearTimeout(healthy);
             c.attempt++;
             c.state = 'reconnecting';
             renderConnection();
@@ -232,7 +236,7 @@ function openStream(name, url, bind, onOpen) {
             console.log(`${name} stream down, attempt ${c.attempt} in ${delay} ms`);
             setTimeout(connect, delay);
         };
-        bind(es);
+        bind(es, proven);    // the first message also proves the stream
     }
     connect();
 }
@@ -248,9 +252,10 @@ function connectEventStream() {
     });
 }
 
-function bindEvents(es) {
+function bindEvents(es, proven) {
     // Every event proves the brain is alive; JSON data is parsed once.
     const on = (name, fn) => es.addEventListener(name, (event) => {
+        proven();
         alive();
         fn(event.data ? JSON.parse(event.data).data : undefined);
     });
@@ -392,11 +397,10 @@ function forcePreset(preset, ctl) {
         lock: [sel, $('presetNext')],
         // "next" is a random pick: nothing to show before the server answers.
         optimistic: preset === 'next' ? null : () => {
-            const prev = $('presetName').textContent;
             $('presetName').textContent = `${presetLabel(preset)} (${mode})…`;
-            return prev;
         },
-        revert: (prev) => { if (prev !== undefined) $('presetName').textContent = prev; },
+        // Re-render from the latest known server preset (a PresetChanged may have arrived meanwhile).
+        revert: () => showPreset(),
         success: () => { if (preset !== 'next') presetNow[mode] = preset; showPreset(); },
         finally: () => { sel.value = ''; },
     });
@@ -1176,8 +1180,8 @@ function toggleRecording(ev) {
 
 // Connect to logs SSE stream
 function connectLogStream() {
-    openStream('logs', '/api/logs', (es) => {
-        es.onmessage = (event) => addLogLine(event.data);
+    openStream('logs', '/api/logs', (es, proven) => {
+        es.onmessage = (event) => { proven(); addLogLine(event.data); };
     });
 }
 
@@ -1401,6 +1405,23 @@ class Tuner {
         this.confirmedSeq = 0;
         this.confirmed = null;    // values the server last confirmed
         this.tail = null;         // promise of the last queued send
+        this.locked = false;      // Save / Reset in flight: inputs disabled so no edit can race them
+    }
+
+    // Disable every input of this tuner while Save/Reset runs (an edit sent meanwhile would be
+    // overtaken by their response); returns the unlock function.
+    lock() {
+        const root = this.root();
+        this.locked = true;
+        root.classList.add('tuner-locked');
+        const inputs = [...root.querySelectorAll('input')];
+        inputs.forEach(i => { i.disabled = true; });
+        return () => {
+            this.locked = false;
+            root.classList.remove('tuner-locked');
+            // adopt() may have rebuilt the rows: enable whatever is there now
+            root.querySelectorAll('input').forEach(i => { i.disabled = false; });
+        };
     }
 
     root() { return $(this.c.rootId); }
@@ -1511,6 +1532,7 @@ class Tuner {
     }
 
     set(key, value) {
+        if (this.locked) return;
         this.s.values[key] = value;
         this.pending[key] = value;
         this.fail(key, false);
@@ -1546,6 +1568,7 @@ class Tuner {
             const data = await api('POST', this.c.base, body);
             if (seq > this.confirmedSeq) { this.confirmedSeq = seq; this.confirmed = { ...data.values }; }
             keys.forEach(k => this.fail(k, false));
+            dismissToast('tune-' + this.c.base);
             // Only the newest answer rebuilds the inputs, and never over edits made since.
             if (seq === this.seq && !Object.keys(this.pending).length) this.adopt(data, false);
         } catch (e) {
@@ -1571,15 +1594,20 @@ class Tuner {
         return runAction(btn, async () => {
             showMsg(this.c.errId, '');
             showMsg(this.c.okId, '');
-            clearTimeout(this.timer);
-            this.pending = {};
-            if (this.tail) await this.tail.catch(() => {});
-            const data = await api('POST', this.c.base + '/reset', {});
-            this.seq++; this.confirmedSeq = this.seq;
-            this.accept(data);
-            this.adopt(data, false);
-            this.s.params.forEach(p => this.fail(p.key, false));
-            showMsg(this.c.okId, this.c.resetOk);
+            const unlock = this.lock();
+            try {
+                clearTimeout(this.timer);
+                const dropped = Object.keys(this.pending);
+                this.pending = {};
+                this.mark(dropped);           // dropped edits are no longer "sending"
+                if (this.tail) await this.tail.catch(() => {});
+                const data = await api('POST', this.c.base + '/reset', {});
+                this.seq++; this.confirmedSeq = this.seq;
+                this.accept(data);
+                this.adopt(data, false);
+                this.s.params.forEach(p => this.fail(p.key, false));
+                showMsg(this.c.okId, this.c.resetOk);
+            } finally { unlock(); }
         }, { label: `${this.c.name}: reset failed`, key: 'tune-' + this.c.base, inline: this.c.errId });
     }
 
@@ -1587,11 +1615,14 @@ class Tuner {
         return runAction(btn, async () => {
             showMsg(this.c.errId, '');
             showMsg(this.c.okId, '');
-            await this.flush();      // rejects if the last change was refused: never "Saved" then
-            const data = await api('POST', this.c.base + '/save', {});
-            this.seq++; this.confirmedSeq = this.seq;
-            this.accept(data);
-            this.adopt(data, false);
+            const unlock = this.lock();
+            try {
+                await this.flush();      // rejects if the last change was refused: never "Saved" then
+                const data = await api('POST', this.c.base + '/save', {});
+                this.seq++; this.confirmedSeq = this.seq;
+                this.accept(data);
+                this.adopt(data, false);
+            } finally { unlock(); }
             showMsg(this.c.okId, 'Saved to the configuration database (undo: config history / config restore on the brain).');
         }, { label: `${this.c.name}: save failed`, key: 'tune-' + this.c.base, inline: this.c.errId });
     }

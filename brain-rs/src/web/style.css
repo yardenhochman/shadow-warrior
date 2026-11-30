@@ -1146,18 +1146,22 @@ body {
 /* ---- Async feedback: pending, failed, stale, reconnecting, toasts ---- */
 .pending { opacity: 0.65; cursor: progress; position: relative; }
 button.pending::after {
+    /* absolutely placed: the spinner never widens or re-wraps the button */
     content: '';
-    display: inline-block;
+    position: absolute;
+    right: 0.45em;
+    top: 50%;
     width: 0.8em;
     height: 0.8em;
-    margin-left: 0.5em;
-    vertical-align: -0.1em;
+    margin-top: -0.4em;
+    box-sizing: border-box;
     border: 2px solid currentColor;
     border-right-color: transparent;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: 0.25; } }
 button:disabled { cursor: not-allowed; }
 
 .presence-badge.pending { opacity: 0.7; animation: blink 1s ease-in-out infinite; }
@@ -1165,9 +1169,16 @@ button:disabled { cursor: not-allowed; }
 .state-request { color: var(--warning); font-size: 0.95rem; margin-bottom: 0.5rem; }
 .state-request[hidden] { display: none; }
 
-.tune-row.pending { opacity: 1; border-left: 3px solid var(--primary); padding-left: 0.6rem; }
-.tune-row.pending .tune-head label::after { content: ' (sending...)'; color: var(--primary); font-size: 0.8rem; }
-.tune-row.failed { border-left: 3px solid var(--danger); padding-left: 0.6rem; }
+.tune-row { position: relative; border-left: 3px solid transparent; padding-left: 0.6rem; }
+.tune-row.pending { opacity: 1; border-left-color: var(--primary); }
+/* "sending" marker: a dot in the reserved left gutter, so the row height never changes */
+.tune-row.pending::before {
+    content: ''; position: absolute; left: -0.1rem; top: 0.45rem; width: 0.35rem; height: 0.35rem;
+    border-radius: 50%; background: var(--primary); animation: pulse 0.9s ease-in-out infinite;
+}
+.tune-row.failed { border-left-color: var(--danger); }
+.tuner-locked .tune-row { opacity: 0.6; }
+.tuner-locked input { cursor: progress; }
 .tune-state { color: var(--danger); font-size: 0.8rem; word-break: break-word; }
 .tune-state:empty { display: none; }
 tr.removing { opacity: 0.4; text-decoration: line-through; }
@@ -1190,7 +1201,7 @@ body.stale #arenaTab section { opacity: 0.45; filter: grayscale(0.6); transition
 .toasts {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
+    bottom: 3.5rem;   /* above the footer connection status */
     z-index: 1000;
     display: flex;
     flex-direction: column;
@@ -1212,4 +1223,7 @@ body.stale #arenaTab section { opacity: 0.45; filter: grayscale(0.6); transition
 .toast.error { border-left-color: var(--danger); }
 .toast.ok { border-left-color: var(--success); }
 .toast span { flex: 1; }
-.toast-close { background: none; border: 0; color: var(--text-secondary); font-size: 1.2rem; cursor: pointer; min-height: 0; min-width: 0; padding: 0 0.25rem; }
+.toast-close { background: none; border: 0; color: var(--text-secondary); font-size: 1.4rem; line-height: 1; cursor: pointer; min-height: 32px; min-width: 32px; width: 32px; height: 32px; margin: -0.4rem -0.6rem -0.4rem 0; padding: 0; flex: none; }
+@media (max-width: 480px) {
+    .toasts { left: 16px; right: 16px; max-width: none; }
+}
