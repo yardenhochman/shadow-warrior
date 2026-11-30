@@ -1,23 +1,108 @@
 # Entropy-reduction run (started 2026-11-30)
 
-The log of an architecture cleanup that must not change game behaviour or tunable values before the
-9.12 event. Decisions are recorded in `decisions/`. Work items are **beads**: the "Proposed beads" list
-below holds changes waiting for Yarden's OK before they are filed (bead writes need his OK).
+This is the log of an architecture cleanup. Before the 9.12 event it must not change game behaviour
+or tunable values. Decisions are recorded in `decisions/`. Work items live in **beads**. The
+"Proposed beads" section lists changes waiting for Yarden's OK before they are filed, because bead
+writes need his OK.
 
 ## Constraints
 
-- Game behaviour, tunables and stored data/config keys stay identical; external contracts
-  (`/api/*`, SSE event names and shapes, the station wire protocol, BLE UUIDs) stay compatible.
-- Hardware-facing changes that can only be verified on the rig are not merged; they go under "Pending".
-- Each verified batch is merged into `main` directly (no PR), with gitleaks run on the diff before
-  each push (the repo is public).
+- Game rules, tunable values and stored config keys stay as they are.
+- External contracts stay compatible: `/api/*`, SSE event names and shapes, the station wire
+  protocol and the BLE UUIDs.
+- Hardware-facing changes that can only be verified on the rig are not merged. They go under "Pending".
+- Each verified batch is merged into `main` directly, without a PR. gitleaks runs on the diff before
+  each push, because the repo is public.
 
-## Rounds
+## Rounds (all merged to main)
 
-(each round: what changed, the commit, how it was verified)
+| # | Change | Verified by |
+|---|---|---|
+| 1 | One module tree. The lib target, which compiled everything twice behind `#![allow(dead_code)]`, is gone. `shout-replay` is now a subcommand. 27 dead items removed. `just check` added (warnings are errors). | 497→496 tests (one test removed with `Blend::Max`), independent review |
+| 2 | `core::Subscription`, the only way to read the event bus. It tolerates lag. Before this, the arena and WLED loops died on bus lag and froze the game until a restart. | 2 new tests, independent review |
+| 3 | Cycles broken. `ArenaCommand`/`TuningOp` moved into `arena_manager`. The mDNS default moved into config. Architecture tests added (ADR 0001). | architecture tests |
+| 4 | Config sections each own their defaults: 37 `d_*` functions and the 150-line `Config::default()` removed. `GameTunables` defaults now come from the config (they had disagreed: 0.2 vs 0.12 s, 8 vs 12). Dead `audio.sample_rate`, `channels` and `buffer_size` removed. A test keeps `config.yaml` and the defaults equal (ADR 0003). | byte-identical config snapshots before/after (defaults, empty DB, yaml, partial DB) |
+| 5 | Dashboard: one `api()` and one `runAction()`. Every action shows pending state, a failure toast with the server text, and reverts on failure. One `Tuner` (ordered, locked during save/reset). Stale marker, endless SSE reconnect, escaped device text (ADR 0004). | `brain-rs/src/web/test/dashboard.mjs` (headless, 3×1280 + 1×390 px green), screenshots, two independent reviews |
+| 6 | State machine: a transition lock plus `transition_from`/`transition_if` for every automatic transition. This fixes the race of two transitions at once, a stale cooldown timer cutting a later cooldown short, and late reactions to old events (ADR 0002). | 3 tests that fail before the fix, independent review (its finding is fixed with a regression test) |
+| 7 | Provisioner: a skipped station gets its final state instead of staying at "found". `/api/state` reports a dead arena manager as an error instead of a made-up OFF. | new tests |
+| 8 | `wled_manager.rs` tests moved to `wled_manager/tests.rs` (2321 → 1251 lines). Yarden's dead prototypes deleted. `AGENTS.md` stale claims fixed. CI workflow `.github/workflows/brain.yml`. | test count unchanged |
 
 ## Pending: Yarden decisions
 
+Each item says what is waiting and why. None of them blocks the event.
+
+1. **Simulator tunables drifted from the brain.** `simulator/web/js/config.js` still uses
+   `shout_margin_db` 15 (brain 30), `shout_min_duration_sec` 0.2 (0.12), `shout_sensitivity` 1.0 (0.4),
+   `shout_score_threshold` 8 (12). It also keeps the old energy keys (`warming_energy_threshold`,
+   `energy_decay_rate`, `shout_energy_multiplier`), which the brain ignores. Its header claims it
+   mirrors config.yaml.
+   - **Options:** (a) sync the sim to the brain, which changes the sim's feel; (b) keep the sim's values
+     as a "proposal" set and label them as such.
+2. **Two APIs for the same shout tunables, with different clamp ranges.**
+   - The Config tab posts `/api/arena/config`, clamped in `audio_manager::update_shout_tunables`: min
+     duration 0.05–0.28, gap ≤ 20.
+   - The Shout tuning sliders post `/api/audio/tuning`, clamped in `audio_tuning`: 0.02–1.0, gap 0–30.
+   - **Proposal:** drop the shout fields from the Config tab (keep the punch fields) and route
+     `/api/arena/config` through `audio_tuning`, which gives one clamp table. This changes which UI
+     owns the controls.
+3. **Avishai's leftovers (his call).**
+   - Root: `read_punching_bag.py`, `wled_udp_test.ipynb`, the orphan `uv.lock` + `.python-version`,
+     `opencode.json` / `.mcp.json` / `config/mcporter.json` (three copies of one MCP config with
+     `/Users/avishai` paths), `NOTES.md`.
+   - Tracked log `brain/shadow_warrior_brain.log`, `punching_bag/code.py` / `main.py`, the legacy
+     Python `brain/` and `legacy/`.
+   - `legacy/wpa_supplicant.conf` holds real Wi-Fi passphrases in a **public** repo's history. Deleting
+     the file does not remove them, so rotate those passwords.
+4. **Live-show protection.** Dashboard "Apply effect" (WLED) and "Force state" can cut a running
+   SHOUT/FIGHT show; `api/wled.rs` `apply_effect` stops realtime mode.
+   - **Options:** refuse outside OFF/STANDBY/COOLDOWN, or confirm first. This is a product call.
+5. **Which deploy path is canonical for 9.12:** `brain-rs/deploy/deploy.py` (station brain) or
+   `simulator/live/pi/deploy.sh` (sim bridge + Chromium). The docs should name one and mark the other
+   dev-only.
+
+## Pending: hardware-facing (verify on the rig, not merged)
+
+These are state-machine gaps found by the audit. Each is a proposed bead.
+
+- **BLE bag shows "connected" with notifications never started.** `connected=true` is set before
+  `set_alpha`/`set_threshold`, and a `start_notifications` failure is only logged
+  (`ble_manager.rs` ~285/189). Punches would never arrive while the dashboard says healthy.
+  **Fix:** `mark_disconnected` on any post-connect failure.
+- **Bag fight-mode write failure is swallowed.** It is never re-applied while connected
+  (`ble_manager.rs` ~559). **Fix:** retry in the link-probe loop while desired ≠ acknowledged.
+- **Tasmota plug never re-applied after a failed command.** `powered` starts at `false`, so unknown
+  reads as off, and non-2xx answers publish no error (`tasmota_manager.rs` 80–132). **Fix:** a 5–10 s
+  reconcile loop toward the current state's desired power, plus `powered: Option<bool>`.
+- **WLED controller that reboots in STANDBY/COOLDOWN/fault light keeps its default look** until the
+  next state change, because `WledConnected` for a known IP returns early. HTTP effect POSTs are also
+  serial with a 5 s timeout each, so several dead controllers delay the next state's look by seconds.
+- **Lost microphone needs a restart** (bead `8ev`). A radar that sees a static object keeps presence
+  forever.
+- **Speaker supervisor never re-opens a stale BlueZ link** (`speaker_manager.rs` ~165).
+- **`BleManager::connect` has no overall timeout** while holding `ADAPTER_LOCK`.
+- **`music_manager` leaks one audio device handle per fight** (`Box::leak`, ~252).
+- **Error handling is uneven.** Five separate retry/backoff implementations (ble, audio, speaker,
+  provisioner, wled browse gate) could become one `Backoff`.
+
 ## Proposed beads (not filed; need Yarden's OK)
 
-## Backlog (not started)
+- One bead per "hardware-facing" item above (P2 for BLE notifications and the Tasmota reconcile; P3
+  for the rest).
+- Close nothing. No existing bead was finished by this run.
+
+## Backlog (not started, software-only)
+
+- **Tuning machinery duplicated:** `arena_tuning` and `audio_tuning` each have a `param!` table,
+  `apply`/`reset`/`state`/`save_into_json` and a `tuning_base` in their manager. Extract one generic
+  tuner.
+- **`ArenaManager` has about 20 `Arc<RwLock>` fields.** `ArenaStateHook` re-declares 7 of them. Use
+  one `Arc<Inner>`.
+- **API error mapping is repeated inline** (`match … Json(json!{error})`). Use one error type
+  implementing `IntoResponse`.
+- **`FightEnded` can be published twice** when the fight monitor and `MusicTrackEnded` race. Only one
+  transition happens, but the fight-end sound cue may play twice.
+- **`audio_manager::start_energy_decay_task` is an empty placeholder.**
+- **Sim ↔ brain contracts are hand-copied:** SSE event names in `simulator/web/js/brain.js` cover 16
+  of about 45, the `/api/state` shape, and the bag BLE UUIDs in 6 places.
+- **Rejected:** a shared HTTP-client helper. Three call sites with different timeouts, so a helper
+  would only forward to the builder.
