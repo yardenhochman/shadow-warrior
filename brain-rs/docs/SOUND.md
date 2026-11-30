@@ -46,6 +46,21 @@ Unconfigured cues are silent.
 - **Dev machines**: this plays through the default output. Unit tests use a fake output and
   never open a device.
 
+## Choosing the microphone
+
+Fights start by shouting only (docs/GAME.md), so the brain must capture the arena's USB microphone, not
+whatever the system default input is.
+
+- **Pick the mic:** set `audio.device` to part of the mic's name, as the Microphone card or `arecord -l`
+  shows it. For example, `shadow-warrior-brain config set audio.device '"U202"'` (case-insensitive;
+  monitors and null devices never match). Unset means the system default input.
+- **If the mic is missing:** a configured device that is not plugged in counts as "no microphone".
+  - Capture keeps retrying (5 s doubling to 60 s), so plugging the mic in later is picked up.
+  - The arena goes OFF with the red error light after `arena.fault_grace_sec` and comes back by itself.
+- **Calibrate on site:** use the Shout tuning card ("Live tuning" below), mainly the margin and the
+  sensitivity, while watching the meter. For an offline pass, record with `just record` and check with
+  `just replay` ("Tuning on recordings"). Adaptive sensitivity follows the room's noise floor.
+
 ## Audio health (dashboard cards)
 
 `/api/state` -> `hardware.health` carries two blocks, shown as the Microphone and Speakers cards.

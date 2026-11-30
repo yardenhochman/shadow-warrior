@@ -35,7 +35,10 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
 - **STANDBY to SHOUT** when presence is detected (radar, station, microphone, punches: the fused presence service).
 - **SHOUT to STANDBY** only when presence is lost. There is no timeout for silence (today's
   `warming_timeout_sec` goes away).
-- **SHOUT to FIGHT** when the energy bar reaches 1000 points.
+- **SHOUT to FIGHT** when the energy bar reaches 1000 points. **Only shouts fill it** (Yarden, 30.11,
+  board card 853: "shout only, with a USB microphone"; no punch fallback). Punches in SHOUT add nothing. So the
+  game depends on the microphone: with none (or not the configured `audio.device`), the arena is OFF with the red
+  error light after the fault grace period, and the Microphone card says why.
 - **FIGHT to COOLDOWN** when the fight time is up, **or** the song is over, **or** the user neither punched nor
   shouted for 30 seconds (`fight_inactivity_timeout_sec`).
 - **COOLDOWN to SHOUT** after the cooldown time. If the user has left, presence loss then takes it on to STANDBY.

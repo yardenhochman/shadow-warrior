@@ -551,6 +551,10 @@ pub struct AudioConfig {
     /// capture at all, e.g. on a dev machine whose default source is a headset; shouts then
     /// come only from `POST /api/arena/shout`.
     pub input: bool,
+    /// Capture this microphone: a case-insensitive part of its name as the dashboard's Microphone
+    /// card shows it (e.g. `"USB"`, `"U202"`). Unset = the system default input. A configured
+    /// device that is not plugged in is "no microphone" (retried; the arena shows the error light).
+    pub device: Option<String>,
     /// Refuse a sink-monitor / loopback capture (the brain would hear its own playback):
     /// audio health becomes an error ("no microphone: only null/monitor devices present") and shout detection stays off.
     pub reject_monitor: bool,
@@ -606,6 +610,7 @@ impl Default for AudioConfig {
             clip_cooldown_sec: 10.0,
             clip_raw: true,
             input: true,
+            device: None,
             reject_monitor: true,
             record_chunk_sec: 60.0,
             record_min_free_mb: 500,

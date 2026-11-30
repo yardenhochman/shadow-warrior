@@ -72,6 +72,15 @@ pub fn decide(candidates: &[String], default_idx: usize, default_is_monitor: Opt
     Decision::Reject(format!("{NO_MIC_PREFIX}: only null/monitor devices present ({default_name})"))
 }
 
+/// The input device whose name contains `want` (case-insensitive), skipping monitors and null
+/// devices: `audio.device` picks the arena's USB microphone by name.
+pub fn pick_named(names: &[String], want: &str) -> Option<usize> {
+    let want = want.trim().to_lowercase();
+    names.iter().position(|n| {
+        n.to_lowercase().contains(&want) && matches!(classify_name(n), SourceKind::Real | SourceKind::Generic)
+    })
+}
+
 /// Start of every "there is no microphone" reason (health `audio.last_error`).
 pub const NO_MIC_PREFIX: &str = "no microphone";
 
@@ -166,6 +175,14 @@ pub fn source_description(json: &str, source_name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_device_picks_the_named_microphone() {
+        let names = v(&["Monitor of USB Audio", "default", "BOMGE U202 USB Audio Analog Stereo", "HDA Intel PCH"]);
+        assert_eq!(pick_named(&names, "u202"), Some(2), "case-insensitive part of the name");
+        assert_eq!(pick_named(&names, "USB"), Some(2), "never the monitor of the same card");
+        assert_eq!(pick_named(&names, "rode"), None, "not plugged in");
+    }
 
     fn v(xs: &[&str]) -> Vec<String> {
         xs.iter().map(|s| s.to_string()).collect()

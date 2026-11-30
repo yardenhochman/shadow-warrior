@@ -77,6 +77,23 @@ impl AudioManager {
         }
 
         let host = cpal::default_host();
+        if let Some(want) = self.config.read().await.device.clone().filter(|w| !w.trim().is_empty()) {
+            let mut devs = Vec::new();
+            let mut names = Vec::new();
+            for d in host.input_devices().into_iter().flatten() {
+                names.push(d.description().map(|x| x.to_string()).unwrap_or_default());
+                devs.push(d);
+            }
+            let Some(i) = audio_source::pick_named(&names, &want) else {
+                return Err(audio_source::NoMicrophone(format!(
+                    "{}: audio.device \"{want}\" is not plugged in (inputs: {})",
+                    audio_source::NO_MIC_PREFIX,
+                    names.join(", ")
+                ))
+                .into());
+            };
+            return self.capture(devs.swap_remove(i)).await;
+        }
         let Some(default_device) = host.default_input_device() else {
             return Err(audio_source::NoMicrophone(format!("{}: no input device available", audio_source::NO_MIC_PREFIX)).into());
         };
@@ -106,7 +123,11 @@ impl AudioManager {
         } else {
             default_device
         };
+        self.capture(device).await
+    }
 
+    /// Open `device`, start the front-end and the shout detector, and announce the input.
+    async fn capture(&self, device: cpal::Device) -> Result<()> {
         let device_name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "Unknown".to_string());
         info!("Using audio device: {}", device_name);
 

@@ -72,6 +72,7 @@ ble_status:
   # Devices appear only as opaque ids (ble, audio, music, wled0, tasmota1...); never IPs/labels.
 
 audio:
+  # device: "U202"           # capture this microphone (part of its name, see the Microphone card); unset = system default
   # (legacy shout_threshold_db was removed; old files that still have it load fine, key is ignored)
   vad_threshold: 0.5         # earshot VAD prob; used only as an activation gate
 
