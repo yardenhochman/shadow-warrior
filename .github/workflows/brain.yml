@@ -1,0 +1,25 @@
+# Quality gate for the Rust brain (same checks as `just check` in brain-rs/): warnings are errors,
+# then the full test suite (architecture and config-consistency tests included).
+name: brain
+on:
+  push:
+    branches: [main]
+    paths: ["brain-rs/**", "station-fw/station-proto/**", ".github/workflows/brain.yml"]
+  pull_request:
+    paths: ["brain-rs/**", "station-fw/station-proto/**", ".github/workflows/brain.yml"]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: brain-rs
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libdbus-1-dev libssl-dev
+      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: brain-rs
+      - run: cargo rustc --bin shadow-warrior-brain -- -D warnings
+      - run: cargo rustc --bin shadow-warrior-brain --profile test -- -D warnings
+      - run: cargo test
