@@ -14,6 +14,7 @@
 import init, { LedRenderer, PresetPicker, preset_names, preset_label } from './led-wasm/shadow_warrior_led_wasm.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
+import { BeatLayer } from './beatlayer.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
@@ -66,6 +67,10 @@ export class BrainLeds {
     this.meter = 0; this.meterFrames = 0; this.meterIndex = null;
     this.history = [];     // preset changes, newest first
     this.lastLevel = 0;
+    // Beat dance prototype (card 930): drawn over the brain frame in FIGHT while music plays.
+    this.beat = new BeatLayer(); this.beatOn = true; this.beatGrids = {}; this.beatFile = null;
+    this.music = () => null; // -> { file, t } of the playing track, or null (set by main.js)
+    loadBeats().then((g) => { this.beatGrids = g; });
   }
 
   get preset() { return this.r ? this.r.preset() : null; }
@@ -121,6 +126,7 @@ export class BrainLeds {
     if (!this.r || this.mode !== 'fight') return;
     const pts = punchPoints(power);
     this.r.punch(pulseIntensity(pts));
+    this.beat.punch(power);
     this.addFight(pts);
   }
 
@@ -166,6 +172,17 @@ export class BrainLeds {
       for (let j = 0; j < n * 3; j++) { a[j] = frame[off + j] / 255; sum += frame[off + j]; }
     }
     this.lastLevel = sum / (255 * k * n * 3);
+    if (this.mode === 'fight' && this.beatOn) {
+      const m = this.music();
+      const file = m ? m.file : null;
+      if (file !== this.beatFile) { this.beatFile = file; this.beat.setTrack(file ? this.beatGrids[file] : null); }
+      this.beat.apply(rig.cols.slice(0, k), n, m ? m.t : null, Math.min(Math.max(dt, 0), 0.25));
+    }
     return true;
   }
+}
+
+/** music/beats.json (beat times per track, music/beats.py); {} when the repo folder is not served. */
+async function loadBeats(base = '../../music/') {
+  try { const r = await fetch(base + 'beats.json', { cache: 'no-store' }); return r.ok ? await r.json() : {}; } catch { return {}; }
 }

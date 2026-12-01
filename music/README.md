@@ -81,6 +81,18 @@ Each card also has **Start** / **End** fields: type `m:ss.s` or seconds and pres
 (Stop it with Ctrl-C, or `simulator/live/live.py start --host 0.0.0.0 --no-ble` and `live.py stop`.)
 The MP3s must be in `music/` of the served checkout.
 
+## Beat grid (lights dance to the beat)
+
+`music/beats.json` holds the beat times of every track (`{"file.mp3": {"bpm", "beats": [s, ...],
+"accent": [0..1, ...]}}`, seconds from the start of the file). `music/beats.py` makes it offline with
+librosa (`uv run music/beats.py`, or name files to add only those). Run it again after adding a
+track. Like `segments.json` it is tracked: beat times are not copyrighted.
+
+The simulator's **Lights dance to the beat** tunable (prototype, card 930, `js/beatlayer.js`)
+reads it: in FIGHT the lower lights pump on each beat and a punch makes the dance bigger. It only
+adds light on top of the punch effects. Not in brain-rs yet. `node simulator/web/test/beat_video.mjs
+out.mp4` renders a side-by-side demo with the music (and fails if the layer darkens a pixel).
+
 ## Hold a track back until a date
 
 `schedule.json` (tracked) lists tracks that may play only from a given day:
