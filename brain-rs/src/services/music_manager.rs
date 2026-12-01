@@ -41,6 +41,15 @@ fn log_output_stream_error(err: rodio::cpal::StreamError) {
 /// There is no fade-out: rodio's `fade_out` ramps from "now", not toward a known end.
 const SEGMENT_FADE_IN: Duration = Duration::from_millis(800);
 
+/// A start this close to the top only trims the file's lead-in silence: it gets a click-proof
+/// fade instead of `SEGMENT_FADE_IN`, so the opening hit keeps its attack (Sabre Dance).
+const LEAD_IN_TRIM: Duration = Duration::from_secs(2);
+const LEAD_IN_FADE: Duration = Duration::from_millis(20);
+
+fn fade_for(start: Duration) -> Duration {
+    if start <= LEAD_IN_TRIM { LEAD_IN_FADE } else { SEGMENT_FADE_IN }
+}
+
 /// A section shorter than this is treated as a mistake and the whole track plays.
 const MIN_SEGMENT_SECS: f64 = 1.0;
 
@@ -228,11 +237,11 @@ fn windowed_source(path: &Path, window: PlayWindow) -> Result<Box<dyn Source + S
     let mut source: Box<dyn Source + Send> = if window.start.is_zero() {
         Box::new(decoder)
     } else if decoder.try_seek(window.start).is_ok() {
-        Box::new(decoder.fade_in(SEGMENT_FADE_IN))
+        Box::new(decoder.fade_in(fade_for(window.start)))
     } else {
         // Not seekable: decode and drop the lead-in instead.
         warn!("{:?} is not seekable, skipping to {:?} by decoding", path, window.start);
-        Box::new(open()?.skip_duration(window.start).fade_in(SEGMENT_FADE_IN))
+        Box::new(open()?.skip_duration(window.start).fade_in(fade_for(window.start)))
     };
     if let Some(length) = window.length {
         source = Box::new(source.take_duration(length));
@@ -1020,6 +1029,16 @@ mod tests {
         let open_end = PlayWindow { start: Duration::from_secs(3), length: None };
         let n = windowed_source(&path, open_end).unwrap().count();
         assert!((n as i64 - rate as i64).abs() <= 8, "from 3 s to the end of 4 s, got {n}");
+        // A lead-in trim (start <= 2 s) is at full level 0.1 s in; a later start is still fading in.
+        let level_at = |start: u64| {
+            let w = PlayWindow { start: Duration::from_secs(start), length: None };
+            let s: Vec<f32> = windowed_source(&path, w).unwrap().take(rate as usize / 10 + 1).collect();
+            let full: Vec<f32> = windowed_source(&path, PlayWindow::default()).unwrap()
+                .skip((start * rate as u64) as usize + rate as usize / 10).take(1).collect();
+            s[rate as usize / 10] / full[0]
+        };
+        assert!(level_at(1) > 0.95, "lead-in trim faded: {}", level_at(1));
+        assert!(level_at(3) < 0.3, "a cut inside the music must fade in: {}", level_at(3));
         fs::remove_file(&path).ok();
     }
 }

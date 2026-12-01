@@ -88,7 +88,7 @@ The MP3s must be in `music/` of the served checkout.
 and, at the start of each fight, leaves out tracks whose day has not come yet (the Pi's local date,
 so its clock must be right). If every track is held back, all of them play. Copy it to the Pi with
 `segments.json`. Now: `20-bleach-number-one.mp3` and `21-khachaturian-sabre-dance.mp3` from 11.12.2026, day 2 of Burnerot
-(Yarden 1.12: day 2 gets more varied music).
+(Yarden 1.12: day 2 gets more varied music). Sabre Dance starts at 1.0 s, past its lead-in silence.
 
 ## Adding a track
 
