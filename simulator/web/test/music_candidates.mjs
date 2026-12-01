@@ -24,7 +24,8 @@ await page.goto(BASE + '/simulator/web/music.html?review=candidates');
 await page.waitForSelector('.card');
 const cards = await page.$$('.card');
 const files = await page.evaluate(() => window.__musicPage.cards.map((c) => c.track.file));
-if (cards.length !== 12) problems.push(`expected 12 candidates, got ${cards.length}`);
+const rows = (await (await fetch(BASE + '/music/candidates.tsv')).text()).split('\n').filter((l) => l.trim() && !l.startsWith('#')).length;
+if (cards.length !== rows) problems.push(`expected ${rows} candidates (candidates.tsv rows), got ${cards.length}`);
 if (files.some((f) => !f.startsWith('c'))) problems.push('a game track is on the candidates page');
 
 // Each card starts on the first suggestion, flagged like the earlier listening pass.
