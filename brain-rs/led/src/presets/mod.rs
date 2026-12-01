@@ -11,8 +11,9 @@
 //!   `Event::PresetChanged`); the browser simulator drives the same picker through the wasm build.
 //!
 //! Not ported from the sim (no brain equivalent yet): the idle / standby looks (standby is a WLED
-//! effect), the fight-start "open" effect, the victory finale, per-stage speed / size /
-//! intensity / colour-shift tunables, and the heavy "signature" variety of the plain proposal preset.
+//! effect), the fight-start "open" effect, the victory finale and the per-stage speed / size /
+//! intensity / colour-shift tunables. The six heavy "signatures" of the sim's proposal preset are in
+//! [`signatures`], behind `led.heavy_signatures` (off by default).
 use crate::math::DetMath;
 mod ice;
 mod inferno;
@@ -20,6 +21,7 @@ mod layer;
 mod neon;
 mod retro;
 pub mod rig;
+pub mod signatures;
 mod storm;
 
 use rand::rngs::StdRng;

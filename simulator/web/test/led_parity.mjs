@@ -7,16 +7,18 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import * as wasm from '../js/led-wasm/shadow_warrior_led_wasm.js';
-import { runAll } from './led_parity_run.js';
+import { runAll, runSignatures } from './led_parity_run.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
 const wasmPath = process.argv[2] || join(here, '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm');
 wasm.initSync({ module: readFileSync(wasmPath) });
 const script = JSON.parse(readFileSync(join(repo, 'brain-rs/led/testdata/script.json'), 'utf8'));
+const sigScript = JSON.parse(readFileSync(join(repo, 'brain-rs/led/testdata/signatures.json'), 'utf8'));
 const golden = readFileSync(join(repo, 'brain-rs/led/testdata/golden.txt'), 'utf8');
 
-const results = runAll(wasm, script, golden);
+// Default look (heavy signatures off), then the heavy signatures on (signatures.json).
+const results = [...runAll(wasm, script, golden), ...runSignatures(wasm, sigScript, golden)];
 let bad = 0;
 for (const r of results) {
   const ok = r.got === r.want;

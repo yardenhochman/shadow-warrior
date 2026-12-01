@@ -705,6 +705,7 @@ function onTunable(key) {
   if (['warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate'].includes(key)) arena.onTunablesChanged();
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
+  if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity; scene.intensity = cfg.hit_fx_intensity; }
 }

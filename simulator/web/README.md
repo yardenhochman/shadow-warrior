@@ -212,6 +212,12 @@ in `brain-rs/` and commit `js/led-wasm/`; CI fails on a stale build.
   no FIGHT bar and no scoring, so `brainleds.js` mirrors the brain's scoring for the LEDs
   (`punch_points`, the strong-punch modifier, `energy_bar_size` 1000). Its `BRAIN_DEFAULTS` are
   checked against the brain's config defaults (`architecture_tests::sim_led_defaults_match_the_brain`).
+- **Heavy signatures**: the tunable **Heavy punch signatures** (section "LED look", key
+  `heavy_signatures`, off by default) is the brain's `led.heavy_signatures`. On, the wasm renderer draws
+  the brain's port of the six heavy signatures (THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT, SUPERNOVA)
+  for every heavy punch, in every preset and in the classic look (brain-rs/docs/LEDS.md "Heavy
+  signatures"); `test/led_parity.mjs` checks those frames against the brain too. It is frozen off on
+  the brain until after the 9 Dec 2026 event.
 - **OFF / STANDBY / COOLDOWN** show what the brain asks WLED for, approximated in JS:
   OFF dark (the fault light is not simulated), STANDBY the dim ember breathing to black (Solid
   ember x Fade, brightness 40, gamma 1.8), COOLDOWN Fire 2012 / Lava / speed 150.
@@ -233,8 +239,9 @@ previews and fine-tuning. None of it runs on the strip. Candidates to port to th
 delete; that is a product call):
 
 - the **Sim proposal** preset: violet idle, the 4-stage energy bar with sparks and arcs, the fire
-  fight with shockwaves from the bag, the six heavy signatures (THUNDER, GOLD RUSH, SHATTER,
-  STROBE, SPLIT, SUPERNOVA) and the white classic flash;
+  fight with shockwaves from the bag and the white classic flash (its six heavy signatures,
+  THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT and SUPERNOVA, are in the brain now, behind
+  `led.heavy_signatures`: see "LED columns" above; the JS versions here stay for comparison);
 - **idle / attract looks** per preset (the brain's STANDBY is a WLED effect);
 - the **fight-start "open"** effect (columns suck in, then explode into the fight);
 - the **victory finale** on the LEDs (crimson flood and shatter, the winner's colours, afterglow);
@@ -420,7 +427,8 @@ equal to the brain's UDP frames, a page punch counted by the brain, state button
 `test/connect.mjs` checks the static build offline and the Connect to device navigation.
 `test/led_parity.mjs` (plain node, also in CI) runs `brain-rs/led/testdata/script.json` through
 the wasm build and must hash exactly like `brain-rs/led/testdata/golden.txt`, which the brain's
-realtime path and the led crate are tested against too.
+realtime path and the led crate are tested against too; with the heavy signatures on it also runs
+`brain-rs/led/testdata/signatures.json` against the `heavy-signatures` lines.
 `e2e.mjs` also covers preset switching, a per-stage override (kept across a reload), preview
 buttons, the now-playing readout and KO -> victory -> round 2. `test/effects.mjs` first checks the
 default mode (wasm loads, 5 columns, every brain preset in SHOUT and FIGHT as filmstrips

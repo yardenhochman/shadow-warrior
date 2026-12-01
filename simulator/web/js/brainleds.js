@@ -7,6 +7,7 @@
 //   ShoutLevel    -> shout_level (the live meter, services/shout_meter.rs, ported below)
 //   PunchScored   -> punch(intensity) (services/scoring.rs, ported below)
 //   FightBarFull  -> the next preset (PresetPicker: random, never the same twice in a row)
+//   config led.heavy_signatures -> set_heavy_signatures (tunable heavy_signatures, off by default)
 // The sim's game logic is the older JS port (no FIGHT bar, no scoring), so the scoring numbers the
 // LEDs need are mirrored here from the brain's config defaults (BRAIN_DEFAULTS; a brain test,
 // architecture_tests::sim_led_defaults_match_the_brain, keeps them equal).
@@ -57,6 +58,7 @@ export class BrainLeds {
   constructor() {
     this.columns = BRAIN_COLUMNS;
     this.picker = wasmError ? null : new PresetPicker(PRESET_NAMES, PRESET_NAMES, (Math.random() * 2 ** 32) >>> 0);
+    this.signatures = false; // brain config led.heavy_signatures (tunable heavy_signatures): heavies draw the six signatures
     this.pin = null;       // sim convenience: show this preset (or 'classic') every time instead of the brain's random pick
     this.r = null;         // LedRenderer of the current mode
     this.mode = null;
@@ -81,8 +83,16 @@ export class BrainLeds {
     let p = this.picker.change(this.mode);
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
     this.r = new LedRenderer(this.columns, leds, this.mode, p);
+    if (this.signatures) this.r.set_heavy_signatures(true);
     this.fightBar = 0; this.fills = 0; this.meter = 0;
     this.log(this.pin ? 'pinned' : 'random pick on entry');
+  }
+
+  /** `led.heavy_signatures`: heavy punches draw the brain's six signatures (cuts in now in FIGHT). */
+  setSignatures(on) {
+    if (on === this.signatures) return;
+    this.signatures = on; this.r?.set_heavy_signatures(on);
+    if (this.r) this.log(`heavy signatures ${on ? 'on' : 'off'}`);
   }
 
   /** Pin a preset ('random' = the brain's rules); cuts to it now when SHOUT / FIGHT is showing. */

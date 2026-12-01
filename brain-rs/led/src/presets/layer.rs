@@ -6,7 +6,7 @@
 //! advanced by every strip over the same shared inputs. So all columns draw the same event.
 use crate::math::DetMath;
 use super::rig::{clamp01, Fx, Rig, Tier};
-use super::{Look, Mode, PresetId};
+use super::{signatures, KindDef, Look, Mode, PresetId};
 use crate::layer::{Ctx, Layer};
 use crate::px::Px;
 
@@ -20,12 +20,12 @@ const HOOK_AT: f32 = 45.0;
 const SHOUT_EDGE: f32 = 0.05;
 
 /// Small deterministic generator (splitmix64) so every strip draws the same random choices.
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 impl Rng {
-    fn seeded(a: u64, salt: u64) -> Self {
+    pub(crate) fn seeded(a: u64, salt: u64) -> Self {
         Rng(a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt.wrapping_mul(0xD1B5_4A32_D192_ED03) ^ 0x1234_5678)
     }
-    fn next_f32(&mut self) -> f32 {
+    pub(crate) fn next_f32(&mut self) -> f32 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -36,7 +36,7 @@ impl Rng {
 }
 
 /// Teal / aqua (150..200 deg) is reserved for shouts, so punches never use it.
-fn safe_hue(h: f32) -> f32 {
+pub(crate) fn safe_hue(h: f32) -> f32 {
     let h = h.rem_euclid(360.0);
     if (150.0..=200.0).contains(&h) {
         if h < 175.0 {
@@ -47,6 +47,23 @@ fn safe_hue(h: f32) -> f32 {
     } else {
         h
     }
+}
+
+/// The sim's `HitPicker.pick`: a kind of `kinds`, never `last` when there is a choice; big kinds
+/// weigh `1 + 2 esc` (deep in a combo they come up more often).
+pub(crate) fn pick_kind(kinds: &[KindDef], last: Option<usize>, esc: f32, rng: &mut Rng) -> usize {
+    let cand: Vec<usize> = (0..kinds.len()).filter(|&k| kinds.len() < 2 || Some(k) != last).collect();
+    let w: Vec<f32> = cand.iter().map(|&k| if kinds[k].big { 1.0 + 2.0 * esc } else { 1.0 }).collect();
+    let mut x = rng.next_f32() * w.iter().sum::<f32>();
+    let mut kind = *cand.last().unwrap();
+    for (i, &k) in cand.iter().enumerate() {
+        x -= w[i];
+        if x < 0.0 {
+            kind = k;
+            break;
+        }
+    }
+    kind
 }
 
 fn tier_idx(t: Tier) -> usize {
@@ -72,6 +89,8 @@ pub struct PresetLayer {
     jab_col: usize,
     combo: u32,
     last_punch_t: f32,
+    /// `led.heavy_signatures`: heavies draw the six signatures (off by default).
+    signatures: bool,
     frame: Vec<[f32; 3]>,
 }
 
@@ -91,8 +110,15 @@ impl PresetLayer {
             jab_col: 1,
             combo: 0,
             last_punch_t: -10.0,
+            signatures: false,
             frame: vec![[0.0; 3]; leds],
         }
+    }
+
+    /// Heavies draw the six heavy signatures instead of this preset's own heavies.
+    pub fn with_signatures(mut self, on: bool) -> Self {
+        self.signatures = on;
+        self
     }
 
     /// Live effects (tests).
@@ -118,19 +144,11 @@ impl PresetLayer {
         r.rage = (r.rage + 0.08 + 0.4 * p * p).min(1.0);
 
         let mut rng = Rng::seeded(id, self.id as u64 + 1);
-        let kinds = self.look.kinds(tier);
+        // `led.heavy_signatures`: a heavy is one of the six signatures instead of the preset's own heavies
+        let sig = self.signatures && tier == Tier::Heavy;
+        let kinds = if sig { &signatures::KINDS[..] } else { self.look.kinds(tier) };
         let ti = tier_idx(tier);
-        let cand: Vec<usize> = (0..kinds.len()).filter(|&k| kinds.len() < 2 || Some(k) != self.last_kind[ti]).collect();
-        let w: Vec<f32> = cand.iter().map(|&k| if kinds[k].big { 1.0 + 2.0 * esc } else { 1.0 }).collect();
-        let mut x = rng.next_f32() * w.iter().sum::<f32>();
-        let mut kind = *cand.last().unwrap();
-        for (i, &k) in cand.iter().enumerate() {
-            x -= w[i];
-            if x < 0.0 {
-                kind = k;
-                break;
-            }
-        }
+        let kind = pick_kind(kinds, self.last_kind[ti], esc, &mut rng);
         self.last_kind[ti] = Some(kind);
 
         let accents = self.look.accents();
@@ -149,7 +167,7 @@ impl PresetLayer {
         let x0 = 0.38 + 0.16 * rng.next_f32();
         let seed = rng.next_f32() * 1000.0;
         let dur = kinds[kind].dur * if tier == Tier::Heavy { 1.0 + 0.3 * esc } else { 1.0 };
-        self.spawn(Fx { tier, kind, hue: safe_hue(hue), x0, seed, col, dir, k: p, t0: self.t, dur });
+        self.spawn(Fx { tier, kind, hue: safe_hue(hue), x0, seed, col, dir, k: p, t0: self.t, dur, esc, sig });
     }
 
     fn spawn(&mut self, f: Fx) {
@@ -176,6 +194,8 @@ impl PresetLayer {
             k: intensity,
             t0: self.t,
             dur,
+            esc: 0.0,
+            sig: false,
         });
     }
 }
@@ -220,7 +240,11 @@ impl Layer for PresetLayer {
                     if a < 0.0 || a > f.dur || (f.tier == Tier::Jab && f.col != self.rig.col) {
                         continue;
                     }
-                    self.look.fx(&mut self.rig, f, a);
+                    if f.sig {
+                        signatures::draw(&mut self.rig, f, a);
+                    } else {
+                        self.look.fx(&mut self.rig, f, a);
+                    }
                 }
                 self.rig.fx = fxs;
                 self.rig.fx.retain(|f| t - f.t0 < f.dur);

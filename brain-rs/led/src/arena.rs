@@ -20,11 +20,13 @@ pub struct SceneStyle {
     pub shout_meter_color: [u8; 3],
     /// Meter intensity in the fight scene relative to shout (0 = no meter in the fight).
     pub shout_meter_fight_scale: f32,
+    /// Heavy punches draw the six heavy signatures (`presets::signatures`); off by default.
+    pub heavy_signatures: bool,
 }
 
 impl Default for SceneStyle {
     fn default() -> Self {
-        SceneStyle { shout_meter_color: [0, 200, 255], shout_meter_fight_scale: 0.5 }
+        SceneStyle { shout_meter_color: [0, 200, 255], shout_meter_fight_scale: 0.5, heavy_signatures: false }
     }
 }
 
@@ -57,6 +59,7 @@ impl ArenaScene {
                 style: FightStyle {
                     shout_meter: Some(ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_fight_scale)),
                     preset,
+                    signatures: style.heavy_signatures,
                     ..FightStyle::default()
                 },
             },
@@ -82,6 +85,16 @@ impl ArenaScene {
             Strips::Shout { comps, .. } => comps.clear(),
             Strips::Fight { scenes, style } => {
                 style.preset = p;
+                scenes.clear();
+            }
+        }
+    }
+
+    /// Turn the heavy signatures on or off; the fight strips are rebuilt (an instant cut).
+    pub fn set_heavy_signatures(&mut self, on: bool) {
+        if let Strips::Fight { scenes, style } = &mut self.strips {
+            if style.signatures != on {
+                style.signatures = on;
                 scenes.clear();
             }
         }

@@ -42,10 +42,21 @@ fn event(e: &serde_json::Value) -> Event {
 /// Hash of every frame of the script for one state / preset (`None` = classic look), each
 /// controller's frame in turn.
 fn run(state: ArenaState, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
-    let s = script();
+    run_script(script(), &LedConfig::default(), state, preset, controllers)
+}
+
+/// The heavy-signature script (`led/testdata/signatures.json`) with `led.heavy_signatures` on.
+fn run_signatures(preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("led/testdata/signatures.json");
+    let s = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let led = LedConfig { heavy_signatures: true, ..LedConfig::default() };
+    run_script(s, &led, ArenaState::Fight, preset, controllers)
+}
+
+fn run_script(s: serde_json::Value, led: &LedConfig, state: ArenaState, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
     let list: Vec<PresetId> = preset.into_iter().collect();
     let sel = Arc::new(PresetSelector::with_rng(list.clone(), list, None, rand::rngs::StdRng::seed_from_u64(1)));
-    let mut scene = Scene::with_presets(state, &LedConfig::default(), sel);
+    let mut scene = Scene::with_presets(state, led, sel);
     let bus = EventBus::new(256);
     let mut rx = bus.subscribe();
     let dts: Vec<f32> = s["dt"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
@@ -92,6 +103,12 @@ fn cases() -> Vec<(String, String)> {
         out.push((format!("{mode} inferno mixed-layout"), run(state, Some(PresetId::Inferno), &mixed())));
         out.push((format!("{mode} classic mixed-layout"), run(state, None, &mixed())));
     }
+    for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
+        let name = p.map_or("classic", PresetId::name);
+        out.push((format!("fight {name} heavy-signatures"), run_signatures(p, &columns())));
+    }
+    out.push(("fight inferno mixed-layout heavy-signatures".into(), run_signatures(Some(PresetId::Inferno), &mixed())));
+    out.push(("fight classic mixed-layout heavy-signatures".into(), run_signatures(None, &mixed())));
     out
 }
 

@@ -10,8 +10,9 @@ export function fnv(h, bytes) {
 }
 
 /** Hash of every frame of `script` for one mode / preset; `timer()` (ms) adds render timings to `times`. */
-export function runCase(wasm, script, mode, preset, times = null, timer = null) {
+export function runCase(wasm, script, mode, preset, times = null, timer = null, signatures = false) {
   const r = new wasm.LedRenderer(script.columns, script.leds, mode, preset);
+  if (signatures) r.set_heavy_signatures(true);
   let h = 0x811c9dc5, next = 0;
   const ev = script.events;
   for (let f = 0; f < script.frames; f++) {
@@ -31,9 +32,11 @@ export function runCase(wasm, script, mode, preset, times = null, timer = null) 
   return h.toString(16).padStart(8, '0');
 }
 
+const parseGolden = (golden) => new Map(golden.trim().split('\n').map((l) => { const p = l.split(' '); return [p.slice(0, -1).join(' '), p.at(-1)]; }));
+
 /** Every column-layout case of golden.txt: { line, want } with want parsed from `golden`. */
 export function runAll(wasm, script, golden, times = null, timer = null) {
-  const want = new Map(golden.trim().split('\n').map((l) => { const p = l.split(' '); return [p.slice(0, -1).join(' '), p.at(-1)]; }));
+  const want = parseGolden(golden);
   const out = [];
   for (const mode of ['shout', 'fight']) {
     for (const preset of ['classic', ...wasm.preset_names()]) {
@@ -42,4 +45,16 @@ export function runAll(wasm, script, golden, times = null, timer = null) {
     }
   }
   return out;
+}
+
+/**
+ * The heavy-signature cases of golden.txt (brain config `led.heavy_signatures` on): `sigScript`
+ * (brain-rs/led/testdata/signatures.json) in the fight, classic and every preset.
+ */
+export function runSignatures(wasm, sigScript, golden) {
+  const want = parseGolden(golden);
+  return ['classic', ...wasm.preset_names()].map((preset) => {
+    const key = `fight ${preset} heavy-signatures`;
+    return { key, got: runCase(wasm, sigScript, 'fight', preset, null, null, true), want: want.get(key) };
+  });
 }

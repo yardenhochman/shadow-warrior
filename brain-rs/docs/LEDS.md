@@ -234,7 +234,7 @@ as UDP DRGB (port 21324). No dependency on a rendering crate; ideas come from
 overlays.
 
 - `Layer` trait: `render(ctx, out)` draws into a buffer; `done()` lets one-shots end.
-- `Compositor`: stacks layers with blend modes (`Normal`, `Add`, `Screen`, `Max`), a master
+- `Compositor`: stacks layers with blend modes (`Normal`, `Add`, `Screen`, `DimAdd`), a master
   brightness, and a capped list of one-shot layers (punch flashes). The buffers are reused, so
   memory and CPU stay bounded however many punches land.
 - `Inputs` (filled every frame from the event bus): `energy` (0..1, the **active** energy bar: the SHOUT bar in
@@ -366,6 +366,56 @@ script of jab, hook, heavy, a flurry and shouts):
 LED_PREVIEW_OUT=/tmp/led cargo test presets::tests::render_filmstrips -- --ignored
 uv run deploy/ppm_to_png.py /tmp/led --sheet     # PNGs + sheet_shout.png / sheet_fight.png, all presets in a row
 ```
+
+### Heavy signatures (`led/src/presets/signatures.rs`, off by default)
+
+The six heavy-punch signatures of the simulator's proposal preset (`simulator/web/js/hitfx.js`, drawn by
+`wled.js` `fx_thunder` .. `fx_nova`), ported to the brain behind one config flag, **`led.heavy_signatures`
+(default `false`)**. Off, a heavy punch draws the preset's own heavies (or the classic white-hot pulse); the
+frames are byte-identical to the build before the port (golden lines 1-16 unchanged). On, every heavy punch
+(power >= 75, the tier the presets and `PunchStyle::hook_max` already use) draws one of:
+
+| Signature | Look |
+|---|---|
+| THUNDER | blue-violet bolts strike whole columns one after another (3 to 5 by escalation, the first on a middle column), jagged segments with white cores, an arc spilling to the outer neighbour |
+| GOLD RUSH | gold flash at the impact height, then a spark fountain per column that rises, falls back and fades on the floor |
+| SHATTER | crimson flash over every column, then each column breaks into shards that fall away with dark cracks and hot edges |
+| STROBE | 3 to 5 colour pops alternating the inner columns and the outer ones, black between pops, a fading afterglow |
+| SPLIT | acid-green fronts split up and down from the impact height, inner columns first, outer 0.1 s later, then an echo |
+| SUPERNOVA | blackout beat (only the middle column holds an ember), then an explosion with a white front and a rainbow fringe |
+
+Each also sends the sim's tinted shockwave up from the floor, and deep in a combo leaves its colour on the
+column tops (the crown). The pick follows the sim: never the same one twice in a row, THUNDER, SHATTER and
+SUPERNOVA weigh `1 + 2 esc` (escalation from the combo and rage), the length grows `x (1 + 0.3 esc)`. Jabs and
+hooks do not change. It works in every preset (the preset's ambient and jab/hook effects stay;
+`PresetLayer::with_signatures`) and in the classic fight (`SignatureLayer`, blended `DimAdd` over the ember,
+pulses and ripple: its alpha darkens the scene for the blackouts and strobe gaps, then it adds its light).
+
+Differences from the sim (5 x 180 per strip instead of 4 columns drawn together): every random choice is a
+pure function of the punch's seed, so all strips agree (which columns THUNDER strikes, each column's sparks
+and shards); "inner" is `bag_distance <= 0.5` (columns 1-3 of 5), the middle column(s) are the centre one of
+5 or the two of 4; the 0.72 brightness cap is per strip (classic: on the signature light only). Not ported:
+the arena moments (hit-stop, rings, labels) and the per-signature sounds, which are sim-only.
+
+Cost: no allocation per frame (fixed fx list, stateless hashes; `signature_layer_reuses_its_buffers`); a
+signature frame costs about what a preset heavy costs (`presets::tests::render_cost`).
+
+**Enable after the event (from 2026-12-10).** The flag is frozen off until the 9 Dec 2026 event. Then, on the
+station (service stopped, as for any `config set`):
+
+```
+cd /opt/shadow-brain && ./shadow-warrior-brain config set led.heavy_signatures true
+```
+
+and start the service again (the LED config is read at start). `false` turns it off. In the simulator the
+**Heavy punch signatures** tunable (section "LED look", key `heavy_signatures`) drives the same flag in the
+wasm renderer, so the sim shows the brain's signatures 1:1 (and exports `led: heavy_signatures: true`).
+
+Tests: `led/testdata/signatures.json` (20 heavies, some after quick combos) with the flag on gives the
+`fight <look> heavy-signatures` lines of `golden.txt` through the brain's realtime path, the crate and the wasm
+build (`led_parity.mjs`); `presets::signatures::tests` check that the script reaches all six in every look,
+the strips agree, and each signature's key moments. Filmstrips:
+`LED_PREVIEW_OUT=<dir> cargo test -p shadow-warrior-led render_signature_strips -- --ignored`.
 
 ### Shout meter latency budget (event to strip)
 

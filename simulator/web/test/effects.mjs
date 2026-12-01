@@ -65,6 +65,21 @@ else {
   results.push(`wasm render, one 5 x 180 frame in headless Chromium: mean ${mean.toFixed(3)} ms over 5 runs of 12 x 300 frames (runs ${parity.per.map((x) => x.toFixed(3)).join(', ')}); per case ${Object.entries(parity.cases).map(([k, v]) => `${k} ${v.toFixed(3)}`).join(', ')}`);
   writeFileSync(`${OUT}/wasm-timing.json`, JSON.stringify({ mean_ms: mean, runs_ms: parity.per, per_case_ms: parity.cases }, null, 1));
 }
+// 0a2. Heavy signatures (brain config led.heavy_signatures): off by default, the tunable turns the
+// page's brain renderer on and off, and the signature frames are the brain's in Chromium too.
+const sig = await page.evaluate(async () => {
+  const wasm = await import('./js/led-wasm/shadow_warrior_led_wasm.js');
+  const { runSignatures } = await import('./test/led_parity_run.js');
+  const [script, golden] = await Promise.all(['signatures.json', 'golden.txt'].map((f) => fetch(`../../brain-rs/led/testdata/${f}`).then((r) => r.text())));
+  const res = runSignatures(wasm, JSON.parse(script), golden);
+  const b = window.sim.brainLeds, el = document.getElementById('t_heavy_signatures'), def = b.signatures;
+  el.value = 1; el.oninput(); const on = b.signatures;
+  el.value = 0; el.oninput();
+  return { bad: res.filter((r) => r.got !== r.want), n: res.length, def, on, off: b.signatures };
+});
+if (sig.bad.length) problems.push(`heavy signatures in Chromium differ from the brain: ${JSON.stringify(sig.bad)}`);
+else if (sig.def !== false || sig.on !== true || sig.off !== false) problems.push(`heavy_signatures tunable: ${JSON.stringify(sig)}, want off by default and following the tunable`);
+else results.push(`heavy signatures: off by default, the tunable drives the brain renderer, ${sig.n} cases byte-identical in Chromium`);
 // 0b. Filmstrips through the real page: pin a preset, put the arena in SHOUT / FIGHT, feed it
 // like the brain's render_filmstrips script and sample the columns the page draws (15 rows/s).
 const brainPresets = await page.evaluate(async () => (await import('./js/brainleds.js')).PRESET_NAMES);

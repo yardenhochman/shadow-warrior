@@ -14,3 +14,11 @@ fight ice_ghost 9a0e5f9b
 fight inferno 430b508f
 fight inferno mixed-layout 627fbea9
 fight classic mixed-layout aed2e96c
+fight classic heavy-signatures 82fff827
+fight neon_dojo heavy-signatures a9d0afde
+fight storm heavy-signatures 50530f11
+fight retro_arcade heavy-signatures 8d8bdaf0
+fight ice_ghost heavy-signatures 56abf942
+fight inferno heavy-signatures 9bbfac8d
+fight inferno mixed-layout heavy-signatures c26ca5ab
+fight classic mixed-layout heavy-signatures 715b9925

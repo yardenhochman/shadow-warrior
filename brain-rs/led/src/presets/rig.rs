@@ -84,6 +84,10 @@ pub struct Fx {
     pub k: f32,
     pub t0: f32,
     pub dur: f32,
+    /// Escalation 0..1 of a heavy (combo depth and rage); only the heavy signatures read it.
+    pub esc: f32,
+    /// A heavy signature (`signatures.rs`, `led.heavy_signatures`), drawn instead of the preset's own table.
+    pub sig: bool,
 }
 
 pub struct Rig {
@@ -194,6 +198,14 @@ impl Rig {
         }
     }
 
+    /// Light added to the ambient frame on LED `i` (dimmed by the effects like the ambient).
+    pub fn amb_add(&mut self, i: usize, rgb: Rgb, k: f32) {
+        let p = &mut self.buf[i];
+        p[0] += rgb[0] * k;
+        p[1] += rgb[1] * k;
+        p[2] += rgb[2] * k;
+    }
+
     /// Effect light on LED `i`.
     pub fn add_px(&mut self, i: usize, rgb: Rgb, k: f32) {
         if k <= 0.002 {
@@ -223,6 +235,14 @@ impl Rig {
             let e = smooth((x - x0 + soft) / (2.0 * soft)).min(smooth((x1 + soft - x) / (2.0 * soft)));
             self.add_px(i, rgb, k * e);
         }
+    }
+    /// Effect light on LED `i` so far.
+    pub fn added(&self, i: usize) -> Rgb {
+        self.add[i]
+    }
+    /// How much of the ambient LED `i` keeps (1 = all).
+    pub fn dim(&self, i: usize) -> f32 {
+        self.dim[i]
     }
     pub fn dim_all(&mut self, k: f32) {
         self.dim.iter_mut().for_each(|d| *d = d.min(k));

@@ -75,6 +75,12 @@ impl LedRenderer {
         Ok(())
     }
 
+    /// `led.heavy_signatures` (brain config, off by default): heavy punches draw one of the six
+    /// heavy signatures. A change rebuilds the fight strips (an instant cut).
+    pub fn set_heavy_signatures(&mut self, on: bool) {
+        self.scene.set_heavy_signatures(on);
+    }
+
     /// `EnergyChanged { energy, max_energy }`: the active bar (SHOUT bar in shout, FIGHT bar in fight).
     pub fn energy(&mut self, energy: f32, max_energy: f32) {
         self.scene.inputs().on_energy(energy, max_energy);

@@ -6,9 +6,11 @@ export const SECTIONS = {
   arena: 'Game flow',
   audio: 'Shout detection',
   presence: 'Presence',
+  led: 'LED look',
   sim: 'Simulator only (not exported)',
 };
 
+// `bool` keys are 0 / 1 sliders here and true / false in config.yaml.
 // Per tunable: `name` (plain-English label), `unit` (shown next to the value), `help` (one line),
 // `more` (2-4 sentences: what it does, game feel, interactions). `key` stays the exported config.yaml key.
 export const TUNABLES = [
@@ -108,6 +110,11 @@ export const TUNABLES = [
     help: 'How long without any voice or punch before the arena decides everyone has left.',
     more: 'Counted from the last evidence (a loud voice frame or a punch). When it runs out the arena is marked empty and goes to suspended from any state, even mid-fight. Raise it so quiet or fighting players are not dropped; lower it to sleep sooner.' },
 
+  // led (brain-rs/src/config.rs LedConfig)
+  { section: 'led', key: 'heavy_signatures', def: 0, min: 0, max: 1, step: 1, int: true, bool: true, name: 'Heavy punch signatures', unit: '0 off / 1 on',
+    help: 'Every heavy punch draws one of six big signatures on the LEDs, drawn by the brain\'s own renderer. Off (the default) = the preset\'s own heavy effect.',
+    more: 'The brain config key led.heavy_signatures (off until after the 9 Dec 2026 event; brain-rs/docs/LEDS.md "Heavy signatures"). On: a heavy punch (power 75 or more) is THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT or SUPERNOVA in every preset and in the classic look, never the same one twice in a row, the big ones more often deep in a combo. Jabs and hooks do not change. This drives the brain renderer (wasm) the simulator shows; the design sandbox has its own JS signatures.' },
+
   // simulator-only (not in config.yaml)
   { section: 'sim', key: 'energy_gain_start', def: 1.7, min: 0.5, max: 3, step: 0.05, name: 'First shouts boost', unit: 'x',
     help: 'How much more an early shout fills the bar. Higher = the bar jumps up quickly at the start.',
@@ -175,6 +182,7 @@ export function saveTunables(cfg) {
 }
 
 function fmt(t, v) {
+  if (t.bool) return v >= 1 ? 'true' : 'false';
   if (t.int) return String(Math.round(v));
   const s = String(Math.round(v * 1000) / 1000);
   return s.includes('.') ? s : s + '.0';

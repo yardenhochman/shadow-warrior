@@ -41,6 +41,10 @@ pub struct LedConfig {
     /// Presets that may be picked when FIGHT starts and when the fight bar fills. Default all;
     /// an empty list keeps the classic ember fight look.
     pub fight_presets: Vec<String>,
+    /// Heavy punches (power >= 75) draw one of the six heavy signatures (THUNDER, GOLD RUSH,
+    /// SHATTER, STROBE, SPLIT, SUPERNOVA) in every preset and in the classic fight. Off by default
+    /// (event freeze until 2026-12-09; docs/LEDS.md "Heavy signatures").
+    pub heavy_signatures: bool,
 }
 
 impl Default for LedConfig {
@@ -50,6 +54,7 @@ impl Default for LedConfig {
             shout_meter_fight_scale: 0.5,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
+            heavy_signatures: false,
         }
     }
 }

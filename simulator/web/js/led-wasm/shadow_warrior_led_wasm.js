@@ -117,6 +117,14 @@ export class LedRenderer {
         return v1;
     }
     /**
+     * `led.heavy_signatures` (brain config, off by default): heavy punches draw one of the six
+     * heavy signatures. A change rebuilds the fight strips (an instant cut).
+     * @param {boolean} on
+     */
+    set_heavy_signatures(on) {
+        wasm.ledrenderer_set_heavy_signatures(this.__wbg_ptr, on);
+    }
+    /**
      * Cut to another preset (or "classic") on the next frame, as the brain does.
      * @param {string} preset_name
      */

@@ -1083,7 +1083,11 @@ enum Scene {
 
 /// The renderer's style from the brain's `led:` config.
 fn scene_style(led: &LedConfig) -> SceneStyle {
-    SceneStyle { shout_meter_color: led.shout_meter_color, shout_meter_fight_scale: led.shout_meter_fight_scale }
+    SceneStyle {
+        shout_meter_color: led.shout_meter_color,
+        shout_meter_fight_scale: led.shout_meter_fight_scale,
+        heavy_signatures: led.heavy_signatures,
+    }
 }
 
 impl Scene {

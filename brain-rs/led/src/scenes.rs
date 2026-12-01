@@ -3,6 +3,7 @@ use super::layers::{
     Ember, EmberStyle, EnergyBar, EnergyBarStyle, PunchPulse, PunchStyle, ShoutGlow,
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
 };
+use super::presets::signatures::SignatureLayer;
 use super::presets::{Mode, PresetId, PresetLayer};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
@@ -76,6 +77,9 @@ pub struct FightStyle {
     pub shout_meter: Option<ShoutMeterStyle>,
     /// Draw the fight with this effect preset instead of the classic ember + pulses + ripple.
     pub preset: Option<PresetId>,
+    /// Heavy punches draw one of the six heavy signatures (`presets::signatures`) instead of the
+    /// preset's own heavies or the classic heavy pulse (`led.heavy_signatures`, off by default).
+    pub signatures: bool,
 }
 
 impl Default for FightStyle {
@@ -93,6 +97,7 @@ impl Default for FightStyle {
             max_pulses: FIGHT_MAX_PULSES,
             shout_meter: None,
             preset: None,
+            signatures: false,
         }
     }
 }
@@ -121,7 +126,7 @@ impl FightScene {
                     layout.column,
                     layout.columns_total,
                     layout.bag_distance,
-                )),
+                ).with_signatures(style.signatures)),
                 Blend::Normal,
                 1.0,
             );
@@ -150,6 +155,16 @@ impl FightScene {
             Blend::Add,
             1.0,
         );
+        if style.signatures {
+            let sig = SignatureLayer::new(
+                layout.leds,
+                layout.column,
+                layout.columns_total,
+                layout.bag_distance,
+                style.punch.hook_max,
+            );
+            comp.push(Box::new(sig), Blend::DimAdd, 1.0);
+        }
         FightScene {
             comp,
             layout,
@@ -177,6 +192,9 @@ impl FightScene {
         }
         for p in inputs.punches.iter().filter(|p| p.id > seen) {
             self.last_punch = self.last_punch.max(p.id);
+            if self.style.signatures && p.power >= self.style.punch.hook_max {
+                continue; // the signature layer draws heavies
+            }
             let pulse = PunchPulse::new(
                 &self.style.punch,
                 p.power,

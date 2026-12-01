@@ -17,8 +17,12 @@ fn fnv(h: &mut u32, bytes: &[u8]) {
 }
 
 fn run(mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
-    let s: serde_json::Value = serde_json::from_str(&testdata("script.json")).unwrap();
-    let mut scene = ArenaScene::new(mode, &SceneStyle::default(), preset);
+    run_script("script.json", &SceneStyle::default(), mode, preset, controllers)
+}
+
+fn run_script(script: &str, style: &SceneStyle, mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
+    let s: serde_json::Value = serde_json::from_str(&testdata(script)).unwrap();
+    let mut scene = ArenaScene::new(mode, style, preset);
     let dts: Vec<f32> = s["dt"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
     let events = s["events"].as_array().unwrap();
     let (mut h, mut next) = (0x811c_9dc5u32, 0);
@@ -63,6 +67,14 @@ fn script_frames_match_the_golden_hashes() {
         got += &format!("{} inferno mixed-layout {}\n", mode.as_str(), run(mode, Some(PresetId::Inferno), &mixed));
         got += &format!("{} classic mixed-layout {}\n", mode.as_str(), run(mode, None, &mixed));
     }
+    // led.heavy_signatures on: testdata/signatures.json (14 heavies) in the fight, every look
+    let sig = SceneStyle { heavy_signatures: true, ..SceneStyle::default() };
+    let run_sig = |p, lay: &[Vec<ColumnLayout>]| run_script("signatures.json", &sig, Mode::Fight, p, lay);
+    for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
+        got += &format!("fight {} heavy-signatures {}\n", p.map_or("classic", PresetId::name), run_sig(p, &columns));
+    }
+    got += &format!("fight inferno mixed-layout heavy-signatures {}\n", run_sig(Some(PresetId::Inferno), &mixed));
+    got += &format!("fight classic mixed-layout heavy-signatures {}\n", run_sig(None, &mixed));
     assert_eq!(got, testdata("golden.txt"));
 }
 
