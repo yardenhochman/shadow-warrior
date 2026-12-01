@@ -87,7 +87,8 @@ The MP3s must be in `music/` of the served checkout.
 `{"file.mp3": "YYYY-MM-DD"}`. Unlisted tracks play every day. brain-rs reads it with the playlist
 and, at the start of each fight, leaves out tracks whose day has not come yet (the Pi's local date,
 so its clock must be right). If every track is held back, all of them play. Copy it to the Pi with
-`segments.json`. Now: `20-bleach-number-one.mp3` from 11.12.2026, day 2 of Burnerot (Yarden 1.12).
+`segments.json`. Now: `20-bleach-number-one.mp3` and `21-khachaturian-sabre-dance.mp3` from 11.12.2026, day 2 of Burnerot
+(Yarden 1.12: day 2 gets more varied music).
 
 ## Adding a track
 
