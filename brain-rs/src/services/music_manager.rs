@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use chrono::NaiveDate;
 use rand::seq::SliceRandom;
 use rand::{thread_rng, Rng};
 use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
@@ -116,6 +117,51 @@ pub fn window_for(segments: &HashMap<String, Segment>, path: &Path) -> PlayWindo
     PlayWindow::from_segment(segments.get(&track_name(path)))
 }
 
+/// Parse `schedule.json` text: `{"file.mp3": "YYYY-MM-DD"}`, the first day (local time) a track may
+/// play; tracks not listed play every day. Bad entries are skipped with a warning; bad JSON gives an
+/// empty map (everything plays).
+pub fn parse_schedule(json: &str) -> HashMap<String, NaiveDate> {
+    let raw: HashMap<String, serde_json::Value> = match serde_json::from_str(json) {
+        Ok(m) => m,
+        Err(e) => {
+            warn!("schedule.json is not a JSON object, every track plays: {}", e);
+            return HashMap::new();
+        }
+    };
+    raw.into_iter()
+        .filter_map(|(name, v)| match v.as_str().map(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d")) {
+            Some(Ok(day)) => Some((name, day)),
+            _ => {
+                warn!("schedule.json: skipping {}: expected \"YYYY-MM-DD\", got {}", name, v);
+                None
+            }
+        })
+        .collect()
+}
+
+/// `schedule.json` in the playlist directory; missing file = every track plays every day.
+pub fn load_schedule(dir: &Path) -> HashMap<String, NaiveDate> {
+    match fs::read_to_string(dir.join("schedule.json")) {
+        Ok(text) => parse_schedule(&text),
+        Err(_) => HashMap::new(),
+    }
+}
+
+/// The tracks that may play on `today` (in library order). If the schedule holds back every
+/// track, all of them play: a fight without music would be worse than an early song.
+pub fn on_air(library: &[PathBuf], schedule: &HashMap<String, NaiveDate>, today: NaiveDate) -> Vec<PathBuf> {
+    let open: Vec<PathBuf> = library
+        .iter()
+        .filter(|p| schedule.get(&track_name(p)).is_none_or(|from| today >= *from))
+        .cloned()
+        .collect();
+    if open.is_empty() && !library.is_empty() {
+        warn!("schedule.json holds back every track on {}, playing all of them", today);
+        return library.to_vec();
+    }
+    open
+}
+
 /// Pure playlist cursor: decides which track follows the current one (wraps around).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PlaylistCursor {
@@ -225,6 +271,11 @@ fn track_name(path: &Path) -> String {
 pub struct MusicManager {
     config: MusicConfig,
     event_bus: SharedEventBus,
+    /// Every track file in `playlist_dir` (see `load_playlist`).
+    library: Arc<RwLock<Vec<PathBuf>>>,
+    /// First day each held-back track may play, from `<playlist_dir>/schedule.json`.
+    schedule: Arc<RwLock<HashMap<String, NaiveDate>>>,
+    /// This session's tracks: the library minus tracks not on air today, (re)shuffled.
     playlist: Arc<RwLock<Vec<PathBuf>>>,
     current_track: Arc<RwLock<Option<String>>>,
     sink: Arc<RwLock<Option<Box<dyn AudioPlayer>>>>,
@@ -277,6 +328,8 @@ impl MusicManager {
         Self {
             config,
             event_bus,
+            library: Arc::new(RwLock::new(Vec::new())),
+            schedule: Arc::new(RwLock::new(HashMap::new())),
             playlist: Arc::new(RwLock::new(Vec::new())),
             current_track: Arc::new(RwLock::new(None)),
             sink: Arc::new(RwLock::new(None)),
@@ -339,12 +392,35 @@ impl MusicManager {
         }
 
         let count = tracks.len();
+        *self.library.write().await = tracks.clone();
         *self.playlist.write().await = tracks;
 
         let segments = load_segments(&self.config.playlist_dir);
-        info!("Loaded {} tracks to playlist, {} with a section", count, segments.len());
+        let schedule = load_schedule(&self.config.playlist_dir);
+        info!(
+            "Loaded {} tracks to playlist, {} with a section, {} held back until a date ({:?})",
+            count,
+            segments.len(),
+            schedule.len(),
+            schedule
+        );
         *self.segments.write().await = segments;
+        *self.schedule.write().await = schedule;
         Ok(())
+    }
+
+    /// Build this session's playlist: the tracks on air `today`, reshuffled when shuffle is on.
+    pub async fn prepare_session(&self, today: NaiveDate) {
+        let mut tracks = on_air(&*self.library.read().await, &*self.schedule.read().await, today);
+        let held = self.library.read().await.len() - tracks.len();
+        if held > 0 {
+            info!("{} track(s) held back today ({})", held, today);
+        }
+        if self.config.shuffle {
+            let previous = self.last_first.read().await.clone();
+            reshuffle_for_session(&mut tracks, previous.as_deref(), &mut thread_rng());
+        }
+        *self.playlist.write().await = tracks;
     }
 
     /// Start playing music from playlist
@@ -354,10 +430,7 @@ impl MusicManager {
             return Ok(());
         }
 
-        if self.config.shuffle {
-            let previous = self.last_first.read().await.clone();
-            reshuffle_for_session(&mut self.playlist.write().await, previous.as_deref(), &mut thread_rng());
-        }
+        self.prepare_session(chrono::Local::now().date_naive()).await;
 
         let playlist = self.playlist.read().await;
         if playlist.is_empty() {
@@ -865,6 +938,57 @@ mod tests {
         let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
         m.load_playlist().await.unwrap();
         assert_eq!(m.segments.read().await["a.mp3"], seg(7.0, None));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn schedule_parses_dates_and_skips_bad_entries() {
+        let s = parse_schedule(r#"{"b.mp3": "2026-12-11", "c.mp3": "11.12", "d.mp3": 5}"#);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s["b.mp3"], day("2026-12-11"));
+        assert!(parse_schedule("not json").is_empty());
+    }
+
+    #[test]
+    fn a_track_is_held_back_until_its_date() {
+        let all: Vec<PathBuf> = ["a.mp3", "b.mp3"].iter().map(PathBuf::from).collect();
+        let s = parse_schedule(r#"{"b.mp3": "2026-12-11"}"#);
+        assert_eq!(on_air(&all, &s, day("2026-12-10")), vec![PathBuf::from("a.mp3")]);
+        assert_eq!(on_air(&all, &s, day("2026-12-11")), all);
+        assert_eq!(on_air(&all, &s, day("2026-12-12")), all);
+    }
+
+    #[test]
+    fn when_every_track_is_held_back_all_of_them_play() {
+        let all: Vec<PathBuf> = ["a.mp3"].iter().map(PathBuf::from).collect();
+        let s = parse_schedule(r#"{"a.mp3": "2026-12-11"}"#);
+        assert_eq!(on_air(&all, &s, day("2026-12-01")), all, "silence would be worse");
+    }
+
+    #[tokio::test]
+    async fn a_session_plays_only_tracks_on_air_that_day() {
+        let dir = std::env::temp_dir().join(format!("sw-music-sched-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.mp3"), b"x").unwrap();
+        fs::write(dir.join("b.mp3"), b"x").unwrap();
+        fs::write(dir.join("schedule.json"), r#"{"b.mp3": "2026-12-11"}"#).unwrap();
+        let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: true, volume: 1.0 };
+        let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
+        m.load_playlist().await.unwrap();
+        let names = |v: &Vec<PathBuf>| { let mut n: Vec<String> = v.iter().map(|p| track_name(p)).collect(); n.sort(); n };
+        for _ in 0..20 {
+            m.prepare_session(day("2026-12-10")).await;
+            assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3"]);
+        }
+        m.prepare_session(day("2026-12-11")).await;
+        assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3", "b.mp3"]);
+        // The next day the held track is gone again from a fresh day-10 session (no leftovers).
+        m.prepare_session(day("2026-12-10")).await;
+        assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3"]);
         fs::remove_dir_all(&dir).ok();
     }
 

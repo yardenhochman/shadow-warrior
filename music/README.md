@@ -81,6 +81,14 @@ Each card also has **Start** / **End** fields: type `m:ss.s` or seconds and pres
 (Stop it with Ctrl-C, or `simulator/live/live.py start --host 0.0.0.0 --no-ble` and `live.py stop`.)
 The MP3s must be in `music/` of the served checkout.
 
+## Hold a track back until a date
+
+`schedule.json` (tracked) lists tracks that may play only from a given day:
+`{"file.mp3": "YYYY-MM-DD"}`. Unlisted tracks play every day. brain-rs reads it with the playlist
+and, at the start of each fight, leaves out tracks whose day has not come yet (the Pi's local date,
+so its clock must be right). If every track is held back, all of them play. Copy it to the Pi with
+`segments.json`. Now: `20-bleach-number-one.mp3` from 11.12.2026, day 2 of Burnerot (Yarden 1.12).
+
 ## Adding a track
 
 Add a line to `playlist.tsv` (tab separated), run `fetch.sh`, and copy the new
