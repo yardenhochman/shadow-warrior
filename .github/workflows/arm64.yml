@@ -1,0 +1,29 @@
+# Release binary for the station Pi (aarch64), built natively on an arm64 runner so no
+# cross toolchain or container is needed. Download it with
+#   gh run download <run-id> -n shadow-warrior-brain-aarch64 -D brain-rs/target/aarch64-unknown-linux-gnu/release
+# then `uv run deploy/deploy.py <host> --no-build` (see deploy/deploy.py).
+name: arm64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["brain-rs/**", ".github/workflows/arm64.yml"]
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: brain-rs
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libdbus-1-dev libssl-dev
+      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: brain-rs
+      - run: cargo build --release --bin shadow-warrior-brain --target aarch64-unknown-linux-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shadow-warrior-brain-aarch64
+          path: brain-rs/target/aarch64-unknown-linux-gnu/release/shadow-warrior-brain
+          retention-days: 30
