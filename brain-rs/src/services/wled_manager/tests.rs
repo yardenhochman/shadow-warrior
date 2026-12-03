@@ -1147,3 +1147,94 @@ async fn health_poll_records_latency_and_wifi() {
     assert_eq!(c.poll_ms.len(), 1);
     assert_eq!(m[&dead].polls_failed, 1);
 }
+
+fn solid() -> WledEffect {
+    WledEffect { effect: "solid".into(), ..Default::default() }
+}
+
+async fn manager() -> WledManager {
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    WledManager::new(Config::default().wled, db, bus)
+}
+
+/// A blackholed controller (listed first) must not delay the live one: the live controller gets
+/// the state at once, and the call returns after about one control timeout, not one per dead
+/// controller.
+#[tokio::test]
+async fn blackholed_controller_does_not_delay_live_one() {
+    let wled = manager().await;
+    let (hole1, _) = crate::test_util::blackhole_addr().await;
+    let (hole2, _) = crate::test_util::blackhole_addr().await;
+    let (live, _, seen) = mock_http(&[("*", 200, "{}"), ("GET /json/effects", 200, r#"["Solid"]"#)]).await;
+    wled.set_controllers_for_test(&[&hole1, &hole2, &live]).await;
+
+    let fx = solid();
+    let started = Instant::now();
+    let applied = tokio::time::timeout(Duration::from_secs(5), async {
+        let (n, _) = tokio::join!(wled.apply_effect(&fx), async {
+            while !seen.lock().await.iter().any(|r| r.starts_with("POST /json/state")) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(started.elapsed() < Duration::from_millis(400), "live controller waited {:?}", started.elapsed());
+        });
+        n
+    })
+    .await
+    .expect("apply_effect hung");
+    assert_eq!(applied.unwrap(), 1);
+    // Two dead controllers in parallel: one control timeout (1 s) plus the effect-list fetch.
+    assert!(started.elapsed() < Duration::from_millis(2500), "took {:?}", started.elapsed());
+}
+
+/// Power and fault-light pushes and the health poll fan out too.
+#[tokio::test]
+async fn power_fault_and_health_poll_are_concurrent() {
+    let wled = manager().await.with_http_timeouts(Duration::from_millis(300), Duration::from_millis(500));
+    let (hole, _) = crate::test_util::blackhole_addr().await;
+    let (live, _, seen) = mock_http(&[("*", 200, "{}")]).await;
+    wled.set_controllers_for_test(&[&hole, &live]).await;
+    let started = Instant::now();
+    wled.set_power(false).await.unwrap();
+    wled.set_fault_light(FaultKind::Error).await;
+    wled.poll_health_once().await;
+    // Three calls, each bounded by its own timeout (0.3 + 0.3 + 0.5), not summed per controller.
+    assert!(started.elapsed() < Duration::from_millis(1600), "took {:?}", started.elapsed());
+    let seen = seen.lock().await;
+    assert!(seen.iter().filter(|r| r.starts_with("POST /json/state")).count() >= 2);
+    assert!(seen.iter().any(|r| r.starts_with("GET /json/info")));
+}
+
+/// While a push to a slow controller is in flight, a newer one replaces the pending older one:
+/// the superseded caller learns so at once and the stale payload is never sent.
+#[tokio::test]
+async fn newer_push_supersedes_pending_for_slow_controller() {
+    let client = Client::builder().timeout(Duration::from_millis(400)).build().unwrap();
+    let gate = push::PushGate::new(client);
+    let (hole, accepted) = crate::test_util::blackhole_addr().await;
+    let started = Instant::now();
+    let a = gate.submit(&hole, json!({"n": "a"}));
+    tokio::time::sleep(Duration::from_millis(50)).await; // a is in flight
+    let b = gate.submit(&hole, json!({"n": "b"}));
+    let c = gate.submit(&hole, json!({"n": "c"}));
+    assert_eq!(b.await.unwrap(), Push::Superseded);
+    assert!(started.elapsed() < Duration::from_millis(300), "superseded answer must not wait for the timeout");
+    assert!(matches!(a.await.unwrap(), Push::Failed(_)));
+    assert!(matches!(c.await.unwrap(), Push::Failed(_)));
+    // a and c were sent (two connections), b never was.
+    assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+/// A slow controller's backlog never delays another controller's pushes.
+#[tokio::test]
+async fn slow_controller_does_not_queue_behind_fast_one() {
+    let client = Client::builder().timeout(Duration::from_millis(400)).build().unwrap();
+    let gate = push::PushGate::new(client);
+    let (hole, _) = crate::test_util::blackhole_addr().await;
+    let (live, _, _) = mock_http(&[("*", 200, "{}")]).await;
+    let slow = gate.submit(&hole, json!({"on": false}));
+    let started = Instant::now();
+    assert_eq!(gate.push(&live, json!({"on": true})).await, Push::Ok);
+    assert!(started.elapsed() < Duration::from_millis(200));
+    drop(slow);
+}
