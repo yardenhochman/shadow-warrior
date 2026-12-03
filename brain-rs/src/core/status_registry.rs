@@ -74,6 +74,9 @@ impl DeviceHealth {
 pub struct StationHealth {
     #[serde(flatten)]
     pub link: DeviceHealth,
+    /// IP address the station's frames come from (its Wi-Fi address), `None` before the first datagram.
+    #[serde(default)]
+    pub ip: Option<String>,
     pub radar_present: Option<bool>,
     pub radar_distance_cm: Option<u16>,
     pub rms_dbfs_l: Option<f32>,
@@ -259,6 +262,7 @@ impl StatusRegistry {
                 h.station.direction_confidence = Some(*confidence);
                 h.station.link.seen(now);
             }
+            Event::StationAddress { ip } => h.station.ip = Some(ip.clone()),
             Event::StationProvision { station, state, detail } => {
                 h.station_provision.insert(
                     station.clone(),

@@ -66,6 +66,10 @@ delay a bag reconnect by up to `scan_timeout_sec`; use `adapter:` for a second d
 3. Set `station.provision.enabled: true` and `wifi_ssid`/`wifi_pass`, power the stations on.
    The brain provisions every station it sees; nothing else to configure.
 
+`POST /api/station/reprovision` (dashboard button on the Sensor station card) publishes `StationReprovision`: `station_manager` sends the authenticated
+`Reprovision` UDP command to the station's address (`hardware.health.station.ip`, "Station IP" on the dashboard), and the provisioner clears its back-off and scans
+again after 4 s. Operator manual: `station-fw/docs/FIELD_CONFIG.md`.
+
 A known-answer vector (`known_answer_vector` test in the provisioner) pins the sealed bytes for
 key `sw-test`, challenge `0123456789ab`, so firmware can be cross-checked.
 

@@ -440,6 +440,7 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/diagnostics", get(status::get_diagnostics))
         .route("/api/arena/presence", post(arena::presence))
         .route("/api/presence/sensor", post(arena::presence_sensor))
+        .route("/api/station/reprovision", post(arena::station_reprovision))
         .route("/api/arena/suspend", post(arena::suspend))
         .route("/api/arena/shout", post(arena::shout))
         .route("/api/arena/punch", post(arena::punch))

@@ -144,6 +144,34 @@ pub fn take_prov_flag(nvs: &EspDefaultNvsPartition) -> bool {
     }
 }
 
+/// Boot counter for the triple power-cycle gesture (`station_core::ble_policy::power_cycle_decision`).
+pub fn power_cycles(nvs: &EspDefaultNvsPartition) -> u8 {
+    EspNvs::new(nvs.clone(), NVS_NS, false).ok().and_then(|h| h.get_u8("pcyc").ok().flatten()).unwrap_or(0)
+}
+
+pub fn set_power_cycles(nvs: &EspDefaultNvsPartition, n: u8) {
+    if let Ok(h) = EspNvs::new(nvs.clone(), NVS_NS, true) {
+        let _ = if n == 0 { h.remove("pcyc").map(|_| ()) } else { h.set_u8("pcyc", n) };
+    }
+}
+
+/// `seq` of the last accepted authenticated `Reprovision` (replay protection that survives the reboot it causes).
+pub fn reprovision_last_seq(nvs: &EspDefaultNvsPartition) -> Option<u16> {
+    EspNvs::new(nvs.clone(), NVS_NS, false).ok().and_then(|h| h.get_u16("rpseq").ok().flatten())
+}
+
+pub fn set_reprovision_last_seq(nvs: &EspDefaultNvsPartition, seq: u16) {
+    if let Ok(h) = EspNvs::new(nvs.clone(), NVS_NS, true) {
+        let _ = h.set_u16("rpseq", seq);
+    }
+}
+
+/// True when the reset reason of this boot is a cold power-on (not software, panic, watchdog, brownout, EN pin).
+pub fn reset_was_power_on() -> bool {
+    // SAFETY: plain getter.
+    unsafe { sys::esp_reset_reason() == sys::esp_reset_reason_t_ESP_RST_POWERON }
+}
+
 /// Merge a BLE settings write with the stored ones and save them.
 pub fn apply_update(nvs: &EspDefaultNvsPartition, u: Update) {
     let cur = load_cfg(nvs);

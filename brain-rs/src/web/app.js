@@ -636,6 +636,13 @@ function renderDeviceHealth(health) {
         if (spec.note) card.appendChild(el('div', `health-note ${spec.note[1]}`, spec.note[0]));
         for (const [k, v, cls] of spec.facts) card.appendChild(fact(k, v, cls));
         for (const [ch, db] of spec.bars || []) card.appendChild(levelBar(el, ch, db));
+        if (spec.action) {
+            const btn = el('button', 'btn btn-secondary btn-small health-action', spec.action.label);
+            btn.type = 'button';
+            if (spec.action.title) btn.title = spec.action.title;
+            btn.onclick = () => spec.action.run(btn);
+            card.appendChild(btn);
+        }
         root.appendChild(card);
     }
 }
@@ -670,6 +677,8 @@ function stationCard(health) {
     else if (st.stale) badge = ['Stale', 'stale'];
     else badge = ['Connected', 'up'];
     facts.push(['Last seen', relativeTime(st.last_seen) || 'never', st.stale ? 'warn' : '']);
+    // The station's own Wi-Fi address: shows which network it joined (the brain sees it as the datagram source).
+    facts.push(['Station IP', st.ip || 'unknown (no frame yet)', st.ip ? '' : 'warn']);
     if (!st.connected && st.disconnect_reason) facts.push(['Reason', st.disconnect_reason, 'err']);
     if (st.detail) facts.push(['Firmware', st.detail.replace(/^fw /, '')]);
     if (st.radar_present != null) {
@@ -704,7 +713,23 @@ function stationCard(health) {
         facts.push([`Provision ${name}`, `${text} ${relativeTime(e.updated) || ''}`.trim(), cls]);
     }
     const bars = [['L', st.rms_dbfs_l], ['R', st.rms_dbfs_r]];
-    return { label, badge, facts, bars: st.rms_dbfs_l == null && st.rms_dbfs_r == null ? [] : bars };
+    const action = {
+        label: 'Reprovision station Wi-Fi',
+        title: 'Reboot the station into Bluetooth setup; the brain then writes the Wi-Fi settings from its config (station.provision.wifi_ssid / wifi_pass) and the station rejoins. About a minute without sensor data.',
+        run: (btn) => reprovisionStation(btn, st.ip),
+    };
+    return { label, badge, facts, action: f.provision_enabled && st.ip ? action : null,
+        bars: st.rms_dbfs_l == null && st.rms_dbfs_r == null ? [] : bars };
+}
+
+// Ask the station to reboot into BLE provisioning (authenticated command sent by the brain).
+function reprovisionStation(btn, ip) {
+    if (!window.confirm(`Reprovision the station at ${ip || 'its address'}? It reboots into Bluetooth setup and rejoins Wi-Fi with the settings in the brain config (about a minute).`)) return;
+    return runAction(btn, () => api('POST', '/api/station/reprovision'), {
+        label: 'Reprovision station',
+        key: 'station-reprovision',
+        okMsg: 'Station told to reprovision; watch the Provision line',
+    });
 }
 
 // Audio in: the capture device the brain really uses, and whether anything is heard.

@@ -266,6 +266,8 @@ On your build machine (podman machine running; `just image` once):
       (`ble.adapter`, WLED controllers, Tasmota plugs, schedule; `config dump` shows everything). Later deploys never
       touch the database or `config.yaml`; `--config` copies the repo `config.yaml` and runs `config import` on it
       (replaces the sections the file contains). A bad value: `config history` then `config restore <id>`.
+- [ ] Sensor station Wi-Fi (provisioning, changing the network, Reprovision button, triple power-cycle, USB reflash):
+      `station-fw/docs/FIELD_CONFIG.md`.
 - [ ] `systemctl is-active shadow-brain`; `sudo journalctl -u shadow-brain -f`.
 - [ ] The service starts with no network and no microphone (verified); missing devices
       show up as errors under `hardware` in `GET /api/state`.

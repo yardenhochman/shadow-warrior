@@ -28,6 +28,9 @@ The top-level `Cargo.toml` is a host workspace with the two `no_std` crates, so
 `cargo test` runs on the Mac. `firmware/` is excluded from it because its
 `.cargo/config.toml` pins the Xtensa target and `build-std`.
 
+**Field setup, changing Wi-Fi, getting a station into provisioning (BOOT, triple power-cycle, dashboard Reprovision):
+[`docs/FIELD_CONFIG.md`](docs/FIELD_CONFIG.md).** BLE protocol: [`docs/BLE.md`](docs/BLE.md).
+
 ## Wiring (ESP32-WROOM-32 dev board)
 
 | Signal | ESP32 GPIO | Peripheral | Notes |

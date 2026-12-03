@@ -107,12 +107,17 @@ impl<S: Scanner> Provisioner<S> {
         let b = self.backoff.entry(key.to_string()).or_default();
         if ok {
             b.failures = 0;
-            b.next_try = Some(now + Duration::from_secs_f32(self.cfg.retry_backoff_max_sec));
+            b.next_try = Some(now + Duration::from_secs_f32(self.cfg.retry_backoff_sec));
         } else {
             b.failures += 1;
             let secs = (self.cfg.retry_backoff_sec * 2f32.powi(b.failures as i32 - 1)).min(self.cfg.retry_backoff_max_sec);
             b.next_try = Some(now + Duration::from_secs_f32(secs));
         }
+    }
+
+    /// Forget every back-off: a station was just told to reprovision, so it is due at once.
+    pub fn reset_backoff(&mut self) {
+        self.backoff.clear();
     }
 
     /// One scan and provisioning of every due station found.
@@ -272,12 +277,30 @@ pub fn spawn(
     let adapter = st.provision.adapter.clone().or(ble_adapter);
     let interval = Duration::from_secs_f32(st.provision.scan_interval_sec.max(1.0));
     let mut p = Provisioner::new(st.provision.clone(), brain, bt::BtScanner::new(adapter), bus)?;
+    let mut sub = p.bus.subscribe();
     Ok(tokio::spawn(async move {
         loop {
             if let Err(e) = p.cycle(Instant::now()).await {
                 warn!("station provisioning scan: {e:#}");
             }
-            tokio::time::sleep(interval).await;
+            // Wait for the next scan, or start one early when the operator asked a station to reprovision.
+            let sleep = tokio::time::sleep(interval);
+            tokio::pin!(sleep);
+            loop {
+                tokio::select! {
+                    () = &mut sleep => break,
+                    ev = sub.recv() => match ev {
+                        Some(Event::StationReprovision) => {
+                            p.reset_backoff();
+                            // The station reboots into BLE mode within a second or two.
+                            tokio::time::sleep(Duration::from_secs(4)).await;
+                            break;
+                        }
+                        Some(_) => {}
+                        None => return,
+                    },
+                }
+            }
         }
     }))
 }

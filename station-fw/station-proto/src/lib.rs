@@ -188,6 +188,67 @@ pub enum Command {
     /// leave it streaming: re-send this about once a second.
     StartAudio,
     StopAudio,
+    /// Reboot the station into a BLE provisioning boot so the brain can write new Wi-Fi settings.
+    /// Authenticated: `tag` is [`reprovision_tag`] of the envelope's `seq` under the provisioning key; the
+    /// station ignores a bad tag and any `seq` that is not newer than the last accepted one
+    /// (see [`reprovision_valid`], [`seq_newer`]). Appended after proto v1 like the other additions.
+    Reprovision { tag: [u8; REPROVISION_TAG_LEN] },
+}
+
+/// Length of the truncated HMAC-SHA256 tag of [`Command::Reprovision`].
+pub const REPROVISION_TAG_LEN: usize = 16;
+const REPROVISION_DOMAIN: &[u8] = b"sw-station-reprovision-v1\0";
+
+fn hmac_sha256(key: &[u8; 32], msg: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..32 {
+        ipad[i] ^= key[i];
+        opad[i] ^= key[i];
+    }
+    let mut h = Sha256::new();
+    h.update(ipad);
+    h.update(msg);
+    let inner = h.finalize();
+    let mut h = Sha256::new();
+    h.update(opad);
+    h.update(inner);
+    h.finalize().into()
+}
+
+/// Tag for `Command::Reprovision` sent with sequence number `seq`: HMAC-SHA256 over a domain string and `seq`
+/// (little endian), truncated. `key` is `provision::derive_key(passphrase)`.
+pub fn reprovision_tag(key: &[u8; 32], seq: u16) -> [u8; REPROVISION_TAG_LEN] {
+    let mut msg = [0u8; REPROVISION_DOMAIN.len() + 2];
+    msg[..REPROVISION_DOMAIN.len()].copy_from_slice(REPROVISION_DOMAIN);
+    msg[REPROVISION_DOMAIN.len()..].copy_from_slice(&seq.to_le_bytes());
+    let full = hmac_sha256(key, &msg);
+    let mut t = [0u8; REPROVISION_TAG_LEN];
+    t.copy_from_slice(&full[..REPROVISION_TAG_LEN]);
+    t
+}
+
+/// A complete `Reprovision` command envelope for `seq`.
+pub fn reprovision_command(key: &[u8; 32], seq: u16) -> CommandEnvelope {
+    CommandEnvelope { seq, cmd: Command::Reprovision { tag: reprovision_tag(key, seq) } }
+}
+
+/// True when `env` is a `Reprovision` whose tag matches its `seq` under `key` (constant-time compare).
+/// Says nothing about replay: combine with [`seq_newer`].
+pub fn reprovision_valid(key: &[u8; 32], env: &CommandEnvelope) -> bool {
+    let Command::Reprovision { tag } = &env.cmd else { return false };
+    let want = reprovision_tag(key, env.seq);
+    tag.iter().zip(want.iter()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+}
+
+/// `seq` is strictly newer than `last` in 16-bit serial-number arithmetic (half range = 32768 steps), or there is
+/// no `last` yet. A replayed frame carries a `seq` that is not newer than the one the station stored.
+pub fn seq_newer(last: Option<u16>, seq: u16) -> bool {
+    match last {
+        None => true,
+        Some(l) => seq != l && seq.wrapping_sub(l) < 0x8000,
+    }
 }
 
 /// The station stops streaming this long after the last [`Command::StartAudio`].
@@ -328,6 +389,54 @@ impl<const N: usize> StreamSplitter<N> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reprovision_auth() {
+        use super::*;
+        let key = provision::derive_key("secret");
+        let env = reprovision_command(&key, 500);
+        assert!(reprovision_valid(&key, &env));
+        assert!(!reprovision_valid(&provision::derive_key("other"), &env));
+        // Tag is bound to seq.
+        assert!(!reprovision_valid(&key, &CommandEnvelope { seq: 501, cmd: env.cmd.clone() }));
+        // Other commands and a zero tag never validate.
+        assert!(!reprovision_valid(&key, &CommandEnvelope { seq: 1, cmd: Command::StartAudio }));
+        assert!(!reprovision_valid(&key, &CommandEnvelope { seq: 500, cmd: Command::Reprovision { tag: [0; REPROVISION_TAG_LEN] } }));
+        // Survives the wire.
+        let mut out = [0u8; MAX_FRAME];
+        let n = encode_command(&env, &mut out).unwrap();
+        assert_eq!(decode_command(&out[1..n - 1]).unwrap(), env);
+    }
+
+    #[test]
+    fn hmac_matches_rfc4231_style_vector() {
+        // HMAC-SHA256(key = 32 x 0x0b, "Hi There"), checked against Python's hmac module.
+        let key = [0x0bu8; 32];
+        let got = super::hmac_sha256(&key, b"Hi There");
+        let hex: std::string::String = got.iter().map(|b| std::format!("{b:02x}")).collect();
+        assert_eq!(hex, "198a607eb44bfbc69903a0f1cf2bbdc5ba0aa3f3d9ae3c1c7a3b1696a0b68cf7");
+    }
+
+    #[test]
+    fn seq_replay_window() {
+        use super::seq_newer;
+        assert!(seq_newer(None, 0));
+        assert!(seq_newer(Some(10), 11));
+        assert!(!seq_newer(Some(10), 10));
+        assert!(!seq_newer(Some(10), 9));
+        assert!(seq_newer(Some(u16::MAX), 0));
+        assert!(!seq_newer(Some(0), u16::MAX));
+    }
+
+    #[test]
+    fn existing_audio_commands_keep_their_encoding() {
+        use super::*;
+        // Variant indices 0 and 1 and the envelope layout are wire format.
+        let mut b = [0u8; 8];
+        assert_eq!(postcard::to_slice(&CommandEnvelope { seq: 3, cmd: Command::StartAudio }, &mut b).unwrap(), &[3, 0]);
+        let mut b = [0u8; 8];
+        assert_eq!(postcard::to_slice(&CommandEnvelope { seq: 3, cmd: Command::StopAudio }, &mut b).unwrap(), &[3, 1]);
+    }
+
     use super::*;
 
     fn hello() -> Envelope {

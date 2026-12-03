@@ -321,7 +321,12 @@ pub async fn spawn(
             None => None,
         };
         let peer: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
-        tokio::spawn(udp_reader(sock.clone(), tx.clone(), peer.clone()));
+        if let Some(f) = fixed {
+            bus.publish(Event::StationAddress { ip: f.ip().to_string() });
+        }
+        tokio::spawn(udp_reader(sock.clone(), tx.clone(), peer.clone(), bus.clone()));
+        let key = super::station_provisioner::effective_key(&cfg.provision, std::env::var("SYSTEM_SECRET").ok());
+        tokio::spawn(udp_reprovision(sock.clone(), fixed, peer.clone(), key, bus.clone()));
         // Always send the 1 Hz command: with audio off it is StopAudio, a no-op for the station, but it lets a
         // station whose stored brain address went stale find and adopt this host (station-fw discovery).
         tokio::spawn(udp_keepalive(sock, fixed, peer, cfg.stream_audio));
@@ -387,13 +392,17 @@ async fn udp_reader(
     sock: Arc<UdpSocket>,
     tx: mpsc::Sender<Input>,
     peer: Arc<Mutex<Option<SocketAddr>>>,
+    bus: SharedEventBus,
 ) {
     let mut buf = vec![0u8; 2048];
     let mut splitter = StreamSplitter::<MAX_FRAME>::new();
     loop {
         match sock.recv_from(&mut buf).await {
             Ok((n, from)) => {
-                *peer.lock().unwrap() = Some(from);
+                let changed = peer.lock().unwrap().replace(from).is_none_or(|old| old.ip() != from.ip());
+                if changed {
+                    bus.publish(Event::StationAddress { ip: from.ip().to_string() });
+                }
                 // One frame per datagram. Collect first so no borrow is held across await.
                 let mut items = Vec::new();
                 split_into(&mut splitter, &buf[..n], |i| {
@@ -440,6 +449,65 @@ async fn udp_keepalive(
             if let Err(e) = sock.send_to(&frame, a).await {
                 debug!("Station keepalive to {a}: {e}");
             }
+        }
+    }
+}
+
+/// Sequence number of a `Reprovision` command: unix seconds modulo 2^16. The station only accepts a number newer
+/// than the last one it accepted (16-bit serial arithmetic), so a captured frame cannot be replayed.
+fn reprovision_seq() -> u16 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as u16)
+}
+
+/// The authenticated `Reprovision` command frame.
+fn reprovision_frame(key: &[u8; 32], seq: u16) -> Vec<u8> {
+    let mut buf = [0u8; MAX_FRAME];
+    let n = encode_command(&station_proto::reprovision_command(key, seq), &mut buf).expect("command fits");
+    buf[..n].to_vec()
+}
+
+/// Sends `Reprovision` to the station when `Event::StationReprovision` arrives (POST /api/station/reprovision).
+async fn udp_reprovision(
+    sock: Arc<UdpSocket>,
+    fixed: Option<SocketAddr>,
+    peer: Arc<Mutex<Option<SocketAddr>>>,
+    passphrase: Option<String>,
+    bus: SharedEventBus,
+) {
+    let mut sub = bus.subscribe();
+    let fail = |why: &str| {
+        warn!("Station reprovision: {why}");
+        bus.publish(Event::StationProvision { station: "reprovision".into(), state: "failed".into(), detail: Some(why.into()) });
+    };
+    while let Some(ev) = sub.recv().await {
+        if !matches!(ev, Event::StationReprovision) {
+            continue;
+        }
+        let Some(pass) = passphrase.as_deref() else {
+            fail("no provision key (set SYSTEM_SECRET or station.provision.provision_key)");
+            continue;
+        };
+        let Some(target) = fixed.or_else(|| peer.lock().unwrap().map(|p| SocketAddr::new(p.ip(), STATION_CMD_PORT))) else {
+            fail("station address unknown: no datagram received from it yet");
+            continue;
+        };
+        let frame = reprovision_frame(&station_proto::provision::derive_key(pass), reprovision_seq());
+        // UDP: send a few copies; the station accepts the first and rejects the rest as replays.
+        let mut sent = false;
+        for _ in 0..3 {
+            match sock.send_to(&frame, target).await {
+                Ok(_) => sent = true,
+                Err(e) => warn!("Station reprovision to {target}: {e}"),
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if sent {
+            info!("Station reprovision sent to {target}");
+            bus.publish(Event::StationProvision { station: "reprovision".into(), state: "requested".into(), detail: Some(target.ip().to_string()) });
+        } else {
+            fail("could not send the command");
         }
     }
 }
@@ -782,6 +850,53 @@ mod tests {
         })
         .await
         .expect("event not seen")
+    }
+
+    #[test]
+    fn reprovision_frame_is_authenticated_and_decodes() {
+        let key = station_proto::provision::derive_key("pw");
+        let f = reprovision_frame(&key, 1234);
+        let env = station_proto::decode_command(&f[1..f.len() - 1]).unwrap();
+        assert_eq!(env.seq, 1234);
+        assert!(station_proto::reprovision_valid(&key, &env));
+        assert!(!station_proto::reprovision_valid(&station_proto::provision::derive_key("other"), &env));
+    }
+
+    #[tokio::test]
+    async fn reprovision_request_reaches_the_station_and_address_is_published() {
+        let bus = Arc::new(crate::core::EventBus::new(64));
+        let station = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let cfg = StationConfig {
+            enabled: true,
+            udp_bind: Some("127.0.0.1:0".into()),
+            station_cmd_addr: Some(station.local_addr().unwrap().to_string()),
+            provision: crate::config::ProvisionConfig { provision_key: "pw".into(), ..Default::default() },
+            ..Default::default()
+        };
+        let mut sub = bus.subscribe();
+        let h = spawn(cfg, bus.clone(), None).await.unwrap();
+        let _ = h.udp_local_addr;
+        tokio::time::sleep(Duration::from_millis(100)).await; // let the reprovision task subscribe
+        bus.publish(Event::StationReprovision);
+        let mut buf = [0u8; 256];
+        let key = station_proto::provision::derive_key("pw");
+        // Skip the 1 Hz keepalive frames until the Reprovision arrives.
+        let mut got = false;
+        for _ in 0..8 {
+            let (n, _) = tokio::time::timeout(Duration::from_secs(3), station.recv_from(&mut buf)).await.unwrap().unwrap();
+            let env = station_proto::decode_command(&buf[1..n - 1]).unwrap();
+            if matches!(env.cmd, Command::Reprovision { .. }) {
+                assert!(station_proto::reprovision_valid(&key, &env));
+                got = true;
+                break;
+            }
+        }
+        assert!(got);
+        let mut saw_ip = false;
+        while let Some(ev) = tokio::time::timeout(Duration::from_millis(200), sub.recv()).await.ok().flatten() {
+            saw_ip |= matches!(ev, Event::StationAddress { ref ip } if ip == "127.0.0.1");
+        }
+        assert!(saw_ip);
     }
 
     #[tokio::test]

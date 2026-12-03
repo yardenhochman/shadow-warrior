@@ -217,6 +217,11 @@ pub enum Event {
     /// `state`: found | provisioning | up | failed. `detail`: ip for up, reason for failed.
     StationProvision { station: String, state: String, detail: Option<String> },
     StationLinkStats { frames: u64, seq_gaps: u64, frames_lost: u64, bad_frames: u64, audio_gap_frames: u64 },
+    /// IP address the station's frames come from (or `station_cmd_addr`), for the dashboard.
+    StationAddress { ip: String },
+    /// Operator request (POST /api/station/reprovision): `station_manager` sends the authenticated
+    /// `Reprovision` command, `station_provisioner` then looks for the station over BLE right away.
+    StationReprovision,
 
     // BLE events
     BleDeviceConnected {
@@ -394,6 +399,8 @@ impl Event {
             Event::StationDirection { .. } => "StationDirection",
             Event::StationProvision { .. } => "StationProvision",
             Event::StationLinkStats { .. } => "StationLinkStats",
+            Event::StationAddress { .. } => "StationAddress",
+            Event::StationReprovision => "StationReprovision",
             Event::BleDeviceConnected { .. } => "BleDeviceConnected",
             Event::BleDeviceDisconnected { .. } => "BleDeviceDisconnected",
             Event::BleAlive => "BleAlive",

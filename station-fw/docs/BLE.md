@@ -26,6 +26,9 @@ gets it at build time (`STATION_PROVISION_KEY`), the brain from `station.provisi
 - **Provisioning boot** (no settings, or BOOT held at power-up, or the one-shot flag set): BLE only, Wi-Fi off, advertising
   `sw-station-<last 4 hex of the station id>`. A valid `config` write is saved to flash and the station reboots
   into a normal boot about 1.5 s later; the BLE link drops then.
+- Three cold power-ons in a row, each shorter than 15 s, force a provisioning boot (count in NVS key `pcyc`, `ble_policy::power_cycle_decision`).
+- An authenticated UDP `Reprovision` command (port 4211, HMAC tag over the sequence number, `station_proto::reprovision_valid`) sets the flag and reboots.
+  Operator manual: `FIELD_CONFIG.md`.
 - A normal boot whose Wi-Fi fails for 5 minutes (wrong password, AP moved) sets the flag and reboots into provisioning.
   A provisioning boot with settings already stored (button or flag) gives up after 10 minutes and retries Wi-Fi.
 
