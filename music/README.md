@@ -65,9 +65,13 @@ song, start - end, **Play segment** (with the game's fades), start and end nudge
 repo root on the PC:
 
 ```sh
-uv run simulator/live/bridge.py --host 0.0.0.0 --port 8090 --no-ble
-# phone over Tailscale / PC: http://yarden-omarchy.tailca6b5d.ts.net:8090/simulator/web/music.html?review=suggested
+uv run simulator/live/bridge.py --host 127.0.0.1 --port 8090 --no-ble
+# phone: https://yarden-omarchy.tailca6b5d.ts.net:19453/simulator/web/music.html?review=suggested
 ```
+
+On the PC the bridge runs on loopback (`--host 127.0.0.1`, unit `sw-music-review`) and the phone reaches it
+through tailscale serve on the registered port 19453 (workstation-tools `tailnet-port`; claim a different
+port with `tailnet-port next`/`claim`, never a raw `tailscale serve --https=N`: :19443 is the talk-to-meta receiver).
 
 **Play all** (the bar under the title, on this page and on the plain `music.html`) plays every
 listed section in order with the game's fades and moves to the next track when a section ends.
@@ -125,8 +129,8 @@ by accident, and open the candidates page through the bridge:
 
 ```sh
 LIST=music/candidates.tsv music/fetch.sh music/candidates
-uv run simulator/live/bridge.py --host 0.0.0.0 --port 8090 --no-ble
-# http://yarden-omarchy.tailca6b5d.ts.net:8090/simulator/web/music.html?review=candidates
+uv run simulator/live/bridge.py --host 127.0.0.1 --port 8090 --no-ble
+# phone: https://yarden-omarchy.tailca6b5d.ts.net:19453/simulator/web/music.html?review=candidates
 ```
 
 Each candidate starts on its first suggested section (flagged `suggested` in `segments.json`, as in
