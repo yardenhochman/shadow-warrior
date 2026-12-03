@@ -18,6 +18,7 @@ import { Playlist } from './music.js';
 import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, unstripFrame } from './live.js';
 import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
+import { beatStyle } from './beatlayer.js';
 
 const $ = (id) => document.getElementById(id);
 const S = ArenaState;
@@ -707,11 +708,12 @@ function onTunable(key) {
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
-  if (key === 'beat_dance') brainLeds.beatOn = cfg.beat_dance >= 1;
+  if (key === 'beat_dance') { brainLeds.beatOn = cfg.beat_dance >= 1; brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler'][cfg.beat_dance] || ''); }
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity; scene.intensity = cfg.hit_fx_intensity; }
 }
 buildTunables();
+onTunable('beat_dance'); // a saved strength (localStorage) applies from the start
 
 // ---- Mixer (Yarden 21.11): one place for every effect: on/off, volume, a test button ----
 const MIX_TESTS = {

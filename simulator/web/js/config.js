@@ -116,8 +116,8 @@ export const TUNABLES = [
     more: 'The brain config key led.heavy_signatures (off until after the 9 Dec 2026 event; brain-rs/docs/LEDS.md "Heavy signatures"). On: a heavy punch (power 75 or more) is THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT or SUPERNOVA in every preset and in the classic look, never the same one twice in a row, the big ones more often deep in a combo. Jabs and hooks do not change. This drives the brain renderer (wasm) the simulator shows; the design sandbox has its own JS signatures.' },
 
   // simulator-only (not in config.yaml)
-  { section: 'sim', key: 'beat_dance', def: 1, min: 0, max: 1, step: 1, int: true, bool: true, name: 'Lights dance to the beat', unit: '0 off / 1 on',
-    help: 'Prototype (card 930): in FIGHT the lower lights pump with the music\'s beat, inner and outer columns taking turns; a punch makes the dance brighter and taller for a moment. It only adds light, so punch effects stay as they are.',
+  { section: 'sim', key: 'beat_dance', def: 1, min: 0, max: 3, step: 1, int: true, name: 'Lights dance to the beat', unit: '0 off / 1 as is / 2 stronger / 3 subtler',
+    help: 'Prototype (card 930): in FIGHT the lower lights pump with the music\'s beat, inner and outer columns taking turns; a punch makes the dance brighter and taller for a moment. 1, 2 and 3 are options A, B and C on the card. It only adds light, so punch effects stay as they are.',
     more: 'Beat times come from music/beats.json (music/beats.py, offline, per track) and follow the play position of the fight music. No music or no grid for the track: nothing is drawn. Drawn over the brain renderer\'s frame (js/beatlayer.js); not in brain-rs yet.' },
   { section: 'sim', key: 'energy_gain_start', def: 1.7, min: 0.5, max: 3, step: 0.05, name: 'First shouts boost', unit: 'x',
     help: 'How much more an early shout fills the bar. Higher = the bar jumps up quickly at the start.',

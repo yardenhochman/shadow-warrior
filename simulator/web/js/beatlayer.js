@@ -30,6 +30,14 @@ export const BEAT_STYLE = {
   fallback: [1.0, 0.32, 0.06], // ember, when the lower lights are too dark to read a colour
 };
 
+// Strength options shown to Yarden on card 930 (A = BEAT_STYLE as is). The sim's beat_dance
+// tunable picks one: 1 = as is, 2 = stronger, 3 = subtler.
+export const BEAT_VARIANTS = {
+  stronger: { floor: 0.22, reach: 0.18, boostReach: 0.45, rest: 0.08, pump: 0.85, boostGain: 1.2 },
+  subtler: { floor: 0.12, reach: 0.07, boostReach: 0.18, rest: 0.04, pump: 0.32, boostGain: 0.6 },
+};
+export const beatStyle = (variant) => ({ ...BEAT_STYLE, ...(BEAT_VARIANTS[variant] || {}) });
+
 export class BeatLayer {
   constructor(style = BEAT_STYLE) {
     this.s = style;
