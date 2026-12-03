@@ -661,6 +661,18 @@ function levelBar(el, channel, db) {
     return row;
 }
 
+// The station is found by its UDP frames, not stored in /api/devices; the device list shows it from live health.
+let liveStation = null;
+let liveStationSig = '';
+function trackLiveStation(f, st) {
+    const next = f.station_enabled ? st : null;
+    const sig = next ? `${next.name}|${next.ip}|${next.connected}|${next.stale}` : '';
+    if (sig === liveStationSig) return;
+    liveStationSig = sig;
+    liveStation = next;
+    if (devicesLoaded) renderDevices(devices);
+}
+
 const fmtDb = (v) => (v == null ? 'n/a' : `${Number(v).toFixed(1)} dB`);
 
 // Sensor station: link, sensors, frame counters and BLE provisioning per station.
@@ -668,6 +680,7 @@ function stationCard(health) {
     const f = health.features || {};
     const st = health.station || {};
     const label = 'Sensor station' + (st.name ? ` (${st.name})` : '');
+    trackLiveStation(f, st);
     if (!f.station_enabled) {
         return { label, badge: ['Disabled', 'off'], note: ['Disabled in config (station.enabled: false)', 'off'], facts: [] };
     }
@@ -914,7 +927,7 @@ function renderDevices(list) {
     devices = list;
     const container = $('deviceListContainer');
     container.replaceChildren();
-    if (list.length === 0) {
+    if (list.length === 0 && !liveStation) {
         const p = document.createElement('p');
         p.textContent = 'No devices configured.';
         container.appendChild(p);
@@ -949,6 +962,19 @@ function renderDevices(list) {
         btn.addEventListener('click', () => deleteDevice(dev.id, btn));
         act.appendChild(btn);
         tr.appendChild(act);
+        body.appendChild(tr);
+    }
+    if (liveStation) {
+        const tr = mk('tr', 'border-bottom: 1px solid #333;');
+        tr.appendChild(mk('td', 'padding: 8px;', liveStation.name || 'sensor station'));
+        const typeTd = mk('td', 'padding: 8px;');
+        const badge = mk('span', '', 'station');
+        badge.className = 'badge station';
+        typeTd.appendChild(badge);
+        tr.appendChild(typeTd);
+        const state = !liveStation.connected ? 'disconnected' : liveStation.stale ? 'stale' : 'connected';
+        tr.appendChild(mk('td', 'padding: 8px;', `${liveStation.ip || 'unknown IP'} (${state})`));
+        tr.appendChild(mk('td', 'padding: 8px;', 'auto-detected'));
         body.appendChild(tr);
     }
     container.appendChild(table);
