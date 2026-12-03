@@ -165,7 +165,12 @@ impl FrameTx {
             }
         }
         let mut serial_ok = true;
-        if self.driver {
+        // The console UART drains at 115200 baud (about 11 kB/s) while the raw stream is about 65 kB/s: copying
+        // every frame there backs up its ring and stalls the audio thread (I2S DMA overruns, lost audio). So
+        // with Wi-Fi delivering the frame the serial copy is skipped unless a build asks for it (`just decode`).
+        if udp_ok && !SERIAL_MIRROR {
+            // Wi-Fi has it.
+        } else if self.driver {
             if droppable {
                 let mut free = 0usize;
                 // SAFETY: driver installed on CONSOLE_UART; `free` is a valid out pointer.
@@ -189,6 +194,10 @@ impl FrameTx {
         true
     }
 }
+
+/// Build with `STATION_SERIAL_MIRROR=1` to also write every frame to the USB serial link while Wi-Fi is up
+/// (tools/station_monitor.py, doa_view.py read frames from serial). Off by default: it costs audio.
+const SERIAL_MIRROR: bool = option_env!("STATION_SERIAL_MIRROR").is_some();
 
 type Tx = Arc<Mutex<FrameTx>>;
 
