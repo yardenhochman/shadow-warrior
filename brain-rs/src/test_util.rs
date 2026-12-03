@@ -72,3 +72,21 @@ pub async fn dead_addr() -> String {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     l.local_addr().unwrap().to_string()
 }
+
+/// A controller that accepts connections and never answers (a hung device, or one behind a
+/// Wi-Fi AP that still completes the handshake). Returns its address and the number of
+/// connections accepted so far.
+pub async fn blackhole_addr() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = accepted.clone();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((sock, _)) = l.accept().await {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            held.push(sock);
+        }
+    });
+    (addr, accepted)
+}

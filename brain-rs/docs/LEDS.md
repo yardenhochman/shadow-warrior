@@ -183,6 +183,19 @@ LED-count adoption (`/json/info` `leds.count`, every 30 s poll) resizes a single
 controller; for a multi-strip controller a different count only logs a warning and the
 configured layout stays.
 
+### HTTP control path: one controller never holds up another
+
+State pushes (effect, power, fault light, segment setup) are `POST /json/state` through a
+per-controller latest-wins slot (`wled_manager/push.rs`): every controller has its own drain
+task, all controllers are pushed concurrently, and while a push to one is in flight a newer
+one replaces the pending older one (the older caller gets "superseded"; nothing queues up and
+a stale effect is never sent after a newer state). Control requests time out after 1 s, the
+health poll and layout probe after 3 s; the health poll runs all controllers concurrently.
+`apply_effect` still returns the number of controllers that accepted, so it takes at most
+about one control timeout (plus one in-flight older push) however many controllers are dead.
+The UDP realtime frame loop is separate and never waits on HTTP. Tests: a local listener that
+accepts and never answers stands in for a hung controller (`blackhole_addr`).
+
 ### OPEN: does WLED's per-output `rev` apply to realtime UDP frames?
 
 Unverified, deliberately not guessed in code. WLED's per-output "Reverse" (LED preferences)

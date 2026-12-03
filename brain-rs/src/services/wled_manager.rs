@@ -22,14 +22,20 @@ use crate::services::diagnostics::timing::LoopStats;
 mod health;
 mod probe;
 mod protocol;
+mod push;
 mod rediscover;
 use health::LinkHealth;
+use push::{Push, PushGate};
 use rediscover::{locate, BrowseGate, Locator, MdnsLocator};
 
 /// Standby liveness poll period; well under `server.health_stale_sec`.
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_secs(30);
+/// Timeout of a control request (state push, effect list): a dead controller must not hold
+/// anything up for long. The health poll and layout probe get a little more room.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 use protocol::{
-    add_overlay_cleanup, build_effect_payload, build_fault_payload, build_overlay_payload, fetch_name_list, is_pre_16, post_state, resolve_effect_id,
+    add_overlay_cleanup, build_effect_payload, build_fault_payload, build_overlay_payload, fetch_name_list, is_pre_16, resolve_effect_id,
     resolve_palette_id, FAULT_RED, FAULT_YELLOW,
 };
 
@@ -41,7 +47,12 @@ pub struct WledManager {
     config: WledConfig,
     db: SharedDatabaseManager,
     event_bus: SharedEventBus,
+    /// Short-timeout client for control calls.
     http_client: Client,
+    /// Client for the periodic health poll and layout probe.
+    health_client: Client,
+    /// Per-controller latest-wins state pushes (see `push`).
+    gate: PushGate,
     controllers: Arc<RwLock<Vec<WledController>>>,
     /// One connected socket per reachable controller, with the strips (columns) its LED
     /// range holds, in order. One frame per controller covers all of them.
@@ -78,16 +89,15 @@ pub struct WledManager {
 
 impl WledManager {
     pub fn new(config: WledConfig, db: SharedDatabaseManager, event_bus: SharedEventBus) -> Self {
-        let http_client = Client::builder()
-            .timeout(Duration::from_secs(5))
-            .build()
-            .expect("Failed to create HTTP client");
+        let (http_client, health_client) = http_clients(CONTROL_TIMEOUT, HEALTH_TIMEOUT);
 
         Self {
             config,
             db,
             event_bus: event_bus.clone(),
+            gate: PushGate::new(http_client.clone()),
             http_client,
+            health_client,
             controllers: Arc::new(RwLock::new(Vec::new())),
             udp_sockets: Arc::new(RwLock::new(Vec::new())),
             realtime_task_handle: Arc::new(RwLock::new(None)),
@@ -144,6 +154,14 @@ impl WledManager {
     pub(crate) fn with_locator(mut self, locator: Arc<dyn Locator>, browse_interval: Duration) -> Self {
         self.locator = locator;
         self.browse_gate = BrowseGate::new(browse_interval);
+        self
+    }
+
+    /// Test seam: shorter HTTP timeouts.
+    #[cfg(test)]
+    pub(crate) fn with_http_timeouts(mut self, control: Duration, health: Duration) -> Self {
+        (self.http_client, self.health_client) = http_clients(control, health);
+        self.gate = PushGate::new(self.http_client.clone());
         self
     }
 
@@ -396,7 +414,7 @@ impl WledManager {
             .enumerate()
             .map(|(i, c)| (c.ip.clone(), c.strip_specs(i)))
             .collect();
-        for (ip, strips) in &targets {
+        futures::future::join_all(targets.iter().map(|(ip, strips)| async move {
             let mut start = 0;
             let ranges: Vec<(usize, usize)> = strips
                 .iter()
@@ -407,17 +425,19 @@ impl WledManager {
                 .collect();
             // The segments replace whatever layout was set up before.
             self.overlaid.lock().unwrap().insert(ip.clone());
-            match post_state(&self.http_client, ip, &build_fault_payload(&ranges, rgb)).await {
-                Ok(()) => {
+            match self.gate.push(ip, build_fault_payload(&ranges, rgb)).await {
+                Push::Ok => {
                     self.link.ok(ip);
                     info!("Fault light ({}) on {}", kind.as_str(), ip);
                 }
-                Err(e) => {
+                Push::Failed(e) => {
                     self.link.fail(ip, &e);
                     warn!("Fault light on {} failed: {}", ip, e);
                 }
+                Push::Superseded => debug!("Fault light on {ip} superseded"),
             }
-        }
+        }))
+        .await;
     }
 
     /// Apply an arbitrary effect (stops realtime mode first). Used by the API.
@@ -482,8 +502,14 @@ impl WledManager {
             .iter()
             .map(|c| c.ip.clone())
             .collect();
-        for ip in &ips {
-            match fetch_name_list(&self.http_client, ip, path).await {
+        // All controllers at once; the first to answer wins, so a dead one never holds up a
+        // live one (the rest are dropped, a failure is recorded as it arrives).
+        let mut pending: futures::stream::FuturesUnordered<_> = ips
+            .iter()
+            .map(|ip| async move { (ip, fetch_name_list(&self.http_client, ip, path).await) })
+            .collect();
+        while let Some((ip, answer)) = futures::StreamExt::next(&mut pending).await {
+            match answer {
                 Ok(list) => {
                     self.link.ok(ip);
                     *cache.write().await = list.clone();
@@ -540,8 +566,8 @@ impl WledManager {
         };
         let pal_id = |p: &Option<String>| p.as_deref().map(|p| resolve_palette_id(p, &palettes));
 
-        let mut ok = 0;
-        for (ip, strips) in &targets {
+        let (effects, pal_id) = (&effects, &pal_id);
+        let results = futures::future::join_all(targets.iter().map(|(ip, strips)| async move {
             let overlay_wanted = !effect.segments.is_empty();
             let pre16 = if overlay_wanted {
                 self.controller_version(ip).await.is_some_and(|v| is_pre_16(&v))
@@ -552,7 +578,7 @@ impl WledManager {
                 let ids: Vec<(u8, Option<u8>)> = effect
                     .segments
                     .iter()
-                    .map(|s| (resolve_effect_id(&s.effect, &effects), pal_id(&s.palette)))
+                    .map(|s| (resolve_effect_id(&s.effect, effects), pal_id(&s.palette)))
                     .collect();
                 let mut start = 0;
                 let ranges: Vec<(usize, usize)> = strips
@@ -566,55 +592,56 @@ impl WledManager {
                 (build_overlay_payload(effect, &ids, &ranges), format!("overlay of {} layers", effect.segments.len()))
             } else {
                 let plain = if overlay_wanted { effect.fallback.as_deref().unwrap_or(effect) } else { effect };
-                let mut payload = build_effect_payload(plain, resolve_effect_id(&plain.effect, &effects), pal_id(&plain.palette));
+                let mut payload = build_effect_payload(plain, resolve_effect_id(&plain.effect, effects), pal_id(&plain.palette));
                 let narrowed = strips.len() > 1 || self.overlaid.lock().unwrap().remove(ip);
                 let total = narrowed.then(|| strips.iter().map(|s| s.leds).sum());
                 add_overlay_cleanup(&mut payload, total);
                 (payload, plain.effect.clone())
             };
-            match post_state(&self.http_client, ip, &payload).await {
-                Ok(()) => {
+            match self.gate.push(ip, payload).await {
+                Push::Ok => {
                     self.link.ok(ip);
                     info!("Set effect on {}: {}", ip, label);
-                    ok += 1;
+                    true
                 }
-                Err(e) => {
+                Push::Failed(e) => {
                     self.link.fail(ip, &e);
-                    error!("Failed to set effect on {}: {}", ip, e)
+                    error!("Failed to set effect on {}: {}", ip, e);
+                    false
+                }
+                Push::Superseded => {
+                    debug!("Effect on {ip} superseded by a newer one");
+                    false
                 }
             }
-        }
-        Ok(ok)
+        }))
+        .await;
+        Ok(results.into_iter().filter(|ok| *ok).count())
     }
 
     /// Set power state
     async fn set_power(&self, on: bool) -> Result<()> {
         let payload = json!({ "on": on });
 
-        let controllers = self.controllers.read().await;
-        for controller in controllers.iter() {
-            let url = format!("http://{}/json/state", controller.ip);
-            match self.http_client.post(&url).json(&payload).send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    self.link.ok(&controller.ip);
-                    info!(
-                        "Set power {} on {}",
-                        if on { "on" } else { "off" },
-                        controller.ip
-                    );
-                }
-                Ok(resp) => {
-                    self.link
-                        .fail(&controller.ip, format!("status {}", resp.status()));
-                    error!("Set power on {} returned {}", controller.ip, resp.status());
-                }
-                Err(e) => {
-                    self.link.fail(&controller.ip, &e);
-                    error!("Failed to set power on {}: {}", controller.ip, e);
+        let ips: Vec<String> = self.controllers.read().await.iter().map(|c| c.ip.clone()).collect();
+        let word = if on { "on" } else { "off" };
+        futures::future::join_all(ips.iter().map(|ip| {
+            let payload = payload.clone();
+            async move {
+                match self.gate.push(ip, payload).await {
+                    Push::Ok => {
+                        self.link.ok(ip);
+                        info!("Set power {word} on {ip}");
+                    }
+                    Push::Failed(e) => {
+                        self.link.fail(ip, &e);
+                        error!("Failed to set power on {ip}: {e}");
+                    }
+                    Push::Superseded => debug!("Power {word} on {ip} superseded"),
                 }
             }
-        }
-
+        }))
+        .await;
         Ok(())
     }
 
@@ -728,9 +755,7 @@ impl WledManager {
             .iter()
             .map(|c| c.ip.clone())
             .collect();
-        for ip in ips {
-            self.poll_one(&ip).await;
-        }
+        futures::future::join_all(ips.iter().map(|ip| self.poll_one(ip))).await;
         self.rediscover_if_needed().await;
     }
 
@@ -738,7 +763,7 @@ impl WledManager {
         let url = format!("http://{ip}/json/info");
         let sent = Instant::now();
         match self
-            .http_client
+            .health_client
             .get(&url)
             .send()
             .await
@@ -891,7 +916,7 @@ impl WledManager {
             return;
         }
         let url = format!("http://{ip}/json/cfg");
-        let cfg = match self.http_client.get(&url).send().await.and_then(|r| r.error_for_status()) {
+        let cfg = match self.health_client.get(&url).send().await.and_then(|r| r.error_for_status()) {
             Ok(r) => r.json::<serde_json::Value>().await,
             Err(e) => Err(e),
         };
@@ -1063,6 +1088,11 @@ const REALTIME_PORT: u16 = 21324;
 /// UDP realtime target for a controller address. `ip` may carry an HTTP port
 /// (`"192.168.1.5:8090"`, e.g. the browser simulator's bridge standing in for WLED);
 /// the HTTP calls use it as given and realtime goes to that host's port 21324.
+fn http_clients(control: Duration, health: Duration) -> (Client, Client) {
+    let build = |t| Client::builder().timeout(t).build().expect("Failed to create HTTP client");
+    (build(control), build(health))
+}
+
 fn realtime_addr(ip: &str, port: u16) -> String {
     let host = match ip.rsplit_once(':') {
         Some((host, port)) if !host.contains(':') && port.parse::<u16>().is_ok() => host,
