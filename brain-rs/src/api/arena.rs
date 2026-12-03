@@ -169,3 +169,22 @@ pub async fn tuning_reset(State(state): State<AppState>) -> Json<ApiResponse<Tun
 pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<TuningState<ArenaConfig>>> {
     tuning(&state, TuningOp::Save).await
 }
+
+/// POST /api/station/reprovision - Send the authenticated `Reprovision` command to the station: it reboots into
+/// a BLE provisioning boot and `station_provisioner` writes the Wi-Fi settings from the config to it again
+/// (use after changing `station.provision.wifi_ssid` / `wifi_pass`). Needs `station.enabled` and a station
+/// that has sent at least one datagram (its address is the target).
+pub async fn station_reprovision(State(state): State<AppState>) -> Json<ApiResponse<()>> {
+    let health = state.health.snapshot();
+    if !health.features.station_enabled {
+        return Json(ApiResponse::error("station is off (station.enabled = false)"));
+    }
+    if !health.features.provision_enabled {
+        return Json(ApiResponse::error("provisioning is off (station.provision.enabled = false): the station would not get Wi-Fi settings back"));
+    }
+    if health.station.ip.is_none() {
+        return Json(ApiResponse::error("station address unknown: no frame received from the station yet"));
+    }
+    state.event_bus.publish(crate::core::Event::StationReprovision);
+    Json(ApiResponse::<()>::ok())
+}

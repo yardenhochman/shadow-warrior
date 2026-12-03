@@ -328,6 +328,7 @@ h2 {
 .health-fact.ok .health-v { color: var(--success); }
 
 /* Station / microphone / speaker cards */
+.health-action { margin-top: 0.5rem; }
 .health-row.off { border-left-color: var(--border); opacity: 0.8; }
 .health-badge.off { color: var(--text-secondary); }
 .health-note {

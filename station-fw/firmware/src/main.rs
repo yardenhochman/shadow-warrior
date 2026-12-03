@@ -399,12 +399,27 @@ fn main() -> anyhow::Result<()> {
     match (esp_idf_svc::eventloop::EspSystemEventLoop::take(), esp_idf_svc::nvs::EspDefaultNvsPartition::take()) {
         (Ok(sysloop), Ok(nvs)) => {
             let cfg = net::load_cfg(&nvs);
-            let flag = net::take_prov_flag(&nvs);
+            let mut flag = net::take_prov_flag(&nvs);
+            // Triple power-cycle gesture: three cold power-ons, each shorter than CYCLE_STABLE_MS, force provisioning.
+            let cyc = station_core::ble_policy::power_cycle_decision(net::reset_was_power_on(), net::power_cycles(&nvs));
+            net::set_power_cycles(&nvs, cyc.store);
+            if cyc.provision {
+                info!("boot: third power cycle in a row, forcing provisioning");
+                flag = true;
+            }
+            {
+                let nvs_c = nvs.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(station_core::ble_policy::CYCLE_STABLE_MS as u64));
+                    net::set_power_cycles(&nvs_c, 0);
+                });
+            }
             match station_core::ble_policy::boot_mode(cfg.is_some(), button_override, flag) {
                 station_core::ble_policy::Mode::Normal => {
                     // SAFETY: BLE is never started in this boot; returns the controller's RAM to the heap.
                     unsafe { sys::esp_bt_mem_release(sys::esp_bt_mode_t_ESP_BT_MODE_BTDM) };
                     let txp = tx.clone();
+                    let nvs_cmd = nvs.clone();
                     let started = cfg.map(|cfg| {
                         net::spawn(p.modem, sysloop, nvs, cfg, move |sock| {
                             txp.lock().unwrap_or_else(|e| e.into_inner()).udp = sock;
@@ -416,6 +431,10 @@ fn main() -> anyhow::Result<()> {
                             let mut warned = false;
                             if let Err(e) = net::spawn_cmd_rx(move |f| {
                                 if let Ok(env) = decode_command(f) {
+                                    if matches!(env.cmd, Command::Reprovision { .. }) {
+                                        handle_reprovision(&env, &nvs_cmd);
+                                        return;
+                                    }
                                     handle_command(&env, &sh, None, &mut warned);
                                 }
                             }) {
@@ -834,7 +853,31 @@ fn handle_command(env: &station_proto::CommandEnvelope, shared: &Shared, uart_ba
                 info!("stream: StopAudio (cmd seq {})", env.seq);
             }
         }
+        // Needs flash access and the key: only accepted from UDP, see `handle_reprovision`.
+        Command::Reprovision { .. } => warn!("cmd: Reprovision ignored on this transport"),
     }
+}
+
+/// Authenticated `Reprovision` from the brain (UDP only): valid tag under the provisioning key and a `seq` newer
+/// than the last accepted one. Sets the one-shot flag and reboots into a BLE provisioning boot.
+fn handle_reprovision(env: &station_proto::CommandEnvelope, nvs: &esp_idf_svc::nvs::EspDefaultNvsPartition) {
+    let (pass, _) = ble::passphrase();
+    let key = station_proto::provision::derive_key(pass);
+    if !station_proto::reprovision_valid(&key, env) {
+        warn!("cmd: Reprovision rejected (bad tag, wrong key?)");
+        return;
+    }
+    let last = net::reprovision_last_seq(nvs);
+    if !station_proto::seq_newer(last, env.seq) {
+        warn!("cmd: Reprovision rejected (replay: seq {} not newer than {last:?})", env.seq);
+        return;
+    }
+    net::set_reprovision_last_seq(nvs, env.seq);
+    net::set_prov_flag(nvs);
+    warn!("cmd: authenticated Reprovision (seq {}); rebooting into BLE provisioning", env.seq);
+    thread::sleep(Duration::from_millis(200));
+    // SAFETY: plain restart.
+    unsafe { sys::esp_restart() }
 }
 
 /// Host commands on UART0 RX: `0x00 COBS(CommandEnvelope ++ crc) 0x00`. Anything else
