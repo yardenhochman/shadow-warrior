@@ -59,8 +59,8 @@ export const ITEMS = [
 
   { id: 'sound.music', group: 'music', name: 'Fight music', desc: 'The playlist (or synth loop) that plays during a fight. Off keeps it running silently so the lights can still dance.', tags: ['sound', 'music'], mixId: 'music' },
   { id: 'light.beat', group: 'music', name: 'Lights dance to the beat', desc: 'Lower lights pump with the music beat during a fight (card 930). Needs music playing, even muted.', tags: ['lights', 'music'], slider: 'beat_dance',
-    sliders: [{ key: 'beat_flash_mix', name: 'Mix: flash vs wave', help: 'For mode 5 (mix): 0 = only the pumping wave, 0.5 = both full, 1 = only the flash on each beat.' },
-      { key: 'beat_smooth', name: 'Smoothness', help: 'For mode 6 (smooth): 0 = livelier swells, 1 = calm, slow swells and colour changes.' }] },
+    sliders: [{ key: 'beat_flash_mix', name: 'Mix: swell vs wave', help: 'For mode 5 (mix): 0 = only the pumping wave, 0.5 = both full, 1 = only the whole-strip swell.' },
+      { key: 'beat_smooth', name: 'Smoothness', help: 'For modes 5 (mix) and 6 (smooth): 0 = livelier swells, 1 = calm, slow swells and colour changes.' }] },
   { id: 'light.drums', group: 'music', name: 'Lights hit with the drums', desc: 'Kicks flash the lower lights and snares shoot a streak up the outer columns. Needs the beat dance on.', tags: ['lights', 'music'], slider: 'drum_hits' },
 
   { id: 'sound.wind', group: 'ambience', name: 'Night wind', desc: 'Soft wind and crickets while the arena is idle and nobody is here.', tags: ['sound', 'ambience'], mixId: 'wind' },

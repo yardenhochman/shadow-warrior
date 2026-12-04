@@ -145,7 +145,7 @@ try {
   await r2.evaluate(() => { const r = document.getElementById('t_beat_dance'); r.value = '5'; r.dispatchEvent(new Event('input')); });
   const fm0 = (await engineState()).cfg.beat_flash_mix;
   await r2.evaluate(() => { const r = document.getElementById('t_beat_flash_mix'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
-  check(await until(async () => { const c = (await engineState()).cfg; return c.beat_dance === 5 && Math.abs(c.beat_flash_mix - 0.8) < 1e-6; }, 3000), `r2 beat_dance 5 (mix) and Mix: flash vs wave ${fm0} -> 0.8 reach the engine`);
+  check(await until(async () => { const c = (await engineState()).cfg; return c.beat_dance === 5 && Math.abs(c.beat_flash_mix - 0.8) < 1e-6; }, 3000), `r2 beat_dance 5 (mix) and Mix: swell vs wave ${fm0} -> 0.8 reach the engine`);
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_flash_mix'); r.value = String(v); r.dispatchEvent(new Event('input')); }, fm0);
   // smooth (6, Yarden 5.12) and its Smoothness slider
   const sm0 = (await engineState()).cfg.beat_smooth;

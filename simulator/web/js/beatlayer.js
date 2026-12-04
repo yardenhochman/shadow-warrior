@@ -35,14 +35,17 @@
 //   fades in ~70 ms. Accented beats (downbeats) flash brighter; a punch makes the flashes brighter.
 //   No pump, no rising bands, no drum hits.
 // - Mix (Yarden 4.12, "maybe best a mix"; beat_dance = 5): the wave (the pump as in 1) stays
-//   underneath and every beat also flashes the whole strip. `mixFlash` (0..1, the sim tunable
-//   beat_flash_mix) balances them: 0 = wave only, 0.5 = both full, 1 = flash only.
+//   underneath and the whole strip swells with the music on top. Until 5.12 that top layer was a
+//   flash per beat; Yarden 5.12 found it too flickery ("change with the song's rhythm, not on and
+//   off"), so it is now the smooth swell below over the whole strip (brightest at the floor), never
+//   dark between beats. `mixFlash` (0..1, the sim tunable beat_flash_mix) balances them: 0 = wave
+//   only, 0.5 = both full, 1 = swell only; `smoothness` (beat_smooth) sets how calm the swell is.
 // - Smooth (Yarden 5.12, "too flickery; I'd rather it changes with the song's rhythm instead of
 //   turning on and off all the time"; beat_dance = 6): the lower lights stay on (a floor that never
 //   goes dark) and swell on each beat with a soft rise and a slow fall, inner and outer columns
 //   leaning in turn. The colour glides between two shades of the scene's own colour, flipping every
-//   bar, so the light changes with the music instead of blinking. Drum hits only feed the swell
-//   (a kick pushes it up a little); no hi-hat twinkle, snare streaks or kick flashes. `smoothness`
+//   bar, so the light changes with the music instead of blinking. A kick also pushes the swell up
+//   a little; the drum hits (drums 1 or 2) draw on top as in the wave modes. `smoothness`
 //   (0..1, the sim tunable beat_smooth) sets how slow the fall and how shallow the swell.
 
 export const BEAT_STYLE = {
@@ -104,6 +107,9 @@ export const BEAT_STYLE = {
   smoothKick: 0.5,    // a kick pushes the swell this much (x its strength)
   smoothHue: 0.09,    // the bar-to-bar colour shift, share of the colour wheel (~30 degrees)
   smoothFloor: 0.2, smoothReach: 0.1, // glow height at rest, extra on a full swell
+  smoothFull: false,  // the whole strip (mix), fading to smoothTop at the top, instead of the lower lights
+  smoothTop: 0.45,
+  smoothMix: 0.55,    // the swell's level in mix at full share
 };
 /** Dance mode (drums = 3): column patterns. f(step, k, c) -> 0..1 for column c of k. */
 const tri = (s, k) => { const m = Math.max(1, 2 * (k - 1)), x = ((s % m) + m) % m; return x < k ? x : m - x; };
@@ -161,7 +167,7 @@ export class BeatLayer {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
     this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null; this.fl = 0; this.sz = null;
-    this.fx?.setTrack(grid);
+    this.fx?.setTrack(grid); this.dl?.setTrack(grid);
   }
 
   /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
@@ -174,7 +180,7 @@ export class BeatLayer {
   punch(power) {
     const p = Math.min(Math.max(power, 0), 100) / 100;
     this.boost = Math.min(this.s.boostMax, this.boost + 0.35 + 0.65 * p);
-    this.fx?.punch(power); // mix: the flash layer gets brighter too
+    this.fx?.punch(power); this.dl?.punch(power); // mix swell / smooth drums get stronger too
   }
 
   /** Index of the first time in `list` (default: the beats) after `t`. */
@@ -220,19 +226,19 @@ export class BeatLayer {
    */
   apply(cols, n, t, dt) {
     const s = this.s;
-    if (!s.mix || s.flash) { this.applyWave(cols, n, t, dt); return; }
-    // mix: the wave scaled by its share, then a second layer that only flashes, on top
+    if (!s.mix || s.flash || s.smooth) { this.applyWave(cols, n, t, dt); return; }
+    // mix: the wave (with its drum hits) scaled by its share, then a whole-strip smooth swell on top
     const m = Math.min(Math.max(s.mixFlash, 0), 1), ww = Math.min(1, 2 * (1 - m)), wf = Math.min(1, 2 * m);
     if (!this.fx) { this.fx = new BeatLayer(); this.fx.setTrack(this.grid); }
-    this.fx.s = { ...s, mix: false, flash: true, flashLevel: s.flashLevel * wf };
-    this.fx.part = this.part;
+    this.fx.s = { ...s, mix: false, smooth: true, smoothFull: true, smoothBase: s.smoothBase * s.smoothMix * wf, smoothDepth: s.smoothDepth * s.smoothMix * wf };
+    this.fx.drums = this.drums; this.fx.part = 'beat'; // its kicks push the swell; the wave draws the drum hits
     if (ww >= 1) this.applyWave(cols, n, t, dt);
     else {
       const before = cols.map((a) => a.slice());
       this.applyWave(cols, n, t, dt);
       for (let c = 0; c < cols.length; c++) { const a = cols[c], b = before[c]; for (let i = 0; i < a.length; i++) a[i] = b[i] + (a[i] - b[i]) * ww; }
     }
-    this.fx.applyWave(cols, n, t, dt);
+    if (this.part !== 'drums') this.fx.applyWave(cols, n, t, dt);
   }
 
   applyWave(cols, n, t, dt) {
@@ -243,7 +249,15 @@ export class BeatLayer {
     const part = this.part, hits = this.drums && part !== 'beat' && !s.smooth ? this.drumHits(t) : [];
     if (part === 'beat' && !s.smooth) this.hitT = null;
     if (s.flash) { if (part !== 'drums') this.flashBeat(cols, n, t, dt); return; }
-    if (s.smooth) { if (part !== 'drums') this.smoothBeat(cols, n, t, dt); return; }
+    if (s.smooth) {
+      if (part !== 'drums') this.smoothBeat(cols, n, t, dt);
+      if (this.drums && part !== 'beat') { // the drum hits on top, as the wave draws them (own clock)
+        if (!this.dl) { this.dl = new BeatLayer(); this.dl.setTrack(this.grid); }
+        this.dl.s = { ...s, smooth: false, mix: false, flash: false }; this.dl.drums = this.drums; this.dl.part = 'drums';
+        this.dl.boost = this.boost; this.dl.applyWave(cols, n, t + s.latency, dt);
+      }
+      return;
+    }
     if (this.drums === 3) { this.advance(t); if (part !== 'beat') this.dance(cols, n, t, dt, hits); return; }
     const beats = this.advance(t);
     const zones = this.drums === 2;
@@ -397,6 +411,10 @@ export class BeatLayer {
       for (let j = 0; j < 3; j++) tc[j] += (want[j] - tc[j]) * kt;
       const col = rot(tc), e = z.env[c];
       const lvl = (s.smoothBase + depth * e) * gain;
+      if (s.smoothFull) { // the whole strip, brightest at the floor
+        for (let i = 0; i < n; i++) { const v = lvl * (1 - (1 - s.smoothTop) * i / Math.max(1, n - 1)); for (let j = 0; j < 3; j++) a[i * 3 + j] = Math.min(1, a[i * 3 + j] + col[j] * v); }
+        continue;
+      }
       const h = s.smoothFloor + e * (s.smoothReach + s.boostReach * Math.min(1, this.boost));
       const hi = Math.min(n, Math.ceil((h + s.edge) * n) + 1);
       for (let i = 0; i < hi; i++) {

@@ -20,7 +20,9 @@
 //   it brighter, a seek fires nothing, drum hits draw nothing, and it only adds light.
 // - smooth mode (beat_dance = 6): the lower lights never go dark, change without hard steps, still swell
 //   after each beat, shift colour with the bars; the smoothness slider calms it; a punch brightens it.
-// - mix mode (beat_dance = 5): mixFlash 0 draws exactly the wave, 1 exactly the flash; 0.5 flashes the
+// - mix mode (beat_dance = 5, Yarden 5.12): mixFlash 0 draws exactly the wave; 0.5 adds a whole-strip
+//   swell that never goes dark at the top, has no hard steps and still swells after each beat; the
+//   instrument drums still draw. (Before 5.12: 1 = exactly the flash; 0.5 flashes the
 //   top of the strip on the beat while the wave keeps the floor lit between beats; only adds light.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
 
@@ -212,11 +214,11 @@ for (const mode of [1, 2]) {
   console.log(`flash: ${peaks.length} flashes, downbeat ${down.length ? down[0].tot.toFixed(3) : '-'} vs weak ${weak.length ? weak[0].tot.toFixed(3) : '-'}, after a punch ${after.length ? after[0].tot.toFixed(3) : '-'}`);
 }
 
-// ---- mix mode
+// ---- mix mode (Yarden 5.12: the per-beat flash was too flickery; mix = the wave + a smooth swell)
 {
   const mgrid = { ...grid, accent: beats.map((_, i) => (i % 4 === 0 ? 1 : 0.3)) };
-  const frames = (style) => {
-    const L = new BeatLayer(style); L.setTrack(mgrid); L.drums = 0; const out = [];
+  const frames = (style, drums = 0) => {
+    const L = new BeatLayer(style); L.setTrack(mgrid); L.drums = drums; const out = [];
     for (let f = 0; f < 3 * FPS; f++) {
       const c = cols(); for (const a of c) for (let i = 0; i < a.length; i++) a[i] = 0.1;
       if (f === FPS) L.punch(80);
@@ -225,24 +227,29 @@ for (const mode of [1, 2]) {
     return out;
   };
   const diff = (A, B) => { let d = 0; A.forEach((c, f) => c.forEach((a, k) => a.forEach((v, i) => { d = Math.max(d, Math.abs(v - B[f][k][i])); }))); return d; };
-  const wave = frames(beatStyle('')), flash = frames(beatStyle('flash'));
-  const m0 = frames({ ...beatStyle('mix'), mixFlash: 0 }), m1 = frames({ ...beatStyle('mix'), mixFlash: 1 }), mh = frames({ ...beatStyle('mix'), mixFlash: 0.5 });
-  // mixFlash 0: wave + a zero flash (exact); 1: flash + a wave scaled to 0 (exact up to rounding)
+  const wave = frames(beatStyle(''));
+  const m0 = frames({ ...beatStyle('mix'), mixFlash: 0 }), mh = frames({ ...beatStyle('mix'), mixFlash: 0.5 });
   if (diff(m0, wave) > 1e-6) problems.push(`mix 0 is not the wave (max diff ${diff(m0, wave)})`);
-  if (diff(m1, flash) > 1e-5) problems.push(`mix 1 is not the flash (max diff ${diff(m1, flash)})`);
-  let topOnBeat = 0, topBetween = 0, floorBetween = 0, darker = false;
+  // the top of the strip (only the swell reaches it): lit between beats, no hard steps, still swells on the beat
+  let topLo = 1e9, topHi = 0, topStep = 0, prev = null, darker = false;
+  const onB = [], mid = [];
   mh.forEach((c, f) => {
-    const t = 0.9 + f * dt, onBeat = beats.some((b) => b <= t && t < b + dt), mid = beats.some((b) => t - b > 0.3 && t - b < 0.35);
-    const top = lum(c[0], N - 1) - 0.3, floor = lum(c[0], 2) - 0.3;
-    if (onBeat) topOnBeat = Math.max(topOnBeat, top);
-    if (mid) { topBetween = Math.max(topBetween, top); floorBetween = Math.max(floorBetween, floor); }
+    const t = 0.9 + f * dt, top = lum(c[0], N - 1) - 0.3;
+    if (t > 1.6) { topLo = Math.min(topLo, top); topHi = Math.max(topHi, top); if (prev != null && Math.abs(t - 1.9) > dt / 2) topStep = Math.max(topStep, Math.abs(top - prev)); } // not the punch frame (a punch may jump)
+    prev = top;
+    if (t > 1.6 && beats.some((b) => t - b >= 0.04 && t - b < 0.19)) onB.push(top);
+    if (t > 1.6 && beats.some((b) => t - b >= 0.32 && t - b < 0.47)) mid.push(top);
     for (const a of c) for (const v of a) if (v < 0.1 - 1e-6) darker = true;
   });
-  if (!(topOnBeat > 0.1)) problems.push(`mix 0.5: no flash at the top of the strip on the beat (${topOnBeat.toFixed(3)})`);
-  if (topBetween > 0.005) problems.push(`mix 0.5: the top still lit between beats (${topBetween.toFixed(3)})`);
-  if (!(floorBetween > 0.05)) problems.push(`mix 0.5: no wave on the floor between beats (${floorBetween.toFixed(3)})`);
+  const avg = (xs) => xs.reduce((x, y) => x + y, 0) / Math.max(1, xs.length);
+  if (!(topLo > 0.02 && topLo > 0.35 * topHi)) problems.push(`mix 0.5: the top goes dark between beats (lowest ${topLo.toFixed(3)} of ${topHi.toFixed(3)})`);
+  if (!(topStep < 0.1)) problems.push(`mix 0.5: hard on/off at the top (step ${topStep.toFixed(3)})`);
+  if (!(avg(onB) > avg(mid) * 1.05)) problems.push(`mix 0.5: the top does not swell with the beat (${avg(onB).toFixed(3)} vs ${avg(mid).toFixed(3)})`);
   if (darker) problems.push('mix: made a pixel darker');
-  console.log(`mix: 0 = wave (diff ${diff(m0, wave).toExponential(1)}), 1 = flash (diff ${diff(m1, flash).toExponential(1)}), 0.5 top on beat ${topOnBeat.toFixed(2)}, floor between ${floorBetween.toFixed(2)}`);
+  // the instrument drums (drum_hits 2) still draw in mix, as with the wave
+  const md = frames({ ...beatStyle('mix'), mixFlash: 0.5 }, 2);
+  if (!(diff(md, mh) > 0.2)) problems.push(`mix: the instrument drums are not drawn (${diff(md, mh).toFixed(3)})`);
+  console.log(`mix: 0 = wave (diff ${diff(m0, wave).toExponential(1)}), 0.5 top ${topLo.toFixed(2)}..${topHi.toFixed(2)}, step ${topStep.toFixed(3)}, swell ${avg(onB).toFixed(3)} vs ${avg(mid).toFixed(3)}, drums diff ${diff(md, mh).toFixed(2)}`);
 }
 
 // ---- smooth mode (beat_dance = 6, Yarden 5.12 "too flickery: change with the song's rhythm, not on and off")
@@ -272,10 +279,11 @@ for (const mode of [1, 2]) {
     let hueMove = 0; for (let f = 0; f < w.hue.length; f += 30) for (let g = f; g < w.hue.length; g += 30) hueMove = Math.max(hueMove, Math.hypot(...w.hue[f].map((x, j) => x - w.hue[g][j])));
     return { lo, hi, ratio: lo / Math.max(hi, 1e-6), jump, pulse: mean(after) / Math.max(mean(late), 1e-6), hueMove };
   };
-  const live = stats(watch(beatStyle(''), 2)); // what Yarden watched on 5.12: wave + instruments
-  const sm = stats(watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2));
-  const calm = stats(watch({ ...beatStyle('smooth'), smoothness: 1 }, 2)), lively = stats(watch({ ...beatStyle('smooth'), smoothness: 0 }, 2));
-  const sw = watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2), sp = stats(watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2, 3 * FPS));
+  const live = stats(watch(beatStyle(''), 0)); // the wave alone
+  // the swell alone (drums off; the instrument drums on top are checked below)
+  const sm = stats(watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 0));
+  const calm = stats(watch({ ...beatStyle('smooth'), smoothness: 1 }, 0)), lively = stats(watch({ ...beatStyle('smooth'), smoothness: 0 }, 0));
+  const sw = watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2), sp = stats(watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 0, 3 * FPS));
   if (!(sm.lo > 0.08)) problems.push(`smooth: the lower lights go dark (lowest ${sm.lo.toFixed(3)})`);
   if (!(sm.ratio > 0.4)) problems.push(`smooth: still switches on and off (lowest/highest ${sm.ratio.toFixed(2)}; live wave ${live.ratio.toFixed(2)})`);
   if (!(sm.jump < 0.4)) problems.push(`smooth: a hard step between frames (${sm.jump.toFixed(3)}; live wave ${live.jump.toFixed(3)})`);
@@ -285,6 +293,12 @@ for (const mode of [1, 2]) {
   if (!(lively.ratio > 0.25)) problems.push(`smooth 0: goes dark (${lively.ratio.toFixed(2)})`);
   if (!(sp.hi > sm.hi * 1.15)) problems.push(`smooth: a punch does not make it brighter (${sp.hi.toFixed(3)} vs ${sm.hi.toFixed(3)})`);
   if (sw.darker) problems.push('smooth: made a pixel darker');
+  { // the instrument drums (drum_hits 2) still draw on top of the smooth swell (Yarden 5.12: instruments look good)
+    const on = new BeatLayer({ ...beatStyle('smooth') }), off = new BeatLayer({ ...beatStyle('smooth') }); on.setTrack(sgrid); off.setTrack(sgrid); on.drums = 2; off.drums = 0;
+    let d = 0;
+    for (let f = 0; f < 4 * FPS; f++) { const a = cols(), b = cols(), t = 0.9 + f * dt; on.apply(a, N, t, dt); off.apply(b, N, t, dt); a.forEach((x, c) => x.forEach((v, i) => { if (i / 3 > 0.4 * N) d = Math.max(d, v - b[c][i]); })); }
+    if (!(d > 0.2)) problems.push(`smooth: the instrument drums are not drawn above the swell (${d.toFixed(3)})`);
+  }
   console.log(`smooth: lowest/highest ${sm.ratio.toFixed(2)} (live wave ${live.ratio.toFixed(2)}), step ${sm.jump.toFixed(3)} (live ${live.jump.toFixed(3)}), beat pulse ${sm.pulse.toFixed(2)}, colour move ${sm.hueMove.toFixed(2)}, slider 0/1 step ${lively.jump.toFixed(3)}/${calm.jump.toFixed(3)}`);
 }
 
