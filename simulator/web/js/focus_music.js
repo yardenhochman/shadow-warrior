@@ -1,7 +1,7 @@
 // Music focus (?focus=music, card 930): only the music's own light effects reach the strip,
 // so the beat dance and drum hits can be tuned by ear and eye (Yarden 4.12).
-// - The fight playlist plays nonstop, track after track, from a Start button (browsers need a
-//   click before sound). The state machine no longer starts or stops it.
+// - The fight playlist plus the candidate tracks play nonstop, track after track, from a Start
+//   button (browsers need a click before sound); a list picks any song. The state machine no longer starts or stops it.
 // - Every other sound is silent: punch, shout, arena open, victory, defeat, K.O., heartbeat, wind.
 // - The LEDs show only the beat layer (js/beatlayer.js) on black, in every state: no preset,
 //   no shout, punch or game-flow lights. The tunables "Lights dance to the beat" and
@@ -50,17 +50,42 @@ export function initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log })
   });
   const pause = btn('⏸', 'Pause', () => { playlist.audio.pause(); render(); });
   const next = btn('⏭', 'Next track', () => { if (!playlist.playing) playlist.play(); else playlist.skip(); render(); });
-  bar.append(label, start, pause, next);
+  // any song: pick it from the list (the chosen tracks, then the candidates)
+  const pick = document.createElement('select'); pick.title = 'Play this song';
+  pick.style.cssText = 'max-width:min(52vw,420px);font:inherit;padding:4px;border-radius:6px;background:#2b1a45;color:inherit;border:1px solid #7a4bd1';
+  pick.onchange = () => { playlist.idx = Number(pick.value); sfx.ensure(); sfx.ctx?.resume?.(); playlist.play(); render(); };
+  let listed = -1;
+  bar.append(label, pick, start, pause, next);
   document.body.append(bar);
   const render = () => {
     const on = playlist.playing && !playlist.audio.paused;
-    const t = playlist.current;
-    label.textContent = `Music only${t ? `: ${t.title} (${playlist.idx + 1}/${playlist.tracks.length})` : ''}`;
+    if (listed !== playlist.tracks.length) {
+      listed = playlist.tracks.length;
+      pick.replaceChildren(...playlist.tracks.map((t, i) => Object.assign(document.createElement('option'), { value: i, textContent: `${i + 1}. ${t.title}${t.candidate ? ' (candidate)' : ''}` })));
+    }
+    pick.value = String(playlist.idx);
+    label.textContent = `Music only${playlist.tracks.length ? '' : ': loading tracks'}`;
     start.style.display = on ? 'none' : ''; pause.style.display = on ? '' : 'none';
   };
+  addCandidates(playlist).then(render);
   const prev = playlist.onchange;
   playlist.onchange = () => { prev(); render(); };
   playlist.audio.addEventListener('play', render); playlist.audio.addEventListener('pause', render);
   render();
   log('Music focus: only the beat dance and drum hits on the LEDs, the playlist plays nonstop, all other sounds off', 'state');
+}
+
+/** Append the candidate tracks (music/candidates.tsv, files in music/candidates/) once the
+ * playlist has loaded, so every song with a beat grid can be tried. */
+async function addCandidates(playlist, base = '../../music/') {
+  for (let i = 0; i < 50 && playlist.source === 'none'; i++) await new Promise((r) => setTimeout(r, 100));
+  if (playlist.source !== 'repo') return;
+  try {
+    const r = await fetch(base + 'candidates.tsv', { cache: 'no-store' });
+    if (!r.ok) return;
+    const have = new Set(playlist.tracks.map((t) => t.file));
+    const rows = (await r.text()).split('\n').filter((l) => l.trim() && !l.startsWith('#')).map((l) => l.split('\t')).filter((c) => c.length >= 3);
+    for (const [, file, title] of rows) if (!have.has(file.trim())) playlist.tracks.push({ title: title.trim(), url: `${base}candidates/${file.trim()}`, file: file.trim(), candidate: true });
+    playlist.onchange();
+  } catch (e) { console.warn('music focus: candidates not loaded', e); }
 }
