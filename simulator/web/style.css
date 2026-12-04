@@ -269,6 +269,9 @@ body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !
 .padSide { flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .padVals { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); }
 .padVals em { font: 700 13px ui-monospace, monospace; color: var(--text); font-style: normal; }
+.padShout { font: 700 11px system-ui; font-style: normal; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+.padShout.on { background: #133a26; color: var(--ok); border-color: #1f6b44; }
+.padHelp { margin: 0; line-height: 1.35; }
 .padTones { display: flex; gap: 6px; flex-wrap: wrap; }
 .padTones .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .padBank { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

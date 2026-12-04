@@ -8,13 +8,17 @@
 //   them, so a remote that connects later gets everything);
 // - it runs the commands remotes send ({type: 'cmd', cmd, ...}, list in CMDS below);
 // - failures (unknown or failing commands, audio that does not start) go to the bridge log as
-//   {type: 'engine_log'} and to the console (the service journal).
+//   {type: 'engine_log'} and to the console (the service journal);
+// - the Shout pad (cmd 'pad', js/shout_pad_ui.js): a remote streams its held pad ~25 times per second, the
+//   engine plays that voice to the speakers and its detector hears it; while a pad shout is on (and 2 s after)
+//   engine_state.pad carries the detector's reading, sent up to 10 times per second.
 const ALWAYS = new Set(['music', 'arena']);
 
 /**
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
- *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}) }
+ *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
+ *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
  */
 export function initEngine(api) {
   const { live, musicView: mv, playlist, sfx } = api;
@@ -43,6 +47,7 @@ export function initEngine(api) {
     }, 2500);
   };
   let userPaused = false;
+  const pad = api.pad?.attachEngine((level, msg) => elog(level, msg)) ?? null;
 
   // ---- commands from remotes
   const n = () => playlist.tracks.length;
@@ -69,13 +74,15 @@ export function initEngine(api) {
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),
     strip: (m) => api.setStrip(m),
+    pad: (m) => { if (!pad) throw new Error('no shout pad on the engine'); pad.cmd(m); },
   };
+  const QUIET = new Set(['pad']); // streamed ~25 per second: engine_state.pad reports the result (below)
   function onMessage(m) {
     if (m.type !== 'cmd') return;
     const fn = CMDS[m.cmd];
     if (!fn) { elog('warn', `unknown command ${JSON.stringify(m).slice(0, 120)}`); return; }
     try { fn(m); } catch (e) { elog('error', `command ${m.cmd} failed: ${e?.message || e}`); }
-    publish(); // remotes see the result at once
+    if (!QUIET.has(m.cmd)) publish(); // remotes see the result at once
   }
 
   // ---- state to remotes
@@ -101,9 +108,18 @@ export function initEngine(api) {
     }
     live.send(out);
   }
+  // the pad's detector reading: its own faster stream while a pad shout is on (null once when it ends)
+  let sentPad = 'null';
+  setInterval(() => {
+    if (!pad || !live.connected) return;
+    let st = null;
+    try { st = pad.state(); } catch (e) { elog('error', `pad state failed: ${e?.message || e}`); }
+    const j = JSON.stringify(st);
+    if (j !== sentPad) { sentPad = j; live.send({ type: 'engine_state', at: Date.now(), pad: st }); }
+  }, 100);
   setInterval(() => {
     const up = live.connected;
-    if (up && !wasUp) { sent = {}; publish(true); elog('info', `connected to the bridge, ${n()} tracks`); } // the bridge forgets the state when the engine reconnects
+    if (up && !wasUp) { sent = {}; sentPad = ''; publish(true); elog('info', `connected to the bridge, ${n()} tracks`); } // the bridge forgets the state when the engine reconnects
     else if (up) publish();
     const replaced = up && live.status?.you_engine === false && !!live.status?.engine?.connected;
     if (replaced && !wasReplaced) elog('warn', 'another engine replaced this one');

@@ -241,7 +241,7 @@ shoutBtn.addEventListener('lostpointercapture', shoutUp);
 
 // Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
 // (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).
-padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs });
+padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote });
 
 // ------------------------------------------------------------------ presence
 const presenceToggle = $('presenceToggle');
@@ -1161,6 +1161,7 @@ if (ENGINE_REQUESTED && live) {
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
+    pad: padUi,
     hold: (s) => { engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {

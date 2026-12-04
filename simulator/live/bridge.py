@@ -629,7 +629,8 @@ class Hub:
                 self._send_json(ws, {"type": "cmd_result", "ok": False, "cmd": what, "error": "no engine connected"})
                 return
             self.cmds += 1
-            log.info("command %s -> engine", what)
+            # the Shout pad streams ~25 commands per second while held: not one log line each
+            log.log(logging.DEBUG if what == "pad" else logging.INFO, "command %s -> engine", what)
             asyncio.ensure_future(self._forward_cmd(ws, data, what))
 
     async def _forward_cmd(self, src, data, what):

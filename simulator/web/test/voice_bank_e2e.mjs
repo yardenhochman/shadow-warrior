@@ -81,6 +81,18 @@ try {
     check(!(await page.isVisible('#padClip')), 'synth: clip picker hidden');
     const syn = await hold(page, 0.9, 1000);
     check(syn && syn.f0_hz > 0 && !syn.clip, `synth record has f0 ${syn?.f0_hz} Hz again`);
+    // local mode readout: the detector's dB above the floor (not the pad's dBFS) and its shout state
+    const readout = async (yFrac) => {
+      const box = await (await page.$('#padArea')).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height * (1 - yFrac)); await page.mouse.down(); await sleep(900);
+      const r = await page.evaluate(() => ({ db: document.getElementById('padDb').textContent, tag: document.getElementById('padShout').textContent, on: document.getElementById('padShout').classList.contains('on'), out: document.getElementById('padOut').textContent }));
+      await page.mouse.up(); await sleep(1200);
+      return { ...r, n: parseFloat(r.db) };
+    };
+    const hi = await readout(0.9), mid = await readout(0.45);
+    check(hi.n > 40 && hi.on && /counts as a shout/.test(hi.tag) && /dBFS/.test(hi.out), `local readout at the top: detector hears ${hi.db} (${hi.tag}), pad out ${hi.out}`);
+    check(mid.n < hi.n - 10 && mid.n > 0, `local readout follows the level: middle ${mid.db} (${mid.tag}) < top ${hi.db}`);
+    check(/30 dB above the background/.test(await page.textContent('#padHelp')), 'help text names the 30 dB shout margin');
     // the choice is remembered
     await page.click('.padBank button[data-source="cheer"]');
     await page.reload(); await page.waitForFunction(() => window.sim?.pad?.recorded, null, { timeout: 15000 });

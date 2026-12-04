@@ -4,6 +4,9 @@
 //   audio and never take the strip (not even on a click);
 // - a remote's play, seek, next, pause, Controls toggle and tunable reach the engine; both remotes
 //   show the same state; the remotes draw the engine's strip frames;
+// - a remote's Shout pad plays on the engine: its detector counts a shout and the SHOUT bar rises, a higher pad
+//   gives a higher engine dB, the remote shows that dB, a recorded clip plays, release or a remote closed
+//   mid-hold stops the voice within ~1 s, a bad pad command is logged;
 // - the frames the bridge sends to WLED (counted as UDP packets at a fake WLED) keep the engine's
 //   rate while remotes hide, close and connect;
 // - when the engine stops, the remotes fall back to local mode and the newest page drives the strip.
@@ -160,6 +163,91 @@ try {
   await r2.evaluate(() => window.sim.view('music'));
   await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
   check(await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused; }, 3000), 'r1 resume -> engine plays again');
+
+  // ---- 2b. the Shout pad on a remote shouts through the ENGINE (Yarden 4.12: the remote's pad made no sound
+  // and its readout was the pad's own dBFS): the engine plays the voice, its detector hears it, the SHOUT bar
+  // rises, the remote shows the engine's dB above the floor; release or a closed remote stops the voice.
+  await r1.click('#musicPlay'); // pause: no music under the pad shouts
+  await until(async () => (await engineState()).music.paused, 3000);
+  await r1.evaluate(() => window.sim.view('shout'));
+  const padBox = async (p) => { const el = p.locator('#padArea'); await el.scrollIntoViewIfNeeded(); return el.boundingBox(); };
+  const padAt = (b, x, y) => [b.x + b.width * x, b.y + b.height * (1 - y)];
+  /** Hold r1's pad at (x, y) for `ms`; samples the engine's pad state and the remote's readout meanwhile. */
+  const padHold = async (p, x, y, ms) => {
+    const b = await padBox(p); const [px, py] = padAt(b, x, y);
+    await p.mouse.move(px, py); await p.mouse.down();
+    const t0 = Date.now(), seen = [];
+    while (Date.now() - t0 < ms) {
+      const [es, shown] = await Promise.all([engineState(), p.evaluate(() => document.getElementById('padDb').textContent)]);
+      seen.push({ t: Date.now() - t0, pad: es.pad ?? null, energy: es.arena.shoutEnergy ?? 0, state: es.arena.currentState, shown });
+      await sleep(120);
+    }
+    return seen;
+  };
+  const late = (seen) => seen.filter((s) => s.t > 700);
+  const median = (xs) => { const v = xs.filter(Number.isFinite).sort((m, n) => m - n); return v.length ? v[v.length >> 1] : NaN; };
+  // the SHOUT bar only fills in WARMING: keep the engine there (Plan "Stay in this state" on a remote)
+  const keepWarming = setInterval(() => r1.evaluate(() => window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' })).catch(() => {}), 1500);
+  try {
+    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); window.sim.jump('WARMING'); });
+    check(await until(async () => (await engineState()).arena.currentState === 'WARMING', 4000), 'engine in WARMING for the pad test');
+    await sleep(800);
+    const e0 = (await engineState()).arena.shoutEnergy ?? 0;
+    const loud = await padHold(r1, 0.55, 0.92, 1800);
+    const peakE = Math.max(...loud.map((s) => s.energy)), fight = loud.some((s) => s.state === 'FIGHT');
+    const loudPad = late(loud).map((s) => s.pad).filter(Boolean);
+    check(loudPad.some((s) => s.shouty || s.detections > 0), `remote pad hold (top) -> the engine's detector counts a shout (${loudPad.length} pad states, detections ${Math.max(0, ...loudPad.map((s) => s.detections ?? 0))}; last ${JSON.stringify(loudPad.at(-1))})`);
+    check(peakE > e0 + 1 || fight, `remote pad hold -> engine SHOUT bar ${e0.toFixed(1)} -> ${peakE.toFixed(1)}${fight ? ' (filled: FIGHT)' : ''}`);
+    const loudDb = median(late(loud).map((s) => s.pad?.above));
+    const shownLoud = late(loud).map((s) => s.shown);
+    await r1.mouse.up();
+    // release: the engine's voice stops within ~1 s
+    const tRel = Date.now();
+    const stopped = await until(async () => { const pd = (await engineState()).pad; return pd && !pd.on ? pd : null; }, 2500, 50);
+    check(!!stopped && Date.now() - tRel < 1200, `release -> engine voice off after ${Date.now() - tRel} ms`);
+    const silent = await until(async () => { const pd = (await engineState()).pad; return pd && !pd.on && pd.above != null && pd.above < 15 ? pd : null; }, 2000, 50);
+    check(!!silent && Date.now() - tRel < 1300, `release -> the engine's detector hears the voice end (${silent?.above} dB above floor after ${Date.now() - tRel} ms)`);
+    const r1Audio = await r1.evaluate(() => ({ ctx: window.sim.sfx.ctx?.state ?? 'none', padEngine: !!window.sim.pad.engine }));
+    check(r1Audio.ctx !== 'running' && !r1Audio.padEngine, `r1 played the pad nowhere itself (AudioContext ${r1Audio.ctx}, pad audio graph ${r1Audio.padEngine ? 'built' : 'never built'})`);
+    await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'pad', id: 'bad', on: true, db: 'loud' }));
+    check(await until(() => /command pad failed: pad: bad db loud/.test(elog.join('')), 2000), 'a bad pad command is logged by the engine');
+    await sleep(600);
+    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); window.sim.jump('WARMING'); });
+    const quiet = await padHold(r1, 0.55, 0.45, 1600);
+    await r1.mouse.up();
+    const quietDb = median(late(quiet).map((s) => s.pad?.above));
+    check(loudDb > quietDb + 10, `higher pad level -> higher engine dB above floor: top ${loudDb?.toFixed?.(1)} dB, middle ${quietDb?.toFixed?.(1)} dB`);
+    // the remote's readout is the engine's number, not a constant
+    const shownQuiet = late(quiet).map((s) => s.shown);
+    const num = (s) => parseFloat(String(s).replace(/[^\d.+-]/g, ''));
+    const matches = late(loud).filter((s) => s.pad && Math.abs(num(s.shown) - s.pad.above) <= 6).length;
+    check(matches >= late(loud).length / 2 && median(shownLoud.map(num)) > median(shownQuiet.map(num)) + 10,
+      `r1 shows the engine's dB: loud "${shownLoud.at(-1)}", middle "${shownQuiet.at(-1)}", engine ${loudDb?.toFixed?.(1)} / ${quietDb?.toFixed?.(1)} (${matches}/${late(loud).length} within 6 dB)`);
+    // a recorded clip in "Recorded voices" mode plays on the engine
+    await r1.click('.padBank button[data-source="shout"]');
+    await until(() => r1.evaluate(() => !document.getElementById('padClip').disabled && !!document.getElementById('padClip').value), 8000);
+    await sleep(500);
+    const clip = await padHold(r1, 0.5, 0.95, 1600);
+    await r1.mouse.up();
+    const clipPad = late(clip).map((s) => s.pad).filter(Boolean);
+    check(clipPad.some((s) => s.clip && /^shout_/.test(s.clip)) && median(clipPad.map((s) => s.above)) > 20,
+      `recorded voice: the engine plays ${clipPad.find((s) => s.clip)?.clip} at ${median(clipPad.map((s) => s.above)).toFixed?.(1)} dB above floor`);
+    await r1.click('.padBank button[data-source="synth"]');
+    // a remote that closes mid-hold: the engine stops the voice by itself
+    const r5 = await open(`${PAGE}&focus=shout`, 390, 844, 'r5');
+    await until(() => r5.evaluate(() => window.sim.remote?.active), 5000);
+    await r5.evaluate(() => window.sim.view('shout'));
+    const b5 = await padBox(r5); const [x5, y5] = padAt(b5, 0.5, 0.9);
+    await r5.mouse.move(x5, y5); await r5.mouse.down();
+    check(!!await until(async () => (await engineState()).pad?.on, 3000, 50), 'r5 (phone) pad hold -> engine voice on');
+    const tClose = Date.now();
+    await r5.context().close();
+    const lost = await until(async () => { const pd = (await engineState()).pad; return pd && !pd.on ? pd : null; }, 3000, 50);
+    check(!!lost && Date.now() - tClose < 1300, `r5 closed mid-hold -> engine voice off after ${Date.now() - tClose} ms`);
+    check(await until(() => /pad.*(no update|lost)/i.test(elog.join('')), 2000), 'the engine log notes the lost pad remote');
+  } finally { clearInterval(keepWarming); }
+  await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: null }); window.sim.view('music'); });
+  await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
 
   // ---- 3. WLED frames keep flowing while remotes hide, close and connect
   const base = await wledFps(2000);

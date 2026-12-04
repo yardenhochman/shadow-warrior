@@ -46,6 +46,11 @@ is connected).
     here / End here, which also make the engine reload the sections) and the header mini player;
   - tunables, Controls toggles and strengths, mixer volumes, and the Mirror, Serpentine and Strip layout settings;
   - punches, the SHOUT button, the presence switch and the state chips.
+  - the Shout pad: while held it streams its position (pitch, level, tone, recorded clip) to the engine
+    about 25 times per second. The engine plays that voice or clip to the PC speakers and its own detector
+    hears it, as when the pad is used on the engine. The pad's "detector hears" readout is the engine's
+    number. The engine stops the voice by itself when updates stop for 0.5 s (a closed page or a lost
+    connection) and says so in its log.
 
   The Music view, Controls and arena panels show the engine's state. The arena and the LED columns draw
   the engine's strip frames, so you see what the real strip shows. Click the tag to use the page on its
@@ -61,9 +66,9 @@ is connected).
 | --- | --- |
 | engine → bridge | connects with `/live/ws?role=engine`. From then on it is the strip owner; a second engine replaces the first. |
 | engine → bridge | binary strip frame (`count` x RGB, as before) → WLED, and relayed to each remote as `[3, seq u32 BE, RGB...]`. A remote still receiving the previous frame skips one (no queue). |
-| engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated, view}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror, layout}}` about 4 times per second. `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. |
+| engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated, view}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror, layout}}` about 4 times per second. `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. While a remote's pad shout is on, and 2 s after, `"pad": {on, id, clip, above, shouty, why, detections, out_db, f0}` (the engine detector's dB above the floor, its shout state) comes in its own messages up to 10 times per second; `null` when it ends. |
 | engine → bridge | `{"type": "engine_log", "level": "info"|"warn"|"error", "msg"}` → bridge log (autoplay failures, failed commands). |
-| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`. |
+| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`, `pad {id, on, f0, db, tone, clip}` (Shout pad, ~25 per second while held; `on: false` on release; logged at debug level by the bridge). |
 | bridge → remote | `{"type": "cmd_result", "ok": false, "cmd", "error"}` when no engine is connected, the relay failed, or a remote sent `take` while the engine owns the strip. |
 | bridge → all | `status` (as before) plus `engine: {connected, for_s, owns_strip, remotes, cmds, cmd_errors}` and, per page, `you_engine`. |
 

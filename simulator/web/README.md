@@ -301,6 +301,18 @@ map real shouts (dB and pitch) to the same pad values later.
   - f0 = 80 Hz * (700 / 80)^x, with x from 0 (left) to 1 (right): log scale, 80 to 700 Hz.
   - level = -60 + 48 * y dBFS, with y from 0 (bottom) to 1 (top): -60 to -12 dBFS. This is the RMS of the
     sustained voice, before the speaker volume and the detector offset.
+- **Readout**: *detector hears* is the level the shout detector measures, in dB above the room's noise
+  floor (the front-end's `db_above_floor`, the loudest frame of the last ~100 ms). It is the scale of the game's
+  thresholds: a frame counts as a shout from `shout_margin_db` (sim default 30) above the floor when it also
+  passes the voice checks, and the SHOUT light meter runs from `audio.shout_meter_shout_lo_db` (13) to `_hi_db`
+  (50). The tag next to it is the detector's per-frame state: *counts as a shout*, *below the shout margin*,
+  *no voice (VAD)* or *not shout-like*. *Pad out* is the pad's own output level (dBFS). The help text under
+  the readout says the same with the live tunable values.
+- **Remote mode** (a PC engine is connected, `simulator/live/README.md`): the pad plays nothing on this page.
+  While held it streams its position to the engine (`cmd: 'pad'`, ~25 per second), the engine plays the synth
+  or the chosen recorded clip to the PC speakers through its own detector tap, and the readout shows the
+  engine's detector (`engine_state.pad`). Release stops it; the engine also stops it when updates stop for
+  0.5 s. The speaker volume and detector offset sliders are the engine page's own (not sent from a remote).
 - **Tone**: AH, HA (breathy attack), EE (bright) or GROWL (rough, low).
 - **Source**: *Synth* (the voice above) or a **recorded voice** class: *Shout*, *Speech*, *Crowd* or *Cheer*
   from the voice bank (real recordings, `sounds/voice-bank/`). Pick one clip or "cycle through all" (each press

@@ -164,10 +164,12 @@
           <div class="padHead"><b>Shout pad</b><span class="padNote">hold to shout: left-right = pitch, down-up = loudness</span></div>
           <div class="padRow">
             <div class="padArea" id="padArea" aria-label="Shout pad: hold the mouse to shout">
-              <i class="padMark" id="padMark"></i><span class="padAx x1">80 Hz</span><span class="padAx x2">700 Hz</span><span class="padAx y1">-60 dB</span><span class="padAx y2">-12 dB</span>
+              <i class="padMark" id="padMark"></i><span class="padAx x1">80 Hz</span><span class="padAx x2">700 Hz</span><span class="padAx y1">quiet</span><span class="padAx y2" title="Top of the pad: -12 dBFS out">loud</span>
             </div>
             <div class="padSide">
-              <div class="padVals"><span>f0 <em id="padF0">-</em></span><span>level <em id="padDb">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
+              <div class="padVals"><span title="What the shout detector hears: dB above the room's noise floor">detector hears <em id="padDb">-</em></span><i class="padShout" id="padShout">-</i></div>
+              <div class="padVals"><span>f0 <em id="padF0">-</em></span><span title="The pad's own output level (dBFS RMS)">pad out <em id="padOut">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
+              <p class="padNote padHelp" id="padHelp"></p>
               <div class="padTones" id="padTones" role="group" aria-label="Tone"></div>
               <label class="padSlider">Speaker volume <em id="padSpeakerVal"></em><input type="range" id="padSpeaker" min="0" max="1" step="0.05"></label>
               <label class="padSlider" title="Scales the signal into the detector only (to match a real mic later)">Detector level offset <em id="padOffsetVal"></em><input type="range" id="padOffset" min="-30" max="30" step="1"></label>

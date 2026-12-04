@@ -1,21 +1,37 @@
 // Shout pad UI: press and hold on the XY pad to shout through the speakers; the same signal goes
 // through the real front-end into the shout detector (FeatureSource.startNode). Pure parts: shout_pad.js, shout_voice.js.
 // "Recorded voices" (shout_pad_bank.js): the same path with a looped recording instead of the synth.
+// Remote mode (js/remote.js, Yarden 4.12): a remote plays nothing itself. While held, the pad sends its live
+// position to the PC engine ({cmd: 'pad', id, on, f0, db, tone, clip}, ~25 per second; on: false on release); the
+// engine (engineCmd below, via js/engine.js) plays that voice or clip to the PC speakers through the same detector
+// tap, stops it by itself when updates stop for PAD_LOST_MS, and reports its detector reading as engine_state.pad,
+// which the remote's readout shows.
+// Readout: "detector hears" = the front-end's db_above_floor (dB above the room's noise floor), the scale of
+// shout_margin_db and of the shout meter's shout_lo_db / shout_hi_db; the tag next to it = the detector's per-frame
+// shout state. "pad out" = the pad's own output level (dBFS RMS).
 import { TONES, TONE_IDS, BED_DB } from './shout_voice.js';
-import { padToParams, xFromF0, yFromDb, brainIntensity, PadRun, makeRecord, recordLine } from './shout_pad.js';
+import { padToParams, xFromF0, yFromDb, PAD_F0_MIN, PAD_F0_MAX, PAD_DB_MIN, PAD_DB_MAX, brainIntensity, PadRun, makeRecord, recordLine } from './shout_pad.js';
 import { initRecordedVoices } from './shout_pad_bank.js';
 
 const IDLE_STOP_MS = 4000;   // keep the detector tap open this long after the last shout (no worklet restart per press)
 const SETTLE_MS = 900;       // after release: let the detector finish (hangover, release tail) before reporting
 // Seeded noise floor of the tap (the bed's band-limited level, see test/shout_pad.mjs), so the first frame is not the shout.
 const FLOOR_SEED_DB = BED_DB - 8;
+export const PAD_SEND_MS = 40;    // remote: pad updates to the engine (25 per second)
+export const PAD_LOST_MS = 500;   // engine: no update for this long = the remote is gone, stop the voice
+const PAD_STATE_KEEP_MS = 2000;   // engine: keep reporting the detector reading this long after a remote shout
+const METER_HOLD_FRAMES = 6;      // readout = the loudest of the last ~100 ms of frames (a steady number)
 
-export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs }) {
+export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null }) {
   const pad = $('padArea'), mark = $('padMark');
   const state = { tone: prefs.padTone && TONES[prefs.padTone] ? prefs.padTone : 'AH', speaker: prefs.padSpeaker ?? 0.6, offsetDb: prefs.padOffsetDb ?? 0 };
   const records = [];
   let engine = null, enginePromise = null, idleTimer = null;
-  let held = null; // {pointerId, t0, p, run, brainTimer, clip, player}
+  let held = null; // {pointerId | remoteId (engine: a remote's shout) | streamId (remote page: streamed to the engine), t0, p, run, brainTimer, clip, player, tone, sendTimer (remote page)}
+  // What the detector hears through the pad tap (this page's frames): recent db_above_floor, shout state, detections.
+  const meter = { recent: [], above: NaN, shouty: false, why: '', detections: 0, at: -1e9 };
+  let engineWarn = null, lastPadCmdAt = 0, padStateUntil = 0, lastRemote = null; // engine side (engineCmd)
+  const R = () => { const r = remote(); return r?.active ? r : null; };
   let rec = null;   // recorded voices picker (below)
 
   const dbStr = (db) => `${db.toFixed(1)} dB`;
@@ -61,61 +77,175 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   function render(p, on) {
     mark.style.left = `${xFromF0(p.f0) * 100}%`; mark.style.top = `${(1 - yFromDb(p.db)) * 100}%`;
     mark.classList.toggle('on', on);
-    $('padF0').textContent = rec?.recording ? (held?.clip?.id ?? '-') : `${Math.round(p.f0)} Hz`; $('padDb').textContent = dbStr(p.db);
+    $('padF0').textContent = rec?.recording ? (held?.clip?.id ?? '-') : `${Math.round(p.f0)} Hz`; $('padOut').textContent = `${p.db.toFixed(1)} dBFS`;
+  }
+  /** The detector readout: this page's tap, or on a remote the engine's report (engine_state.pad). */
+  function renderMeter() {
+    const r = R();
+    let above = NaN, shouty = false, why = '';
+    if (r) { const pd = r.state.pad; if (pd) { above = pd.above; shouty = !!pd.shouty; why = pd.why || ''; } }
+    else if (engine?.tapOn && performance.now() - meter.at < 400) { above = meter.above; shouty = meter.shouty; why = meter.why; }
+    $('padDb').textContent = Number.isFinite(above) ? dbStr(above) : '-';
+    const tag = $('padShout');
+    tag.textContent = Number.isFinite(above) ? (shouty ? 'counts as a shout' : why || 'not a shout') : r ? 'engine: idle' : '-';
+    tag.classList.toggle('on', shouty);
+  }
+  function renderHelp() {
+    const m = cfg.shout_margin_db, lo = cfg['audio.shout_meter_shout_lo_db'] ?? 13, hi = cfg['audio.shout_meter_shout_hi_db'] ?? 50;
+    const text = `"Detector hears" is how many dB the sound is above the room's background noise, as the shout detector ${R() ? 'on the PC engine ' : ''}measures it. `
+      + `It counts as a shout from ${m} dB above the background (shout margin) when it also sounds like a voice. The SHOUT light meter starts at ${lo} dB and is full at ${hi} dB. `
+      + `"Pad out" is the pad's own output level (dBFS), before the speakers and the room.`;
+    if ($('padHelp').textContent !== text) $('padHelp').textContent = text;
   }
 
-  pad.addEventListener('pointerenter', () => { ensureEngine().catch(() => {}); }); // load the worklet before the press
-  pad.addEventListener('pointerdown', async (e) => {
+  pad.addEventListener('pointerenter', () => { if (!R()) ensureEngine().catch(() => {}); }); // load the worklet before the press
+  pad.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     if (held) return;
     pad.setPointerCapture?.(e.pointerId);
     const p = paramsFrom(e);
     const clip = rec.recording ? rec.nextClip() : null;
     if (rec.recording && !clip) { log(`Shout pad: no recorded clip to play (${$('padBankNote').textContent || 'voice bank still loading'})`, 'ignored'); return; }
-    held = { pointerId: e.pointerId, t0: performance.now(), p, run: new PadRun(), brainTimer: null, last: p, clip, player: null };
+    if (R()) { remoteDown(e.pointerId, p, clip); return; }
+    begin({ pointerId: e.pointerId, p, clip, tone: state.tone });
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (!held || e.pointerId !== held.pointerId) return;
+    const p = paramsFrom(e); render(p, true);
+    if (held.sendTimer) held.last = p; else move(held, p);
+  });
+  const release = (e) => { if (held && e.pointerId === held.pointerId) end(held); };
+  pad.addEventListener('pointerup', release);
+  pad.addEventListener('pointercancel', release);
+  pad.addEventListener('lostpointercapture', release);
+
+  const report = (h, msg) => { log(`Shout pad: ${msg}`, 'ignored'); if (h.remoteId) engineWarn?.('error', `pad: ${msg}`); };
+
+  /** Start a shout in this page's audio (a local press, or a remote's on the engine). */
+  async function begin({ pointerId = null, remoteId = null, p, clip, tone }) {
+    held = { pointerId, remoteId, t0: performance.now(), p, run: new PadRun(), brainTimer: null, last: p, clip, player: null, tone };
     const h = held; if (!isBrain) current = h.run;
+    meter.detections = 0;
     render(p, true);
-    try { await openTap(); } catch (err) { log(`Shout pad: ${err.message || err}`, 'ignored'); held = null; return; }
+    try { await openTap(); } catch (err) { report(h, err.message || err); if (held === h) held = null; return; }
     if (held !== h) { send({ gate: false }); return; } // released while loading
     if (clip) { // brain mode: speakers only, the brain hears the room with its own mic
       try { h.player = await rec.play(engine.ctx, clip, isBrain ? [engine.spk] : [engine.spk, engine.det], h.last.db); }
-      catch (err) { log(`Shout pad: ${err.message || err}`, 'ignored'); if (held === h) held = null; current = null; return; }
+      catch (err) { report(h, err.message || err); if (held === h) held = null; current = null; return; }
       if (held !== h) { h.player.stop(); return; }
       h.t0 = performance.now();
       return;
     }
     h.t0 = performance.now();
-    send({ gate: true, f0: h.last.f0, db: h.last.db, tone: state.tone });
+    send({ gate: true, f0: h.last.f0, db: h.last.db, tone: h.tone });
     if (isBrain) {
       const fire = () => { const b = brainIntensity(h.last.db, h.last.f0, { marginDb: brainClient()?.tunables?.shout_margin_db ?? 15 }); if (b.intensity > 0) brainClient().shout(b.intensity); };
       fire(); h.brainTimer = setInterval(fire, 350);
     }
-  });
-  pad.addEventListener('pointermove', (e) => {
-    if (!held || e.pointerId !== held.pointerId) return;
-    const p = paramsFrom(e); held.last = p; render(p, true);
-    if (held.clip) held.player?.setDb(p.db); else send({ f0: p.f0, db: p.db });
-  });
-  const release = (e) => {
-    if (!held || e.pointerId !== held.pointerId) return;
-    const h = held; held = null;
-    clearInterval(h.brainTimer);
+  }
+  function move(h, p) {
+    h.last = p;
+    if (h.clip) h.player?.setDb(p.db); else send({ f0: p.f0, db: p.db });
+  }
+  function end(h) {
+    if (held !== h) return;
+    held = null;
+    clearInterval(h.brainTimer); clearInterval(h.sendTimer);
     const heldS = (performance.now() - h.t0) / 1000;
-    send({ gate: false }); h.player?.stop();
     render(h.last, false);
     $('padHeld').textContent = `${heldS.toFixed(2)} s`;
+    if (h.pending) return; // a remote's clip still loading: nothing plays yet
+    if (h.sendTimer) { const r = remote(); if (r?.active) r.cmd({ cmd: 'pad', id: h.streamId, on: false }); return; }
+    send({ gate: false }); h.player?.stop();
+    if (h.remoteId) padStateUntil = performance.now() + PAD_STATE_KEEP_MS;
     finish(h, heldS);
-  };
-  pad.addEventListener('pointerup', release);
-  pad.addEventListener('pointercancel', release);
-  pad.addEventListener('lostpointercapture', release);
+  }
+
+  // ---- remote page: stream the pad to the engine, play nothing here
+  function remoteDown(pointerId, p, clip) {
+    const h = held = { pointerId, streamId: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, t0: performance.now(), p, last: p, clip, sendTimer: null };
+    render(p, true);
+    const tick = () => {
+      const r = R();
+      if (held !== h) return;
+      const ok = r && r.cmd({ cmd: 'pad', id: h.streamId, on: true, f0: +h.last.f0.toFixed(1), db: +h.last.db.toFixed(1), tone: state.tone, clip: h.clip?.id ?? null });
+      if (!ok) { log('Shout pad: the PC engine is not reachable, pad released', 'ignored'); clearInterval(h.sendTimer); h.sendTimer = null; held = null; render(h.last, false); }
+    };
+    h.sendTimer = setInterval(tick, PAD_SEND_MS);
+    tick();
+  }
+
+  // ---- engine page: a remote's pad ({cmd: 'pad'}), see the header
+  const num = (v, what) => { const x = Number(v); if (!Number.isFinite(x)) throw new Error(`pad: bad ${what} ${v}`); return x; };
+  const clampN = (x, a, b) => Math.min(Math.max(x, a), b);
+  async function remoteClip(id) {
+    const bank = await rec.ensureBank();
+    const c = bank.clips.find((x) => x.id === id);
+    if (!c || !c.present) throw new Error(`no recorded clip ${id} on the engine (${bank.error || bank.hint || 'not in the bank'})`);
+    return c;
+  }
+  /** Run one pad command from a remote. Throws on bad input (engine.js logs it). */
+  function engineCmd(m) {
+    const id = String(m.id ?? '').slice(0, 40);
+    if (!id) throw new Error('pad: no id');
+    if (m.on === false) { if (held?.remoteId === id) end(held); return; }
+    const p = { f0: clampN(num(m.f0 ?? 300, 'f0'), PAD_F0_MIN, PAD_F0_MAX), db: clampN(num(m.db, 'db'), PAD_DB_MIN, PAD_DB_MAX) };
+    const tone = TONES[m.tone] ? m.tone : 'AH';
+    const clipId = m.clip == null ? null : String(m.clip);
+    lastPadCmdAt = performance.now();
+    if (held?.remoteId === id) {
+      if (!held.clip && tone !== held.tone) { held.tone = tone; send({ tone }); }
+      move(held, p); render(p, true);
+      return;
+    }
+    if (held && !held.remoteId) throw new Error('pad: the engine page\'s own pad is held');
+    if (held) end(held); // another remote took over
+    lastRemote = { id, clip: clipId };
+    if (!clipId) { begin({ remoteId: id, p, clip: null, tone }); return; }
+    const h0 = { remoteId: id, p, clip: { id: clipId }, tone };
+    held = { ...h0, last: p, t0: performance.now(), pending: true }; // claim now; updates move held.last while the bank loads
+    const claim = held;
+    remoteClip(clipId).then((clip) => {
+      if (held !== claim) return; // released or replaced while loading
+      held = null;
+      begin({ remoteId: id, p: claim.last, clip, tone });
+    }).catch((err) => { if (held === claim) held = null; engineWarn?.('error', `pad: ${err.message || err}`); padStateUntil = performance.now() + PAD_STATE_KEEP_MS; });
+  }
+  // the engine stops a remote's voice when its updates stop (closed page, lost connection)
+  setInterval(() => {
+    if (!held?.remoteId) return;
+    const gap = performance.now() - lastPadCmdAt;
+    if (gap > PAD_LOST_MS) { engineWarn?.('warn', `pad: no update from the remote for ${Math.round(gap)} ms (connection lost?), voice stopped`); end(held); padStateUntil = performance.now() + PAD_STATE_KEEP_MS; }
+  }, 100);
+  /** engine_state.pad: the detector's reading while a remote's pad shout is on and briefly after, else null. */
+  function padState() {
+    const on = !!held?.remoteId;
+    if (!on && performance.now() > padStateUntil) return null;
+    const live = engine?.tapOn && performance.now() - meter.at < 400;
+    const last = on ? held.last : null;
+    return {
+      on, id: on ? held.remoteId : lastRemote?.id ?? null, clip: on ? (held.clip?.id ?? null) : lastRemote?.clip ?? null,
+      above: live && Number.isFinite(meter.above) ? +meter.above.toFixed(1) : null, shouty: live && meter.shouty, why: live ? meter.why : '',
+      detections: meter.detections, out_db: last ? +last.db.toFixed(1) : null, f0: last && !held.clip ? Math.round(last.f0) : null,
+    };
+  }
 
   // live held-time readout
-  setInterval(() => { if (held) $('padHeld').textContent = `${((performance.now() - held.t0) / 1000).toFixed(2)} s`; }, 50);
+  setInterval(() => { if (held) $('padHeld').textContent = `${((performance.now() - held.t0) / 1000).toFixed(2)} s`; renderMeter(); if (++helpTick % 20 === 0) renderHelp(); }, 50);
+  let helpTick = 0;
 
   /** Collects the detector's frames for the current pad shout; called from main's frame callback. */
   let current = null;
-  function onFrame(f, detector, detection) { current?.add(f, detector, detection); }
+  function onFrame(f, detector, detection) {
+    current?.add(f, detector, detection);
+    if (!feats.nodeActive) return; // synthetic or mic frames: not the pad's
+    meter.recent.push(f.db_above_floor); if (meter.recent.length > METER_HOLD_FRAMES) meter.recent.shift();
+    meter.above = Math.max(...meter.recent); meter.at = performance.now();
+    const l = detector.last;
+    meter.shouty = !!l?.shouty;
+    meter.why = !l || l.shouty ? '' : !l.loud ? 'below the shout margin' : !l.gate ? 'no voice (VAD)' : 'not shout-like';
+    if (detection) meter.detections++;
+  }
 
   function finish(h, heldS) {
     const last = h.last;
@@ -131,12 +261,12 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     }
     if (isBrain) {
       const b = brainIntensity(last.db, last.f0, { marginDb: brainClient()?.tunables?.shout_margin_db ?? 15 });
-      push(makeRecord({ f0: last.f0, tone: state.tone, db: last.db, held: heldS, offsetDb: state.offsetDb, brain: b }));
+      push(makeRecord({ f0: last.f0, tone: h.tone, db: last.db, held: heldS, offsetDb: state.offsetDb, brain: b }));
       return;
     }
     setTimeout(() => { // frames keep counting through the release tail
       if (current === h.run) current = null;
-      push(makeRecord({ f0: last.f0, tone: state.tone, db: last.db, held: heldS, offsetDb: state.offsetDb, run: h.run, cfg }));
+      push(makeRecord({ f0: last.f0, tone: h.tone, db: last.db, held: heldS, offsetDb: state.offsetDb, run: h.run, cfg }));
       scheduleClose();
     }, SETTLE_MS);
   }
@@ -168,7 +298,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   const toneRow = $('padTones');
   for (const id of TONE_IDS) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = TONES[id].label; b.dataset.tone = id;
-    b.onclick = () => { state.tone = id; prefs.padTone = id; savePrefs(); markTone(); send({ tone: id }); };
+    b.onclick = () => { state.tone = id; prefs.padTone = id; savePrefs(); markTone(); if (held && !held.sendTimer && !held.remoteId) { held.tone = id; send({ tone: id }); } };
     toneRow.append(b);
   }
   const markTone = () => toneRow.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tone === state.tone));
@@ -184,6 +314,9 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     const n = document.querySelector('.padHead .padNote'); if (n) n.textContent = s === 'synth' ? 'hold to shout: left-right = pitch, down-up = loudness' : 'hold to play the recording: down-up = level (left-right unused)';
     render(padToParams(0.4, 0.4, 1, 1), false); } });
   render(padToParams(0.4, 0.4, 1, 1), false);
+  renderHelp();
 
-  return { onFrame, records, state, recorded: rec, get engine() { return engine; } };
+  return { onFrame, records, state, recorded: rec, get engine() { return engine; }, renderHelp,
+    /** Engine page: run remotes' pad commands; `warn(level, msg)` goes to the engine log. */
+    attachEngine(warn) { engineWarn = warn; return { cmd: engineCmd, state: padState }; } };
 }
