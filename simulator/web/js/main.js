@@ -25,6 +25,7 @@ import { initShoutPad } from './shout_pad_ui.js';
 import { beatStyle } from './beatlayer.js';
 import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths } from './controls.js';
 import { initControls } from './controls_ui.js';
+import { initPlan } from './plan.js';
 
 const $ = (id) => document.getElementById(id);
 const S = ArenaState;
@@ -1030,7 +1031,21 @@ window.sim = {
 const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true) });
 if (musicView) mixForSave = () => musicView.mixForSave();
 if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
-const views = initViews({ onChange: (v) => { musicView?.setActive(v === 'music'); } });
+// Plan tab (js/plan.js): guided steps over the same Controls state, strengths, mixer and tunables.
+const plan = initPlan({
+  root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: MIX_TESTS, previews: LIGHT_PREVIEWS, arena, playlist, log,
+  getState: () => ctlUi.getState(), commit: (st) => ctlUi.commit(st),
+  strength, setStrength: (id, v) => { ctlStr[id] = v; saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
+  setVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); ctlUi.refresh(); },
+  setTunable: (k, v) => tunEls[k]?.set(v),
+  jump: (s) => jumpTo(s), state: () => (BRAIN ? brain.info().currentState : sm.currentState),
+  presence: (on) => { setSensor(on); if (!on && !BRAIN) presence.forcePresent(false); },
+  punch: (p) => punch(p),
+  soundOn: () => { if (!sfx.enabled) $('soundBtn').onclick(); sfx.ensure(); sfx.ctx?.resume?.(); },
+  showView: (v) => views.show(v),
+});
+window.sim.plan = plan;
+const views = initViews({ onChange: (v) => { musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); } });
 window.sim.view = (v) => views.show(v);
 Object.defineProperty(window.sim, 'currentView', { get: () => views.current });
 

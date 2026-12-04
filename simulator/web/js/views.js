@@ -3,7 +3,7 @@
 // when you switch:
 //  - The left column (scene, the buttons under it, LED columns) is the arena's output and stays in
 //    every view. The scene and the LED columns fold away; each view remembers its own folds.
-//  - The right column shows one view: Arena (the whole game), Music, Punch, Shout, Heartbeat,
+//  - The right column shows one view: Arena (the whole game), Plan (guided steps, plan.js), Music, Punch, Shout, Heartbeat,
 //    Game flow, All controls.
 //  - Shared panels (Controls, Arena status, Event log) are single DOM nodes that move into the
 //    active view's matching [data-slot]. Area views show only their part of the Controls panel;
@@ -11,10 +11,10 @@
 // The view comes from #<view> in the URL (?focus=music opens Music), else the last one used.
 import { TUNABLES } from './config.js';
 
-export const VIEWS = ['arena', 'music', 'punch', 'shout', 'ambience', 'flow', 'controls'];
+export const VIEWS = ['arena', 'plan', 'music', 'punch', 'shout', 'ambience', 'flow', 'controls'];
 const VIEW_KEY = 'sw-sim-view-v1', FOLD_KEY = 'sw-sim-folds-v1';
 // Folded by default (true = hidden); the user's own choice per view wins.
-const FOLD_DEFAULTS = { music: { scene: true } };
+const FOLD_DEFAULTS = { music: { scene: true }, plan: { scene: true } };
 
 // Which rows of the Controls panel each area view shows. A row is described by its group
 // (closest .ctlGroup), its tag chips, and for tunables the config section.
@@ -33,7 +33,7 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 export function initViews({ onChange } = {}) {
   const body = document.body;
   const tabs = [...document.querySelectorAll('#viewTabs button.viewTab')];
-  const shared = { controls: document.getElementById('controlsPanel'), status: document.getElementById('statusPanel'), log: document.getElementById('logPanel') };
+  const shared = { controls: document.getElementById('controlsPanel'), status: document.getElementById('statusPanel'), log: document.getElementById('logPanel'), pad: document.getElementById('shoutPad') };
   let folds = load(FOLD_KEY, {});
   let current = null;
 

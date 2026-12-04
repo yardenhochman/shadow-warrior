@@ -183,6 +183,18 @@ Everything stays one page, so music and the game keep running when you switch (`
 - **Right column, one view at a time** (tabs in the top bar, `#<view>` in the URL; the last view is
   remembered):
   - **Arena:** the whole game end to end, with the arena status and the event log.
+  - **Plan:** a guided tuning session, one card per step (Hebrew text): 1 music alone, 2a idle
+    breathing, 2b shout alone (with the shout pad and the SHOUT bar drain), 3 punch alone (Weak /
+    Strong punch: `POST /live/punch` in live mode, the in-page punch otherwise; bag state and threshold
+    from the bridge), 4 the real modes combined (IDLE, WARMING, FIGHT, COOLDOWN), 5 heartbeat.
+    **Start** isolates the step's layers (the Controls state, everything else off), forces its game
+    state and starts the music where needed. The toggles, strengths, volumes and tunables in a card
+    are the same state as All controls (`js/plan.js` writes through the Controls panel and the
+    tunable rows). **Stay in this state** keeps the game there (no fight timeout, no cooldown end,
+    a drifted game is brought back; a full SHOUT bar may still start its fight). **Restore
+    everything** = preset Everything. **Copy my changes** copies a JSON of every switch, strength,
+    volume and tunable that differs from the defaults, to paste to the agent. On a phone the steps
+    come first and the arena follows.
   - **Music:** every song (playlist and candidates), a player with a waveform and seek bar, the
     fight section of each song, Keep / Skip for candidates, and the Music group of the Controls
     panel (beat dance, drum hits). See "Fight music" below.
@@ -549,7 +561,8 @@ running bridge: frame rate, sent frames equal to the rendered LEDs, the resample
 punch counted in FIGHT and, with `WLED_HOST` set, WLED in realtime mode. `test/brain.mjs`
 drives a running brain through the page in brain mode (presence and SHOUT to FIGHT, LED columns
 equal to the brain's UDP frames, a page punch counted by the brain, state buttons).
-`test/views.mjs` checks the views (each view's panels and Controls rows, folds, the URL hash), the
+`test/plan.mjs` checks the Plan tab (isolation and state per Start, Plan = All controls both ways,
+hold, restore, copy, the live test punch, 375 px; screenshots). `test/views.mjs` checks the views (each view's panels and Controls rows, folds, the URL hash), the
 Music view (music across views, Music only on and off, seeking past a section end, Start here
 through the bridge, the fight skipping candidates after Stop) and the phone width.
 `test/connect.mjs` checks the static build offline and the Connect to device navigation.

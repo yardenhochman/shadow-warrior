@@ -246,6 +246,7 @@ export function initControls(opts) {
   return {
     setState(s) { state = { ...s }; render(); },
     getState: () => ({ ...state }),
+    commit: (s) => commit({ ...s }), // the Plan tab (plan.js) toggles through here: one state, one save
     refresh: render,
     onTunable: (k) => opts.onTunable?.(k),
   };

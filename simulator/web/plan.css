@@ -1,0 +1,68 @@
+/* Plan tab (js/plan.js): step cards with inline controls. Phone first: one column, 44px touch targets. */
+#planRoot { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.planBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.planStatus { flex: 1 1 100%; font: 650 13px system-ui; color: var(--dim); }
+.planHold { min-height: 44px; }
+.planBtns { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
+.planBtns > .btn { flex: 1 1 140px; }
+.btn.planBig { min-height: 44px; }
+.planCopyOut { flex: 1 1 100%; width: 100%; box-sizing: border-box; background: #0a0a12; color: var(--text); border: 1px solid var(--line); border-radius: 8px; font: 12px ui-monospace, monospace; padding: 8px; resize: vertical; }
+
+.planStep { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.planStep.active, .planMode.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.planText { min-width: 0; text-align: start; }
+.planTitle { font: 800 17px/1.3 system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: var(--text); margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.planN { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: var(--accent); color: #fff; font: 800 13px system-ui; }
+.planState { font: 700 11px system-ui; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); direction: ltr; unicode-bidi: isolate; }
+.planGoal { margin: 0 0 6px; font-size: 14px; }
+.planTodo { margin: 0 0 6px; padding-inline-start: 20px; color: var(--dim); font-size: 13.5px; }
+.planTodo li { margin: 2px 0; }
+.planTell { margin: 0; font-size: 13.5px; padding: 8px 10px; border-radius: 8px; background: #1a1424; border: 1px solid #3a2a5a; }
+.btn.planStart { min-height: 48px; font-size: 15px; background: linear-gradient(135deg, #8a1e10, #ff5a3c); border: 0; color: #fff; }
+
+.planItems { display: flex; flex-direction: column; gap: 6px; }
+.planItem { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--panel2); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.planItem.off { opacity: .62; }
+.planToggle { min-height: 44px; font-weight: 700; }
+.planName { min-width: 0; overflow-wrap: anywhere; }
+.planSlider { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 3.2em 44px; align-items: center; gap: 4px 8px; min-height: 44px; }
+.planSlider input[type=range], .planTun input[type=range] { width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); }
+.planSLabel { font-size: 12px; color: var(--dim); }
+.planVal { font: 700 12px ui-monospace, monospace; color: var(--text); text-align: end; white-space: nowrap; }
+.planVal.changed { color: var(--gold); }
+.btn.planPlay { min-width: 44px; min-height: 44px; padding: 0; }
+
+.planTuns { border-top: 1px solid var(--line); padding-top: 6px; }
+.planTuns > summary { cursor: pointer; font: 700 13px system-ui; color: var(--dim); min-height: 44px; display: flex; align-items: center; }
+.planTun { padding: 4px 0 8px; border-bottom: 1px solid #1c1c2c; min-width: 0; }
+.planTunHead { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.planTunName { font-weight: 650; font-size: 13px; min-width: 0; }
+.planUnit { display: block; color: var(--dim); font-size: 11.5px; }
+
+.planSong, .planThresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.planSong[hidden], .planThresh[hidden] { display: none; }
+.planSongSel { flex: 1 1 160px; min-width: 0; min-height: 44px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font: 600 13px system-ui; }
+.planThresh input { width: 6em; min-height: 40px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; }
+.planNext, .planJump, .planThresh .btn { min-height: 44px; }
+.planPad, .planPunch { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.planPad .shoutPad { margin: 0; }
+.planDrain { font: 650 13px system-ui; color: var(--gold); }
+.planBag { font-size: 12.5px; color: var(--dim); }
+.planBag[data-state="ok"] { color: var(--ok); }
+.planBag[data-state="bad"] { color: var(--bad); }
+
+.planMode { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: #0c0c14; }
+.planModeHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.planModeHead .planText { flex: 1 1 180px; }
+.planModeHead .planStart { flex: 0 0 auto; }
+.planLook { color: var(--dim); font-size: 13px; }
+
+/* tablet / phone: in the Plan view the steps come first and the arena output follows */
+@media (max-width: 1000px) {
+  body[data-view="plan"] .work { order: 1; }
+  body[data-view="plan"] .stage { order: 2; }
+}
+@media (max-width: 560px) {
+  .planSlider { grid-template-columns: 6.2em minmax(0, 1fr) 3em 44px; gap: 2px 6px; }
+  .planStep.panel, .planBar.panel { padding: 10px; }
+}

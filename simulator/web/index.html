@@ -7,12 +7,14 @@
   <title>Shadow Warrior - arena simulator</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="plan.css">
 </head>
 <body data-view="arena">
   <header class="topbar">
     <div class="brand">SHADOW <span>WARRIOR</span><small>arena simulator</small></div>
     <nav class="viewTabs" id="viewTabs" aria-label="Simulator views">
       <button type="button" class="viewTab" data-view="arena" title="Play a whole game, end to end">Arena</button>
+      <button type="button" class="viewTab" data-view="plan" title="Step by step: check music, idle, shout and punch alone, then together">Plan</button>
       <button type="button" class="viewTab" data-view="music" title="Songs, sections and the lights that dance to them">Music</button>
       <button type="button" class="viewTab" data-view="punch" title="What a punch does: sound and lights">Punch</button>
       <button type="button" class="viewTab" data-view="shout" title="Shouting, the detector and the SHOUT bar">Shout</button>
@@ -125,6 +127,11 @@
         <div data-slot="log"></div>
       </div>
 
+      <div class="view" data-view="plan" id="view-plan" hidden>
+        <div class="viewHead"><h1>Plan</h1><p>Tune the installation one step at a time: each step turns on only its effects and puts the game in the right state. Toggle, slide, watch the real strip, then copy your changes for the agent.</p></div>
+        <div id="planRoot"></div>
+      </div>
+
       <div class="view" data-view="music" id="view-music" hidden>
         <div class="viewHead"><h1>Music</h1><p>Pick a song, jump around in it, set the part that plays in a fight, and watch the lights dance. It keeps playing when you switch views.</p></div>
         <div id="musicView"></div>
@@ -146,6 +153,7 @@
 
       <div class="view" data-view="shout" id="view-shout" hidden>
         <div class="viewHead"><h1>Shout</h1><p>Hold SHOUT or the pad below. The detector decides what counts; each shout fills the SHOUT bar.</p></div>
+        <div data-slot="pad">
         <div class="shoutPad" id="shoutPad">
           <div class="padHead"><b>Shout pad</b><span class="padNote">hold to shout: left-right = pitch, down-up = loudness</span></div>
           <div class="padRow">
@@ -164,6 +172,7 @@
             <tbody id="padRows"></tbody>
           </table>
           <div class="row"><button class="btn small" id="padCopy" type="button">Copy as JSON</button><button class="btn small ghost" id="padClear" type="button">Clear</button></div>
+        </div>
         </div>
         <div class="panel" id="detectorPanel">
           <div class="panelHead"><h2>Shout detector</h2><span class="micStatus" id="micStatus">synthetic frames</span></div>
