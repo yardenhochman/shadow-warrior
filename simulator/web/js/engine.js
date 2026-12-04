@@ -14,7 +14,7 @@ const ALWAYS = new Set(['music', 'arena']);
 /**
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
- *        punch(p), jump(state), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}) }
+ *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}) }
  */
 export function initEngine(api) {
   const { live, musicView: mv, playlist, sfx } = api;
@@ -63,6 +63,8 @@ export function initEngine(api) {
     volume: (m) => { if (!sfx.mix[m.id] || !Number.isFinite(Number(m.value))) throw new Error(`bad volume ${m.id}`); api.setVolume(m.id, Number(m.value)); },
     punch: (m) => api.punch(Number(m.power) || 50),
     jump: (m) => api.jump(String(m.state)),
+    // a remote's Plan "Stay in this state": keep this state (null = stop); refreshed every 2 s, dropped after 6 s
+    hold: (m) => { const s = m.state == null ? null : String(m.state); if (s && !['IDLE', 'WARMING', 'FIGHT', 'COOLDOWN'].includes(s)) throw new Error(`bad hold state ${m.state}`); api.hold(s); },
     sensor: (m) => api.sensor(!!m.on),
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),

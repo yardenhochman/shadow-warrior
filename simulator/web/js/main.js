@@ -28,7 +28,7 @@ import { beatStyle } from './beatlayer.js';
 import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls } from './controls.js';
 import { loadSegments } from './segments.js';
 import { initControls } from './controls_ui.js';
-import { initPlan } from './plan.js';
+import { initPlan, keepState } from './plan.js';
 
 const $ = (id) => document.getElementById(id);
 const S = ArenaState;
@@ -1129,7 +1129,8 @@ const plan = initPlan({
   strength, setStrength: (id, v) => { ctlStr[id] = v; saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
   setVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); ctlUi.refresh(); },
   setTunable: (k, v) => tunEls[k]?.set(v),
-  jump: (s) => jumpTo(s), state: () => (BRAIN ? brain.info().currentState : sm.currentState),
+  jump: (s) => jumpTo(s), state: () => (BRAIN ? brain.info().currentState : remote?.active ? remote.info().currentState : sm.currentState),
+  remote: () => !!remote?.active, hold: (s) => remote?.cmd({ cmd: 'hold', state: s }),
   presence: (on) => { setSensor(on); if (!on && !BRAIN) presence.forcePresent(false); },
   punch: (p) => punch(p),
   soundOn: () => { if (!sfx.enabled) $('soundBtn').onclick(); sfx.ensure(); sfx.ctx?.resume?.(); },
@@ -1142,6 +1143,13 @@ let viewNow = null;
 const views = initViews({ onChange: (v) => { viewNow = v; musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); if (remote?.active) remote.cmd({ cmd: 'view', view: v }); } });
 window.sim.view = (v) => views.show(v);
 window.sim.remote = remote;
+// Engine: the state a remote's Plan tab asked to keep (cmd 'hold'); dropped when not refreshed for 6 s.
+let engineHold = null, engineRejump = 0;
+setInterval(() => {
+  if (!engine || !engineHold) return;
+  if (performance.now() > engineHold.until) { engineHold = null; return; }
+  engineRejump = keepState(engineHold.target, { state: sm.currentState, arena, cfg, jump: jumpTo }, engineRejump);
+}, 500);
 if (ENGINE_REQUESTED && live) {
   engine = initEngine({
     live, log, musicView, views, playlist, sfx, cfg, TUNABLES,
@@ -1153,6 +1161,7 @@ if (ENGINE_REQUESTED && live) {
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
+    hold: (s) => { engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {
       if ('serpentine' in m) { live.serpentine = prefs.liveSerp = $('liveSerp').checked = !!m.serpentine; savePrefs(); }

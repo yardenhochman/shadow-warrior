@@ -152,6 +152,8 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
     const n = f.length / 3 / L.columns;
     return { scale: L.meterScale, blue: f[(n - 1) * 3 + 2] };
   }, v);
+  // classic: a random preset (ice, storm...) has blue of its own, so the 0 case read 18 now and then
+  await page.evaluate(() => window.sim.brainLeds.setPin('classic'));
   const p1 = await topBlue(1), p0 = await topBlue(0), p04 = await topBlue(0.4);
   check(p1.scale === 1 && p1.blue > 200 && Math.abs(p04.blue / p1.blue - 0.4) < 0.06 && p0.blue === 0, `2b: prominence 1 / 0.4 / 0 = voice level blue ${p1.blue} / ${p04.blue} / ${p0.blue}`);
   // ▶ Full bar moment: the SHOUT renderer at a full bar, flashing white for about 3 s

@@ -145,6 +145,19 @@ try {
   check(await until(async () => { const m = (await engineState()).music; return m.view === 'arena' && !m.isolated; }, 3000), 'r2 Arena tab -> engine on Arena, isolation off');
   await r2.evaluate(() => window.sim.view('music'));
   check(await until(async () => { const m = (await engineState()).music; return m.view === 'music' && m.isolated === m.musicOnly; }, 3000), 'r2 Music tab -> engine back on Music');
+  // A remote's Plan "Stay in this state" holds the ENGINE's game: one fight, not a re-jump every 2.5 s
+  // (Meta 4.12: a remote compared its own idle state machine, so every 2.5 s it restarted the
+  // engine's fight and the LED preset changed each time).
+  await r2.evaluate(() => { window.sim.view('plan'); window.sim.plan.start('punch'); });
+  check(await until(async () => (await engineState()).arena.currentState === 'FIGHT', 4000), 'r2 Plan step 3 Start -> engine in FIGHT');
+  const s0 = (await engineState()).arena;
+  await sleep(7000);
+  const s1 = (await engineState()).arena;
+  check(s1.currentState === 'FIGHT' && s1.sessions === s0.sessions && s1.timeInStateSec > s0.timeInStateSec + 5,
+    `held fight runs on: sessions ${s0.sessions} -> ${s1.sessions}, ${s0.timeInStateSec.toFixed(1)} s -> ${s1.timeInStateSec.toFixed(1)} s in FIGHT`);
+  check(/FIGHT/.test(await r2.evaluate(() => document.querySelector('.planBar')?.textContent || document.getElementById('planRoot').textContent)), 'r2 Plan status shows the engine state FIGHT');
+  await r2.evaluate(() => { const cb = document.getElementById('planHold'); if (cb.checked) cb.click(); window.sim.plan.restore(); });
+  await r2.evaluate(() => window.sim.view('music'));
   await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
   check(await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused; }, 3000), 'r1 resume -> engine plays again');
 

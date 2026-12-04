@@ -107,6 +107,27 @@ export const STEPS = [
 /** Every startable unit by id: the steps with a state and step 4's modes. */
 export const UNITS = Object.fromEntries([...STEPS.filter((s) => s.state), ...STEPS.flatMap((s) => s.modes || [])].map((u) => [u.id, u]));
 
+/**
+ * One hold step (every 500 ms): keep the game in `target`. In FIGHT the fight never times out, in
+ * COOLDOWN the cooldown does not end; a game that drifted elsewhere is jumped back (at most every 2.5 s).
+ * A fight that a full SHOUT bar started while holding WARMING is left to run. Returns the new lastRejump.
+ */
+export function keepState(target, { state, arena: a, cfg, jump }, lastRejump) {
+  const now = a.now();
+  if (state === target) {
+    if (state === 'FIGHT') {
+      // let the inactivity clock run to 0.5 s before the end, so the pre-timeout heartbeat still plays
+      a.lastActivityAt = Math.max(a.lastActivityAt, now - Math.max(1, cfg.fight_inactivity_timeout_sec - 0.5));
+      if (a.fightStartedAt != null && now - a.fightStartedAt > cfg.fight_duration_sec - 5) a.fightStartedAt = now;
+    } else if (state === 'COOLDOWN') a.cooldownTimers = a.cooldownTimers.map((at) => Math.max(at, now + 5));
+    return lastRejump;
+  }
+  if (target === 'WARMING' && state === 'FIGHT') return lastRejump;
+  if (performance.now() - lastRejump < 2500) return lastRejump;
+  jump(target);
+  return performance.now();
+}
+
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const pct = (v) => `${Math.round(v * 100)}%`;
 
@@ -352,21 +373,21 @@ export function initPlan(api) {
     return text;
   }
 
-  // ---- hold: keep the game in the unit's state (sim engine only)
+  // ---- hold: keep the game in the unit's state (sim only). On a remote the engine owns the game, so the
+  // remote only tells it which state to keep (cmd 'hold', refreshed every 2 s; the engine drops a hold
+  // nobody refreshes): a remote comparing its own idle state machine re-jumped the engine's fight every
+  // 2.5 s and so picked a new random preset each time (Yarden 4.12).
+  let sentHold;
   setInterval(() => {
-    if (!hold || !active || api.brain) return;
-    const u = UNITS[active], st = api.state(), a = api.arena, now = a.now();
-    if (st === u.state) {
-      if (st === 'FIGHT') {
-        a.lastActivityAt = Math.max(a.lastActivityAt, now - 1);
-        if (a.fightStartedAt != null && now - a.fightStartedAt > cfg.fight_duration_sec - 5) a.fightStartedAt = now;
-      } else if (st === 'COOLDOWN') a.cooldownTimers = a.cooldownTimers.map((at) => Math.max(at, now + 5));
+    if (api.brain) return;
+    const target = hold && active ? UNITS[active].state : null;
+    if (api.remote?.()) {
+      if (target || sentHold) api.hold(target);
+      sentHold = target;
       return;
     }
-    if (u.state === 'WARMING' && st === 'FIGHT') return; // a full SHOUT bar: let that fight run, then come back
-    if (performance.now() - lastRejump < 2500) return;
-    lastRejump = performance.now();
-    api.jump(u.state);
+    if (!target) return;
+    lastRejump = keepState(target, { state: api.state(), arena: api.arena, cfg, jump: api.jump }, lastRejump);
   }, 500);
 
   // ---- render
