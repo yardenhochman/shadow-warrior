@@ -15,6 +15,9 @@
 // - dance mode (drums = 3): every column both turns on and goes dark, the columns differ from
 //   each other, the pattern changes at a section start, a drop (quiet -> loud section) hits every
 //   column, a seek fires no drop, and it only adds light.
+// - flash mode (beat_dance = 4): the whole strip lights on the beat frame (every LED, every column),
+//   is gone well before the next beat, a downbeat flashes brighter than a weak beat, a punch makes
+//   it brighter, a seek fires nothing, drum hits draw nothing, and it only adds light.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
 
 const FPS = 60, dt = 1 / FPS, COLS = 5, N = 180;
@@ -168,6 +171,41 @@ for (const mode of [1, 2]) {
   S3.apply(cols(), N, 17.05, dt); // seek into the loud section
   if (S3.danceInfo?.pat === 'drop') problems.push('dance: a seek fired the drop');
   console.log(`dance: flips ${flips}, alike ${same}/${frames}, patterns ${[...pats]}`);
+}
+
+// ---- flash mode
+{
+  const fgrid = { ...grid, accent: beats.map((_, i) => (i % 4 === 0 ? 1 : 0.3)) };
+  const F = new BeatLayer(beatStyle('flash')); F.setTrack(fgrid); F.drums = 1;
+  const peaks = [], gaps = []; let darker = false, partial = false, seekFire = false;
+  for (let f = 0; f < 4 * FPS; f++) {
+    const t = 0.9 + f * dt, c = cols();
+    for (const a of c) for (let i = 0; i < a.length; i++) a[i] = 0.1;
+    if (f === 2 * FPS) F.punch(100);
+    F.apply(c, N, t, dt);
+    for (const a of c) for (let i = 0; i < a.length; i++) if (a[i] < 0.1 - 1e-6) darker = true;
+    const tot = c.reduce((s, a) => s + a.reduce((x, y) => x + y, 0), 0) / (COLS * N * 3) - 0.1;
+    const bi = beats.findIndex((b) => b <= t && t < b + dt);
+    if (bi >= 0) {
+      peaks.push({ bi, tot, t });
+      for (const a of c) if (lum(a, 0) - 0.3 < 0.05 || lum(a, N - 1) - 0.3 < 0.05 || Math.abs(lum(a, 0) - lum(a, N - 1)) > 1e-6) partial = true;
+    }
+    if (bi < 0 && beats.some((b) => t - b > 0.3 && t - b < 0.35)) gaps.push(tot);
+  }
+  if (peaks.length < 7) problems.push(`flash: only ${peaks.length} flashes on beat frames`);
+  if (peaks.some((p) => p.tot < 0.05)) problems.push(`flash: a beat frame without a flash ${JSON.stringify(peaks.map((p) => p.tot.toFixed(3)))}`);
+  if (partial) problems.push('flash: not the whole strip (floor and top differ or unlit)');
+  if (gaps.some((g) => g > 0.005)) problems.push(`flash: still lit 0.3 s after a beat (${Math.max(...gaps).toFixed(3)})`);
+  if (darker) problems.push('flash: made a pixel darker');
+  const pre = peaks.filter((p) => p.t < 2.9), down = pre.filter((p) => p.bi % 4 === 0), weak = pre.filter((p) => p.bi % 4 !== 0);
+  if (!(down.length && weak.length && Math.min(...down.map((p) => p.tot)) > Math.max(...weak.map((p) => p.tot)) * 1.3)) problems.push('flash: downbeats not brighter than weak beats');
+  const after = peaks.filter((p) => p.t >= 2.9 && p.t < 3.6 && p.bi % 4 !== 0);
+  if (!(after.length && after[0].tot > Math.max(...weak.map((p) => p.tot)) * 1.2)) problems.push('flash: a punch does not make the flash brighter');
+  // a seek fires nothing on that frame
+  let c = cols(); F.apply(c, N, 10.0001, dt); F.apply(c = cols(), N, 15.0001, dt);
+  if (c.some((a) => a.some((x) => x > 0.02))) seekFire = true;
+  if (seekFire) problems.push('flash: a seek flashed');
+  console.log(`flash: ${peaks.length} flashes, downbeat ${down.length ? down[0].tot.toFixed(3) : '-'} vs weak ${weak.length ? weak[0].tot.toFixed(3) : '-'}, after a punch ${after.length ? after[0].tot.toFixed(3) : '-'}`);
 }
 
 console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);

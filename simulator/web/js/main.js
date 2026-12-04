@@ -774,7 +774,7 @@ let ctlUi = null;
 /** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
 function applyBeatGates() {
   brainLeds.beatOn = !!ctlState['light.beat'] && cfg.beat_dance >= 1;
-  brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler'][cfg.beat_dance] || '');
+  brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler', 'flash'][cfg.beat_dance] || '');
   brainLeds.beat.drums = ctlState['light.drums'] ? cfg.drum_hits : 0; // 0 off, 1 all together, 2 instruments
 }
 buildTunables();

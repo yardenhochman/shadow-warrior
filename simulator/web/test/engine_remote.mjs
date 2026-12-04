@@ -135,9 +135,9 @@ try {
   await r2.evaluate(() => { const cb = document.querySelector('.ctlItem[data-id="light.drums"] input[type=checkbox]'); cb.click(); });
   check(await until(async () => (await engineState()).ctl['light.drums'] === true, 3000), 'r2 Controls: light.drums back on -> engine');
   const bd0 = (await engineState()).cfg.beat_dance;
-  await r2.evaluate(() => { const r = document.getElementById('t_beat_dance'); r.value = '2'; r.dispatchEvent(new Event('input')); });
-  check(await until(async () => (await engineState()).cfg.beat_dance === 2, 3000), `r2 tunable beat_dance ${bd0} -> 2 reaches the engine`);
-  check(await until(() => r1.evaluate(() => window.sim.cfg.beat_dance === 2), 3000), 'r1 shows the new beat_dance');
+  await r2.evaluate(() => { const r = document.getElementById('t_beat_dance'); r.value = '4'; r.dispatchEvent(new Event('input')); });
+  check(await until(async () => (await engineState()).cfg.beat_dance === 4, 3000), `r2 tunable beat_dance ${bd0} -> 4 (flash) reaches the engine`);
+  check(await until(() => r1.evaluate(() => window.sim.cfg.beat_dance === 4), 3000), 'r1 shows the new beat_dance');
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_dance'); r.value = String(v); r.dispatchEvent(new Event('input')); }, bd0);
   await until(async () => (await engineState()).cfg.beat_dance === bd0, 3000);
   // a remote's tab is the engine's tab: leaving the Music view ends its isolation (shout/punch lights back on, Meta 4.12)

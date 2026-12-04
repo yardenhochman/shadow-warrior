@@ -30,6 +30,10 @@
 //   A jump from quiet to loud (a drop) hits every column at once and strobes for a bar. On top:
 //   a snare lights the columns that are off for a moment, hi-hats sparkle on the lit ones, a kick
 //   makes the lit ones brighter. Two colours per section, alternating along the columns.
+// - Flash (Yarden 4.12, "a quick flash on the music's beat instead of the wave"; beat_dance = 4):
+//   on every beat the whole strip flashes once, in the frame's own colour mixed with white, and
+//   fades in ~70 ms. Accented beats (downbeats) flash brighter; a punch makes the flashes brighter.
+//   No pump, no rising bands, no drum hits.
 
 export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
@@ -72,6 +76,12 @@ export const BEAT_STYLE = {
   danceHat: 0.5,      // hi-hat sparkle on lit columns
   danceKick: 0.25,    // a kick adds this to the lit columns
   danceLow: 0.55,     // column height at zero energy (share), full height at energy 1
+  // flash mode (beat_dance = 4)
+  flash: false,
+  flashLevel: 0.45,   // brightness of a full-accent flash before the punch boost
+  flashTau: 0.07,     // seconds, the flash fades this fast
+  flashWhite: 0.4,    // white mixed into the colour
+  flashMinAccent: 0.35, // a beat's flash x (this + (1 - this) x accent), so downbeats stand out
 };
 /** Dance mode (drums = 3): column patterns. f(step, k, c) -> 0..1 for column c of k. */
 const tri = (s, k) => { const m = Math.max(1, 2 * (k - 1)), x = ((s % m) + m) % m; return x < k ? x : m - x; };
@@ -106,6 +116,7 @@ export const ZONE_COLOR = { kick: [1, 0.3, 0.05], snare: [0.35, 0.8, 1], mel: [0
 export const BEAT_VARIANTS = {
   stronger: { floor: 0.22, reach: 0.18, boostReach: 0.45, rest: 0.08, pump: 0.85, boostGain: 1.2 },
   subtler: { floor: 0.12, reach: 0.07, boostReach: 0.18, rest: 0.04, pump: 0.32, boostGain: 0.6 },
+  flash: { flash: true }, // beat_dance = 4 (Yarden 4.12): a fast whole-strip flash per beat instead of the pump
 };
 export const beatStyle = (variant) => ({ ...BEAT_STYLE, ...(BEAT_VARIANTS[variant] || {}) });
 
@@ -125,7 +136,7 @@ export class BeatLayer {
   setTrack(grid) {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
-    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null;
+    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null; this.fl = 0;
   }
 
   /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
@@ -188,6 +199,7 @@ export class BeatLayer {
     if (t != null) t -= s.latency;
     const part = this.part, hits = this.drums && part !== 'beat' ? this.drumHits(t) : [];
     if (part === 'beat') this.hitT = null;
+    if (s.flash) { if (part !== 'drums') this.flashBeat(cols, n, t, dt); return; }
     if (this.drums === 3) { this.advance(t); if (part !== 'beat') this.dance(cols, n, t, dt, hits); return; }
     const beats = this.advance(t);
     const zones = this.drums === 2;
@@ -301,6 +313,28 @@ export class BeatLayer {
   }
 
   /** Dance mode (drums = 3): whole columns on and off in phrase-long patterns. Only adds light. */
+  /** Flash mode: the whole strip flashes once per beat in the frame's colour, then fades fast. */
+  flashBeat(cols, n, t, dt) {
+    const s = this.s, k = cols.length;
+    for (const b of this.advance(t)) this.fl = Math.max(this.fl || 0, s.flashMinAccent + (1 - s.flashMinAccent) * b.accent);
+    this.fl = (this.fl || 0) * Math.exp(-dt / s.flashTau);
+    if (!this.grid || t == null) return;
+    const kt = 1 - Math.exp(-dt / s.tintTau);
+    const v = Math.min(1, s.flashLevel * this.fl * (1 + s.boostGain * this.boost));
+    for (let c = 0; c < k; c++) {
+      const a = cols[c], tc = this.tint[c];
+      // the colour of this column's lower lights, slowly (as the pump does)
+      const top = Math.max(1, Math.round(n * 0.3));
+      let r = 0, g = 0, bl = 0;
+      for (let i = 0; i < top; i++) { r += a[i * 3]; g += a[i * 3 + 1]; bl += a[i * 3 + 2]; }
+      const m = Math.max(r, g, bl), want = m > top * 0.02 ? [r / m, g / m, bl / m] : s.fallback;
+      for (let j = 0; j < 3; j++) tc[j] += (want[j] - tc[j]) * kt;
+      if (v < 0.01) continue;
+      const w = s.flashWhite, hc = tc.map((x) => (x * (1 - w) + w) * v);
+      for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) a[i * 3 + j] = Math.min(1, a[i * 3 + j] + hc[j]);
+    }
+  }
+
   dance(cols, n, t, dt, hits) {
     const s = this.s, k = cols.length, g = this.grid;
     const d = this.dz || (this.dz = { lvl: [], snare: [], hat: [], key: null, pat: null, rate: 1, pal: 0, drop: -1 });
