@@ -87,6 +87,12 @@ impl LedRenderer {
         self.scene.set_shout_meter_shout_scale(scale);
     }
 
+    /// `led.shout_fill_boost` / `led.shout_low_flame` (0..2, brain defaults 1 and 1): the SHOUT points-bar
+    /// emphasis and the low flame. A change rebuilds the shout strips (an instant cut).
+    pub fn set_shout_look(&mut self, fill_boost: f32, low_flame: f32) {
+        self.scene.set_shout_look(fill_boost, low_flame);
+    }
+
     /// `EnergyChanged { energy, max_energy }`: the active bar (SHOUT bar in shout, FIGHT bar in fight).
     pub fn energy(&mut self, energy: f32, max_energy: f32) {
         self.scene.inputs().on_energy(energy, max_energy);

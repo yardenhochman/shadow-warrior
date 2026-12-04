@@ -36,8 +36,8 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
 {
   const { ctx, page } = await open(1280, 900);
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-default.png` });
-  check((await page.evaluate(() => window.sim.cfg.energy_decay_per_sec)) === 5, 'energy_decay_per_sec default untouched (5)');
-  const drainTxt = await page.textContent('#drainReadout'); check(/empties in 200 s/.test(drainTxt), `drain readout: ${drainTxt}`);
+  check((await page.evaluate(() => window.sim.cfg.energy_decay_per_sec)) === 200, 'energy_decay_per_sec default untouched (200)');
+  const drainTxt = await page.textContent('#drainReadout'); check(/empties in 5\.0 s/.test(drainTxt), `drain readout: ${drainTxt}`);
 
   // IDLE glow: on by default, blank when "Reactions only"
   let l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: IDLE glow reaches the strip frame');
@@ -96,7 +96,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   await page.evaluate(() => { const el = document.getElementById('t_energy_decay_per_sec'); el.value = 20; el.dispatchEvent(new Event('input')); });
   const d2 = await page.textContent('#drainReadout'); check(/empties in 50 s/.test(d2), `drain readout follows slider: ${d2}`);
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-tuning.png` });
-  await page.evaluate(() => { const el = document.getElementById('t_energy_decay_per_sec'); el.value = 5; el.dispatchEvent(new Event('input')); });
+  await page.evaluate(() => { const el = document.getElementById('t_energy_decay_per_sec'); el.value = 200; el.dispatchEvent(new Event('input')); });
 
   // ---- strength sliders and ▶ previews (round 2)
   await preset(page, 'everything'); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
@@ -175,7 +175,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
     inTuning: !!document.querySelector('#tunables [data-tkey="shout_meter_shout_scale"]'),
   }), g);
   check(rows.items.join() === 'light.background,light.meter', `Shout meter group: points bar and voice level (${rows.items})`);
-  check(rows.tuns.length === 4 && /Prominence over the points bar/.test(rows.tuns[0]) && /Fall speed/.test(rows.tuns[3]), `voice level sliders: ${rows.tuns.join(' | ')}`);
+  check(rows.tuns.length === 6 && /Points bar fill brightness/.test(rows.tuns[0]) && /Prominence over the points bar/.test(rows.tuns[2]) && /Fall speed/.test(rows.tuns[5]), `voice level sliders: ${rows.tuns.join(' | ')}`);
   check(rows.labels.join() === 'Brightness,Height' && !rows.inTuning, `labels ${rows.labels}; prominence not repeated in Game tuning (${rows.inTuning})`);
   await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_scale'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
   const sc = await page.evaluate(() => ({ cfg: window.sim.cfg.shout_meter_shout_scale, r: window.sim.brainLeds.meterScale, saved: JSON.parse(localStorage.getItem('sw-sim-tunables-v1') || '{}').shout_meter_shout_scale }));

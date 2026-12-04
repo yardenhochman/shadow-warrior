@@ -2,7 +2,7 @@
 // `cfg` is the live tunables object (config.js); its keys are the brain's `arena:` keys, read on
 // every call like the brain's live ArenaConfig, so a tuned value applies at once.
 //
-// * SHOUT bar: shout_points_per_sec x shout seconds x shoutModifier, loses energy_decay_per_sec,
+// * SHOUT bar: shout_points_per_sec x shout seconds x shoutModifier, loses energy_decay_per_sec only after shout_drain_grace_sec of silence,
 //   full starts the FIGHT.
 // * FIGHT bar: starts at 0 in FIGHT, filled by punches and shouts, never decays; on reaching
 //   energy_bar_size it resets to 0 (surplus dropped) and counts a fill.
@@ -43,23 +43,27 @@ const FULL_EPS = 0.01;
 
 /** Both bars (points). The size comes from cfg on every call; a smaller size clamps the SHOUT bar on its next add. */
 export class Bars {
-  constructor() { this.shout = 0; this.fight = 0; this.fills = 0; }
+  constructor() { this.shout = 0; this.fight = 0; this.fills = 0; this.quietSec = 0; }
   /** Entering SHOUT, entering FIGHT, any other state: both bars start from 0, nothing carried over. */
-  clear() { this.shout = 0; this.fight = 0; this.fills = 0; }
+  clear() { this.shout = 0; this.fight = 0; this.fills = 0; this.quietSec = 0; }
   enterShout() { this.clear(); }
   enterFight() { this.clear(); }
 
   /** Add points to the SHOUT bar (clamped to the size). `filled` once it is full. */
   addShout(cfg, points) {
     const size = Math.max(cfg.energy_bar_size, 1);
-    if (Number.isFinite(points) && points > 0) this.shout += points;
+    if (Number.isFinite(points) && points > 0) { this.shout += points; this.quietSec = 0; }
     this.shout = Math.min(this.shout, size);
     return { value: this.shout, filled: this.shout + FULL_EPS >= size, fills: 0 };
   }
 
-  /** SHOUT bar decay over dtSec; returns the new value. */
+  /** SHOUT bar decay over dtSec: only after shout_drain_grace_sec of quiet since the last shout points, then energy_decay_per_sec (a tick crossing the grace end drains only its later part); returns the new value. */
   decayShout(cfg, dtSec) {
-    this.shout = Math.max(this.shout - Math.max(cfg.energy_decay_per_sec, 0) * dtSec, 0);
+    const grace = Math.max(cfg.shout_drain_grace_sec ?? 0, 0);
+    const before = this.quietSec;
+    this.quietSec += dtSec;
+    const draining = Math.min(Math.max(this.quietSec - Math.max(grace, before), 0), dtSec);
+    this.shout = Math.max(this.shout - Math.max(cfg.energy_decay_per_sec, 0) * draining, 0);
     return this.shout;
   }
 

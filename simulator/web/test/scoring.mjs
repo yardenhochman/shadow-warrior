@@ -21,7 +21,7 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} ${a} vs ${b}`);
 const cfg = () => defaults();
-const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power'];
+const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power'];
 
 // ---- defaults: one key, one unit, one default on both sides
 t('scoring tunables = brain-rs/config.yaml arena: (same keys and defaults, section arena)', () => {
@@ -48,7 +48,7 @@ t('scoring tunables = BRAIN_DEFAULTS in brainleds.js (checked against config.rs 
     near(d[m[1]], Number(m[2]), 1e-4 * Math.max(1, Math.abs(d[m[1]])), m[1]);
     seen++;
   }
-  assert.equal(seen, 8, 'all BRAIN_DEFAULTS arena keys');
+  assert.equal(seen, 9, 'all BRAIN_DEFAULTS arena keys');
 });
 t('shout meter tunables = BRAIN_DEFAULTS (the brain test checks those against config.rs); export under audio: / led:', () => {
   const js = readFileSync(join(here, '../js/brainleds.js'), 'utf8');
@@ -68,7 +68,7 @@ t('shout meter tunables = BRAIN_DEFAULTS (the brain test checks those against co
 t('export YAML emits the brain keys under arena:', () => {
   const c = cfg(); c.energy_decay_per_sec = 8; c.shout_points_per_sec = 120;
   const y = exportYaml(c);
-  assert.match(y, /^arena:\n {2}energy_decay_per_sec: 8\.0 {2}# default 5\.0\n {2}shout_points_per_sec: 120\.0 {2}# default 100\.0$/m);
+  assert.match(y, /^arena:\n {2}energy_decay_per_sec: 8\.0 {2}# default 200\.0\n {2}shout_points_per_sec: 120\.0 {2}# default 100\.0$/m);
   assert.equal(exportYaml(cfg()), '# No changes from brain-rs/config.yaml defaults.');
 });
 
@@ -113,8 +113,8 @@ t('scoring.rs punch_pulse_intensity_reflects_the_awarded_points', () => {
   near(punchPulseIntensity(c, punchPoints(c, 20)), 20, 1e-3); near(punchPulseIntensity(c, punchPoints(c, 60)), 60, 1e-3);
   assert.equal(punchPulseIntensity(c, punchPoints(c, 100)), 100); assert.equal(punchPulseIntensity(c, 1e9), 100);
 });
-t('scoring.rs decay_applies_to_the_shout_bar_only (full bar empties in 200 s)', () => {
-  const c = cfg(), b = new Bars();
+t('scoring.rs decay_applies_to_the_shout_bar_only (5 pts/s, no grace: full bar empties in 200 s)', () => {
+  const c = cfg(), b = new Bars(); c.energy_decay_per_sec = 5; c.shout_drain_grace_sec = 0;
   b.addShout(c, 100); assert.equal(b.decayShout(c, 10), 50); assert.equal(b.decayShout(c, 100), 0);
   b.addShout(c, 5000); assert.equal(b.shout, 1000); near(b.decayShout(c, 200), 0, 1e-3);
   b.enterFight(); b.addFight(c, 300); b.decayShout(c, 60); assert.equal(b.fight, 300);
@@ -168,10 +168,24 @@ t('arena_manager.rs ten_shout_seconds_start_the_fight', () => {
   assert.ok(r.events.some((e) => e.type === 'EnergyFull'));
 });
 t('arena_manager.rs the_shout_bar_decays (100 pts/s, 0.6 s)', () => {
-  const r = rig((c) => { c.energy_decay_per_sec = 100; });
+  const r = rig((c) => { c.energy_decay_per_sec = 100; c.shout_drain_grace_sec = 0; });
   r.shout(3, 30); const e1 = r.arena.getStateInfo().energy;
   r.advance(0.6); const e2 = r.arena.getStateInfo().energy;
   assert.ok(e1 <= 300 && e2 < e1 - 40, `decays: ${e1} -> ${e2}`);
+});
+t('drain only after the quiet grace, ~5 s from full, none while shouting', () => {
+  const c = cfg(); const b = new Bars();
+  assert.deepEqual([c.shout_drain_grace_sec, c.energy_decay_per_sec], [0.7, 200]);
+  b.addShout(c, 1000);
+  for (let i = 0; i < 7; i++) b.decayShout(c, 0.1);
+  near(b.shout, 1000, 0.01, 'grace');
+  b.decayShout(c, 0.1); near(b.shout, 980, 0.01, 'drains after the grace');
+  let t = 0.1; while (b.shout > 0 && t < 10) { b.decayShout(c, 0.1); t += 0.1; }
+  assert.ok(t > 4.7 && t < 5.2, `empty ${t} s after grace`);
+  b.addShout(c, 500); b.decayShout(c, 0.5); near(b.shout, 500, 0.01); b.decayShout(c, 0.5); near(b.shout, 440, 0.01, 'tick crossing the grace');
+  const s = new Bars(); s.addShout(c, 300);
+  for (let k = 0; k < 50; k++) { for (let j = 0; j < 4; j++) s.decayShout(c, 0.1); s.addShout(c, 0.0001); }
+  assert.ok(s.shout >= 300, 'no drain while shouting');
 });
 t('arena_manager.rs fight_bar_starts_empty_has_no_decay_and_fills_with_30_punches', () => {
   const r = rig((c) => { c.energy_decay_per_sec = 500; });
@@ -222,11 +236,11 @@ function shoutToFight(db, tweak) {
   while (r.sm.currentState === S.Warming && shouts < 1000) { r.advance(per); r.shout(per, db); shouts++; }
   return { shouts, sec: r.now, per };
 }
-t('continuous shouting to FIGHT at default and loud levels (with the drain)', () => {
+t('continuous shouting to FIGHT at default and loud levels (no drain while shouting: 10 s and 5 s)', () => {
   const normal = shoutToFight(30), loud = shoutToFight(65), mid = shoutToFight(47.5);
   console.log(`    one detection = ${normal.per.toFixed(3)} s = ${shoutPoints(cfg(), normal.per, 30).toFixed(1)} pts at 30 dB`);
   console.log(`    to FIGHT: normal (<=30 dB) ${normal.shouts} detections / ${normal.sec.toFixed(2)} s; 47.5 dB ${mid.shouts} / ${mid.sec.toFixed(2)} s; loud (>=65 dB) ${loud.shouts} / ${loud.sec.toFixed(2)} s`);
-  near(normal.sec, 1000 / 95, 0.25, 'normal: 1000 / (100 - 5) s'); near(loud.sec, 1000 / 195, 0.25, 'loud: 1000 / (200 - 5) s');
+  near(normal.sec, 10, 0.25, 'normal: 1000 / 100 s, no drain while shouting'); near(loud.sec, 5, 0.25, 'loud: 1000 / 200 s');
 });
 
 console.log(`\n${n} scoring tests passed`);

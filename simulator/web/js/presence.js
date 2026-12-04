@@ -45,6 +45,8 @@ export class PresenceFusion {
     if (present) { this.lastEvidence = now; this.score = cfg.enter_threshold; } else this.score = 0;
     return changed ? present : null;
   }
+  /** Forget everyone at once, silently: absent, no evidence left, and no PresenceDetected for it (a sim proposal, see PresenceService.clearSilently). */
+  clear() { this.present = false; this.score = 0; this.lastEvidence = -Infinity; }
   tick(now, cfg) {
     this.advance(now, cfg);
     if (this.present && now - this.lastEvidence >= cfg.leave_timeout_sec) {
@@ -91,5 +93,7 @@ export class PresenceService {
     }
   }
   forcePresent(p) { this.step([], p); }
+  /** A manual jump to IDLE / SUSPENDED: the fusion is cleared without any event, so the arena stays where it was put until new evidence arrives. */
+  clearSilently() { this.fusion.clear(); }
   secondsSinceEvidence() { return this.now() - this.fusion.lastEvidence; }
 }

@@ -137,6 +137,15 @@ export class LedRenderer {
         }
     }
     /**
+     * `led.shout_fill_boost` / `led.shout_low_flame` (0..2, brain defaults 1 and 1): the SHOUT points-bar
+     * emphasis and the low flame. A change rebuilds the shout strips (an instant cut).
+     * @param {number} fill_boost
+     * @param {number} low_flame
+     */
+    set_shout_look(fill_boost, low_flame) {
+        wasm.ledrenderer_set_shout_look(this.__wbg_ptr, fill_boost, low_flame);
+    }
+    /**
      * `led.shout_meter_shout_scale` (0..1, brain default 0.4): the voice meter's strength over
      * the points bar in SHOUT. A change rebuilds the shout strips (an instant cut).
      * @param {number} scale

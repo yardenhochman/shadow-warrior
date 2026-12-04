@@ -1156,6 +1156,8 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
         shout_meter_color: led.shout_meter_color,
         shout_meter_fight_scale: led.shout_meter_fight_scale,
         shout_meter_shout_scale: led.shout_meter_shout_scale,
+        shout_fill_boost: led.shout_fill_boost,
+        shout_low_flame: led.shout_low_flame,
         heavy_signatures: led.heavy_signatures,
     }
 }

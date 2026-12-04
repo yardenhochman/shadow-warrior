@@ -3,7 +3,7 @@ import { TUNABLES, SECTIONS, loadTunables, saveTunables, exportYaml, formatValue
 import { EventBus } from './events.js';
 import { StateMachine, ArenaState, canTransitionTo } from './state_machine.js';
 import { ArenaManager } from './arena_manager.js';
-import { shoutPoints } from './scoring.js';
+import { shoutPoints, shoutModifier } from './scoring.js';
 import { PresenceService } from './presence.js';
 import { ShoutDetector } from './shout_detector.js';
 import { FeatureSource } from './feature_source.js';
@@ -132,7 +132,7 @@ bus.subscribe((e) => {
       if (lightOn('light.shout') && strength('light.shout') > 0) { rig.shout(e.intensity * strength('light.shout'), st); reactMask.poke(performance.now() / 1000); }
       brainLeds.shout(e); sfx.shout(e.intensity);
       if (st === S.Fight) scene.shoutWave(e.intensity);
-      const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
+      if (st !== S.Warming) { const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120); } // WARMING: the SHOUT bar fills, no whole-strip flash
       if (st === S.Warming) scene.floater(`+${arena.lastShoutPoints.toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
       break;
     }
@@ -241,7 +241,9 @@ shoutBtn.addEventListener('lostpointercapture', shoutUp);
 
 // Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
 // (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).
-padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote });
+padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote,
+  // a loudness demo needs the SHOUT bar to listen: from IDLE / COOLDOWN go to WARMING first (the Plan's "stay" hold is unaffected)
+  prepare: () => { if (!BRAIN && !remote?.active && sm.currentState !== S.Warming && sm.currentState !== S.Fight) jumpTo('WARMING'); } });
 
 // ------------------------------------------------------------------ presence
 const presenceToggle = $('presenceToggle');
@@ -257,7 +259,17 @@ function setSensor(on) {
     log(`Presence ${on ? 'ON' : 'OFF'} -> brain POST /api/arena/presence`, 'presence');
     return;
   }
-  log(`Sim presence sensor ${on ? 'ON' : 'OFF'}${on ? '' : ` (fusion leaves after ${cfg.leave_timeout_sec}s without evidence)`}`, 'presence');
+  // Sensor off = nobody is there: the fusion goes absent at once (a sim proposal; the brain's fusion keeps its leave timeout),
+  // so WARMING and later states go to SUSPENDED instead of waiting leave_timeout_sec.
+  if (!on) presence.forcePresent(false);
+  log(`Sim presence sensor ${on ? 'ON' : 'OFF'}${on ? '' : ' -> fusion absent at once'}`, 'presence');
+}
+/** A manual jump to IDLE / SUSPENDED: sensor off and the fusion cleared silently, so the arena stays there until the sensor goes on again. */
+function releasePresence() {
+  if (BRAIN) { setSensor(false); return; }
+  sensorOn = false; presenceToggle.checked = false;
+  presence.clearSilently(); arena.present = false;
+  log('Manual jump to IDLE / SUSPENDED: sensor off, presence cleared silently', 'presence');
 }
 presenceToggle.onchange = () => { sfx.ensure(); setSensor(presenceToggle.checked); };
 $('forceAbsent').onclick = () => { if (sensorOn) setSensor(false); if (BRAIN) brain.presence(false); else presence.forcePresent(false); log('Manual override: force absent', 'presence'); };
@@ -685,7 +697,7 @@ function onBrainEvent(type, d) {
       log(`ShoutDetected intensity=${(d.intensity ?? 0).toFixed(2)}${st === S.Warming ? ` (+${pts.toFixed(1)} SHOUT bar)` : st === S.Fight ? ` (+${pts.toFixed(1)} FIGHT bar)` : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
       sfx.shout(d.intensity ?? 1); if (lightOn('light.shout') && strength('light.shout') > 0) rig.shout((d.intensity ?? 1) * strength('light.shout'), st);
       if (st === S.Fight) scene.shoutWave(d.intensity ?? 1);
-      const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
+      if (st !== S.Warming) { const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120); } // WARMING: the SHOUT bar fills, no whole-strip flash
       if (st === S.Warming) scene.floater(`+${pts.toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
       break;
     }
@@ -759,10 +771,12 @@ function buildTunables() {
 }
 function onTunable(key) {
   ctlUi?.onTunable(key);
+  updateShoutLoud();
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
   if (key === 'shout_meter_shout_scale') brainLeds.updateMeterScale();
+  if (key === 'shout_fill_boost' || key === 'shout_low_flame') brainLeds.updateLook();
   if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); scene.intensity = cfg.hit_fx_intensity; }
@@ -838,6 +852,7 @@ ctlUi = initControls({
   strengths: ctlStr,
   onStrength: (id, v) => { ctlStr[id] = v; if (!remote?.active) saveStrengths(ctlStr); applyControls(ctlState, true); remote?.local('str', id, v); },
   previews: LIGHT_PREVIEWS,
+  demoRow: () => padUi.demoRow('controls'),
   mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick() },
 });
 $('mixReset').onclick = () => {
@@ -847,6 +862,18 @@ $('mixReset').onclick = () => {
 };
 $('exportBtn').onclick = () => { const box = $('yamlBox'); box.hidden = false; $('yamlOut').value = exportYaml(cfg); };
 $('copyYaml').onclick = async () => { try { await navigator.clipboard.writeText($('yamlOut').value); $('copyYaml').textContent = 'Copied'; } catch { $('yamlOut').select(); } setTimeout(() => { $('copyYaml').textContent = 'Copy'; }, 1200); };
+// Arena screen: how loud the SHOUT button shouts (synth_shout_db, a tunable the engine applies too) and what that fills
+function updateShoutLoud() {
+  const rng = $('shoutLoud'); if (!rng) return;
+  const db = cfg.synth_shout_db, mod = shoutModifier(cfg, db), pps = cfg.shout_points_per_sec * mod;
+  if (document.activeElement !== rng) rng.value = db;
+  $('shoutLoudVal').textContent = `${db} dB`;
+  $('shoutLoudRate').textContent = db < cfg.shout_margin_db
+    ? `below ${cfg.shout_margin_db} dB: does not count as a shout`
+    : `x${mod.toFixed(2)}: ${Math.round(pps)} pts/s, bar full in ${(cfg.energy_bar_size / Math.max(pps, 1e-6)).toFixed(1)} s of shouting`;
+}
+$('shoutLoud').oninput = () => tunEls.synth_shout_db.set($('shoutLoud').value, $('shoutLoud'));
+updateShoutLoud();
 $('resetBtn').onclick = () => { const d = defaults(); for (const t of TUNABLES) tunEls[t.key].set(d[t.key]); log('Tunables reset to config.yaml defaults', 'ignored'); };
 
 // ------------------------------------------------------------------ strips canvas
@@ -895,6 +922,7 @@ function statePath(from, to) {
 async function jumpTo(target) {
   if (remote?.active) { remote.cmd({ cmd: 'jump', state: target }); return; }
   const from = BRAIN ? (brain?.info().currentState || S.Idle) : sm.currentState;
+  if (target === S.Idle || target === S.Suspended) releasePresence();
   const path = statePath(from, target);
   if (!path.length) return;
   log(`Jump ${from} -> ${path.join(' -> ')}`, 'state');
@@ -928,9 +956,6 @@ function updatePanels(info) {
   const cap = Math.max(cfg.max_score, cfg.enter_threshold);
   $('presBar').style.width = pct(fu.score / cap); $('presThr').style.left = pct(cfg.enter_threshold / cap);
   $('presVal').textContent = `${fu.score.toFixed(2)} / ${cfg.enter_threshold}`;
-  if (st === S.Warming || st === S.Fight) { // the active bar: SHOUT bar, then the FIGHT bar (fills counted)
-    $('energyBar').style.width = pct(info.energyPercentage); $('energyVal').textContent = `${info.energy.toFixed(1)} / ${info.maxEnergy}${st === S.Fight ? ` FIGHT, full x${info.fightBarFills}` : ''}`;
-  } else { $('energyBar').style.width = '0%'; $('energyVal').textContent = '-'; }
   $('fightLeft').textContent = st === S.Fight ? `${info.fightRemainingSec.toFixed(0)} s` : '-';
   $('inactive').textContent = st === S.Fight ? `${info.timeSinceLastActivitySec.toFixed(0)} / ${cfg.fight_inactivity_timeout_sec} s` : '-';
   $('punches').textContent = arena.currentSessionPunches;
@@ -971,8 +996,6 @@ function updateRemotePanels(info) {
   const st = info.currentState, num = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : '-');
   $('stPresence').textContent = info.present ? 'present (PC engine)' : 'absent (PC engine)';
   $('stSessions').textContent = info.sessions ?? '-';
-  if ((st === S.Warming || st === S.Fight) && info.maxEnergy) { $('energyBar').style.width = pct(info.energyPercentage); $('energyVal').textContent = `${num(info.energy, 1)} / ${info.maxEnergy}${st === S.Fight ? ` FIGHT, full x${info.fightBarFills ?? 0}` : ''}`; }
-  else { $('energyBar').style.width = '0%'; $('energyVal').textContent = '-'; }
   $('fightLeft').textContent = info.fightRemainingSec != null ? `${num(info.fightRemainingSec)} s` : '-';
   $('inactive').textContent = info.timeSinceLastActivitySec != null ? `${num(info.timeSinceLastActivitySec)} / ${cfg.fight_inactivity_timeout_sec} s` : '-';
   $('punches').textContent = info.punches ?? '-';
@@ -1022,9 +1045,6 @@ function updateBrainPanels(info) {
   const st = info.currentState, tu = brain.tunables || {};
   $('stPresence').textContent = brain.ok === false ? 'brain unreachable' : brain.present ? 'present' : 'absent';
   $('stSessions').textContent = info.sessions;
-  if (st === S.Warming && info.maxEnergy) {
-    $('energyBar').style.width = pct(info.energyPercentage); $('energyVal').textContent = `${info.energy.toFixed(1)} / ${info.maxEnergy}`;
-  } else { $('energyBar').style.width = st === S.Fight ? '100%' : '0%'; $('energyVal').textContent = st === S.Fight ? 'full' : '-'; }
   $('fightLeft').textContent = info.fightRemainingSec != null ? `${info.fightRemainingSec.toFixed(0)} s` : '-';
   $('inactive').textContent = info.timeSinceLastActivitySec != null ? `${info.timeSinceLastActivitySec.toFixed(0)} / ${tu.fight_inactivity_timeout_sec ?? '?'} s` : '-';
   $('punches').textContent = info.punches;

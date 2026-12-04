@@ -239,6 +239,52 @@ try {
     check(clipPad.some((s) => s.clip && /^shout_/.test(s.clip)) && median(clipPad.map((s) => s.above)) > 20,
       `recorded voice: the engine plays ${clipPad.find((s) => s.clip)?.clip} at ${median(clipPad.map((s) => s.above)).toFixed?.(1)} dB above floor`);
     await r1.click('.padBank button[data-source="synth"]');
+    // the loudness demo buttons (js/shout_demo.js): a remote's tap plays a ~3 s shout on the engine at the target level
+    const demoFor = async (kind) => {
+      await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }));
+      const eStart = (await engineState()).arena.shoutEnergy ?? 0;
+      await r1.click(`#padDemo .demoBtn[data-demo="${kind}"]`);
+      const seenOn = await until(async () => (await engineState()).pad?.on, 3000, 50);
+      let eMax = 0; // the bar drains again after the shout (0.7 s grace, 200 pts/s): judge it by its peak
+      const res = await until(async () => { const es = await engineState(); eMax = Math.max(eMax, es.arena.shoutEnergy ?? 0); const d = es.pad?.demo; return d && !d.running && d.result ? d : null; }, 8000, 100);
+      await until(() => r1.evaluate(() => /Measured|did not count/.test(document.querySelector('#padDemo .demoOut').textContent)), 4000, 100);
+      const shownText = await r1.evaluate(() => document.querySelector('#padDemo .demoOut').textContent);
+      return { eStart, seenOn, res, shownText, eEnd: eMax };
+    };
+    const demos = {};
+    for (const kind of ['counts', 'average', 'strong']) {
+      await sleep(1700); // the bar drains between demos (0.7 s grace, then 200 pts/s)
+      demos[kind] = await demoFor(kind);
+      const d = demos[kind], st = d.res?.result?.stats;
+      check(!!d.seenOn && !!st?.counted, `demo ${kind}: the engine played a shout (voice on ${!!d.seenOn}) and its detector counted it (${st?.detections} detections)`);
+      check(!!st && Math.abs(st.db - d.res.target) <= 2.5, `demo ${kind}: measured ${st?.db?.toFixed?.(1)} dB above floor, aimed at ${d.res?.target} dB`);
+      check(d.eEnd > d.eStart + 5 || (await engineState()).arena.currentState !== 'WARMING', `demo ${kind}: the SHOUT bar reacted for real (${d.eStart.toFixed(0)} -> ${d.eEnd.toFixed(0)}, +${st?.points?.toFixed?.(0)} pts reported)`);
+      check(new RegExp(`Measured ${st?.db?.toFixed?.(1)} dB`).test(d.shownText) && /pts\/s/.test(d.shownText) && /full bar in/.test(d.shownText), `demo ${kind}: the remote's readout shows the measured dB and the fill rate (${d.shownText.slice(0, 90)}...)`);
+    }
+    check(demos.counts.res?.result?.stats?.db < demos.average.res?.result?.stats?.db && demos.average.res?.result?.stats?.db < demos.strong.res?.result?.stats?.db, 'demo levels rise: just counts < average < strong');
+    check(demos.average.res?.result?.stats?.secs_to_fill > 6 && demos.average.res?.result?.stats?.secs_to_fill < 10.6 && demos.strong.res?.result?.stats?.secs_to_fill < 5.6, `average fills in 6-10.5 s (7.6 s while music raises the detector margin; ${demos.average.res?.result?.stats?.secs_to_fill?.toFixed?.(1)}), strong in ~5 s (${demos.strong.res?.result?.stats?.secs_to_fill?.toFixed?.(1)})`);
+    await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'padDemo', kind: 'loud' }));
+    check(await until(() => /command padDemo failed: bad demo loud/.test(elog.join('')), 2000), 'a bad demo kind is logged by the engine');
+    // the Arena screen's shout loudness slider on a remote reaches the engine, and its readout shows the fill rate
+    await r1.evaluate(() => window.sim.view('arena'));
+    await r1.evaluate(() => { const e = document.getElementById('shoutLoud'); e.value = 58; e.dispatchEvent(new Event('input')); });
+    check(!!await until(async () => (await engineState()).cfg?.synth_shout_db === 58, 3000, 100), 'a remote\'s Arena shout loudness slider sets synth_shout_db on the engine');
+    const rateTxt = await r1.textContent('#shoutLoudRate');
+    check(/pts\/s, bar full in/.test(rateTxt), `the remote's slider readout shows the fill rate ("${rateTxt}")`);
+    await r1.evaluate(() => { const e = document.getElementById('shoutLoud'); e.value = 45; e.dispatchEvent(new Event('input')); });
+    // presence from a remote: sensor off drops WARMING at once; a jump to IDLE keeps the engine in IDLE
+    await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'sensor', on: true }));
+    await sleep(600);
+    await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'sensor', on: false }));
+    check(await until(async () => ['SUSPENDED'].includes((await engineState()).arena.currentState), 3000, 100), 'remote sensor off -> the engine leaves WARMING for SUSPENDED at once');
+    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'sensor', on: true }); });
+    await until(async () => (await engineState()).arena.currentState === 'WARMING', 4000, 100);
+    clearInterval(keepWarming); await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'hold', state: null })); // the test's own hold would pull it back
+    await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'jump', state: 'IDLE' }));
+    await sleep(2500);
+    check((await engineState()).arena.currentState === 'IDLE', 'remote jump to IDLE: the engine stays in IDLE (sensor off, presence cleared)');
+    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'sensor', on: true }); window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); });
+    await until(async () => (await engineState()).arena.currentState === 'WARMING', 5000, 100);
     // a remote that closes mid-hold: the engine stops the voice by itself
     const r5 = await open(`${PAGE}&focus=shout`, 390, 844, 'r5');
     await until(() => r5.evaluate(() => window.sim.remote?.active), 5000);

@@ -12,7 +12,8 @@ arena:
 
   # Scoring (docs/GAME.md). Also tunable live from the dashboard ("Game scoring & timing").
   energy_bar_size: 1000            # points, both bars (SHOUT bar full starts the fight, FIGHT bar full cuts the effect preset)
-  energy_decay_per_sec: 5          # SHOUT bar only; the FIGHT bar never decays
+  energy_decay_per_sec: 200        # SHOUT bar only, only in silence: a full bar empties in 5 s; the FIGHT bar never decays
+  shout_drain_grace_sec: 0.7       # quiet seconds since the last detected shout before the SHOUT bar starts to drain
   shout_points_per_sec: 100        # points per shout-second at normal loudness
   shout_strong_max_mult: 2         # loudest shouts, linear from shout_strong_ref_db to shout_strong_full_db above the noise floor
   shout_strong_ref_db: 30
@@ -134,6 +135,8 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   shout_meter_color: [0, 200, 255] # RGB; cyan, unlike the red/amber energy bar
   shout_meter_fight_scale: 0.5     # meter intensity in the fight scene (0 = off there)
   shout_meter_shout_scale: 0.4     # meter intensity in SHOUT: 40% so the points bar leads (Yarden, 4 Dec 2026)
+  shout_fill_boost: 1.0            # SHOUT: points-bar fill at full brightness of its own colours + bright leading edge (0..2, 0 = the preset's own bar)
+  shout_low_flame: 1.0             # SHOUT: low flame above the fill that follows the live voice level and rises on shouts (0..2, 0 = off)
   heavy_signatures: false          # heavies draw THUNDER/GOLD RUSH/...; off until after the 9 Dec 2026 event (docs/LEDS.md)
   beat_layer: false                # FIGHT lights pump with the music beat (music/beats.json); off until after the event (docs/MUSIC.md)
   beat_latency: 0.0                # s the speaker lags the player; Bluetooth ~0.15-0.25, measure on the station

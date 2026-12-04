@@ -141,21 +141,21 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   }, card);
   check(sm.on && sm.gates, `2b Start turns the points bar and the voice level on (${JSON.stringify(sm)})`);
   check(sm.bright === 'Brightness' && sm.height === 'Height', `2b: points bar Brightness, voice level Height (${sm.bright}, ${sm.height})`);
-  check(JSON.stringify(sm.tuns) === JSON.stringify(['shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']), `2b: prominence, sensitivity start/full, fall speed under the voice level (${sm.tuns})`);
+  check(JSON.stringify(sm.tuns) === JSON.stringify(['shout_fill_boost', 'shout_low_flame', 'shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']), `2b: prominence, sensitivity start/full, fall speed under the voice level (${sm.tuns})`);
   check(sm.prom === '0.6' && /Prominence over the points bar/.test(sm.promName) && sm.full, `2b: prominence slider (${sm.prom}, ${sm.promName}) and ▶ Full bar moment (${sm.full})`);
   // prominence reaches the wasm renderer live: the voice level's light at the top of an empty bar scales with it
   const topBlue = (v) => page.evaluate((v) => {
     const r = document.getElementById('plan_t_shout_meter_shout_scale'); r.value = String(v); r.dispatchEvent(new Event('input'));
-    const L = window.sim.brainLeds, R = L.r; R.energy(0, 1);
+    const L = window.sim.brainLeds, R = L.r; R.energy(0.9, 1); // the voice level stays on the bar in SHOUT, so look at a bar that reaches the top
     let f = null;
     for (let i = 0; i < 6; i++) { R.shout_level(1); f = R.render(0.033); }
     const n = f.length / 3 / L.columns;
-    return { scale: L.meterScale, blue: f[(n - 1) * 3 + 2] };
+    return { scale: L.meterScale, blue: f[(n * 0.5 | 0) * 3 + 2] };
   }, v);
   // classic: a random preset (ice, storm...) has blue of its own, so the 0 case read 18 now and then
   await page.evaluate(() => window.sim.brainLeds.setPin('classic'));
   const p1 = await topBlue(1), p0 = await topBlue(0), p04 = await topBlue(0.4);
-  check(p1.scale === 1 && p1.blue > 200 && Math.abs(p04.blue / p1.blue - 0.4) < 0.06 && p0.blue === 0, `2b: prominence 1 / 0.4 / 0 = voice level blue ${p1.blue} / ${p04.blue} / ${p0.blue}`);
+  check(p1.scale === 1 && p1.blue > 200 && Math.abs((p04.blue - p0.blue) / (p1.blue - p0.blue) - 0.4) < 0.08 && p0.blue < 60, `2b: prominence 1 / 0.4 / 0 = voice level blue ${p1.blue} / ${p04.blue} / ${p0.blue}`);
   // ▶ Full bar moment: the SHOUT renderer at a full bar, flashing white for about 3 s
   await page.evaluate(() => window.sim.brainLeds.setPin('classic')); // the classic bar flashes white; presets have their own full look
   await page.click(`${card} button[data-preview="fullbar"]`);

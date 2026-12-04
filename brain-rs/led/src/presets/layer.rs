@@ -5,7 +5,7 @@
 //! functions of the punch id / shout counter, and the "not the same twice in a row" chains are
 //! advanced by every strip over the same shared inputs. So all columns draw the same event.
 use crate::math::DetMath;
-use super::rig::{clamp01, Fx, Rig, Tier};
+use super::rig::{clamp01, hsv, Fx, Rig, Tier};
 use super::{signatures, KindDef, Look, Mode, PresetId};
 use crate::layer::{Ctx, Layer};
 use crate::px::Px;
@@ -74,6 +74,35 @@ fn tier_idx(t: Tier) -> usize {
     }
 }
 
+/// How SHOUT draws the points bar and the background around it (`led.shout_fill_boost`,
+/// `led.shout_low_flame`; docs/LEDS.md "SHOUT look"). Applies to every preset in `Mode::Shout`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShoutLook {
+    /// Strength 0..2 of the fill emphasis. 0 = the preset's own bar. 1 = the filled part is lifted to
+    /// the full brightness of its own colours and the leading edge goes bright. Above 1 the edge gets
+    /// whiter and brighter still.
+    pub fill_boost: f32,
+    /// Strength 0..2 of the low flame in the unfilled part: a small flame in the preset's accent
+    /// colour that moves with the live voice level and rises with every detected shout. 0 = off.
+    pub low_flame: f32,
+}
+
+impl ShoutLook {
+    /// Neither: the preset exactly as it draws itself.
+    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0 };
+}
+
+impl Default for ShoutLook {
+    fn default() -> Self {
+        ShoutLook { fill_boost: 1.0, low_flame: 1.0 }
+    }
+}
+
+/// Largest gain the fill emphasis applies to a dim pixel (so a nearly black one is not turned into noise).
+const FILL_MAX_GAIN: f32 = 8.0;
+/// LEDs under the bar edge that the bright leading edge covers.
+const EDGE_LEN: f32 = 4.0;
+
 pub struct PresetLayer {
     look: &'static dyn Look,
     id: PresetId,
@@ -92,6 +121,11 @@ pub struct PresetLayer {
     /// `led.heavy_signatures`: heavies draw the six signatures (off by default).
     signatures: bool,
     frame: Vec<[f32; 3]>,
+    /// SHOUT bar emphasis and low flame (only in `Mode::Shout`).
+    shout_look: ShoutLook,
+    /// Smoothed voice level / shout glow driving the low flame, 0..1.
+    flame: f32,
+    flame_phase: f32,
 }
 
 impl PresetLayer {
@@ -112,6 +146,79 @@ impl PresetLayer {
             last_punch_t: -10.0,
             signatures: false,
             frame: vec![[0.0; 3]; leds],
+            shout_look: ShoutLook::OFF,
+            flame: 0.0,
+            flame_phase: 0.0,
+        }
+    }
+
+    /// SHOUT bar emphasis and low flame (no effect in FIGHT).
+    pub fn with_shout_look(mut self, look: ShoutLook) -> Self {
+        self.shout_look = look;
+        self
+    }
+
+    /// The SHOUT post-pass on the composed frame: lift the filled part to full brightness of its own colours
+    /// with a bright leading edge, and add a low flame (voice level + shouts) above the fill.
+    fn shout_look_pass(&mut self, inp: &crate::layer::Inputs, dt: f32) {
+        let n = self.frame.len();
+        let look = self.shout_look;
+        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0) {
+            return;
+        }
+        let edge = inp.energy.clamp(0.0, 1.0) * n as f32;
+        // ---- low flame: follows the live voice level (any sound that reaches the meter, speech
+        // included) and the decaying shout glow (a detected shout)
+        let target = inp.shout_level.max(inp.shout).clamp(0.0, 1.0);
+        let tau = if target > self.flame { 0.12 } else { 0.7 };
+        self.flame += (target - self.flame) * (1.0 - (-dt / tau).exp_d());
+        if look.low_flame > 0.0 {
+            self.flame_phase += dt * (1.2 + 5.0 * self.flame);
+            let k = look.low_flame.clamp(0.0, 2.0);
+            let hue = self.look.accents().first().copied().unwrap_or(20.0);
+            let hot = hsv(hue, 0.9, 1.0);
+            let reach = (0.08 + 0.27 * self.flame) * n as f32;
+            let level = (0.10 + 0.75 * self.flame) * k.min(1.5);
+            for i in 0..n {
+                let cover = 1.0 - (edge - i as f32).clamp(0.0, 1.0);
+                let h = i as f32 / reach.max(1.0);
+                if cover <= 0.0 || h >= 1.0 {
+                    continue;
+                }
+                let fl = 0.55 + 0.45 * (self.flame_phase * 3.0 - i as f32 * 0.55 + self.rig.cf * 2.0).sin_d();
+                let fl = fl * (0.8 + 0.2 * (self.flame_phase * 7.3 + i as f32 * 1.7).sin_d());
+                let w = (1.0 - h).powf_d(1.5) * fl * level * cover;
+                for c in 0..3 {
+                    self.frame[i][c] += hot[c] * w;
+                }
+            }
+        }
+        // ---- fill emphasis
+        let boost = look.fill_boost.clamp(0.0, 2.0);
+        if boost > 0.0 && edge > 0.0 {
+            let lift = boost.min(1.0);
+            for (i, p) in self.frame.iter_mut().enumerate() {
+                let cover = (edge - i as f32).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    break;
+                }
+                let m = p[0].max(p[1]).max(p[2]);
+                if m > 0.02 {
+                    let gain = (1.0 / m).clamp(1.0, FILL_MAX_GAIN);
+                    let g = 1.0 + (gain - 1.0) * lift * cover;
+                    for c in p.iter_mut() {
+                        *c *= g;
+                    }
+                }
+                // leading edge: whiter and brighter the closer it is to the edge
+                let behind = edge - i as f32 - 0.5;
+                if behind < EDGE_LEN {
+                    let e = (1.0 - behind.max(0.0) / EDGE_LEN).powi(2) * cover * (0.35 * boost).min(0.7);
+                    for c in p.iter_mut() {
+                        *c += (1.0 - *c) * e;
+                    }
+                }
+            }
         }
     }
 
@@ -255,6 +362,9 @@ impl Layer for PresetLayer {
         self.rig.stage_kick *= 0.02f32.powf_d(dt);
 
         self.rig.compose(&mut self.frame, self.mode == Mode::Fight);
+        if self.mode == Mode::Shout {
+            self.shout_look_pass(inp, dt);
+        }
         let n = self.frame.len().max(1) as f32;
         let mean = self.frame.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>() / (3.0 * n);
         let k = if mean > FRAME_CAP { FRAME_CAP / mean } else { 1.0 };

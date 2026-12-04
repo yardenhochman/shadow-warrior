@@ -35,7 +35,7 @@ export function changesFrom({ state, strengths, mix, cfg }) {
   return out;
 }
 
-const SHOUT_TUN = ['energy_decay_per_sec', 'shout_points_per_sec', 'energy_bar_size', 'shout_strong_max_mult', 'shout_score_threshold', 'shout_min_duration_sec', 'synth_shout_db'];
+const SHOUT_TUN = ['energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'energy_bar_size', 'shout_strong_max_mult', 'shout_score_threshold', 'shout_min_duration_sec', 'synth_shout_db'];
 
 /**
  * The steps. `items`: turned on by Start (everything else off). `extra`: also shown, left off.

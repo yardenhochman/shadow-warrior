@@ -37,19 +37,19 @@ for (let i = 0; i < 200; i++) {
 if (seen.size !== 5) { bad++; console.log(`FAIL picker reached ${[...seen]}`); }
 const classic = new wasm.PresetPicker([], [], 1);
 if (classic.change('shout') !== 'classic') { bad++; console.log('FAIL empty list is not the classic look'); }
-// led.shout_meter_shout_scale through the wasm setter: the voice meter's light at the top of an empty bar
+// led.shout_meter_shout_scale through the wasm setter: the voice meter's light on a 90% bar (LED 10; the meter stays on the bar)
 // scales with it (brain default 0.4 = the golden SHOUT frames); FIGHT ignores it.
 const topBlue = (mode, scale) => {
   const r = new wasm.LedRenderer(1, 60, mode, 'classic');
   if (scale != null) r.set_shout_meter_shout_scale(scale);
-  r.energy(0, 1);
+  r.energy(900, 1000);
   let f = null;
   for (let i = 0; i < 6; i++) { r.shout_level(1); f = r.render(0.033); }
   r.free();
-  return f[59 * 3 + 2];
+  return f[10 * 3 + 2];
 };
 const [bDef, b04, b1, b0] = [topBlue('shout'), topBlue('shout', 0.4), topBlue('shout', 1), topBlue('shout', 0)];
-const scaleOk = bDef === b04 && b1 > 200 && Math.abs(b04 / b1 - 0.4) < 0.05 && b0 === 0;
+const scaleOk = bDef === b04 && b1 > 200 && Math.abs(b04 / b1 - 0.4) < 0.05 && b0 < 8;
 if (!scaleOk) bad++;
 console.log(`${scaleOk ? 'ok  ' : 'FAIL'} shout meter scale (wasm setter): default ${bDef}, 0.4 ${b04}, 1 ${b1}, 0 ${b0}`);
 const fightSame = topBlue('fight') === topBlue('fight', 1);

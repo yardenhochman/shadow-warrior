@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::layers::ShoutMeterStyle;
 use crate::layout::append_strip;
-use crate::presets::{Mode, PresetId};
+use crate::presets::{Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
 use crate::{ColumnLayout, Compositor, Inputs, LiveInputs};
 
@@ -22,6 +22,11 @@ pub struct SceneStyle {
     pub shout_meter_fight_scale: f32,
     /// Meter intensity in the SHOUT scene, 0..1: below 1 the points bar shows through it.
     pub shout_meter_shout_scale: f32,
+    /// SHOUT: strength 0..2 of the points-bar emphasis (filled part at the full brightness of its own colours,
+    /// bright leading edge). 0 = the preset's own bar.
+    pub shout_fill_boost: f32,
+    /// SHOUT: strength 0..2 of the low flame that moves with the live voice level and rises on shouts. 0 = off.
+    pub shout_low_flame: f32,
     /// Heavy punches draw the six heavy signatures (`presets::signatures`); off by default.
     pub heavy_signatures: bool,
 }
@@ -32,6 +37,8 @@ impl Default for SceneStyle {
             shout_meter_color: [0, 200, 255],
             shout_meter_fight_scale: 0.5,
             shout_meter_shout_scale: 0.4,
+            shout_fill_boost: 1.0,
+            shout_low_flame: 1.0,
             heavy_signatures: false,
         }
     }
@@ -40,7 +47,7 @@ impl Default for SceneStyle {
 enum Strips {
     /// Energy bar look, one compositor per strip, keyed by (controller, strip) index (strips
     /// may differ in LED count).
-    Shout { comps: HashMap<(usize, usize), Compositor>, meter: ShoutMeterStyle },
+    Shout { comps: HashMap<(usize, usize), Compositor>, meter: ShoutMeterStyle, look: ShoutLook },
     /// One fight scene per strip, keyed like shout.
     Fight { scenes: HashMap<(usize, usize), FightScene>, style: FightStyle },
 }
@@ -59,7 +66,8 @@ impl ArenaScene {
         let strips = match mode {
             Mode::Shout => Strips::Shout {
                 comps: HashMap::new(),
-                meter: ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_shout_scale),
+                meter: ShoutMeterStyle { cap_to_fill: true, ..ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_shout_scale) },
+                look: ShoutLook { fill_boost: style.shout_fill_boost, low_flame: style.shout_low_flame },
             },
             Mode::Fight => Strips::Fight {
                 scenes: HashMap::new(),
@@ -110,10 +118,22 @@ impl ArenaScene {
     /// `led.shout_meter_shout_scale`: the voice meter's intensity in SHOUT. A change rebuilds
     /// the shout strips (an instant cut); no effect in FIGHT.
     pub fn set_shout_meter_shout_scale(&mut self, scale: f32) {
-        if let Strips::Shout { comps, meter } = &mut self.strips {
+        if let Strips::Shout { comps, meter, .. } = &mut self.strips {
             let scale = scale.clamp(0.0, 1.0);
             if meter.intensity != scale {
                 meter.intensity = scale;
+                comps.clear();
+            }
+        }
+    }
+
+    /// `led.shout_fill_boost` / `led.shout_low_flame` (0..2): the SHOUT bar emphasis and the low flame. A change
+    /// rebuilds the shout strips (an instant cut); no effect in FIGHT.
+    pub fn set_shout_look(&mut self, fill_boost: f32, low_flame: f32) {
+        if let Strips::Shout { comps, look, .. } = &mut self.strips {
+            let new = ShoutLook { fill_boost: fill_boost.clamp(0.0, 2.0), low_flame: low_flame.clamp(0.0, 2.0) };
+            if *look != new {
+                *look = new;
                 comps.clear();
             }
         }
@@ -153,9 +173,10 @@ impl ArenaScene {
     pub fn render_strip(&mut self, idx: usize, j: usize, layout: &ColumnLayout, inputs: &Inputs, dt: f32) -> &[u8] {
         let preset = self.preset;
         match &mut self.strips {
-            Strips::Shout { comps, meter } => {
+            Strips::Shout { comps, meter, look } => {
+                let look = *look;
                 let build = |meter: &ShoutMeterStyle| match preset {
-                    Some(p) => scenes::warming_preset(*layout, meter.clone(), p),
+                    Some(p) => scenes::warming_preset_look(*layout, meter.clone(), p, look),
                     None => scenes::warming_with(layout.leds, meter.clone()),
                 };
                 let comp = match comps.entry((idx, j)) {

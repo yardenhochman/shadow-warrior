@@ -54,7 +54,7 @@ threshold (`c67`) are still to come.
 - SHOUT bar: every `ShoutDetected` adds `shout_points_per_sec` (100) x its seconds x a loudness modifier. The modifier
   is 1x up to `shout_strong_ref_db` (30 dB over the noise floor, the detector margin) and rises linearly to
   `shout_strong_max_mult` (2x) at `shout_strong_full_db` (65 dB); the loudness is the mean dB over the floor of the
-  shouty frames of the detection (`ShoutDetected.db_above_floor`). It loses `energy_decay_per_sec` (5) points/s; full
+  shouty frames of the detection (`ShoutDetected.db_above_floor`). It waits `shout_drain_grace_sec` (0.7 s) after the last shout, then loses `energy_decay_per_sec` (200) points/s (a full bar empties in 5 s, nothing drains while shouting); full
   starts the FIGHT. Nothing is carried into the FIGHT.
 - FIGHT bar: starts at 0, filled by punches and shouts, never decays. A punch gives `punch_points` (33.33, so 30 fill
   the bar) x `clamp(power / punch_ref_power, 1, punch_strong_max_mult)` (`PunchDetected.power` 0..100, reference 20,
@@ -112,7 +112,8 @@ server:
 
 arena:
   energy_bar_size: 1000
-  energy_decay_per_sec: 5
+  energy_decay_per_sec: 200
+  shout_drain_grace_sec: 0.7
   shout_points_per_sec: 100
   shout_strong_max_mult: 2
   punch_points: 33.3333

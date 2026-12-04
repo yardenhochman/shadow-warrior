@@ -95,17 +95,17 @@ fn a_preset_cut_rebuilds_every_strip() {
     }
 }
 
-/// Blue of the top LED of a 60-LED strip in SHOUT, loud voice, empty points bar.
+/// Blue of LED 10 of a 60-LED strip in SHOUT, loud voice, 90% points bar (the voice stays on the bar).
 fn shout_top_blue(scene: &mut ArenaScene) -> u8 {
     let strip = [ColumnLayout::new(0, 1, 60, false)];
-    scene.inputs().on_energy(0.0, 100.0);
+    scene.inputs().on_energy(90.0, 100.0);
     let mut rgb = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..40 {
         scene.inputs().on_shout_level(1.0);
         let inputs = scene.begin_frame(0.033);
         rgb = scene.render(0, &strip, &inputs, 0.033);
     }
-    rgb[59 * 3 + 2]
+    rgb[10 * 3 + 2]
 }
 
 #[test]
@@ -122,7 +122,95 @@ fn the_shout_scale_scales_the_voice_meter_in_shout() {
     shout_top_blue(&mut scene);
     scene.set_shout_meter_shout_scale(0.0);
     assert_eq!(scene.strips_built(), 0, "a change is a cut");
-    assert_eq!(shout_top_blue(&mut scene), 0, "0 = no meter");
+    assert!(shout_top_blue(&mut scene) < 8, "0 = no meter (only the bar's own blue)");
     scene.set_shout_meter_shout_scale(1.0);
     assert_eq!(shout_top_blue(&mut scene), b_full);
+}
+
+/// Mean of the three channels of LEDs `lo..hi` of a 180-LED column after `frames` frames at the given inputs.
+fn shout_region(scene: &mut ArenaScene, energy: f32, level: f32, shout: f32, lo: usize, hi: usize) -> (f32, f32) {
+    let strip = [ColumnLayout::new(0, 1, 180, false)];
+    let mut rgb = Vec::new();
+    for _ in 0..40 {
+        scene.inputs().on_energy(energy * 1000.0, 1000.0);
+        scene.inputs().on_shout_level(level);
+        if shout > 0.0 {
+            scene.inputs().on_shout(shout);
+        }
+        let inputs = scene.begin_frame(0.033);
+        rgb = scene.render(0, &strip, &inputs, 0.033);
+    }
+    let mean = |a: usize, b: usize| rgb[a * 3..b * 3].iter().map(|&v| f32::from(v)).sum::<f32>() / ((b - a) * 3) as f32;
+    (mean(lo, hi), rgb[lo * 3..hi * 3].iter().map(|&v| f32::from(v)).fold(0.0, f32::max))
+}
+
+#[test]
+fn the_fill_emphasis_makes_the_filled_part_dominant_in_every_preset() {
+    for p in PresetId::ALL {
+        let off = SceneStyle { shout_fill_boost: 0.0, shout_low_flame: 0.0, shout_meter_shout_scale: 0.0, ..SceneStyle::default() };
+        let on = SceneStyle { shout_meter_shout_scale: 0.0, shout_low_flame: 0.0, ..SceneStyle::default() };
+        let (m_off, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &off, Some(p)), 0.5, 0.0, 0.0, 10, 86);
+        let (m_on, peak) = shout_region(&mut ArenaScene::new(Mode::Shout, &on, Some(p)), 0.5, 0.0, 0.0, 10, 86);
+        assert!(m_on > m_off * 1.15, "{}: filled part {m_off} -> {m_on}", p.name());
+        assert!(peak >= 230.0, "{}: full brightness of the scene colour, peak {peak}", p.name());
+        // the part above the fill stays far dimmer than the fill
+        let (above, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &on, Some(p)), 0.5, 0.0, 0.0, 120, 180);
+        assert!(above < m_on * 0.35, "{}: above {above} vs fill {m_on}", p.name());
+    }
+}
+
+#[test]
+fn the_low_flame_follows_the_voice_level_and_rises_on_a_shout() {
+    for p in PresetId::ALL {
+        let style = SceneStyle { shout_meter_shout_scale: 0.0, ..SceneStyle::default() };
+        let none = SceneStyle { shout_low_flame: 0.0, ..style.clone() };
+        // empty bar, so the flame is the only thing on the strip
+        let (quiet, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &style, Some(p)), 0.0, 0.0, 0.0, 0, 180);
+        let (speech, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &style, Some(p)), 0.0, 0.35, 0.0, 0, 180);
+        let (shout, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &style, Some(p)), 0.0, 0.9, 1.0, 0, 180);
+        let (off, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &none, Some(p)), 0.0, 0.9, 1.0, 0, 180);
+        assert!(speech > quiet + 0.3, "{}: speech {quiet} -> {speech}", p.name());
+        assert!(shout > speech * 1.5, "{}: a shout rises strongly {speech} -> {shout}", p.name());
+        assert!(off < shout, "{}: switched off {off} vs {shout}", p.name());
+    }
+}
+
+#[test]
+fn the_live_setter_cuts_the_shout_strips_and_ignores_the_fight() {
+    let mut scene = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(PresetId::Storm));
+    shout_region(&mut scene, 0.5, 0.0, 0.0, 0, 10);
+    scene.set_shout_look(1.0, 1.0);
+    assert_eq!(scene.strips_built(), 1, "same values: no cut");
+    scene.set_shout_look(1.6, 0.5);
+    assert_eq!(scene.strips_built(), 0, "a change is a cut");
+    let mut fight = ArenaScene::new(Mode::Fight, &SceneStyle::default(), Some(PresetId::Storm));
+    shout_region(&mut fight, 0.5, 0.0, 0.0, 0, 10);
+    fight.set_shout_look(0.0, 0.0);
+    assert_eq!(fight.strips_built(), 1);
+}
+
+/// Strip-frame check (the sim's and the brain's renderer are the same code): while someone shouts in SHOUT the
+/// lit part of the strip is the points bar (plus a low flame), not the whole strip. LEDs counted = brightest channel >= 128.
+#[test]
+fn a_loud_shout_in_shout_does_not_light_the_whole_strip() {
+    let strip = [ColumnLayout::new(0, 1, 180, false)];
+    for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
+        for fill in [0.0f32, 0.1, 0.3, 0.6] {
+            let mut scene = ArenaScene::new(Mode::Shout, &SceneStyle::default(), p);
+            let mut rgb = Vec::new();
+            for f in 0..60 {
+                scene.inputs().on_energy(fill * 1000.0, 1000.0);
+                scene.inputs().on_shout_level(1.0);
+                if f % 6 == 0 {
+                    scene.inputs().on_shout(1.0);
+                }
+                let inputs = scene.begin_frame(0.033);
+                rgb = scene.render(0, &strip, &inputs, 0.033);
+            }
+            let lit = rgb.chunks(3).filter(|c| c.iter().copied().max().unwrap_or(0) >= 128).count() as f32;
+            let top = rgb.chunks(3).skip((((fill + 0.4).min(1.0)) * 180.0) as usize).filter(|c| c.iter().copied().max().unwrap_or(0) >= 60).count();
+            assert!(top <= 6, "{:?} fill {fill}: everything 40% above the bar stays (nearly) dark ({top} lit)", p.map(PresetId::name));
+            assert!(lit <= fill * 180.0 + 0.25 * 180.0, "{:?} fill {fill}: {lit} LEDs lit", p.map(PresetId::name));
+        }
+    }
 }

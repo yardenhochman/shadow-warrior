@@ -13,8 +13,10 @@ use crate::services::tuning::{param, Param, Tunable};
 static PARAMS: &[Param<ArenaConfig>] = &[
     param!(f32, energy_bar_size, "bars", "Energy bar size", 100.0, 10000.0, 50.0, "pts",
         "size of both bars: the SHOUT bar starts the fight when full, the FIGHT bar cuts to another effect preset"),
-    param!(f32, energy_decay_per_sec, "bars", "SHOUT bar decay", 0.0, 100.0, 0.5, "pts/s",
-        "the SHOUT bar loses this many points per second (the FIGHT bar never decays)"),
+    param!(f32, energy_decay_per_sec, "bars", "SHOUT bar decay", 0.0, 1000.0, 5.0, "pts/s",
+        "once quiet, the SHOUT bar loses this many points per second (200 = a full bar empties in 5 s; the FIGHT bar never decays)"),
+    param!(f32, shout_drain_grace_sec, "bars", "SHOUT drain grace", 0.0, 5.0, 0.1, "s",
+        "the SHOUT bar drains only after this many quiet seconds since the last detected shout (no drain while shouting)"),
     param!(f32, shout_points_per_sec, "shout", "Points per shout-second", 0.0, 1000.0, 5.0, "pts/s",
         "points for each second of detected shouting at normal loudness (100 = 10 s fills the bar)"),
     param!(f32, shout_strong_max_mult, "shout", "Strong-shout max", 1.0, 10.0, 0.1, "x",

@@ -1069,7 +1069,11 @@ mod tests {
     /// The SHOUT bar decays; the rate is the tunable.
     #[tokio::test]
     async fn the_shout_bar_decays() {
-        let r = rig(|c| c.arena.energy_decay_per_sec = 100.0).await;
+        let r = rig(|c| {
+            c.arena.energy_decay_per_sec = 100.0;
+            c.arena.shout_drain_grace_sec = 0.0;
+        })
+        .await;
         into_shout(&r).await;
         r.bus.publish(Event::shout_detected_at(0.5, 3.0, -20.0, 30.0)); // 300
         settle().await;
@@ -1077,6 +1081,25 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(600)).await;
         let e2 = r.arena.get_state_info().await.energy.unwrap();
         assert!(e1 <= 300.0 && e2 < e1 - 40.0, "decays: {e1} -> {e2}");
+    }
+
+    /// Default drain: nothing during the quiet grace after a shout, then it empties fast.
+    #[tokio::test]
+    async fn the_shout_bar_drains_only_after_the_grace() {
+        let r = rig(|c| {
+            c.arena.energy_decay_per_sec = 1000.0;
+            c.arena.shout_drain_grace_sec = 0.8;
+        })
+        .await;
+        into_shout(&r).await;
+        r.bus.publish(Event::shout_detected_at(0.5, 3.0, -20.0, 30.0)); // 300
+        settle().await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let held = r.arena.get_state_info().await.energy.unwrap();
+        assert!(held >= 299.0, "no drain inside the grace: {held}");
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let after = r.arena.get_state_info().await.energy.unwrap();
+        assert!(after < 150.0, "drains once quiet: {after}");
     }
 
     /// FIGHT: starts at 0 (not the full SHOUT bar), punches fill it, no decay, and 30 normal

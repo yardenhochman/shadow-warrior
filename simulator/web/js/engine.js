@@ -75,6 +75,8 @@ export function initEngine(api) {
     segments: () => api.reloadSegments(),
     strip: (m) => api.setStrip(m),
     pad: (m) => { if (!pad) throw new Error('no shout pad on the engine'); pad.cmd(m); },
+    // a remote's loudness demo button (js/shout_demo.js): the engine plays a ~3 s shout at the target level; the result is engine_state.pad.demo
+    padDemo: (m) => { if (!pad) throw new Error('no shout pad on the engine'); if (!['counts', 'average', 'strong'].includes(m.kind)) throw new Error(`bad demo ${m.kind}`); pad.demo(m.kind); },
   };
   const QUIET = new Set(['pad']); // streamed ~25 per second: engine_state.pad reports the result (below)
   function onMessage(m) {

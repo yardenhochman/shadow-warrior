@@ -27,6 +27,7 @@ import { defaults } from './config.js';
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
   'arena.energy_bar_size': 1000,
+  'arena.shout_drain_grace_sec': 0.7,
   'arena.shout_points_per_sec': 100,
   'arena.shout_strong_ref_db': 30,
   'arena.shout_strong_full_db': 65,
@@ -43,6 +44,8 @@ export const BRAIN_DEFAULTS = {
   'audio.shout_meter_release_ms': 200,
   'audio.shout_playback_margin_db': 8,
   'led.shout_meter_shout_scale': 0.4,
+  'led.shout_fill_boost': 1,
+  'led.shout_low_flame': 1,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
 /** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
@@ -113,7 +116,19 @@ export class BrainLeds {
     if (this.signatures) r.set_heavy_signatures(true);
     this.meterScale = this.meterScaleNow();
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
+    this.look = this.lookNow();
+    if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
     return r;
+  }
+
+  lookNow() { return [clamp(live(this.cfg, 'led.shout_fill_boost'), 0, 2), clamp(live(this.cfg, 'led.shout_low_flame'), 0, 2)]; }
+
+  /** `led.shout_fill_boost` / `led.shout_low_flame` changed (Controls: points bar fill brightness, low flame): SHOUT cuts to it now. */
+  updateLook() {
+    const v = this.lookNow();
+    if (this.look && v[0] === this.look[0] && v[1] === this.look[1]) return;
+    this.look = v;
+    this.r?.set_shout_look(v[0], v[1]); this.pv?.r.set_shout_look(v[0], v[1]);
   }
 
   meterScaleNow() { return clamp(live(this.cfg, 'led.shout_meter_shout_scale'), 0, 1); }

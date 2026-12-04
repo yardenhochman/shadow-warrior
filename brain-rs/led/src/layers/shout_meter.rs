@@ -21,6 +21,9 @@ pub struct ShoutMeterStyle {
     /// the stair-stepping between them: rise at once, fall over a few frames.
     pub attack: f32,
     pub release: f32,
+    /// SHOUT: the level never rises above the bar's fill edge (plus `soft_len`), so a loud shout reads as
+    /// the voice on the bar, not as the whole strip lighting up. FIGHT leaves it off.
+    pub cap_to_fill: bool,
 }
 
 impl ShoutMeterStyle {
@@ -35,6 +38,7 @@ impl ShoutMeterStyle {
             head_len: 3.0,
             attack: 0.0,
             release: 0.04,
+            cap_to_fill: false,
         }
     }
 }
@@ -76,7 +80,10 @@ impl Layer for ShoutMeter {
         if n == 0 || lvl < 0.002 || self.style.intensity <= 0.0 {
             return;
         }
-        let edge = lvl * n as f32;
+        let mut edge = lvl * n as f32;
+        if self.style.cap_to_fill {
+            edge = edge.min(ctx.inputs.energy.clamp(0.0, 1.0) * n as f32 + 1.0);
+        }
         let soft = self.style.soft_len.max(0.1);
         for (i, px) in out.iter_mut().enumerate() {
             // LED i covers [i, i+1): fully on once the edge is past it, fading out over `soft`
@@ -111,6 +118,18 @@ mod tests {
 
     fn lit(out: &[Px]) -> usize {
         out.iter().filter(|p| p.a > 0.0).count()
+    }
+
+    #[test]
+    fn a_capped_meter_stays_on_the_bar() {
+        let style = ShoutMeterStyle { cap_to_fill: true, ..ShoutMeterStyle::default() };
+        let mut m = ShoutMeter::new(style);
+        let inputs = Inputs { shout_level: 1.0, energy: 0.25, ..Default::default() };
+        let mut out = vec![Px::CLEAR; 180];
+        m.render(&Ctx { dt: 1.0 / 30.0, inputs: &inputs }, &mut out);
+        let solid = out.iter().filter(|p| p.a > 0.99).count();
+        assert!(solid <= 46 + 1, "{solid} LEDs for a 25% bar");
+        assert!(out[179].a == 0.0);
     }
 
     #[test]

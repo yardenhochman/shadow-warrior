@@ -4,7 +4,7 @@
 //! touches the event bus, so every rule is unit-testable.
 //!
 //! * SHOUT bar: filled by shouts (`shout_points_per_sec` x shout seconds x [`shout_modifier`]),
-//!   loses `energy_decay_per_sec`, full starts the FIGHT.
+//!   loses `energy_decay_per_sec` (only after `shout_drain_grace_sec` of silence), full starts the FIGHT.
 //! * FIGHT bar: its own bar, starts at 0 on entering FIGHT, filled by punches ([`punch_points`])
 //!   and shouts, never decays; on reaching `energy_bar_size` it resets to 0 and counts a fill.
 //! * Nothing is carried over between the bars or between rounds.
@@ -68,6 +68,8 @@ pub struct Bars {
     shout: f32,
     fight: f32,
     fills: u32,
+    /// Seconds since the last SHOUT-bar points were added (the drain waits `shout_drain_grace_sec`).
+    quiet_sec: f32,
 }
 
 impl Bars {
@@ -103,13 +105,22 @@ impl Bars {
         if points.is_finite() && points > 0.0 {
             self.shout += points;
         }
+        if points.is_finite() && points > 0.0 {
+            self.quiet_sec = 0.0;
+        }
         self.shout = self.shout.min(size);
         BarUpdate { value: self.shout, filled: self.shout + FULL_EPS >= size, fills: 0 }
     }
 
-    /// SHOUT bar decay over `dt_sec`. Returns the new value.
+    /// SHOUT bar decay over `dt_sec`: only once `shout_drain_grace_sec` of quiet has passed since the
+    /// last shout points (no drain while shouting), then `energy_decay_per_sec`. A tick that crosses
+    /// the end of the grace drains only its part after it. Returns the new value.
     pub fn decay_shout(&mut self, cfg: &ArenaConfig, dt_sec: f32) -> f32 {
-        self.shout = (self.shout - cfg.energy_decay_per_sec.max(0.0) * dt_sec).max(0.0);
+        let grace = cfg.shout_drain_grace_sec.max(0.0);
+        let before = self.quiet_sec;
+        self.quiet_sec += dt_sec;
+        let draining = (self.quiet_sec - grace.max(before)).clamp(0.0, dt_sec);
+        self.shout = (self.shout - cfg.energy_decay_per_sec.max(0.0) * draining).max(0.0);
         self.shout
     }
 
@@ -221,7 +232,7 @@ mod tests {
 
     #[test]
     fn decay_applies_to_the_shout_bar_only() {
-        let c = cfg();
+        let c = ArenaConfig { energy_decay_per_sec: 5.0, shout_drain_grace_sec: 0.0, ..cfg() };
         let mut b = Bars::default();
         b.add_shout(&c, 100.0);
         assert_eq!(b.decay_shout(&c, 10.0), 50.0, "5 pts/s for 10 s");
@@ -276,5 +287,50 @@ mod tests {
         c.energy_bar_size = 500.0;
         let u = b.add_shout(&c, 0.0);
         assert!(u.filled && u.value == 500.0, "shrinking clamps the bar and fills it");
+    }
+
+    /// Drain only in silence: nothing during the grace after the last shout points, then 200 pts/s
+    /// (a full bar empties in 5 s); a new shout restarts the grace; mid-tick crossing drains only its later part.
+    #[test]
+    fn drain_waits_for_the_quiet_grace_then_empties_a_full_bar_in_5_s() {
+        let c = cfg();
+        assert_eq!((c.shout_drain_grace_sec, c.energy_decay_per_sec), (0.7, 200.0));
+        let mut b = Bars::default();
+        b.add_shout(&c, 1000.0);
+        for _ in 0..6 {
+            b.decay_shout(&c, 0.1);
+        }
+        assert!((b.shout() - 1000.0).abs() < 0.01, "grace 0.6 s: no drain, {}", b.shout());
+        b.decay_shout(&c, 0.1); // 0.7 s: grace over exactly
+        assert!((b.shout() - 1000.0).abs() < 0.01, "{}", b.shout());
+        b.decay_shout(&c, 0.1);
+        assert!((b.shout() - 980.0).abs() < 0.01, "{}", b.shout());
+        let mut t = 0.0;
+        while b.shout() > 0.0 && t < 10.0 {
+            b.decay_shout(&c, 0.1);
+            t += 0.1;
+        }
+        assert!((4.7..5.1).contains(&(t + 0.1)), "drained in {t} s after the grace");
+        // shouting again restarts the grace
+        b.add_shout(&c, 500.0);
+        b.decay_shout(&c, 0.5);
+        assert!((b.shout() - 500.0).abs() < 0.01);
+        b.decay_shout(&c, 0.5); // crosses the grace end at 0.2 s into the tick: drains 0.3 s
+        assert!((b.shout() - 440.0).abs() < 0.01, "{}", b.shout());
+    }
+
+    /// While shouting (points arriving more often than the grace) the bar never drains.
+    #[test]
+    fn no_drain_while_shouting() {
+        let c = cfg();
+        let mut b = Bars::default();
+        b.add_shout(&c, 300.0);
+        for _ in 0..50 {
+            for _ in 0..4 {
+                b.decay_shout(&c, 0.1); // 0.4 s between detections < 0.7 s grace
+            }
+            b.add_shout(&c, 0.0001);
+        }
+        assert!(b.shout() >= 300.0, "{}", b.shout());
     }
 }

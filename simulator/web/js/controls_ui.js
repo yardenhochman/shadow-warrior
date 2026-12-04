@@ -144,6 +144,7 @@ export function initControls(opts) {
     }
     if (it.slider) { const tr = opts.tunRow(it.slider); tr.classList.add('ctlTun'); row.append(tr); }
     for (const sl of it.sliders || []) { const tr = opts.tunRow(sl.key, { name: sl.name, help: sl.help }); tr.classList.add('ctlTunNamed'); row.append(tr); } // own name and help: several per item
+    if (it.id === 'light.meter' && opts.demoRow) { const dr = opts.demoRow(); dr.classList.add('ctlDemo'); row.append(dr); } // the loudness demo buttons (shout_demo.js)
     itemEls[it.id] = { row, cb, lightBrain };
     if (lightBrain) { cb.disabled = true; row.classList.add('unavail'); }
     groupEls[it.group].body.append(row);

@@ -56,7 +56,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     return true;
   };
   const blRender = brainLeds.render.bind(brainLeds), rigRender = rig.render.bind(rig);
-  brainLeds.render = (dt, r) => (isolated() ? beatOnly(r) : blRender(dt, r));
+  brainLeds.render = (dt, r, ...rest) => (isolated() ? beatOnly(r) : blRender(dt, r, ...rest)); // rest = energy, maxEnergy: dropping them drew the SHOUT bar as empty
   rig.render = (...a) => (isolated() ? beatOnly(rig) : rigRender(...a));
   // Channels muted here are only borrowed: mixForSave() reports them on, so a save while the
   // Music view is open never stores the mute (main.js saveMix).

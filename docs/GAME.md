@@ -67,7 +67,11 @@ One energy bar, **1000 points**.
   `punch_ref_power` 20: a normal punch (power up to 20) is 1x, power 100 is 5x, linear in between.
 - **Shout (initial):** 100 points per shout-second, so about 10 s of normal shouting fills the bar
   and 5 s of loud shouting does. To be checked against how people actually shout.
-- **Decay (initial):** 5 points per second on the **SHOUT bar only**, so an untouched full bar empties in 200 s. The FIGHT bar does **not** decay.
+- **Decay (4.12):** the **SHOUT bar only**, and only in silence: nothing drains while shouting or in the
+  `shout_drain_grace_sec` (0.7 s) after the last detected shout; then it loses `energy_decay_per_sec` = 200 points
+  per second, so a full bar empties in 5 s. The FIGHT bar does **not** decay.
+- **Fill time:** at 30 dB over the floor or quieter (modifier 1x) a continuous shout fills the bar in 10 s; at
+  47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. The sim has three demo buttons for this (shout meter controls and the pad).
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
   and is filled by punches and shouts. Nothing is carried over.
@@ -109,7 +113,7 @@ One energy bar, **1000 points**.
 
 ## Tunables
 
-All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`,
+All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
 `shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
 `punch_ref_power`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `cooldown_duration_sec`) and the dashboard
 tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
@@ -117,7 +121,8 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | Tunable | Default | Note |
 |---------|---------|------|
 | energy bar size | 1000 | both bars |
-| energy decay | 5 pts/s **(initial)** | SHOUT bar only; FIGHT bar has none |
+| energy decay | 200 pts/s | SHOUT bar only, only in silence; FIGHT bar has none |
+| shout drain grace | 0.7 s | quiet time after the last detected shout before the drain starts |
 | shout points per shout-second | 100 **(initial)** | |
 | shout strong modifier (max) | 2x | scales with amplitude |
 | punch points | about 33 | so 30 normal punches fill the bar |

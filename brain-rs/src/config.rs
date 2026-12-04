@@ -36,6 +36,12 @@ pub struct LedConfig {
     pub shout_meter_fight_scale: f32,
     /// Meter intensity in the SHOUT scene, 0..1 (below 1 the red/amber points bar shows through).
     pub shout_meter_shout_scale: f32,
+    /// SHOUT: strength 0..2 of the points-bar emphasis (the filled part at the full brightness of its own
+    /// colours with a bright leading edge; 0 = the preset's own bar). The voice meter stays secondary.
+    pub shout_fill_boost: f32,
+    /// SHOUT: strength 0..2 of the low flame in the unfilled part that moves with the live voice level
+    /// (speech included) and rises on every detected shout. 0 = off.
+    pub shout_low_flame: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
     /// energy-bar look.
@@ -62,6 +68,8 @@ impl Default for LedConfig {
             shout_meter_color: [0, 200, 255],
             shout_meter_fight_scale: 0.5,
             shout_meter_shout_scale: 0.4,
+            shout_fill_boost: 1.0,
+            shout_low_flame: 1.0,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,
@@ -309,8 +317,11 @@ pub struct ArenaConfig {
     pub fault_grace_sec: u64,
     /// Size of both energy bars, points.
     pub energy_bar_size: f32,
-    /// SHOUT bar only: points lost per second. The FIGHT bar never decays.
+    /// SHOUT bar only: points lost per second once the quiet grace has passed (200 = a full bar empties in 5 s). The FIGHT bar never decays.
     pub energy_decay_per_sec: f32,
+    /// SHOUT bar drain starts only after this many quiet seconds since the last detected shout;
+    /// while shouting there is no drain.
+    pub shout_drain_grace_sec: f32,
     /// Points per second of detected shouting (the detector's shout duration).
     pub shout_points_per_sec: f32,
     /// Strong-shout modifier at full loudness: 1x at `shout_strong_ref_db` above the noise
@@ -342,6 +353,7 @@ struct ArenaConfigRaw {
     fault_grace_sec: u64,
     energy_bar_size: f32,
     energy_decay_per_sec: f32,
+    shout_drain_grace_sec: f32,
     shout_points_per_sec: f32,
     shout_strong_max_mult: f32,
     shout_strong_ref_db: f32,
@@ -362,7 +374,8 @@ impl Default for ArenaConfigRaw {
         Self {
             fault_grace_sec: default_fault_grace_sec(),
             energy_bar_size: 1000.0,
-            energy_decay_per_sec: 5.0,
+            energy_decay_per_sec: 200.0,
+            shout_drain_grace_sec: 0.7,
             shout_points_per_sec: 100.0,
             shout_strong_max_mult: 2.0,
             shout_strong_ref_db: 30.0,
@@ -392,6 +405,7 @@ impl From<ArenaConfigRaw> for ArenaConfig {
             fault_grace_sec: r.fault_grace_sec,
             energy_bar_size: legacy(r.energy_bar_size, d.energy_bar_size, r.warming_energy_threshold, 100.0),
             energy_decay_per_sec: legacy(r.energy_decay_per_sec, d.energy_decay_per_sec, r.energy_decay_rate, 0.5),
+            shout_drain_grace_sec: r.shout_drain_grace_sec,
             shout_points_per_sec: r.shout_points_per_sec,
             shout_strong_max_mult: r.shout_strong_max_mult,
             shout_strong_ref_db: r.shout_strong_ref_db,
@@ -1181,14 +1195,14 @@ mod load_tests {
     #[test]
     fn arena_defaults_and_legacy_aliases() {
         let d = ArenaConfig::default();
-        assert_eq!((d.energy_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 5.0, 100.0));
+        assert_eq!((d.energy_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 200.0, 100.0));
         assert_eq!((d.shout_strong_max_mult, d.punch_strong_max_mult, d.punch_ref_power), (2.0, 5.0, 20.0));
         assert!((d.punch_points - 33.333).abs() < 0.01);
         assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 30, 60));
 
         // The old seeded defaults must not shrink the new bar.
         let cfg = load("arena:\n  warming_energy_threshold: 100.0\n  energy_decay_rate: 0.5\n  shout_energy_multiplier: 10.0\n  fight_duration_sec: 120\n").unwrap();
-        assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (1000.0, 5.0));
+        assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (1000.0, 200.0));
         assert_eq!(cfg.arena.fight_duration_sec, 120);
         // A customised old key still counts, a new key wins over it.
         let cfg = load("arena:\n  warming_energy_threshold: 400.0\n  energy_decay_rate: 2.0\n").unwrap();

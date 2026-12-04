@@ -659,7 +659,7 @@ export class Scene {
       let line = '', sub = '';
       if (v.state === S.Suspended) { line = 'ARENA SUSPENDED'; sub = v.present ? 'presence detected...' : 'nobody here (toggle presence)'; }
       else if (v.state === S.Idle) { line = 'STEP INTO THE ARENA'; sub = v.present ? 'presence already on: brain-rs waits for a new presence event' : 'toggle "Someone in arena" or make noise'; }
-      else if (v.state === S.Warming) { line = 'SHOUT TO WAKE THE SHADOW'; sub = `energy ${Math.round((v.energyPct || 0) * 100)}%`; }
+      else if (v.state === S.Warming) { line = 'SHOUT TO WAKE THE SHADOW'; sub = 'the LED columns fill as you shout'; }
       else if (v.state === S.Cooldown) { line = 'THE SHADOW RETREATS'; sub = `cooling down: ${Math.ceil(v.cooldownLeft ?? 0)} s`; }
       const pulse = 0.75 + 0.25 * Math.sin(t * 3);
       ctx.font = `800 ${Math.round(Math.min(W, 900) * 0.045)}px system-ui, sans-serif`;
@@ -667,13 +667,6 @@ export class Scene {
       ctx.fillText(line, W / 2, 40);
       ctx.font = '500 14px system-ui, sans-serif'; ctx.fillStyle = 'rgba(220,220,235,0.8)';
       ctx.fillText(sub, W / 2, 62);
-      if (v.state === S.Warming) {
-        const bw = Math.min(W * 0.6, 420), bx = (W - bw) / 2, by = 72;
-        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 12);
-        const grd = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-        grd.addColorStop(0, '#3050ff'); grd.addColorStop(0.6, '#c030ff'); grd.addColorStop(1, '#ff4020');
-        ctx.fillStyle = grd; ctx.fillRect(bx, by, bw * Math.min(1, v.energyPct || 0), 8);
-      }
     }
     if (this.banner) {
       const age = performance.now() / 1000 - this.banner.t0;

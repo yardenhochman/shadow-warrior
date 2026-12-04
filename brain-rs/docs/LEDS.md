@@ -272,6 +272,11 @@ Scenes:
     `led.shout_meter_shout_scale` (0.4) is the meter's intensity in SHOUT, so the points bar
     leads and the voice meter reads as a lighter cyan wash over it (the sim's "Prominence over
     the points bar" slider sets it live through the wasm `set_shout_meter_shout_scale`).
+    In SHOUT the meter is capped to the bar (`cap_to_fill`: it never lights the strip above the fill), and the
+    preset layer's `ShoutLook` (`led.shout_fill_boost`, 1: the filled part is brightest, with a bright leading edge;
+    `led.shout_low_flame`, 1: a low flame above the bar that follows the voice level and rises on a shout; both set
+    live through the wasm `set_shout_look`) makes the bar the dominant element. SHOUT has no full-strip burst: a
+    shout reads as the bar filling; the burst stays in FIGHT. LED 0 is the base end, the bar fills 0 toward n-1.
   - **Fight:** the same layer sits under the shout ripple and the punch pulses at
     `led.shout_meter_fight_scale` (0.5): subtle, base-only, cyan is the shout colour of the
     fight scene anyway. `0` turns it off in the fight.

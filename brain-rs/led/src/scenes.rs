@@ -4,7 +4,7 @@ use super::layers::{
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
 };
 use super::presets::signatures::SignatureLayer;
-use super::presets::{Mode, PresetId, PresetLayer};
+use super::presets::{Mode, PresetId, PresetLayer, ShoutLook};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
 /// Most one-shot layers alive at once in warming (it spawns none today).
@@ -41,16 +41,24 @@ pub fn warming_with(len: usize, meter: ShoutMeterStyle) -> Compositor {
 /// SHOUT drawn by an effect preset (docs/LEDS.md, presets): the preset's energy bar look, then the
 /// live shout meter screened over it. Shout kicks are the preset's own (no `ShoutGlow`).
 pub fn warming_preset(layout: ColumnLayout, meter: ShoutMeterStyle, preset: PresetId) -> Compositor {
+    warming_preset_look(layout, meter, preset, ShoutLook::OFF)
+}
+
+/// [`warming_preset`] with the SHOUT bar emphasis and low flame (`led.shout_fill_boost`, `led.shout_low_flame`).
+pub fn warming_preset_look(layout: ColumnLayout, meter: ShoutMeterStyle, preset: PresetId, look: ShoutLook) -> Compositor {
     let mut c = Compositor::new(layout.leds, 0);
     c.push(
-        Box::new(PresetLayer::new(
-            preset,
-            Mode::Shout,
-            layout.leds,
-            layout.column,
-            layout.columns_total,
-            layout.bag_distance,
-        )),
+        Box::new(
+            PresetLayer::new(
+                preset,
+                Mode::Shout,
+                layout.leds,
+                layout.column,
+                layout.columns_total,
+                layout.bag_distance,
+            )
+            .with_shout_look(look),
+        ),
         Blend::Normal,
         1.0,
     );

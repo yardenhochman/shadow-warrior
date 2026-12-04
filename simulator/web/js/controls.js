@@ -49,6 +49,8 @@ export const ITEMS = [
     desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, over the points bar. Height stretches it (100% = the brain\'s).',
     tags: ['lights', 'shout'],
     sliders: [
+      { key: 'shout_fill_boost', name: 'Points bar fill brightness', help: 'How bright the filled part of the points bar is, with a bright leading edge: 1 (default) = full brightness of the effect\'s own colour, 0 = the effect\'s dimmer bar, up to 2 = whiter and brighter edge. The voice level stays secondary.' },
+      { key: 'shout_low_flame', name: 'Low flame above the bar', help: 'The small flame above the points bar that follows any sound, speech included, and rises on a shout. 0 = off, 1 = default, 2 = stronger.' },
       { key: 'shout_meter_shout_scale', name: 'Prominence over the points bar', help: 'How strongly the cyan voice level shows over the points bar. 0.4 (default) lets the points bar lead; 1 = full brightness; 0 = hidden.' },
       { key: 'shout_meter_shout_lo_db', name: 'Sensitivity: starts at', help: 'Loudness above the room noise where the voice level starts to rise. Lower = quieter voices show.' },
       { key: 'shout_meter_shout_hi_db', name: 'Sensitivity: full at', help: 'Loudness above the room noise where it reaches the top of the column. Lower = it fills more easily.' },

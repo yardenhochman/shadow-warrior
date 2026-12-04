@@ -250,7 +250,7 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   `light.background` switch with *Brightness* (its strength) and **▶ Full bar moment** (the SHOUT renderer at a full
   bar for 3 s: the white flash); *Voice level on the LEDs*, the `light.meter` switch with *Height* (its strength),
   *Prominence over the points bar* (brain `led.shout_meter_shout_scale`, 0.4, set live in the wasm renderer),
-  *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
+  *Points bar fill brightness* (`led.shout_fill_boost`) and *Low flame above the bar* (`led.shout_low_flame`), then *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
   (`audio.shout_meter_release_ms`). These are brain tunables: **Copy my changes** (Plan) names them as in
   config.yaml (`led.…`, `audio.…`, `arena.…`; simulator-only keys stay bare).
   Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).
@@ -278,13 +278,19 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   brain renderer draws it and the reactions in one frame. In brain mode (`?brain`) the brain draws the
   LEDs, so light switches are disabled; sound switches still work and Game tuning is hidden.
 - **Game tuning** starts with *SHOUT bar drain* (`energy_decay_per_sec`: how fast the SHOUT
-  bar empties after you stop shouting) with a live "full bar empties in N s" readout (default 1000 / 5 =
-  200 s). The scoring tunables are the brain's `arena:` keys with the same names, units and defaults
+  bar empties after you stop shouting) with a live "full bar empties in N s" readout (default 1000 / 200 =
+  5 s, after the `shout_drain_grace_sec` 0.7 s of silence; nothing drains while shouting). The scoring tunables are the brain's `arena:` keys with the same names, units and defaults
   (`energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_ref_db`,
   `shout_strong_full_db`, `shout_strong_max_mult`, `punch_points`, `punch_strong_max_mult`,
   `punch_ref_power`); **Export YAML** writes them under `arena:` for `brain-rs/config.yaml`. Defaults:
-  about 10.6 s of continuous normal shouting (≈51 detections of 0.208 s) or 5.2 s of loud shouting
-  (65 dB over the floor, ≈25 detections) fill the SHOUT bar against the drain.
+  about 10 s of continuous shouting at or below 30 dB over the floor, 6.7 s at 47.5 dB or 5 s at 65 dB fill the SHOUT bar
+  (there is no drain while shouting).
+- **Shout demo** (Shout meter group and the Shout pad): three one-tap buttons (just counts / average, fills in ~10 s /
+  strong, max points) play a ~3 s shout through the engine at a target dB and show the measured dB, pts/s and seconds
+  to fill. The microphone (detector) reading is what counts, so the speaker volume matters. The Arena screen has a
+  *Shout loudness* slider (dB over the floor) beside SHOUT with a fill-rate readout; it works from a remote through the
+  engine. The strip filling is the energy meter (no separate gauge). Sensor off, or a jump to Idle/Suspended, makes the
+  arena absent at once and clears the presence fusion.
 
 Tests: `node test/controls.mjs` (presets, search, persistence), `test/controls_e2e.mjs` (headless
 browser: gates reach the strip frame, screenshots).

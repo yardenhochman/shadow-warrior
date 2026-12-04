@@ -56,6 +56,11 @@
             <input type="checkbox" id="presenceToggle"><span class="sw"></span><span>Someone in arena <kbd>P</kbd></span>
           </label>
           <button id="shoutBtn" class="btn shout" title="Hold to shout (synthetic frames through the ported detector)">SHOUT <kbd>S</kbd></button>
+          <div class="shoutLoud" id="shoutLoudBox">
+            <label for="shoutLoud" title="How loud the SHOUT button and the shout meter pad shout, in dB above the background noise. The detector counts from the shout margin; louder pays up to the loud-shout bonus.">Shout loudness <em id="shoutLoudVal"></em></label>
+            <input type="range" id="shoutLoud" min="20" max="70" step="1" aria-label="Shout loudness in dB above the background">
+            <small id="shoutLoudRate"></small>
+          </div>
           <div class="punches">
             <button class="btn punch" data-power="25">Jab <kbd>J</kbd></button>
             <button class="btn punch" data-power="55">Hook <kbd>K</kbd></button>
@@ -170,6 +175,7 @@
               <div class="padVals"><span title="What the shout detector hears: dB above the room's noise floor">detector hears <em id="padDb">-</em></span><i class="padShout" id="padShout">-</i></div>
               <div class="padVals"><span>f0 <em id="padF0">-</em></span><span title="The pad's own output level (dBFS RMS)">pad out <em id="padOut">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
               <p class="padNote padHelp" id="padHelp"></p>
+              <div id="padDemo"></div>
               <div class="padTones" id="padTones" role="group" aria-label="Tone"></div>
               <label class="padSlider">Speaker volume <em id="padSpeakerVal"></em><input type="range" id="padSpeaker" min="0" max="1" step="0.05"></label>
               <label class="padSlider" title="Scales the signal into the detector only (to match a real mic later)">Detector level offset <em id="padOffsetVal"></em><input type="range" id="padOffset" min="-30" max="30" step="1"></label>
@@ -238,7 +244,6 @@
             <div><span>Sessions</span><b id="stSessions">0</b></div>
           </div>
           <div class="meter" id="presRow"><label>Presence evidence <em id="presVal"></em></label><div class="bar"><i id="presBar"></i><s id="presThr"></s></div></div>
-          <div class="meter"><label>Energy <em id="energyVal">-</em></label><div class="bar energy"><i id="energyBar"></i></div></div>
           <div class="kv" id="fightKv">
             <div><span>Fight left</span><b id="fightLeft">-</b></div>
             <div><span>No punch for</span><b id="inactive">-</b></div>
