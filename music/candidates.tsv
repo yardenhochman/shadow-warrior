@@ -1,24 +1,2 @@
-# Candidate fight tracks, round 4 (1.12.2026): Yarden's asks (AC/DC Thunderstruck, Duel of the Fates, Sabre
-# Dance versions to replace the orchestral track 21) plus epic/English tracks in the same vein. Kept ones play
-# from 11.12 (music/schedule.json). Rounds 1-3 kept: Strong and Strike, Number One, Sabre Dance, Carmen.
-# Yarden marks Keep/Skip and the section on music.html?review=candidates. youtube_id<TAB>file<TAB>title
-9IfD1lgzT0Q	c33-sabre-dance-skyclad.mp3	Skyclad - Sabre Dance (folk metal)
-29cGhXwsMhM	c34-sabre-dance-heavy-metal.mp3	TVV music - Sabre Dance (Heavy Metal)
-RPAD1vmAH8k	c35-sabre-dance-love-sculpture.mp3	Love Sculpture - Sabre Dance (1968 rock, Dave Edmunds)
-Dhy-ZgSP0Js	c36-sabre-dance-the-jokers.mp3	The Jokers - Sabre Dance (instrumental guitar rock)
-Jcdc7r1ZM8Q	c37-sabre-dance-vanessa-mae.mp3	Vanessa-Mae - Sabre Dance (electric violin)
-xpAeiDFRWGk	c38-sabre-dance-david-garrett.mp3	David Garrett - Sabre Dance (violin crossover)
-v2AC41dglnM	c39-acdc-thunderstruck.mp3	AC/DC - Thunderstruck
-D_2bluVPsb0	c40-star-wars-duel-of-the-fates.mp3	John Williams - Duel of the Fates (Star Wars)
-Ia6ZBd4ehmU	c41-orff-o-fortuna.mp3	Carl Orff - O Fortuna (Carmina Burana)
-GjXWtEqs8I4	c42-muse-knights-of-cydonia.mp3	Muse - Knights of Cydonia
-zoK_BifM_cA	c43-survivor-eye-of-the-tiger.mp3	Survivor - Eye of the Tiger
-FHuD5y-PZM0	c44-star-wars-battle-of-the-heroes.mp3	John Williams - Battle of the Heroes (Star Wars)
-y8OtzJtp-EM	c45-led-zeppelin-immigrant-song.mp3	Led Zeppelin - Immigrant Song
-p_ygvX0xarw	c46-pacific-rim-main-theme.mp3	Ramin Djawadi - Pacific Rim (feat. Tom Morello)
-zV32fmRRXgw	c48-duel-of-the-fates-hardstyle.mp3	Ray Azuma - Duel of the Fates (Hardstyle remix)
-mhsYR4pDBQs	c49-duel-of-the-fates-richaadeb-metal.mp3	RichaadEB - Duel of the Fates (metal cover)
-82Mo5Tx8XWM	c50-doom-of-the-fates.mp3	Evan Johannes - DOOM of the Fates (Duel of the Fates, DOOM Eternal style)
-FDDeCaP_HGI	c52-eye-of-the-tiger-power-metal.mp3	Jonathan Young - Eye of the Tiger (power metal cover)
-uyTmloly1t8	c53-eye-of-the-tiger-dark-techno.mp3	Infernum - Eye of the Tiger (epic dark techno)
-cmv01PDiFHo	c54-eye-of-the-tiger-hbz-bounce.mp3	Survivor - Eye of the Tiger (HBz bounce remix)
+# Candidate fight tracks: none open. Review rounds ended 4.12.2026 (kept ones are playlist tracks 19-24).
+# Format: youtube-id<TAB>file<TAB>title; fetch with LIST=music/candidates.tsv music/fetch.sh music/candidates
