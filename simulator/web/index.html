@@ -8,67 +8,64 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-view="arena">
   <header class="topbar">
     <div class="brand">SHADOW <span>WARRIOR</span><small>arena simulator</small></div>
-    <div class="states" id="stateChips" aria-label="arena state">
-      <span data-s="SUSPENDED">SUSP</span><span data-s="IDLE">IDLE</span><span data-s="WARMING">WARM</span><span data-s="FIGHT">FIGHT</span><span data-s="COOLDOWN">COOL</span>
-    </div>
+    <nav class="viewTabs" id="viewTabs" aria-label="Simulator views">
+      <button type="button" class="viewTab" data-view="arena" title="Play a whole game, end to end">Arena</button>
+      <button type="button" class="viewTab" data-view="music" title="Songs, sections and the lights that dance to them">Music</button>
+      <button type="button" class="viewTab" data-view="punch" title="What a punch does: sound and lights">Punch</button>
+      <button type="button" class="viewTab" data-view="shout" title="Shouting, the detector and the SHOUT bar">Shout</button>
+      <button type="button" class="viewTab" data-view="ambience" title="Heartbeat and night wind">Heartbeat</button>
+      <button type="button" class="viewTab" data-view="flow" title="States, fight start and end, game tuning">Game flow</button>
+      <button type="button" class="viewTab" data-view="controls" title="Every switch and slider in one list, with presets and search">All controls</button>
+      <a class="viewTab ext" href="sound-lab/index.html" target="_blank" rel="noopener" title="Listen to and pick sound directions (opens in a new tab, so the music here keeps playing)">Sound lab<span aria-hidden="true">&#8599;</span></a>
+    </nav>
     <div class="topbtns">
-      <a class="btn small" href="music.html" title="Pick the part of each fight track that plays">Music</a>
-      <a class="btn small" href="sound-lab/index.html" title="Listen to and pick sound directions">Sound lab</a>
+      <div class="miniPlayer" id="miniPlayer" hidden>
+        <button type="button" class="mpTitle" id="mpTitle" title="Open the Music view"><span class="mpNote" aria-hidden="true">&#9835;</span><span id="mpText"></span></button>
+        <button type="button" class="btn small ghost mpBtn" id="mpToggle" aria-label="Pause">&#10074;&#10074;</button>
+        <button type="button" class="btn small ghost mpBtn" id="mpNext" aria-label="Next song">&#9197;</button>
+      </div>
       <span id="liveTag" class="liveTag" hidden title="Live hardware bridge">LIVE</span>
       <button id="connectBtn" class="btn small" hidden title="Open the simulator served by a device on your network (bridge or Pi)">Connect to device</button>
       <button id="micBtn" class="btn small" title="Use the microphone for shout detection">Enable mic</button>
-      <button id="soundBtn" class="btn small" title="All sound on/off (each sound has its own switch in the Mixer)">Sound on</button>
+      <button id="soundBtn" class="btn small" title="All sound on/off (each sound has its own switch in Controls)">Sound on</button>
     </div>
   </header>
 
   <main class="layout">
-    <section class="stage">
-      <div class="sceneWrap">
-        <canvas id="scene" aria-label="Arena: tap the bag to punch"></canvas>
-        <div class="stateTag" id="stateTag">IDLE</div>
-      </div>
-      <div class="controls">
-        <label class="toggle big" title="P: simulated presence sensor (sim proposal); mic and punches also count">
-          <input type="checkbox" id="presenceToggle"><span class="sw"></span><span>Someone in arena <kbd>P</kbd></span>
-        </label>
-        <button id="shoutBtn" class="btn shout" title="Hold to shout (synthetic frames through the ported detector)">SHOUT <kbd>S</kbd></button>
-        <div class="punches">
-          <button class="btn punch" data-power="25">Jab <kbd>J</kbd></button>
-          <button class="btn punch" data-power="55">Hook <kbd>K</kbd></button>
-          <button class="btn punch heavy" data-power="90">Heavy <kbd>L</kbd></button>
-        </div>
-        <div class="musicBar" id="musicBar">
-          <span class="note">&#9835;</span><span id="nowPlaying">Fight music: synth loop</span>
-          <button id="musicNext" class="btn small" title="Next track">&#9197;</button>
-          <label class="btn small" title="Pick audio files or a folder of tracks">Load music<input id="musicFiles" type="file" accept="audio/*" multiple hidden></label>
-        </div>
-        <div class="shoutPad" id="shoutPad">
-          <div class="padHead"><b>Shout pad</b><span class="padNote">hold to shout: left-right = pitch, down-up = loudness</span></div>
-          <div class="padRow">
-            <div class="padArea" id="padArea" aria-label="Shout pad: hold the mouse to shout">
-              <i class="padMark" id="padMark"></i><span class="padAx x1">80 Hz</span><span class="padAx x2">700 Hz</span><span class="padAx y1">-60 dB</span><span class="padAx y2">-12 dB</span>
-            </div>
-            <div class="padSide">
-              <div class="padVals"><span>f0 <em id="padF0">-</em></span><span>level <em id="padDb">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
-              <div class="padTones" id="padTones" role="group" aria-label="Tone"></div>
-              <label class="padSlider">Speaker volume <em id="padSpeakerVal"></em><input type="range" id="padSpeaker" min="0" max="1" step="0.05"></label>
-              <label class="padSlider" title="Scales the signal into the detector only (to match a real mic later)">Detector level offset <em id="padOffsetVal"></em><input type="range" id="padOffset" min="-30" max="30" step="1"></label>
-            </div>
+    <section class="stage" aria-label="What the arena shows">
+      <div class="stageCard" id="sceneCard">
+        <div class="stageBar">
+          <div class="states" id="stateChips" aria-label="Arena state">
+            <span data-s="SUSPENDED">SUSP</span><span data-s="IDLE">IDLE</span><span data-s="WARMING">WARM</span><span data-s="FIGHT">FIGHT</span><span data-s="COOLDOWN">COOL</span>
           </div>
-          <table class="padTable" id="padTable" hidden>
-            <thead><tr><th>f0</th><th>tone</th><th>pad dB</th><th>held s</th><th>intensity</th><th>dur s</th><th>level dB / why not</th></tr></thead>
-            <tbody id="padRows"></tbody>
-          </table>
-          <div class="row"><button class="btn small" id="padCopy" type="button">Copy as JSON</button><button class="btn small ghost" id="padClear" type="button">Clear</button></div>
+          <button class="foldBtn" type="button" data-fold="scene" aria-expanded="true" title="Show or hide the 3D arena">Hide arena</button>
         </div>
-        <div class="hint">Tap/click the arena to punch; hold to charge (or hold <kbd>Space</kbd>).</div>
+        <div class="foldBody" id="sceneBody">
+          <div class="sceneWrap">
+            <canvas id="scene" aria-label="Arena: tap the bag to punch"></canvas>
+            <div class="stateTag" id="stateTag">IDLE</div>
+          </div>
+        </div>
+        <div class="controls" id="actionBar">
+          <label class="toggle big" title="P: simulated presence sensor (sim proposal); mic and punches also count">
+            <input type="checkbox" id="presenceToggle"><span class="sw"></span><span>Someone in arena <kbd>P</kbd></span>
+          </label>
+          <button id="shoutBtn" class="btn shout" title="Hold to shout (synthetic frames through the ported detector)">SHOUT <kbd>S</kbd></button>
+          <div class="punches">
+            <button class="btn punch" data-power="25">Jab <kbd>J</kbd></button>
+            <button class="btn punch" data-power="55">Hook <kbd>K</kbd></button>
+            <button class="btn punch heavy" data-power="90">Heavy <kbd>L</kbd></button>
+          </div>
+          <div class="hint">Tap/click the arena to punch; hold to charge (or hold <kbd>Space</kbd>).</div>
+        </div>
       </div>
-      <div class="panel strips">
+      <div class="panel strips" id="ledPanel">
         <div class="panelHead">
           <h2>LED columns</h2>
+          <button class="foldBtn" type="button" data-fold="leds" aria-expanded="true" title="Show or hide the LED columns">Hide</button>
           <select id="brainPreset" class="brainOnly" aria-label="LED preset (brain renderer)" title="The brain picks a random preset on every SHOUT / FIGHT start and when the FIGHT bar fills; pin one here to look at it"></select>
           <button class="btn small brainOnly" id="brainNext" type="button" title="Cut to another random preset, as a full FIGHT bar does">Next preset</button>
           <select id="ledMode" class="sandboxOnly" aria-label="LED effect preset (design sandbox)" title="Effect preset: the look of every stage (override single stages under Effects)">
@@ -76,6 +73,7 @@
             <option value="proposal">Sim proposal effects</option>
           </select>
         </div>
+        <div class="foldBody" id="ledBody">
         <label class="toggle sandboxToggle" id="ledSandboxRow" title="Sim-only JS looks that the brain does not have (proposal preset, idle / fight-start / victory effects, punch signatures, per-stage fine-tuning). Off: the LEDs are the brain's own renderer."><input type="checkbox" id="ledSandbox"><span class="sw"></span><span>Design sandbox (not in brain)</span></label>
         <div class="effectLabel" id="effectLabel"></div>
         <canvas id="strips" aria-label="Per-LED view of the LED columns"></canvas>
@@ -106,37 +104,11 @@
           <div class="liveStat"><span class="dot" id="wledDot"></span><span id="wledStatus">Strip: connecting to bridge...</span><button class="btn small" id="liveTake" hidden>Use this tab</button></div>
           <div class="liveStat"><span class="dot" id="bagDot"></span><span id="bagStatus">Bag: -</span></div>
         </div>
-      </div>
-
-      <div id="tunHold" hidden>
-        <div class="row tight ctlTunTools"><button class="btn small" id="exportBtn">Export YAML</button><button class="btn small ghost" id="resetBtn">Reset tunables</button></div>
-        <div id="yamlBox" class="yamlBox" hidden>
-          <textarea id="yamlOut" readonly rows="8" aria-label="YAML export"></textarea>
-          <button class="btn small" id="copyYaml">Copy</button>
         </div>
-        <details class="fid ctlFid">
-          <summary>brain-rs fidelity</summary>
-          <label class="toggle"><input type="checkbox" id="fixInactivity"><span class="sw"></span><span>Fix: reset inactivity timer when FIGHT starts</span></label>
-          <label class="toggle"><input type="checkbox" id="fixRearm"><span class="sw"></span><span>Fix: re-arm WARMING when presence persists (IDLE)</span></label>
-          <label class="toggle"><input type="checkbox" id="koEnds"><span class="sw"></span><span>Proposal: knocking out the shadow ends the fight</span></label>
-          <label class="toggle"><input type="checkbox" id="musicPlayback" checked><span class="sw"></span><span>Music in FIGHT sets playback_active</span></label>
-          <p class="note">Unticked fixes reproduce brain-rs as written (see README).</p>
-        </details>
-        <div id="tunables"></div>
       </div>
-
     </section>
 
-    <aside class="side">
-      <div class="panel controls2" id="controlsPanel">
-        <div class="panelHead"><h2>Controls</h2><button class="btn small ghost" id="mixReset" type="button" title="Back to the approved levels (100 %)">Reset volumes</button></div>
-        <div id="controlsRoot"></div>
-        <div hidden id="mixHold">
-          <select id="impactSel" aria-label="Punch sound" title="Sound of each punch (Sound lab, impact families)"></select>
-          <select id="openSel" aria-label="Fight-start sound" title="Sound when the fight starts (Sound lab has them all)"></select>
-        </div>
-        <p class="note">Switch layers on and off to test one at a time. 100 % volume is the approved level. Everything is remembered in this browser; ▶ plays a sound once.</p>
-      </div>
+    <section class="work" id="work">
       <div class="panel connect" id="connectPanel" hidden>
         <div class="panelHead"><h2>Connect to device</h2><button class="btn small ghost" id="connectClose" aria-label="Close">&times;</button></div>
         <form id="connectForm" class="connectForm">
@@ -146,56 +118,149 @@
         </form>
         <p class="note">Opens <code id="connectUrl">http://shadow-warrior.local:8090/</code>: the simulator served by the bridge on that machine, in its live or brain mode. This page can't reach your network itself: browsers block an https page from calling plain-http local devices.</p>
       </div>
-      <div class="panel">
-        <h2>Arena</h2>
-        <div class="kv">
-          <div><span>State</span><b id="stState">-</b></div>
-          <div><span>In state</span><b id="stTime">-</b></div>
-          <div><span>Presence</span><b id="stPresence">-</b></div>
-          <div><span>Sessions</span><b id="stSessions">0</b></div>
-        </div>
-        <div class="meter" id="presRow"><label>Presence evidence <em id="presVal"></em></label><div class="bar"><i id="presBar"></i><s id="presThr"></s></div></div>
-        <div class="meter"><label>Energy <em id="energyVal">-</em></label><div class="bar energy"><i id="energyBar"></i></div></div>
-        <div class="kv" id="fightKv">
-          <div><span>Fight left</span><b id="fightLeft">-</b></div>
-          <div><span>No punch for</span><b id="inactive">-</b></div>
-          <div><span>Punches</span><b id="punches">0</b></div>
-          <div><span>Max power</span><b id="maxPower">0</b></div>
-          <div><span>Cooldown left</span><b id="coolLeft">-</b></div>
-          <div><span>Shadow KOs</span><b id="kos">0</b></div>
-        </div>
-        <div class="row">
-          <button class="btn small" id="forceAbsent" title="API override: PresenceFusion::force(false)">Force absent</button>
-          <button class="btn small" id="forcePresent" title="API override: PresenceFusion::force(true)">Force present</button>
-        </div>
-        <div class="row brainStates" id="brainStates" hidden title="POST /api/arena/state (the brain refuses transitions its state machine does not allow)">
-          <span>Set state</span>
-          <button class="btn small" data-s="IDLE">IDLE</button><button class="btn small" data-s="WARMING">WARM</button><button class="btn small" data-s="FIGHT">FIGHT</button><button class="btn small" data-s="COOLDOWN">COOL</button><button class="btn small" data-s="SUSPENDED">SUSP</button>
-        </div>
+
+      <div class="view" data-view="arena" id="view-arena">
+        <div class="viewHead"><h1>Arena</h1><p>Play a whole game: someone walks in, shouts the SHOUT bar full, fights, cools down.</p></div>
+        <div data-slot="status"></div>
+        <div data-slot="log"></div>
       </div>
 
-      <div class="panel" id="detectorPanel">
-        <div class="panelHead"><h2>Shout detector</h2><span class="micStatus" id="micStatus">synthetic frames</span></div>
-        <div class="meter"><label>Band level <em id="lvlVal"></em></label>
-          <div class="bar level"><i id="lvlBar"></i><s id="floorMark" title="noise floor"></s><s id="marginMark" class="margin" title="floor + margin"></s></div>
+      <div class="view" data-view="music" id="view-music" hidden>
+        <div class="viewHead"><h1>Music</h1><p>Pick a song, jump around in it, set the part that plays in a fight, and watch the lights dance. It keeps playing when you switch views.</p></div>
+        <div id="musicView"></div>
+        <div class="panel musicFiles">
+          <div class="musicBar" id="musicBar">
+            <span class="note" aria-hidden="true">&#9835;</span><span id="nowPlaying">Fight music: synth loop</span>
+            <button id="musicNext" class="btn small" title="Next track">&#9197;</button>
+            <label class="btn small" title="Pick audio files or a folder of tracks">Load music<input id="musicFiles" type="file" accept="audio/*" multiple hidden></label>
+          </div>
         </div>
-        <div class="meter"><label>VAD (proxy) <em id="vadVal"></em></label><div class="bar"><i id="vadBar"></i><s id="vadThr"></s></div></div>
-        <div class="checks" id="checks">
-          <span data-k="gate">VAD gate</span><span data-k="loud">margin</span>
-          <span data-k="voiced">voiced</span><span data-k="centroid">centroid</span><span data-k="tilt">tilt</span><span data-k="flatness">flatness</span>
-        </div>
-        <div class="featVals" id="featVals"></div>
-        <div class="meter"><label>Score <em id="scoreVal"></em></label><div class="bar score"><i id="scoreBar"></i><s id="scoreThr"></s></div></div>
-        <div class="meter"><label>Sustained <em id="runVal"></em></label><div class="bar"><i id="runBar"></i><s id="runThr"></s></div></div>
-        <div class="shoutFlash" id="shoutFlash">SHOUT DETECTED</div>
-        <div class="row"><button class="btn small" id="resetFloor">Reset noise floor</button></div>
+        <div data-slot="controls"></div>
       </div>
 
-      <div class="panel">
-        <div class="panelHead"><h2>Event log</h2><button class="btn small ghost" id="clearLog">Clear</button></div>
-        <ol class="log" id="log"></ol>
+      <div class="view" data-view="punch" id="view-punch" hidden>
+        <div class="viewHead"><h1>Punch</h1><p>Tap the bag or use Jab, Hook and Heavy (J, K, L). Each punch plays its sound and draws its lights.</p></div>
+        <div data-slot="controls"></div>
+        <div data-slot="status"></div>
       </div>
-    </aside>
+
+      <div class="view" data-view="shout" id="view-shout" hidden>
+        <div class="viewHead"><h1>Shout</h1><p>Hold SHOUT or the pad below. The detector decides what counts; each shout fills the SHOUT bar.</p></div>
+        <div class="shoutPad" id="shoutPad">
+          <div class="padHead"><b>Shout pad</b><span class="padNote">hold to shout: left-right = pitch, down-up = loudness</span></div>
+          <div class="padRow">
+            <div class="padArea" id="padArea" aria-label="Shout pad: hold the mouse to shout">
+              <i class="padMark" id="padMark"></i><span class="padAx x1">80 Hz</span><span class="padAx x2">700 Hz</span><span class="padAx y1">-60 dB</span><span class="padAx y2">-12 dB</span>
+            </div>
+            <div class="padSide">
+              <div class="padVals"><span>f0 <em id="padF0">-</em></span><span>level <em id="padDb">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
+              <div class="padTones" id="padTones" role="group" aria-label="Tone"></div>
+              <label class="padSlider">Speaker volume <em id="padSpeakerVal"></em><input type="range" id="padSpeaker" min="0" max="1" step="0.05"></label>
+              <label class="padSlider" title="Scales the signal into the detector only (to match a real mic later)">Detector level offset <em id="padOffsetVal"></em><input type="range" id="padOffset" min="-30" max="30" step="1"></label>
+            </div>
+          </div>
+          <table class="padTable" id="padTable" hidden>
+            <thead><tr><th>f0</th><th>tone</th><th>pad dB</th><th>held s</th><th>intensity</th><th>dur s</th><th>level dB / why not</th></tr></thead>
+            <tbody id="padRows"></tbody>
+          </table>
+          <div class="row"><button class="btn small" id="padCopy" type="button">Copy as JSON</button><button class="btn small ghost" id="padClear" type="button">Clear</button></div>
+        </div>
+        <div class="panel" id="detectorPanel">
+          <div class="panelHead"><h2>Shout detector</h2><span class="micStatus" id="micStatus">synthetic frames</span></div>
+          <div class="meter"><label>Band level <em id="lvlVal"></em></label>
+            <div class="bar level"><i id="lvlBar"></i><s id="floorMark" title="noise floor"></s><s id="marginMark" class="margin" title="floor + margin"></s></div>
+          </div>
+          <div class="meter"><label>VAD (proxy) <em id="vadVal"></em></label><div class="bar"><i id="vadBar"></i><s id="vadThr"></s></div></div>
+          <div class="checks" id="checks">
+            <span data-k="gate">VAD gate</span><span data-k="loud">margin</span>
+            <span data-k="voiced">voiced</span><span data-k="centroid">centroid</span><span data-k="tilt">tilt</span><span data-k="flatness">flatness</span>
+          </div>
+          <div class="featVals" id="featVals"></div>
+          <div class="meter"><label>Score <em id="scoreVal"></em></label><div class="bar score"><i id="scoreBar"></i><s id="scoreThr"></s></div></div>
+          <div class="meter"><label>Sustained <em id="runVal"></em></label><div class="bar"><i id="runBar"></i><s id="runThr"></s></div></div>
+          <div class="shoutFlash" id="shoutFlash">SHOUT DETECTED</div>
+          <div class="row"><button class="btn small" id="resetFloor">Reset noise floor</button></div>
+        </div>
+        <div data-slot="controls"></div>
+      </div>
+
+      <div class="view" data-view="ambience" id="view-ambience" hidden>
+        <div class="viewHead"><h1>Heartbeat and wind</h1><p>Night wind plays while the arena is empty. Someone walking in (P) starts the heartbeat; it grows louder and faster as the SHOUT bar fills.</p></div>
+        <div data-slot="controls"></div>
+        <div data-slot="status"></div>
+      </div>
+
+      <div class="view" data-view="flow" id="view-flow" hidden>
+        <div class="viewHead"><h1>Game flow</h1><p>Jump between states with the chips above the arena, and tune the timers and the moments between them.</p></div>
+        <div data-slot="status"></div>
+        <div data-slot="controls"></div>
+        <div data-slot="log"></div>
+      </div>
+
+      <div class="view" data-view="controls" id="view-controls" hidden>
+        <div class="viewHead"><h1>All controls</h1><p>Every sound and light layer and every tunable in one list, with presets and search.</p></div>
+        <div data-slot="controls"></div>
+      </div>
+
+      <div class="parked" id="parked" hidden>
+        <div class="panel controls2" id="controlsPanel">
+          <div class="panelHead"><h2>Controls</h2><button class="btn small ghost" id="mixReset" type="button" title="Back to the approved levels (100 %)">Reset volumes</button></div>
+          <div id="controlsRoot"></div>
+          <div hidden id="mixHold">
+            <select id="impactSel" aria-label="Punch sound" title="Sound of each punch (Sound lab, impact families)"></select>
+            <select id="openSel" aria-label="Fight-start sound" title="Sound when the fight starts (Sound lab has them all)"></select>
+          </div>
+          <p class="note">Switch layers on and off to test one at a time. 100 % volume is the approved level. Everything is remembered in this browser; ▶ plays a sound once.</p>
+        </div>
+        <div class="panel" id="statusPanel">
+          <div class="panelHead"><h2>Arena status</h2></div>
+          <div class="kv">
+            <div><span>State</span><b id="stState">-</b></div>
+            <div><span>In state</span><b id="stTime">-</b></div>
+            <div><span>Presence</span><b id="stPresence">-</b></div>
+            <div><span>Sessions</span><b id="stSessions">0</b></div>
+          </div>
+          <div class="meter" id="presRow"><label>Presence evidence <em id="presVal"></em></label><div class="bar"><i id="presBar"></i><s id="presThr"></s></div></div>
+          <div class="meter"><label>Energy <em id="energyVal">-</em></label><div class="bar energy"><i id="energyBar"></i></div></div>
+          <div class="kv" id="fightKv">
+            <div><span>Fight left</span><b id="fightLeft">-</b></div>
+            <div><span>No punch for</span><b id="inactive">-</b></div>
+            <div><span>Punches</span><b id="punches">0</b></div>
+            <div><span>Max power</span><b id="maxPower">0</b></div>
+            <div><span>Cooldown left</span><b id="coolLeft">-</b></div>
+            <div><span>Shadow KOs</span><b id="kos">0</b></div>
+          </div>
+          <div class="row">
+            <button class="btn small" id="forceAbsent" title="API override: PresenceFusion::force(false)">Force absent</button>
+            <button class="btn small" id="forcePresent" title="API override: PresenceFusion::force(true)">Force present</button>
+          </div>
+          <div class="row brainStates" id="brainStates" hidden title="POST /api/arena/state (the brain refuses transitions its state machine does not allow)">
+            <span>Set state</span>
+            <button class="btn small" data-s="IDLE">IDLE</button><button class="btn small" data-s="WARMING">WARM</button><button class="btn small" data-s="FIGHT">FIGHT</button><button class="btn small" data-s="COOLDOWN">COOL</button><button class="btn small" data-s="SUSPENDED">SUSP</button>
+          </div>
+        </div>
+        <div class="panel" id="logPanel">
+          <div class="panelHead"><h2>Event log</h2><button class="btn small ghost" id="clearLog">Clear</button></div>
+          <ol class="log" id="log"></ol>
+        </div>
+        <div id="tunHold" hidden>
+          <div class="row tight ctlTunTools"><button class="btn small" id="exportBtn">Export YAML</button><button class="btn small ghost" id="resetBtn">Reset tunables</button></div>
+          <div id="yamlBox" class="yamlBox" hidden>
+            <textarea id="yamlOut" readonly rows="8" aria-label="YAML export"></textarea>
+            <button class="btn small" id="copyYaml">Copy</button>
+          </div>
+          <details class="fid ctlFid">
+            <summary>brain-rs fidelity</summary>
+            <label class="toggle"><input type="checkbox" id="fixInactivity"><span class="sw"></span><span>Fix: reset inactivity timer when FIGHT starts</span></label>
+            <label class="toggle"><input type="checkbox" id="fixRearm"><span class="sw"></span><span>Fix: re-arm WARMING when presence persists (IDLE)</span></label>
+            <label class="toggle"><input type="checkbox" id="koEnds"><span class="sw"></span><span>Proposal: knocking out the shadow ends the fight</span></label>
+            <label class="toggle"><input type="checkbox" id="musicPlayback" checked><span class="sw"></span><span>Music in FIGHT sets playback_active</span></label>
+            <p class="note">Unticked fixes reproduce brain-rs as written (see README).</p>
+          </details>
+          <div id="tunables"></div>
+        </div>
+      </div>
+    </section>
   </main>
   <script type="module" src="js/main.js"></script>
 </body>

@@ -1,27 +1,49 @@
-// Music focus (?focus=music, card 930): only the music's own light effects reach the strip,
-// so the beat dance and drum hits can be tuned by ear and eye (Yarden 4.12).
-// - The fight playlist plus the candidate tracks play nonstop, track after track, from a Start
-//   button (browsers need a click before sound); a list picks any song. The state machine no longer starts or stops it.
-// - Every other sound is silent: punch, shout, arena open, victory, defeat, K.O., heartbeat, wind.
-// - The LEDs show only the beat layer (js/beatlayer.js) on black, in every state: no preset,
-//   no shout, punch or game-flow lights. The tunables "Lights dance to the beat" and
-//   "Lights hit with the drums" still apply, live.
-// Without ?focus=music the page is unchanged.
+// Music view (card 930; Yarden 4.12): every song in one list, a player that keeps playing while you
+// switch views, a seek bar, the fight section of each song, and the lights that dance to it.
+// - One player for the whole page: the game's own Playlist (music.js). Pressing play here starts
+//   "jukebox" playback: the playlist plays nonstop, track after track, and the game's fight start
+//   and end no longer start or stop it, so you can go to Arena or Punch and fight to the song.
+//   Stop hands the music back to the game.
+// - Music only (on by default, remembered): while the Music view is open, every other sound is
+//   silent and the LEDs show only the beat layer (js/beatlayer.js) on black, in every state. The
+//   "Lights dance to the beat" and "Lights hit with the drums" tunables apply live. Leaving the
+//   view brings the whole game back.
+// - The section (segments.json via the bridge) is what plays in a fight: Start here / End here at
+//   the play position. A manual seek frees the song from its section end until the next track.
+// - Candidates (music/candidates.tsv) are in the list too, with Keep / Skip (music/candidates.json).
+// ?focus=music opens this view.
+import { loadSegments, loadLocal, saveLocal, saveToBridge } from './segments.js';
 
 const KEEP = new Set(['constructor', 'ensure', 'bus', 'level', 'isOn', 'setMix', 'env', 'noiseHit', 'tone']);
+const ONLY_KEY = 'sw-sim-musiconly-v1';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const fmt = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '-:--');
+const fmt1 = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}` : '-');
 
-export const musicFocusRequested = () => new URLSearchParams(location.search).get('focus') === 'music';
+/**
+ * opts: { brainLeds, rig, playlist, sfx, ambience, log, restoreMix() (re-apply the Controls state to the mixer) }
+ * Returns { setActive(viewIsMusic) }.
+ */
+export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix }) {
+  const root = document.getElementById('musicView');
+  let viewOpen = false, jukebox = false, freed = null;
+  let musicOnly = true; try { musicOnly = localStorage.getItem(ONLY_KEY) !== '0'; } catch { /* default on */ }
+  const isolated = () => viewOpen && musicOnly;
 
-export function initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log }) {
-  // silence everything but the playlist
-  for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(sfx))) if (!KEEP.has(k) && typeof sfx[k] === 'function') sfx[k] = () => {};
-  for (const k of ['setup', 'update', 'beat']) if (typeof ambience[k] === 'function') ambience[k] = () => {};
-  // no shout / punch input to the lights (punches would also boost the dance)
-  brainLeds.shout = () => {}; brainLeds.punch = () => {};
-
-  // LEDs: black + the beat layer, whichever renderer the page would use
+  // ---- isolation: wrap once, decide per call (reversible, unlike a one-way patch)
+  for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(sfx))) {
+    if (KEEP.has(k) || typeof sfx[k] !== 'function') continue;
+    const orig = sfx[k].bind(sfx);
+    const game = k === 'startMusic' || k === 'stopMusic';
+    sfx[k] = (...a) => ((isolated() || (game && jukebox)) ? undefined : orig(...a));
+  }
+  for (const k of ['setup', 'update', 'beat']) {
+    if (typeof ambience[k] !== 'function') continue;
+    const orig = ambience[k].bind(ambience); ambience[k] = (...a) => (isolated() ? undefined : orig(...a));
+  }
+  for (const k of ['shout', 'punch']) { const orig = brainLeds[k].bind(brainLeds); brainLeds[k] = (...a) => (isolated() ? undefined : orig(...a)); }
   let last = performance.now();
-  const draw = (r) => {
+  const beatOnly = (r) => {
     const now = performance.now(), dt = Math.min(Math.max((now - last) / 1000, 0), 0.25); last = now;
     for (const c of r.cols) c.fill(0);
     if (!brainLeds.beatOn) return true;
@@ -30,91 +52,238 @@ export function initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log })
     brainLeds.beat.apply(r.cols.slice(0, brainLeds.columns), r.n, m ? m.t : null, dt);
     return true;
   };
-  brainLeds.render = (dt, r) => draw(r);
-  rig.render = () => draw(rig);
+  const blRender = brainLeds.render.bind(brainLeds), rigRender = rig.render.bind(rig);
+  brainLeds.render = (dt, r) => (isolated() ? beatOnly(r) : blRender(dt, r));
+  rig.render = (...a) => (isolated() ? beatOnly(rig) : rigRender(...a));
+  // Channels muted here are only borrowed: mixForSave() reports them on, so a save while the
+  // Music view is open never stores the mute (main.js saveMix).
+  const borrowed = new Set();
+  const applyIsolation = () => {
+    if (isolated()) { sfx.ensure(); for (const id of Object.keys(sfx.mix)) if (id !== 'music' && sfx.mix[id].on) { sfx.setMix(id, { on: false }); borrowed.add(id); } }
+    else { borrowed.clear(); restoreMix(); }
+    root.classList.toggle('isolated', isolated());
+  };
 
-  // nonstop playlist + a small bar to start, pause and skip
-  const bar = document.createElement('div');
-  bar.id = 'musicFocus';
-  bar.style.cssText = 'position:fixed;z-index:1000;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;'
-    + 'max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px 12px;border-radius:10px;background:#1d1030;color:#f3e9ff;font:14px system-ui,sans-serif;'
-    + 'box-shadow:0 4px 18px #0008;border:1px solid #7a4bd1';
-  const label = document.createElement('span'); label.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-  const btn = (text, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = text; b.title = title; b.onclick = fn; return b; };
-  const start = btn('▶ Start music', 'Play the fight playlist nonstop', () => {
-    if (!playlist.available) { label.textContent = 'Music only: no tracks loaded'; return; }
-    sfx.ensure(); sfx.ctx?.resume?.();
-    if (playlist.playing && playlist.audio.paused) playlist.audio.play().catch(() => {});
-    else if (!playlist.playing) playlist.play();
-    render();
-  });
-  const pause = btn('⏸', 'Pause', () => { playlist.audio.pause(); render(); });
-  const next = btn('⏭', 'Next track', () => { if (!playlist.playing) playlist.play(); else playlist.skip(); render(); });
-  // any song: pick it from the list (the chosen tracks, then the candidates)
-  const pick = document.createElement('select'); pick.title = 'Play this song';
-  pick.style.cssText = 'max-width:min(52vw,420px);font:inherit;padding:4px;border-radius:6px;background:#2b1a45;color:inherit;border:1px solid #7a4bd1';
-  pick.onchange = () => { playlist.idx = Number(pick.value); sfx.ensure(); sfx.ctx?.resume?.(); playlist.play(); render(); };
-  // seek bar: jump anywhere in the song. A manual seek frees the track from its fight-section end
-  // (segments.json), so seeking past it does not fade out and skip at once; the next play() resets that.
-  const seek = document.createElement('input'); seek.type = 'range'; seek.min = '0'; seek.max = '0'; seek.step = '0.1'; seek.value = '0';
-  seek.id = 'musicFocusSeek'; seek.setAttribute('aria-label', 'Position in the song');
-  seek.style.cssText = 'flex:1 1 160px;min-width:100px;accent-color:#b07cff';
-  const time = document.createElement('span'); time.id = 'musicFocusTime';
-  time.style.cssText = 'font:12px ui-monospace,monospace;white-space:nowrap;opacity:.85';
-  const fmt = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '-:--');
-  let freed = null, dragging = false;
+  // ---- player: segment end released after a manual seek; prev/next; jukebox start/stop
   const segOf = playlist.segment.bind(playlist);
   playlist.segment = () => { const s = segOf(); return s && freed && playlist.current?.file === freed ? { ...s, end: null } : s; };
   const playOf = playlist.play.bind(playlist);
-  playlist.play = () => { freed = null; return playOf(); };
-  const showTime = () => {
-    const a = playlist.audio, d = a.duration;
-    seek.max = Number.isFinite(d) ? String(d) : '0'; seek.disabled = !Number.isFinite(d);
-    if (!dragging) seek.value = String(a.currentTime || 0);
-    time.textContent = `${fmt(dragging ? Number(seek.value) : a.currentTime)} / ${fmt(d)}`;
+  // The game's own fights keep to the chosen playlist: candidates play only when picked here.
+  const toGameTrack = () => { const n = playlist.tracks.length; for (let k = 0; k < n && playlist.current?.candidate; k++) playlist.idx = (playlist.idx + 1) % n; };
+  playlist.play = () => { freed = null; if (!jukebox) toGameTrack(); return playOf(); };
+  const skipOf = playlist.skip.bind(playlist);
+  playlist.skip = () => { skipOf(); if (!jukebox && !playlist.playing) toGameTrack(); };
+  const a = playlist.audio;
+  const startJukebox = (idx) => {
+    if (!playlist.available) { status('No songs loaded yet'); return; }
+    sfx.ensure(); sfx.ctx?.resume?.(); jukebox = true;
+    if (idx != null) { playlist.idx = idx; playlist.play(); }
+    else if (playlist.playing && a.paused) a.play().catch(() => {});
+    else if (!playlist.playing) playlist.play();
+    render();
   };
-  seek.addEventListener('input', () => { dragging = true; showTime(); });
-  seek.addEventListener('change', () => {
-    dragging = false; const a = playlist.audio;
+  const pause = () => { a.pause(); render(); };
+  const stop = () => { jukebox = false; playlist.stop(true); playlist.idx = (playlist.idx - 1 + playlist.tracks.length) % Math.max(1, playlist.tracks.length); render(); log('Music: stopped, the game plays music in FIGHT again', 'state'); };
+  const step = (d) => { const n = playlist.tracks.length; if (!n) return; startJukebox((playlist.idx + d + n) % n); };
+  const playing = () => playlist.playing && !a.paused;
+
+  // ---- DOM
+  const deck = el('section', 'panel deck'); deck.setAttribute('aria-label', 'Player');
+  const title = el('div', 'deckTitle', 'No song yet'); const badge = el('span', 'deckBadge', 'candidate'); badge.hidden = true;
+  const titleRow = el('div', 'deckTitleRow'); titleRow.append(title, badge);
+  const wave = el('canvas', 'wave'); wave.setAttribute('aria-hidden', 'true');
+  const seek = el('input', 'seek'); seek.type = 'range'; seek.min = '0'; seek.max = '0'; seek.step = '0.1'; seek.value = '0'; seek.id = 'musicSeek'; seek.setAttribute('aria-label', 'Position in the song');
+  const tNow = el('span', 'tNow', '0:00'), tDur = el('span', 'tDur', '-:--');
+  const seekRow = el('div', 'seekRow'); seekRow.append(tNow, seek, tDur);
+  const btn = (text, label, fn, cls = 'btn small') => { const b = el('button', cls, text); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.onclick = fn; return b; };
+  const bPrev = btn('⏮', 'Previous song', () => step(-1));
+  const bPlay = btn('▶', 'Play', () => (playing() ? pause() : startJukebox()), 'btn small primary playBtn'); bPlay.id = 'musicPlay';
+  const bNext = btn('⏭', 'Next song', () => step(1));
+  const bStop = btn('⏹', 'Stop and give the music back to the game', stop);
+  const transport = el('div', 'transport'); transport.append(bPrev, bPlay, bNext, bStop);
+  const segLabel = el('span', 'segLabel');
+  const bStart = btn('Start here', 'Start the fight section at the play position', () => setSeg('start'));
+  const bEnd = btn('End here', 'End the fight section at the play position', () => setSeg('end'));
+  const bWhole = btn('Whole song', 'No section: the fight plays the song from the top', () => setSeg('clear'), 'btn small ghost');
+  const bGame = btn('▶ As in a fight', 'Play the section the way a fight does: fade in at its start, fade out at its end', () => startJukebox(playlist.idx));
+  const segBtns = el('div', 'segBtns'); segBtns.append(bStart, bEnd, bWhole, bGame);
+  const segRow = el('div', 'segRow'); segRow.append(el('span', 'segKey', 'Fight section'), segLabel, segBtns);
+  const keep = btn('Keep', 'Keep this candidate for the game', () => pick('keep'), 'btn small pickBtn keep');
+  const skip = btn('Skip', 'Skip this candidate', () => pick('skip'), 'btn small pickBtn skip');
+  const pickRow = el('div', 'pickRow'); pickRow.append(el('span', 'segKey', 'Candidate'), keep, skip);
+  const stat = el('div', 'deckStatus'); stat.setAttribute('role', 'status');
+  const status = (t) => { stat.textContent = t; };
+  const onlyLab = el('label', 'toggle onlyToggle'); const onlyCb = el('input'); onlyCb.type = 'checkbox'; onlyCb.id = 'musicOnly'; onlyCb.checked = musicOnly;
+  const onlyTxt = el('span'); onlyTxt.append(el('b', '', 'Music only'), el('small', '', 'While this view is open: other sounds off, the LEDs show just the beat and the drums.'));
+  onlyLab.append(onlyCb, el('span', 'sw'), onlyTxt);
+  onlyCb.onchange = () => { musicOnly = onlyCb.checked; try { localStorage.setItem(ONLY_KEY, musicOnly ? '1' : '0'); } catch { /* no storage */ } applyIsolation(); };
+  deck.append(titleRow, wave, seekRow, transport, segRow, pickRow, stat, onlyLab);
+
+  const listBox = el('section', 'panel songs');
+  const listHead = el('div', 'panelHead'); listHead.append(el('h2', '', 'Songs'), el('span', 'songCount'));
+  const list = el('ol', 'songList'); list.id = 'songList';
+  listBox.append(listHead, list);
+  const full = el('p', 'note'); full.innerHTML = 'Every song’s waveform with suggested sections: the <a href="music.html" target="_blank" rel="noopener">fight sections page</a>.';
+  listBox.append(full);
+  root.append(deck, listBox);
+
+  // ---- sections and candidate picks (both saved through the bridge; reload first, change one key)
+  let choice = {};
+  fetch('/live/music-candidates', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((c) => { choice = c || {}; renderList(); render(); });
+  async function setSeg(what) {
+    const t = playlist.current; if (!t) return;
+    const pos = a.currentTime || 0;
+    // the bridge file is the truth (other chats edit it too): reload it, change this one song
+    let segs = null; try { const r = await fetch('/live/music-segments', { cache: 'no-store' }); if (r.ok) segs = await r.json(); } catch { /* no bridge */ }
+    const bridge = !!segs; if (!segs) segs = { ...playlist.segments };
+    const cur = { start: 0, end: null, ...(segs[t.file] || {}) };
+    if (what === 'start') { cur.start = Math.round(pos * 100) / 100; if (cur.end != null && cur.end <= cur.start) cur.end = null; }
+    else if (what === 'end') { if (pos <= (cur.start || 0)) { status('The end must come after the start'); return; } cur.end = Math.round(pos * 100) / 100; }
+    if (what === 'clear') delete segs[t.file]; else segs[t.file] = cur;
+    if (what === 'end') freed = t.file; // keep playing past the new end while you listen
+    status('Saving…');
+    const ok = bridge && await saveToBridge(segs);
+    // this browser's copy (segments.js lays it over the file): drop the song once the file has it
+    const local = loadLocal(); if (ok) delete local[t.file]; else if (what === 'clear') delete local[t.file]; else local[t.file] = cur; saveLocal(local);
+    playlist.segments = { ...segs, ...local };
+    status(ok ? 'Saved: fights use it' : 'Saved in this browser only (no bridge)');
+    renderList(); render();
+  }
+  async function pick(v) {
+    const t = playlist.current; if (!t?.candidate) return;
+    let fresh = {}; try { const r = await fetch('/live/music-candidates', { cache: 'no-store' }); if (r.ok) fresh = await r.json(); } catch { fresh = { ...choice }; }
+    if (fresh[t.file] === v) delete fresh[t.file]; else fresh[t.file] = v;
+    choice = fresh;
+    let ok = false; try { ok = (await fetch('/live/music-candidates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choice) })).ok; } catch { /* offline */ }
+    status(ok ? 'Saved' : 'Not saved: no bridge'); renderList(); render();
+  }
+
+  // ---- waveform (decoded per song on demand, kept for the session)
+  const peaks = new Map(); let loadingPeaks = null;
+  async function wantPeaks(t) {
+    if (!t || peaks.has(t.file) || loadingPeaks === t.file) return;
+    loadingPeaks = t.file;
+    try {
+      const buf = await (await fetch(t.url)).arrayBuffer();
+      const audio = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(buf);
+      const d = audio.getChannelData(0), N = 600, per = Math.floor(d.length / N), p = new Float32Array(N);
+      for (let i = 0; i < N; i++) { let m = 0; for (let j = i * per, e = j + per; j < e; j += 16) { const v = Math.abs(d[j]); if (v > m) m = v; } p[i] = m; }
+      peaks.set(t.file, p);
+    } catch (e) { console.warn('music view: waveform not loaded', t.file, e); peaks.set(t.file, null); }
+    loadingPeaks = null; drawWave();
+  }
+  function drawWave() {
+    const r = wave.getBoundingClientRect(); if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (wave.width !== W || wave.height !== H) { wave.width = W; wave.height = H; }
+    const g = wave.getContext('2d'); g.clearRect(0, 0, W, H);
+    const t = playlist.current, d = a.duration, p = t ? peaks.get(t.file) : null;
+    const seg = t ? playlist.segments[t.file] : null;
+    const css = getComputedStyle(wave);
+    if (seg && Number.isFinite(d)) {
+      const x0 = (seg.start || 0) / d * W, x1 = (seg.end ?? d) / d * W;
+      g.fillStyle = css.getPropertyValue('--seg-bg'); g.fillRect(x0, 0, x1 - x0, H);
+      g.fillStyle = css.getPropertyValue('--seg-edge'); g.fillRect(x0, 0, 2 * dpr, H); g.fillRect(x1 - 2 * dpr, 0, 2 * dpr, H);
+    }
+    if (p) {
+      const bw = W / p.length;
+      for (let i = 0; i < p.length; i++) {
+        const tt = (i / p.length) * d, inSeg = seg && Number.isFinite(d) ? tt >= (seg.start || 0) && tt <= (seg.end ?? d) : true;
+        g.fillStyle = css.getPropertyValue(inSeg ? '--wave-on' : '--wave-off');
+        const h = Math.max(1, p[i] * H * 0.92); g.fillRect(i * bw, (H - h) / 2, Math.max(1, bw - dpr * 0.5), h);
+      }
+    } else { g.fillStyle = css.getPropertyValue('--wave-off'); g.fillRect(0, H / 2 - dpr, W, 2 * dpr); }
+    if (Number.isFinite(d) && d > 0) { g.fillStyle = css.getPropertyValue('--head'); g.fillRect((a.currentTime / d) * W - dpr, 0, 2 * dpr, H); }
+  }
+  const seekTo = (s) => {
     if (!Number.isFinite(a.duration)) return;
     freed = playlist.current?.file ?? null;
     if (playlist.fade) { clearInterval(playlist.fade); playlist.fade = null; a.volume = 1; }
-    a.currentTime = Number(seek.value); showTime();
-  });
-  for (const ev of ['timeupdate', 'loadedmetadata', 'durationchange', 'emptied']) playlist.audio.addEventListener(ev, showTime);
-  // minimize: keep only a small pill so the bar does not cover the page
-  const body = document.createElement('div'); body.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1 1 auto;min-width:0';
-  const mini = btn('–', 'Minimize the music bar', () => setMin(!minimized));
-  mini.id = 'musicFocusMin'; mini.style.alignSelf = 'flex-start'; mini.setAttribute('aria-expanded', 'true');
-  let minimized = false;
-  const setMin = (m) => {
-    minimized = m; body.style.display = m ? 'none' : 'flex'; mini.textContent = m ? '♫ Music only' : '–';
-    mini.title = m ? 'Show the music bar' : 'Minimize the music bar'; mini.setAttribute('aria-expanded', String(!m));
-    bar.style.width = m ? 'auto' : 'min(860px, calc(100vw - 32px))';
-    try { localStorage.setItem('sw-sim-musicfocus-min', m ? '1' : '0'); } catch { /* no storage */ }
+    a.currentTime = Math.max(0, Math.min(a.duration - 0.05, s)); showTime();
   };
+  let dragging = false;
+  seek.addEventListener('input', () => { dragging = true; tNow.textContent = fmt(Number(seek.value)); });
+  seek.addEventListener('change', () => { dragging = false; seekTo(Number(seek.value)); });
+  const waveSeek = (e) => { const r = wave.getBoundingClientRect(); seekTo(((e.clientX - r.left) / r.width) * a.duration); };
+  wave.addEventListener('pointerdown', (e) => { if (!Number.isFinite(a.duration)) return; wave.setPointerCapture(e.pointerId); waveSeek(e); wave.onpointermove = waveSeek; });
+  wave.addEventListener('pointerup', () => { wave.onpointermove = null; });
+  function showTime() {
+    const d = a.duration;
+    seek.max = Number.isFinite(d) ? String(d) : '0'; seek.disabled = !Number.isFinite(d);
+    if (!dragging) { seek.value = String(a.currentTime || 0); tNow.textContent = fmt(a.currentTime); }
+    tDur.textContent = fmt(d);
+    if (viewOpen) drawWave();
+  }
+  for (const ev of ['timeupdate', 'loadedmetadata', 'durationchange', 'emptied', 'seeked']) a.addEventListener(ev, showTime);
+
+  // ---- song list
   let listed = -1;
-  body.append(label, pick, start, pause, next, seek, time);
-  bar.append(body, mini);
-  try { if (localStorage.getItem('sw-sim-musicfocus-min') === '1') setMin(true); else setMin(false); } catch { setMin(false); }
-  document.body.append(bar);
-  const render = () => {
-    const on = playlist.playing && !playlist.audio.paused;
-    if (listed !== playlist.tracks.length) {
-      listed = playlist.tracks.length;
-      pick.replaceChildren(...playlist.tracks.map((t, i) => Object.assign(document.createElement('option'), { value: i, textContent: `${i + 1}. ${t.title}${t.candidate ? ' (candidate)' : ''}` })));
+  function renderList() {
+    const n = playlist.tracks.length;
+    if (listed !== n) {
+      listed = n;
+      list.replaceChildren(...playlist.tracks.map((t, i) => {
+        const li = el('li', 'song'); const b = el('button', 'songBtn'); b.type = 'button'; b.dataset.idx = String(i);
+        b.append(el('span', 'songNum', String(i + 1)), el('span', 'songTitle', t.title), el('span', 'songMeta'));
+        b.onclick = () => startJukebox(i);
+        li.append(b); return li;
+      }));
+      const nc = playlist.tracks.filter((t) => t.candidate).length;
+      listHead.querySelector('.songCount').textContent = n ? `${n - nc} in the game${nc ? `, ${nc} candidates` : ''}` : 'Loading…';
     }
-    pick.value = String(playlist.idx);
-    label.textContent = `Music only${playlist.tracks.length ? '' : ': loading tracks'}`;
-    start.style.display = on ? 'none' : ''; pause.style.display = on ? '' : 'none';
-    showTime();
-  };
+    list.querySelectorAll('.songBtn').forEach((b) => {
+      const i = Number(b.dataset.idx), t = playlist.tracks[i], seg = playlist.segments[t.file];
+      const meta = b.querySelector('.songMeta'); meta.replaceChildren();
+      if (t.candidate) { const c = choice[t.file]; meta.append(el('span', `tag cand ${c || ''}`, c === 'keep' ? 'keep' : c === 'skip' ? 'skip' : 'candidate')); }
+      if (seg) meta.append(el('span', 'tag sec', `${fmt(seg.start || 0)}–${seg.end != null ? fmt(seg.end) : 'end'}`));
+      const cur = i === playlist.idx && playlist.playing;
+      b.classList.toggle('current', cur); if (cur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+  }
+
+  // ---- header mini player: the song keeps going in every view
+  const mp = document.getElementById('miniPlayer'), mpText = document.getElementById('mpText'), mpToggle = document.getElementById('mpToggle');
+  document.getElementById('mpTitle').onclick = () => { location.hash = 'music'; };
+  mpToggle.onclick = () => (playing() ? pause() : startJukebox());
+  document.getElementById('mpNext').onclick = () => step(1);
+
+  function render() {
+    const t = playlist.current, on = playing();
+    title.textContent = t ? `${playlist.idx + 1}. ${t.title}` : (playlist.tracks.length ? 'Pick a song' : 'Loading songs…');
+    badge.hidden = !t?.candidate;
+    bPlay.textContent = on ? '❚❚' : '▶'; bPlay.setAttribute('aria-label', on ? 'Pause' : 'Play'); bPlay.title = on ? 'Pause' : 'Play';
+    bStop.disabled = !playlist.playing;
+    const seg = t ? playlist.segments[t.file] : null;
+    segLabel.textContent = seg ? `${fmt1(seg.start || 0)} – ${seg.end != null ? fmt1(seg.end) : 'end'}` : 'whole song';
+    for (const b of [bStart, bEnd, bWhole, bGame]) b.disabled = !t;
+    pickRow.hidden = !t?.candidate;
+    keep.classList.toggle('on', choice[t?.file] === 'keep'); skip.classList.toggle('on', choice[t?.file] === 'skip');
+    keep.setAttribute('aria-pressed', String(choice[t?.file] === 'keep')); skip.setAttribute('aria-pressed', String(choice[t?.file] === 'skip'));
+    mp.hidden = !playlist.playing;
+    mpText.textContent = t ? t.title : '';
+    mpToggle.innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; mpToggle.setAttribute('aria-label', on ? 'Pause' : 'Play');
+    if (t) wantPeaks(t);
+    renderList(); showTime();
+  }
   addCandidates(playlist).then(render);
   const prev = playlist.onchange;
   playlist.onchange = () => { prev(); render(); };
-  playlist.audio.addEventListener('play', render); playlist.audio.addEventListener('pause', render);
+  a.addEventListener('play', render); a.addEventListener('pause', render);
+  loadSegments().then((s) => { playlist.segments = s; render(); });
+  new ResizeObserver(() => drawWave()).observe(wave);
   render();
-  log('Music focus: only the beat dance and drum hits on the LEDs, the playlist plays nonstop, all other sounds off', 'state');
+
+  return {
+    setActive(open) {
+      if (open === viewOpen) return;
+      viewOpen = open; applyIsolation(); render();
+      if (open && musicOnly) log('Music view: music only (other sounds off, the LEDs show just the beat and drums)', 'state');
+    },
+    reapply() { if (isolated()) applyIsolation(); },
+    /** The mixer as the user set it (a copy, without this view's borrowed mutes), for saving. */
+    mixForSave() { return Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m, on: borrowed.has(id) ? true : m.on }])); },
+    get jukebox() { return jukebox; },
+  };
 }
 
 /** Append the candidate tracks (music/candidates.tsv, files in music/candidates/) once the
@@ -129,5 +298,5 @@ async function addCandidates(playlist, base = '../../music/') {
     const rows = (await r.text()).split('\n').filter((l) => l.trim() && !l.startsWith('#')).map((l) => l.split('\t')).filter((c) => c.length >= 3);
     for (const [, file, title] of rows) if (!have.has(file.trim())) playlist.tracks.push({ title: title.trim(), url: `${base}candidates/${file.trim()}`, file: file.trim(), candidate: true });
     playlist.onchange();
-  } catch (e) { console.warn('music focus: candidates not loaded', e); }
+  } catch (e) { console.warn('music view: candidates not loaded', e); }
 }

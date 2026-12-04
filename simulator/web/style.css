@@ -13,7 +13,7 @@ h2 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: v
 .brand { font-weight: 900; letter-spacing: .14em; font-size: 15px; white-space: nowrap; }
 .brand span { color: var(--accent); }
 .brand small { display: block; font-weight: 500; letter-spacing: .06em; color: var(--dim); font-size: 11px; }
-.states { display: flex; gap: 4px; margin-left: auto; }
+.states { display: flex; gap: 4px; flex-wrap: wrap; }
 .states span { font: 700 11px system-ui; padding: 4px 8px; border-radius: 999px; background: var(--panel2); color: var(--dim); border: 1px solid var(--line); }
 .states span.on { color: #fff; border-color: transparent; box-shadow: 0 0 12px var(--c); background: var(--c); }
 .states span[role=button] { cursor: pointer; user-select: none; }
@@ -22,11 +22,8 @@ h2 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: v
 .topbtns .btn { white-space: nowrap; }
 .topbtns select.btn { max-width: 165px; text-overflow: ellipsis; }
 
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; padding: 14px; max-width: 1600px; margin: 0 auto; }
-.stage { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
-.sceneWrap { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #000; height: min(62vh, 560px); min-height: 300px; touch-action: none; user-select: none; }
+.sceneWrap { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #000; height: min(44vh, 460px); min-height: 240px; touch-action: none; user-select: none; }
 #scene { width: 100%; height: 100%; display: block; cursor: crosshair; }
 .stateTag { position: absolute; right: 10px; bottom: 10px; font: 800 12px system-ui; letter-spacing: .1em; padding: 4px 10px; border-radius: 999px; background: var(--c, #333); color: #fff; box-shadow: 0 0 16px var(--c, transparent); }
 
@@ -120,28 +117,6 @@ a.btn { text-decoration: none; display: inline-block; }
 .log li.presence { color: var(--ok); }
 .log li.ko { color: var(--gold); font-weight: 700; }
 
-@media (max-width: 920px) {
-  .layout { grid-template-columns: 1fr; padding: 10px; gap: 10px; }
-  .sceneWrap { height: 52vh; min-height: 280px; }
-}
-@media (max-width: 520px) {
-  .sceneWrap { height: 46vh; min-height: 300px; }
-  .states span { padding: 3px 6px; font-size: 10px; }
-  .brand small { display: none; }
-}
-@media (max-width: 520px) {
-  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
-  .brand { font-size: 13px; }
-  .states { order: 3; width: 100%; margin: 0; justify-content: space-between; }
-  .topbtns { margin-left: auto; }
-  .controls { gap: 8px; }
-  .controls .toggle.big { flex: 1 1 100%; justify-content: center; }
-  .btn.shout { flex: 1 1 100%; padding: 14px; font-size: 16px; }
-  .punches { flex: 1 1 100%; }
-  .punches .btn { flex: 1; padding: 14px 6px; }
-  .controls .hint { display: none; }
-  kbd { display: none; }
-}
 
 .musicBar { display: flex; align-items: center; gap: 8px; flex-basis: 100%; min-width: 0; color: var(--dim); font-size: 12px; }
 .musicBar .note { color: #ff5a3c; font-size: 15px; }
@@ -272,7 +247,7 @@ body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !
 .strips .panelHead { flex-wrap: wrap; }
 
 /* Shout pad */
-.shoutPad { flex-basis: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.shoutPad { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .padHead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .padNote { color: var(--dim); font-size: 12px; }
 .padRow { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -293,3 +268,129 @@ body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !
 .padTable th, .padTable td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
 .padTable td.wide { white-space: normal; }
 .padTable tr.hit td { color: var(--ok); } .padTable tr.miss td { color: var(--dim); }
+
+/* ---------------------------------------------------------------- layout: views (js/views.js)
+   Left: the arena's output (scene + buttons, LED columns), in every view. Right: one view. */
+:root { --tab-h: 34px; --work-w: clamp(400px, 34vw, 520px); }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) var(--work-w); gap: 14px; padding: 14px; max-width: 1680px; margin: 0 auto; align-items: start; }
+.stage { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: sticky; top: 64px; max-height: calc(100vh - 72px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #33334d transparent; }
+.work { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.view { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.view[hidden], .parked[hidden], [data-slot]:empty { display: none; }
+.viewHead h1 { font: 800 20px/1.2 system-ui, sans-serif; letter-spacing: .01em; margin: 2px 0 2px; }
+.viewHead p { margin: 0; color: var(--dim); font-size: 13px; max-width: 62ch; text-wrap: pretty; }
+
+/* top bar: brand, view tabs, player and global switches */
+.topbar { gap: 10px 14px; }
+.viewTabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; flex: 0 1 auto; }
+.viewTabs::-webkit-scrollbar { display: none; }
+.viewTab { appearance: none; background: none; border: 0; color: var(--dim); font: 650 13px system-ui; padding: 0 11px; height: var(--tab-h); border-radius: 8px; cursor: pointer; white-space: nowrap; position: relative; text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.viewTab:hover { color: var(--text); background: var(--panel2); }
+.viewTab.on { color: var(--text); background: var(--panel2); }
+.viewTab.on::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--accent); }
+.viewTab:focus-visible, .foldBtn:focus-visible, .songBtn:focus-visible, .mpTitle:focus-visible, .btn:focus-visible { outline: 2px solid #8af; outline-offset: 2px; }
+.viewTab.ext { color: #7f7d96; }
+.viewTab.ext span { font-size: 11px; opacity: .8; }
+.viewTab[hidden] { display: none; }
+.miniPlayer { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 260px; padding: 2px 2px 2px 4px; border: 1px solid #3a2a5a; background: #170f26; border-radius: 10px; }
+.miniPlayer[hidden] { display: none; }
+.mpTitle { appearance: none; background: none; border: 0; color: #e6dcff; font: 600 12px system-ui; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px; cursor: pointer; border-radius: 6px; }
+.mpTitle #mpText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpNote { color: var(--warm); }
+.mpBtn { padding: 4px 7px; border: 0; font-size: 11px; }
+
+/* the output column: state chips + fold, the scene, the buttons under it */
+.stageCard { display: flex; flex-direction: column; gap: 10px; }
+.stageBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.foldBtn { appearance: none; background: none; border: 1px solid transparent; color: var(--dim); font: 600 12px system-ui; padding: 4px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.foldBtn:hover { color: var(--text); border-color: var(--line); }
+.foldBody[hidden] { display: none; }
+.strips .panelHead h2 { margin-right: auto; }
+.panel.folded .panelHead { margin-bottom: 0; }
+body[data-view="music"] #actionBar { display: none; }
+
+/* shared panels moved between views: the Controls panel shows only this view's rows */
+.viewOut { display: none !important; }
+#controlsPanel.areaView .ctlHead, #controlsPanel.areaView .ctlPresetNote, #controlsPanel.areaView .ctlSearchRow,
+#controlsPanel.areaView .ctlTagBar, #controlsPanel.areaView #mixReset, #controlsPanel.areaView > .note { display: none; }
+#controlsPanel.areaView .ctlBody[hidden] { display: block !important; }
+#controlsPanel.areaView .ctlChev { visibility: hidden; }
+#controlsPanel.areaView .ctlFold { pointer-events: none; }
+#controlsPanel.areaView .ctlGroup + .ctlGroup { margin-top: 4px; }
+
+/* Music view */
+.deck { display: flex; flex-direction: column; gap: 10px; border-color: #3a2a5a; background: linear-gradient(180deg, #150f22, var(--panel) 70%); }
+.deckTitleRow { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.deckTitle { font: 750 16px/1.25 system-ui; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deckBadge, .song .tag { font: 650 10.5px system-ui; letter-spacing: .04em; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.deckBadge { border-color: #6b5a2a; color: var(--gold); }
+.wave { --seg-bg: rgba(176, 77, 255, .16); --seg-edge: #b07cff; --wave-on: #c9a8ff; --wave-off: #4a4766; --head: #fff;
+  width: 100%; height: 64px; display: block; border-radius: 8px; background: #0b0a13; cursor: pointer; touch-action: none; }
+.seekRow { display: flex; align-items: center; gap: 10px; font: 12px ui-monospace, monospace; color: var(--dim); font-variant-numeric: tabular-nums; }
+.seek { flex: 1; min-width: 0; accent-color: #b07cff; }
+.transport { display: flex; gap: 6px; }
+.transport .btn { min-width: 44px; min-height: 36px; font-size: 14px; }
+.btn.primary { background: #7a3dff; border-color: #7a3dff; color: #fff; }
+.btn.primary:hover { background: #8a52ff; }
+.btn:disabled { opacity: .45; cursor: default; }
+.segRow, .pickRow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.pickRow[hidden] { display: none; }
+.segKey { font: 700 11px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.segLabel { font: 700 13px ui-monospace, monospace; color: #d8c4ff; font-variant-numeric: tabular-nums; }
+.segBtns { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.pickBtn.keep.on { background: var(--ok); border-color: var(--ok); color: #06200f; }
+.pickBtn.skip.on { background: var(--bad); border-color: var(--bad); color: #2a0505; }
+.deckStatus { font-size: 12px; color: var(--ok); min-height: 1em; }
+.deckStatus:empty { display: none; }
+.onlyToggle { align-items: flex-start; padding-top: 8px; border-top: 1px solid var(--line); }
+.onlyToggle > span:last-child { display: flex; flex-direction: column; gap: 1px; }
+.onlyToggle small { color: var(--dim); font-size: 12px; }
+.songs .panelHead { align-items: baseline; }
+.songCount { color: var(--dim); font-size: 12px; }
+.songList { list-style: none; margin: 0; padding: 0; max-height: min(52vh, 560px); overflow-y: auto; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #33334d transparent; }
+.songBtn { appearance: none; width: 100%; display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 6px; background: none; border: 0; border-bottom: 1px solid #1a1a28; color: var(--text); font: 13px system-ui; text-align: left; cursor: pointer; }
+.songBtn:hover { background: var(--panel2); }
+.songBtn.current { background: #1d1230; }
+.songBtn.current .songTitle { color: #e6dcff; font-weight: 700; }
+.songNum { color: var(--dim); font: 11px ui-monospace, monospace; text-align: right; font-variant-numeric: tabular-nums; }
+.songTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.songMeta { display: flex; gap: 4px; }
+.song .tag.sec { color: #b9a3e8; border-color: #3a2a5a; font-family: ui-monospace, monospace; }
+.song .tag.cand { color: var(--gold); border-color: #6b5a2a; }
+.song .tag.cand.keep { color: var(--ok); border-color: #1f6b44; }
+.song .tag.cand.skip { color: #8b8aa0; text-decoration: line-through; }
+.musicFiles { padding: 8px 12px; }
+.musicFiles .musicBar { flex-basis: auto; }
+.songs .note a { color: #c9a8ff; }
+
+::selection { background: rgba(176, 77, 255, .45); color: #fff; }
+
+/* tablet / phone: one column; the output first, tabs scroll sideways */
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 12px; }
+  .stage { position: static; max-height: none; overflow: visible; }
+  .sceneWrap { height: 46vh; min-height: 260px; }
+  .topbar { flex-wrap: wrap; }
+  .viewTabs { order: 3; flex: 1 1 100%; margin: 0 -14px; padding: 0 10px; }
+}
+@media (max-width: 560px) {
+  .topbar { position: static; gap: 6px; padding: 6px 10px 0; }
+  .topbtns { gap: 4px; }
+  .topbtns .btn.small { padding: 5px 8px; }
+  .miniPlayer { order: -1; flex: 1 1 100%; max-width: none; }
+  .viewTabs { margin: 0 -10px; padding: 0 6px; }
+  .viewTab { padding: 0 10px; }
+  .brand { font-size: 13px; }
+  .brand small { display: none; }
+  .sceneWrap { height: 40vh; min-height: 240px; }
+  .states span { padding: 3px 6px; font-size: 10px; }
+  .controls { gap: 8px; }
+  .controls .toggle.big { flex: 1 1 100%; justify-content: center; }
+  .btn.shout { flex: 1 1 100%; padding: 14px; font-size: 16px; }
+  .punches { flex: 1 1 100%; }
+  .punches .btn { flex: 1; padding: 14px 6px; }
+  .controls .hint { display: none; }
+  kbd { display: none; }
+  .viewHead h1 { font-size: 18px; }
+  .songList { max-height: none; }
+}

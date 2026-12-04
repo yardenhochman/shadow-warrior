@@ -19,7 +19,7 @@ const open = async (w, h, init) => {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) problems.push(`console.error: ${m.text()}`); });
-  await page.goto(URL); await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
+  await page.goto(URL + '#controls'); // the whole Controls panel is the All controls view await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
   return { ctx, page };
 };
 // brightest LED value of the rig and of the frame sent to the strip

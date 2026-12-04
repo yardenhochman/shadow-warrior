@@ -13,7 +13,8 @@ import { Scene } from './scene.js';
 import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
 import { LiveAmbience } from './ambience_live.js';
-import { initMusicFocus, musicFocusRequested } from './focus_music.js';
+import { initMusicView } from './focus_music.js';
+import { initViews } from './views.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
 import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, unstripFrame } from './live.js';
@@ -36,7 +37,8 @@ const PREFS_KEY = 'sw-sim-prefs-v1';
 // ledSandbox: the design sandbox (sim-only JS looks, not in the brain); off = the brain's own LED renderer.
 const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false },
   (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
-const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* not kept */ } };
+let mixForSave = null; // set by the Music view: the mixer without its temporary "Music only" mutes
+const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(mixForSave && prefs.mix ? { ...prefs, mix: mixForSave() } : prefs)); } catch { /* not kept */ } };
 
 const lightOn = (id) => ctlState[id] !== false; // Controls panel: is this light layer on
 let ctlStr = loadStrengths(); // Controls: strength 0..2 per light layer (1 = today's output)
@@ -798,7 +800,7 @@ applyControls(ctlState, true);
 ctlUi = initControls({
   $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: MIX_TESTS,
   tunRow: (key, over) => tunRow(key, over),
-  apply: (st) => applyControls(st),
+  apply: (st) => { applyControls(st); musicView?.reapply(); }, // the Music view's isolation stays on top
   onVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); },
   strengths: ctlStr,
   onStrength: (id, v) => { ctlStr[id] = v; saveStrengths(ctlStr); applyControls(ctlState, true); },
@@ -1023,7 +1025,13 @@ window.sim = {
   rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm, jump: (s) => jumpTo(s), sfx,
 };
 
-if (musicFocusRequested() && !BRAIN) initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log }); // ?focus=music (card 930)
+// Layout: one page, several views (views.js); the Music view owns the shared player (card 930).
+const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true) });
+if (musicView) mixForSave = () => musicView.mixForSave();
+if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
+const views = initViews({ onChange: (v) => { musicView?.setActive(v === 'music'); } });
+window.sim.view = (v) => views.show(v);
+Object.defineProperty(window.sim, 'currentView', { get: () => views.current });
 
 if (KIOSK && !BRAIN) {
   log('Kiosk mode: starting the mic; without one, punches in WARMING count as shouts', 'presence');

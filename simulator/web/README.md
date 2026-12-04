@@ -171,6 +171,31 @@ private-network requests), so the Pages build doesn't try. **Connect to device**
 brain mode. Defaults: `shadow-warrior.local`, port 8090; the last address is remembered, and
 `?device=<host[:port]>` pre-fills it (deep link).
 
+## Layout: views
+
+One page with a view per area of the game, so each part can be examined on its own (Yarden 4.12).
+Everything stays one page, so music and the game keep running when you switch (`js/views.js`):
+
+- **Left column, every view:** the arena state chips (click to jump), the 3D arena with the
+  Someone-in-arena / SHOUT / punch buttons under it, and the LED columns (with the live strip
+  status in live mode). The arena and the LED columns each fold away (**Hide**); each view
+  remembers its own folds. On a phone this column comes first and the view follows it.
+- **Right column, one view at a time** (tabs in the top bar, `#<view>` in the URL; the last view is
+  remembered):
+  - **Arena:** the whole game end to end, with the arena status and the event log.
+  - **Music:** every song (playlist and candidates), a player with a waveform and seek bar, the
+    fight section of each song, Keep / Skip for candidates, and the Music group of the Controls
+    panel (beat dance, drum hits). See "Fight music" below.
+  - **Punch**, **Shout** (shout pad, detector), **Heartbeat** (wind and heartbeat), **Game flow**
+    (states, flow sounds, base LED looks, the game tunables, Export YAML): each shows only its own
+    rows of the Controls panel, with the group's switch and **Solo** to isolate it.
+  - **All controls:** the whole Controls panel, with presets and search.
+  - **Sound lab** opens in a new tab, so the music here keeps playing.
+- The header **mini player** shows the playing song in every view (pause, next; click the title
+  for the Music view).
+- `?focus=music` opens the Music view. The Controls panel, the arena status and the event log are
+  single elements that move into the open view.
+
 ## Controls
 
 | Action | Mouse / touch | Keys |
@@ -213,7 +238,7 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   layer once on the LED columns (and so the real strip), ignoring its on/off switch but not its strength; the beat
   and drum previews use a made-up 120 bpm track. Sound items have volume and ▶ (music plays 8 s, wind 5 s).
   Strengths are kept in this browser; in brain mode (`?brain`) the light sliders and ▶ are disabled.
-  `?focus=music` draws its own LEDs and ignores the strengths.
+  The Music view's *Music only* mode draws its own LEDs and ignores the strengths.
 - **Heartbeat**: only a sound exists (WARMING; the LEDs have no heartbeat, their pulses are the FIGHT red throb
   and the idle breathing). Ambience has its volume and a separate *Beat strength* (scales the thump before the
   heartbeat's saturation, so it also softens the character; 0 % = no heartbeat).
@@ -488,6 +513,25 @@ Naruto, Pantera, Metallica, RATM, Mortal Kombat…). Audio files are not committ
   fight starts the next track (a sim proposal; brain-rs restarts from track 1).
 - The same folder works for brain-rs: see [music/README.md](../../music/README.md).
 
+### Music view
+
+- **Songs:** the playlist and the candidates (`music/candidates.tsv`, files in
+  `music/candidates/`), with each song's fight section and the candidates' Keep / Skip.
+  Click a song to play it.
+- **Player:** play, pause, previous, next, and a waveform plus seek bar to jump anywhere. Once
+  started here, the music plays nonstop, track after track, and fight start and end no longer
+  stop it, so you can switch to Arena or Punch and fight to it. **Stop** hands the music back to
+  the game. The game's own fights skip the candidates.
+- **Fight section:** *Start here* and *End here* set it at the play position; *Whole song* clears
+  it; *As in a fight* plays it with the fight's fades. A seek past the section end plays on until
+  the next song. Saves go to `music/segments.json` through the bridge: the page reloads the file
+  and changes only that song, so picks made elsewhere stay. Without a bridge they stay in this
+  browser. `music.html` remains the page with every waveform and suggested sections.
+- **Music only** (on by default, remembered): while the Music view is open, every other sound is
+  off and the LEDs show only the beat dance and drum hits on black, in every state. Leaving the
+  view brings the whole game back, with the switches as they were.
+
+
 ## Test
 
 `test/e2e.mjs` drives the whole loop headless (fake mic, shout to FIGHT, music,
@@ -497,6 +541,9 @@ running bridge: frame rate, sent frames equal to the rendered LEDs, the resample
 punch counted in FIGHT and, with `WLED_HOST` set, WLED in realtime mode. `test/brain.mjs`
 drives a running brain through the page in brain mode (presence and SHOUT to FIGHT, LED columns
 equal to the brain's UDP frames, a page punch counted by the brain, state buttons).
+`test/views.mjs` checks the views (each view's panels and Controls rows, folds, the URL hash), the
+Music view (music across views, Music only on and off, seeking past a section end, Start here
+through the bridge, the fight skipping candidates after Stop) and the phone width.
 `test/connect.mjs` checks the static build offline and the Connect to device navigation.
 `test/led_parity.mjs` (plain node, also in CI) runs `brain-rs/led/testdata/script.json` through
 the wasm build and must hash exactly like `brain-rs/led/testdata/golden.txt`, which the brain's
