@@ -1,7 +1,9 @@
 // Shout pad UI: press and hold on the XY pad to shout through the speakers; the same signal goes
 // through the real front-end into the shout detector (FeatureSource.startNode). Pure parts: shout_pad.js, shout_voice.js.
+// "Recorded voices" (shout_pad_bank.js): the same path with a looped recording instead of the synth.
 import { TONES, TONE_IDS, BED_DB } from './shout_voice.js';
 import { padToParams, xFromF0, yFromDb, brainIntensity, PadRun, makeRecord, recordLine } from './shout_pad.js';
+import { initRecordedVoices } from './shout_pad_bank.js';
 
 const IDLE_STOP_MS = 4000;   // keep the detector tap open this long after the last shout (no worklet restart per press)
 const SETTLE_MS = 900;       // after release: let the detector finish (hangover, release tail) before reporting
@@ -13,7 +15,8 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   const state = { tone: prefs.padTone && TONES[prefs.padTone] ? prefs.padTone : 'AH', speaker: prefs.padSpeaker ?? 0.6, offsetDb: prefs.padOffsetDb ?? 0 };
   const records = [];
   let engine = null, enginePromise = null, idleTimer = null;
-  let held = null; // {pointerId, t0, p, run, brainTimer}
+  let held = null; // {pointerId, t0, p, run, brainTimer, clip, player}
+  let rec = null;   // recorded voices picker (below)
 
   const dbStr = (db) => `${db.toFixed(1)} dB`;
   const lin = (db) => Math.pow(10, db / 20);
@@ -58,7 +61,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   function render(p, on) {
     mark.style.left = `${xFromF0(p.f0) * 100}%`; mark.style.top = `${(1 - yFromDb(p.db)) * 100}%`;
     mark.classList.toggle('on', on);
-    $('padF0').textContent = `${Math.round(p.f0)} Hz`; $('padDb').textContent = dbStr(p.db);
+    $('padF0').textContent = rec?.recording ? (held?.clip?.id ?? '-') : `${Math.round(p.f0)} Hz`; $('padDb').textContent = dbStr(p.db);
   }
 
   pad.addEventListener('pointerenter', () => { ensureEngine().catch(() => {}); }); // load the worklet before the press
@@ -67,11 +70,20 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     if (held) return;
     pad.setPointerCapture?.(e.pointerId);
     const p = paramsFrom(e);
-    held = { pointerId: e.pointerId, t0: performance.now(), p, run: new PadRun(), brainTimer: null, last: p };
+    const clip = rec.recording ? rec.nextClip() : null;
+    if (rec.recording && !clip) { log(`Shout pad: no recorded clip to play (${$('padBankNote').textContent || 'voice bank still loading'})`, 'ignored'); return; }
+    held = { pointerId: e.pointerId, t0: performance.now(), p, run: new PadRun(), brainTimer: null, last: p, clip, player: null };
     const h = held; if (!isBrain) current = h.run;
     render(p, true);
     try { await openTap(); } catch (err) { log(`Shout pad: ${err.message || err}`, 'ignored'); held = null; return; }
     if (held !== h) { send({ gate: false }); return; } // released while loading
+    if (clip) { // brain mode: speakers only, the brain hears the room with its own mic
+      try { h.player = await rec.play(engine.ctx, clip, isBrain ? [engine.spk] : [engine.spk, engine.det], h.last.db); }
+      catch (err) { log(`Shout pad: ${err.message || err}`, 'ignored'); if (held === h) held = null; current = null; return; }
+      if (held !== h) { h.player.stop(); return; }
+      h.t0 = performance.now();
+      return;
+    }
     h.t0 = performance.now();
     send({ gate: true, f0: h.last.f0, db: h.last.db, tone: state.tone });
     if (isBrain) {
@@ -82,14 +94,14 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   pad.addEventListener('pointermove', (e) => {
     if (!held || e.pointerId !== held.pointerId) return;
     const p = paramsFrom(e); held.last = p; render(p, true);
-    send({ f0: p.f0, db: p.db });
+    if (held.clip) held.player?.setDb(p.db); else send({ f0: p.f0, db: p.db });
   });
   const release = (e) => {
     if (!held || e.pointerId !== held.pointerId) return;
     const h = held; held = null;
     clearInterval(h.brainTimer);
     const heldS = (performance.now() - h.t0) / 1000;
-    send({ gate: false });
+    send({ gate: false }); h.player?.stop();
     render(h.last, false);
     $('padHeld').textContent = `${heldS.toFixed(2)} s`;
     finish(h, heldS);
@@ -107,6 +119,16 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
 
   function finish(h, heldS) {
     const last = h.last;
+    if (h.clip) {
+      const clip = { id: h.clip.id, class: h.clip.class };
+      if (isBrain) { push(makeRecord({ db: last.db, held: heldS, offsetDb: state.offsetDb, brain: {}, clip })); return; }
+      setTimeout(() => {
+        if (current === h.run) current = null;
+        push(makeRecord({ db: last.db, held: heldS, offsetDb: state.offsetDb, run: h.run, cfg, clip }));
+        scheduleClose();
+      }, SETTLE_MS);
+      return;
+    }
     if (isBrain) {
       const b = brainIntensity(last.db, last.f0, { marginDb: brainClient()?.tunables?.shout_margin_db ?? 15 });
       push(makeRecord({ f0: last.f0, tone: state.tone, db: last.db, held: heldS, offsetDb: state.offsetDb, brain: b }));
@@ -128,8 +150,8 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     for (const r of records) {
       const tr = body.insertRow();
       const cells = r.mode === 'brain'
-        ? [r.f0_hz, r.tone, r.level_dbfs, r.held_s, r.approx_intensity ? `~${r.approx_intensity} (sent)` : 'not sent', '-', '-']
-        : [r.f0_hz, r.tone, r.level_dbfs, r.held_s, r.detected ? r.intensity : 'no', r.detected ? r.duration_sec : '-', r.detected ? r.level_db : r.reason];
+        ? [r.f0_hz ?? '-', r.tone, r.level_dbfs, r.held_s, r.approx_intensity ? `~${r.approx_intensity} (sent)` : 'not sent', '-', '-']
+        : [r.f0_hz ?? '-', r.tone, r.level_dbfs, r.held_s, r.detected ? r.intensity : 'no', r.detected ? r.duration_sec : '-', r.detected ? r.level_db : r.reason];
       cells.forEach((c, i) => { const td = tr.insertCell(); td.textContent = c; if (i === 6) td.className = 'wide'; });
       tr.className = r.detected || r.approx_intensity ? 'hit' : 'miss';
     }
@@ -157,7 +179,11 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   showVals();
   spk.oninput = () => { state.speaker = +spk.value; prefs.padSpeaker = state.speaker; savePrefs(); showVals(); if (engine) engine.spk.gain.value = state.speaker; };
   off.oninput = () => { state.offsetDb = +off.value; prefs.padOffsetDb = state.offsetDb; savePrefs(); showVals(); if (engine) engine.det.gain.value = lin(state.offsetDb); };
+  rec = initRecordedVoices({ anchor: toneRow, prefs, savePrefs, onChange: (s) => {
+    toneRow.style.display = s === 'synth' ? '' : 'none';
+    const n = document.querySelector('.padHead .padNote'); if (n) n.textContent = s === 'synth' ? 'hold to shout: left-right = pitch, down-up = loudness' : 'hold to play the recording: down-up = level (left-right unused)';
+    render(padToParams(0.4, 0.4, 1, 1), false); } });
   render(padToParams(0.4, 0.4, 1, 1), false);
 
-  return { onFrame, records, state, get engine() { return engine; } };
+  return { onFrame, records, state, recorded: rec, get engine() { return engine; } };
 }

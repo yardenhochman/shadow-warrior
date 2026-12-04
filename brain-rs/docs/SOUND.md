@@ -256,6 +256,27 @@ rate overall and per NEAR/MID/FAR block (when the cue `prompt` contains those wo
 `db_above_floor`, `vad_prob`, `gate_open`, `f0_hz`, `pitch_conf`, `centroid_hz`, `tilt_db_per_khz`,
 `flatness`, `features_passed`, `shouty`, `score`, `detection`, `ambient_db`, `adaptive_offset_db`, for plotting against the cues.
 
+### Voice bank (tuning without shouting)
+
+Real recordings and the simulator's synthetic voice, replayed through this same path (results:
+`docs/VOICE_BANK.md`). Node only, no brain change; run from the repo root.
+
+```bash
+sounds/voice-bank/fetch.sh                      # 42 clips from Wikimedia Commons (CC0 / CC BY / PD) -> sounds/voice-bank/clips/
+node simulator/web/tools/bank_scene.mjs /tmp/vb --gains -20,-10,0      # clips end to end over a quiet bed, one WAV per gain
+node simulator/web/tools/shout_grid.mjs /tmp/grid [--bleed music.wav --bleed-db -35]  # Shout pad synth grid
+cd brain-rs && cargo run --release -- shout-replay /tmp/vb/bank_gain0.wav --labels /tmp/vb/bank_gain0.cues.json \
+    --set adaptive_enabled=false --features-csv /tmp/vb/bank_gain0.brain.csv && cd ..
+node simulator/web/tools/js_replay.mjs /tmp/vb/bank_gain0.wav --brain-config brain-rs/config.yaml --csv /tmp/vb/bank_gain0.js.csv
+node simulator/web/tools/compare_replay.mjs /tmp/vb/bank_gain0.events.json /tmp/vb/bank_gain0.brain.csv /tmp/vb/bank_gain0.js.csv --group "class;id"
+```
+
+Cue kinds are SHOUT for shouts and SPEECH / CROWD / CHEER for the rest, so `shout-replay` reports hits and
+false positives per kind. `js_replay.mjs` writes the same CSV columns as `--features-csv` with the JS port
+(VAD proxy instead of earshot, no adaptive sensitivity: compare with `--set adaptive_enabled=false`).
+`compare_replay.mjs` joins both per event (hit, detections, VAD pass rate). Clips are normalised to
+-20 dBFS RMS, so the gain sets the level; absolute levels still need the installation mic.
+
 ## Not done yet
 
 - Combo cues (`combo3/5/10`): brain-rs has no combo notion yet (the simulator counts hits

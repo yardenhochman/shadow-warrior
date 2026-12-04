@@ -65,11 +65,18 @@ export function explainMiss(run, cfg) {
   return `score ${run.maxScore.toFixed(1)} < ${cfg.shout_score_threshold} or run ${(run.maxRunFrames * FRAME_SECS).toFixed(2)} s < ${cfg.shout_min_duration_sec} s`;
 }
 
-/** The calibration record of one pad shout. */
-export function makeRecord({ f0, tone, db, held, offsetDb = 0, run, cfg, brain = null, at = Date.now() }) {
+/** Above this f0 the brain's neural VAD (earshot) stops calling a steady synthetic tone voice after ~0.4 s
+ * (brain-rs/docs/VOICE_BANK.md), while the sim's VAD proxy keeps passing it: the sim overstates repeats. */
+export const BRAIN_VAD_STEADY_F0_MAX = 400;
+export const HIGH_F0_NOTE = `above ${BRAIN_VAD_STEADY_F0_MAX} Hz the brain's VAD drops a steady tone after ~0.4 s: expect fewer detections on the real brain`;
+
+/** The calibration record of one pad shout (synth: f0 + tone; recording: clip = {id, class}, f0 null). */
+export function makeRecord({ f0, tone, db, held, offsetDb = 0, run, cfg, brain = null, clip = null, at = Date.now() }) {
   const r = {
-    at: new Date(at).toISOString(), f0_hz: Math.round(f0), tone, level_dbfs: +db.toFixed(1), held_s: +held.toFixed(2), detector_offset_db: offsetDb,
+    at: new Date(at).toISOString(), f0_hz: clip ? null : Math.round(f0), tone: clip ? `${clip.class}:${clip.id}` : tone, level_dbfs: +db.toFixed(1), held_s: +held.toFixed(2), detector_offset_db: offsetDb,
   };
+  if (clip) { r.clip = clip.id; r.clip_class = clip.class; }
+  if (clip && brain) return { ...r, mode: 'brain', approx_intensity: 0, note: 'played only: the brain hears it with its own mic (nothing POSTed)' };
   if (brain) return { ...r, mode: 'brain', approx_intensity: +brain.intensity.toFixed(2), note: brain.reason || 'approximate: derived from the pad, the brain heard it with its own mic' };
   const d = run.detections[0];
   return {
@@ -78,13 +85,20 @@ export function makeRecord({ f0, tone, db, held, offsetDb = 0, run, cfg, brain =
     level_db: d ? +d.level_db.toFixed(1) : null, db_above_floor: d ? +d.db_above_floor.toFixed(1) : null,
     peak_above_floor_db: Number.isFinite(run.peakAbove) ? +run.peakAbove.toFixed(1) : null, max_score: +run.maxScore.toFixed(1),
     reason: d ? '' : explainMiss(run, cfg),
+    ...(!clip && f0 > BRAIN_VAD_STEADY_F0_MAX ? { note: HIGH_F0_NOTE } : {}),
   };
 }
 
 export function recordLine(r) {
-  const head = `Pad shout: f0 ${r.f0_hz} Hz, ${r.tone}, pad ${r.level_dbfs} dB, held ${r.held_s} s`;
-  if (r.mode === 'brain') return `${head} -> brain POST intensity ~${r.approx_intensity} (approximate)${r.approx_intensity ? '' : `: not sent, ${r.note}`}`;
+  const head = r.clip
+    ? `Pad clip: ${r.clip} (${r.clip_class}), pad ${r.level_dbfs} dB, held ${r.held_s} s`
+    : `Pad shout: f0 ${r.f0_hz} Hz, ${r.tone}, pad ${r.level_dbfs} dB, held ${r.held_s} s`;
+  if (r.mode === 'brain') {
+    if (r.clip) return `${head} -> ${r.note}`;
+    return `${head} -> brain POST intensity ~${r.approx_intensity} (approximate)${r.approx_intensity ? '' : `: not sent, ${r.note}`}`;
+  }
+  const tail = r.note ? ` (${r.note})` : '';
   return r.detected
-    ? `${head} -> ShoutDetected x${r.detections}: intensity ${r.intensity}, ${r.duration_sec} s, level ${r.level_db} dB (${r.db_above_floor} above floor)`
-    : `${head} -> not detected: ${r.reason}`;
+    ? `${head} -> ShoutDetected x${r.detections}: intensity ${r.intensity}, ${r.duration_sec} s, level ${r.level_db} dB (${r.db_above_floor} above floor)${tail}`
+    : `${head} -> not detected: ${r.reason}${tail}`;
 }

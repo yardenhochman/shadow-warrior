@@ -4,6 +4,10 @@
 // Source: Rosenberg glottal pulse (differentiated = flow derivative) at f0 with vibrato + jitter,
 // plus breath noise, through three cascaded formant resonators (vowel), with attack/release
 // envelope and an onset/release pitch contour (a yell starts a little flat and falls at the end).
+// Natural movement (2026-12-04, brain-rs/docs/VOICE_BANK.md): 2.5 % vibrato, a slow pitch wander (~4 %),
+// a sag of 6 %/s while held (up to 1.5 s) and amplitude shimmer (~1 dB). A perfectly steady tone above
+// ~400 Hz makes the brain's neural VAD (earshot) stop calling it voice after ~0.4 s; this movement keeps
+// high-pitched pad shouts closer to what the brain accepts.
 // Output level: while sustained, the RMS of the signal is `db` dBFS (before the tanh safety limiter).
 
 export const TONES = {
@@ -42,7 +46,7 @@ export class ShoutVoice {
     this.params = { gate: false, f0: 300, db: -30, tone: 'AH' };
     this.f0Cur = 300; this.dbCur = -30; this.env = 0; this.tOn = 0;
     this.phase = 0; this.gPrev = 0; this.vibPhase = 0; this.drift = 0; this.alt = 0; this.growlPhase = 0;
-    this.xPrev = 0; this.powEma = 1; this.tick = 0;
+    this.xPrev = 0; this.powEma = 1; this.tick = 0; this.wander = 0; this.shim = 0;
     this.warm();
   }
 
@@ -74,8 +78,11 @@ export class ShoutVoice {
     // pitch: onset flat/release fall contour, vibrato 5.5 Hz, jitter (random walk)
     this.vibPhase += TWO_PI * 5.5 / fs;
     this.drift += (this.noise.next() * 0.0008 - this.drift * 0.002);
+    this.wander += this.noise.next() * 0.0008 - this.wander / (0.3 * fs);  // slow pitch wander, ~4 % sd
+    this.shim += this.noise.next() * 0.006 - this.shim / (0.08 * fs);      // amplitude shimmer, ~0.15 neper (~1.3 dB) sd
     const rough = tone.growl;
-    let f0 = this.f0Cur * (1 - 0.09 * (1 - this.env)) * (1 + 0.012 * Math.sin(this.vibPhase) + this.drift * (1 + 6 * rough));
+    let f0 = this.f0Cur * (1 - 0.09 * (1 - this.env)) * (1 + 0.025 * Math.sin(this.vibPhase) + this.drift * (1 + 6 * rough) + this.wander)
+      * (1 - 0.06 * Math.min(this.tOn, 1.5));
     f0 = clamp(f0, 40, 1500);
     // formants follow the pitch upwards (screams open the jaw); retune every 48 samples
     if (this.tick++ % 48 === 0) {
@@ -111,7 +118,7 @@ export class ShoutVoice {
     this.powEma += (y * y - this.powEma) * (1 / (0.04 * fs));
     const norm = 1 / Math.sqrt(Math.max(this.powEma, 1e-12));
     const lin = Math.pow(10, this.dbCur / 20);
-    return Math.tanh(y * norm * lin * this.env);
+    return Math.tanh(y * norm * lin * this.env * Math.exp(this.shim - 0.023)); // -0.023 = sd^2: unbiased power
   }
 }
 

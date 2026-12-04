@@ -262,6 +262,9 @@ body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !
 .padVals em { font: 700 13px ui-monospace, monospace; color: var(--text); font-style: normal; }
 .padTones { display: flex; gap: 6px; flex-wrap: wrap; }
 .padTones .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.padBank { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.padBank .padTones .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.padBank select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: 600 12px system-ui; max-width: 100%; }
 .padSlider { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--dim); }
 .padSlider em { font-style: normal; color: var(--text); font-weight: 700; margin-left: 6px; }
 .padTable { border-collapse: collapse; font: 11px ui-monospace, monospace; width: 100%; }

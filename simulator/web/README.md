@@ -285,6 +285,15 @@ map real shouts (dB and pitch) to the same pad values later.
   - level = -60 + 48 * y dBFS, with y from 0 (bottom) to 1 (top): -60 to -12 dBFS. This is the RMS of the
     sustained voice, before the speaker volume and the detector offset.
 - **Tone**: AH, HA (breathy attack), EE (bright) or GROWL (rough, low).
+- **Source**: *Synth* (the voice above) or a **recorded voice** class: *Shout*, *Speech*, *Crowd* or *Cheer*
+  from the voice bank (real recordings, `sounds/voice-bank/`). Pick one clip or "cycle through all" (each press
+  plays the next). While held the clip loops through the speakers and the same detector path; the pad's Y axis
+  is the playback level (same -60 to -12 dBFS scale, clips are normalised to -20 dBFS RMS; the gain is capped
+  at the clip's full scale) and X is unused: pitch-shifting a recording also moves its formants and speed, so it
+  would stop being a real voice. The record names the clip (`shout:shout_ahhh`) instead of f0 and tone. The
+  choice is remembered. If the clips are missing the picker says so: run `sounds/voice-bank/fetch.sh` (curl,
+  ffmpeg) and serve the repo root. In brain mode a recording is only played (nothing is POSTed): the brain
+  hears it with its own mic, which tests the real speaker-to-mic path at a quiet volume.
 - **Speaker volume** only changes what you hear. **Detector level offset** (default 0 dB) only scales
   the signal into the detector, to line it up with a real mic later. The detector also hears a quiet
   room bed (-62 dBFS) and its noise floor starts there.
@@ -302,10 +311,22 @@ map real shouts (dB and pitch) to the same pad values later.
   intensity = clamp(strength / 2, 0.25, 1), with the margin from the brain's tunables (default 15 dB).
   Nothing is sent if above < margin or f0 is outside 150 to 700 Hz. These shouts are labelled
   approximate in the table.
+- **How far to trust it** (`brain-rs/docs/VOICE_BANK.md`, the synth and the bank replayed through the real
+  brain): at 200-350 Hz with AH, HA or EE the brain and the sim agree on every shout and fire the same number of
+  `ShoutDetected`, so level, margin, duration and fill/drain can be tuned here. Above ~400 Hz the brain's neural
+  VAD drops a steady tone after ~0.4 s while the sim's VAD proxy does not (the record says so); GROWL fails both.
+  With recordings the sim's VAD proxy passes screams, applause and crowds that the brain's VAD rejects, so for
+  "does this count as voice" trust the brain. The sim's default tunables are not the brain's config.yaml values
+  (margin 15 vs 30 dB, ...): load the brain's values in Game tuning first.
 
 Code: `js/shout_voice.js` (the sample generator, pure, also used by `test/shout_pad.mjs`),
 `js/shout-voice-worklet.js` (AudioWorklet host), `js/shout_pad.js` (mappings and records, pure),
-`js/shout_pad_ui.js` (UI), `FeatureSource.startNode/stopNode`. Test: `node simulator/web/test/shout_pad.mjs`.
+`js/shout_pad_ui.js` (UI), `js/shout_pad_bank.js` (recorded voices picker and player), `js/voice_bank.js`
+(manifest and loader, pure), `FeatureSource.startNode/stopNode`. Tests: `node simulator/web/test/shout_pad.mjs`,
+`node simulator/web/test/voice_bank.mjs` (loader with missing files, records, offline tools),
+`test/voice_bank_e2e.mjs` (headless picker; clips answered by the test, so no download needed).
+Offline replay against the brain (`tools/shout_grid.mjs`, `tools/bank_scene.mjs`, `tools/js_replay.mjs`,
+`tools/compare_replay.mjs`): `brain-rs/docs/SOUND.md`, "Voice bank".
 
 ## LED columns: the brain's renderer
 
