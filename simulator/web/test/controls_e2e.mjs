@@ -65,8 +65,10 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   check(await page.evaluate(() => Object.values(window.sim.sfx.mix).every((m) => m.on)), 'Everything: every sound channel on');
 
   // beat gates
+  // drum_hits defaults to 0 (Yarden 4.12: the first effect); pick a drum mode so the gate is visible
+  await page.evaluate(() => { window.sim.cfg.drum_hits = 1; });
   await preset(page, 'musicdance');
-  check(await page.evaluate(() => window.sim.brainLeds.beatOn === true && window.sim.brainLeds.beat.drums >= 1 && window.sim.sfx.mix.music.on && !window.sim.sfx.mix.punch.on), 'Music dance only: beat + drums on, punch sound off');
+  check(await page.evaluate(() => window.sim.brainLeds.beatOn === true && window.sim.brainLeds.beat.drums === 1 && window.sim.sfx.mix.music.on && !window.sim.sfx.mix.punch.on), 'Music dance only: beat + drums on, punch sound off');
   await preset(page, 'reactions');
   check(await page.evaluate(() => window.sim.brainLeds.beatOn === false && window.sim.brainLeds.beat.drums === 0), 'Reactions only: beat + drums off');
   // solo + master

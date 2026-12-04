@@ -128,6 +128,11 @@ try {
   check(await until(() => r1.evaluate(() => window.sim.cfg.beat_dance === 2), 3000), 'r1 shows the new beat_dance');
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_dance'); r.value = String(v); r.dispatchEvent(new Event('input')); }, bd0);
   await until(async () => (await engineState()).cfg.beat_dance === bd0, 3000);
+  // a remote's tab is the engine's tab: leaving the Music view ends its isolation (shout/punch lights back on, Meta 4.12)
+  await r2.evaluate(() => window.sim.view('arena'));
+  check(await until(async () => { const m = (await engineState()).music; return m.view === 'arena' && !m.isolated; }, 3000), 'r2 Arena tab -> engine on Arena, isolation off');
+  await r2.evaluate(() => window.sim.view('music'));
+  check(await until(async () => { const m = (await engineState()).music; return m.view === 'music' && m.isolated === m.musicOnly; }, 3000), 'r2 Music tab -> engine back on Music');
   await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
   check(await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused; }, 3000), 'r1 resume -> engine plays again');
 

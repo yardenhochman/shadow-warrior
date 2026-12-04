@@ -1001,7 +1001,7 @@ function remoteHooks() {
       else if (kind === 'mix') setMix(v, false);
       else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; }
     },
-    onEngage: () => { clearInterval(remoteShoutTimer); remoteShoutTimer = null; },
+    onEngage: () => { clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
     onDisengage: () => { rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
   };
 }
@@ -1122,7 +1122,10 @@ const plan = initPlan({
   showView: (v) => views.show(v),
 });
 window.sim.plan = plan;
-const views = initViews({ onChange: (v) => { musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); } });
+// A remote's tab is the engine's tab too: the Music view's isolation (music only, no shout/punch lights) must not
+// stay on in the engine while Yarden fights from the Arena or Plan tab (Meta 4.12). Last remote to switch wins.
+let viewNow = null;
+const views = initViews({ onChange: (v) => { viewNow = v; musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); if (remote?.active) remote.cmd({ cmd: 'view', view: v }); } });
 window.sim.view = (v) => views.show(v);
 window.sim.remote = remote;
 if (ENGINE_REQUESTED && live) {
