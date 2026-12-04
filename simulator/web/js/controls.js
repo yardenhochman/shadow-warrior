@@ -71,7 +71,7 @@ export const ITEMS = [
   { id: 'light.fightstart', group: 'flow', name: 'Fight start flash (sandbox)', desc: 'The sandbox look\'s burst at fight start. Only in the design sandbox; the brain renderer has none.', tags: ['lights', 'flow'], sandbox: true },
   { id: 'light.victory', group: 'flow', name: 'Victory finale (sandbox)', desc: 'The sandbox look\'s LED finale after a knock-out. Only in the design sandbox.', tags: ['lights', 'flow'], sandbox: true },
 
-  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while the arena is idle.', tags: ['lights', 'flow'] },
+  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow purple breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
   { id: 'light.cooldown', group: 'base', name: 'Cooldown fire', desc: 'The embers on the LEDs after a fight.', tags: ['lights', 'flow'] },
 ];
 

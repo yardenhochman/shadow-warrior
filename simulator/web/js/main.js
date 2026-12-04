@@ -1079,8 +1079,8 @@ function frame(tms) {
     } else if (!BRAIN) { if (pvl || !brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) rig.renderBrainWled(shown, t, dt * 60); }
     if (fxWin) { if (t >= fxWin.until) fxWin = null; else if (!R) scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength
     // Controls: idle glow / cooldown fire blanked or scaled on request (the strip mirrors rig.cols, so it follows)
-    const lampK = !pvl && !bpv && ((st === S.Idle && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown'))) ? 0
-      : shown === S.Idle ? strength('light.idle') : shown === S.Cooldown ? strength('light.cooldown') : 1;
+    const lampK = !pvl && !bpv && (((st === S.Idle || st === S.Suspended) && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown'))) ? 0
+      : shown === S.Idle || shown === S.Suspended ? strength('light.idle') : shown === S.Cooldown ? strength('light.cooldown') : 1;
     if (!BRAIN && !R && lampK !== 1) scaleColumns(rig.cols, lampK);
     // No frames for 1.5 s and WLED not holding a realtime frame: the strip shows nothing we can see.
     else if (tms - brainFrame.at > 1500 && brainFrame.at > -1e9 && !live?.status?.brain?.realtime) { rig.cols.forEach((c) => c.fill(0)); brainFrame.at = -1e9; brainFrame.source = null; }

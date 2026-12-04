@@ -5,6 +5,7 @@ import * as C from '../js/controls.js';
 import { ArenaManager } from '../js/arena_manager.js';
 import { EventBus } from '../js/events.js';
 import { StateMachine, ArenaState as S } from '../js/state_machine.js';
+import { LedRig } from '../js/wled.js';
 import { TUNABLES, defaults } from '../js/config.js';
 
 let fail = 0;
@@ -69,5 +70,37 @@ t('arena: inactivityRemainingSec counts down, a punch resets it', () => {
   now += 10; assert.ok(Math.abs(left() - (c.fight_inactivity_timeout_sec - 10)) < 1e-9);
   bus.publish({ type: 'PunchDetected', power: 50 }); assert.ok(Math.abs(left() - c.fight_inactivity_timeout_sec) < 1e-9);
   now += 1000; assert.strictEqual(left(), 0);
+});
+
+// Nobody there (empty-arena, 2026-12-04): night wind in SUSPENDED and IDLE, purple breath on the strip.
+/** Wind gain target as the ambience sets it: records each exponentialRamp target. */
+function windRig() {
+  const ramps = [], ctx = { state: 'running', currentTime: 0 };
+  const g = { gain: { value: 0.0001, cancelScheduledValues() {}, setValueAtTime() {}, exponentialRampToValueAtTime(v) { ramps.push(v); this.value = v; } } };
+  const sfx = { ctx, enabled: true, isOn: () => true, bus: () => g };
+  const a = new LiveAmbience(sfx); a.beatBus = {}; a.windGain = g; a.beat = () => {};
+  const to = (state) => { ctx.currentTime += 1; a.update(state, 0, null); return ramps[ramps.length - 1]; };
+  return { to, a };
+}
+t('wind target is up in SUSPENDED and IDLE, down in WARMING / FIGHT / COOLDOWN', () => {
+  const { to } = windRig(); let v = null;
+  assert.ok(to('SUSPENDED') > 0.001, 'SUSPENDED up'); v = to('IDLE'); assert.ok(v > 0.001, 'IDLE up');
+  assert.ok(to('WARMING') <= 0.0001, 'WARMING down'); assert.ok(to('FIGHT') <= 0.0001, 'FIGHT down');
+  assert.ok(to('COOLDOWN') <= 0.0001, 'COOLDOWN down'); assert.ok(to('SUSPENDED') > 0.001, 'back up');
+});
+t('wind stays silent with the sound switch off', () => {
+  const { to, a } = windRig(); a.sfx.enabled = false; assert.ok(to('SUSPENDED') <= 0.0001);
+});
+t('strip in SUSPENDED and IDLE: purple, breathing to true black, same look', () => {
+  const rig = new LedRig(180), mean = (st, time) => { rig.renderBrainWled(st, time, 1); const c = rig.cols[0]; return [c[90 * 3], c[90 * 3 + 1], c[90 * 3 + 2]]; };
+  for (const st of [S.Suspended, S.Idle]) {
+    const peak = mean(st, 6.5536 / 2), dark = mean(st, 0);
+    assert.ok(peak[2] > peak[0] && peak[0] > 0.02 && peak[1] === 0, `${st} peak purple ${peak}`);
+    assert.deepStrictEqual(dark, [0, 0, 0], `${st} true black at the bottom of the breath`);
+    const seen = new Set(); for (let time = 0; time < 7; time += 0.5) seen.add(mean(st, time)[2].toFixed(4));
+    assert.ok(seen.size > 8, `${st} varies over time`);
+  }
+  assert.deepStrictEqual(mean(S.Suspended, 2), mean(S.Idle, 2));
+  rig.renderBrainWled(S.Warming, 1, 1); assert.strictEqual(rig.cols[0][90 * 3 + 2], 0, 'WARMING is not drawn here');
 });
 if (fail) { console.log(`${fail} failed`); process.exit(1); } console.log('heartbeat: all passed');

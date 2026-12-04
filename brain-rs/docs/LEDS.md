@@ -5,7 +5,7 @@ Two ways to drive a WLED strip, one per arena state (states and rules: [../../do
 | State | Mode | Who animates | Look |
 |-------|------|--------------|------|
 | Off | HTTP | - | strip off; when the cause is a fault, a **red** (error) or **yellow** (network error) light in the middle of every strip, rest dark (see below) |
-| Standby | **built-in WLED effects** (HTTP) | the controller | minor ambient light: ember breathing to true black, dimmed by `wled.effects.standby_brightness` (default 40/255); two overlaid segments (WLED 16), single Tri Fade on older firmware |
+| Standby | **built-in WLED effects** (HTTP) | the controller | minor ambient light: purple breathing to true black, dimmed by `wled.effects.standby_brightness` (default 40/255); two overlaid segments (WLED 16), single Tri Fade on older firmware |
 | Shout | **UDP realtime** | the brain, 30 fps | energy bar (persistent) + shout meter (live, cyan) + shout glow (live) |
 | Fight | **UDP realtime** | the brain, 30 fps | punch pulses, shout effects, music-driven effects, optional energy bar |
 | Cooldown | **built-in WLED effect** (HTTP) | the controller | "Fire 2012", Lava palette |
@@ -32,11 +32,11 @@ whole LED range (each strip of a multi-strip controller gets its own pair, ids `
 
 | Segment | Effect | Colours | `bri` | Blend (`bm`) |
 |---------|--------|---------|-------|--------------|
-| 0 | Solid (fx 0) | `[255,25,0]` ember | 90 | normal (0) |
+| 0 | Solid (fx 0) | `[140,0,255]` purple | 90 | normal (0) |
 | 1 | Fade (fx 12), speed 0, intensity 128 | `[255,255,255]` | 255 | **multiply (6)** |
 
 Fade at speed 0 is a ~6 s triangle between white and black; multiplied into the ember it makes
-the ember breathe down to true black and back. Verified on the strip. Config accepts a blend
+the purple breathe down to true black and back. Verified on the strip. Config accepts a blend
 name (`normal`, `add`, `multiply`, `screen`, ..., see `BLEND_MODES` in `config.rs`) or the number.
 The numbering is WLED 16's `blendMode` order (FX.h: top, bottom, add, subtract, difference,
 average, multiply, divide, lighten, darken, screen, overlay, hardlight, softlight, dodge, burn,

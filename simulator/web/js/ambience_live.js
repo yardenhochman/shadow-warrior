@@ -56,8 +56,8 @@ export class LiveAmbience {
     if (!c || c.state !== 'running') return;
     this.setup();
     const on = this.sfx.enabled, t = c.currentTime;
-    // wind: only while idle
-    const wantWind = on && (state === 'IDLE' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
+    // wind: while nobody is there (SUSPENDED = presence false, IDLE = present-less standby); off from WARMING on
+    const wantWind = on && (state === 'IDLE' || state === 'SUSPENDED' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
     if (this.windTarget !== wantWind) { this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t); g.exponentialRampToValueAtTime(wantWind, t + FADE); }
     // heartbeat: someone is here and the meter is filling
     const warming = state === 'WARMING' && this.warmOn, warn = state === 'FIGHT' && this.warnOn ? warnLevel(inactivityLeft, this.warnSec) : 0;

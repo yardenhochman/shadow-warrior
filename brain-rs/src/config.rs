@@ -675,14 +675,14 @@ impl Default for WledConfig {
             effects: WledEffects {
                 // Same looks as config.yaml (see docs/LEDS.md): standby and cooldown are
                 // built-in WLED effects, shout and fight are UDP realtime.
-                // Standby on WLED 16+: a dim ember Solid under a white Fade (slowest, ~6 s)
+                // Standby on WLED 16+: a dim purple Solid under a white Fade (slowest, ~6 s)
                 // blended by multiply. `fallback` is the single-segment Tri Fade for 0.x.
                 standby: WledEffect {
                     effect: "Solid".to_string(),
                     segments: vec![
                         WledSegment {
                             effect: "Solid".to_string(),
-                            colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
+                            colors: Some(vec![[140, 0, 255], [0, 0, 0], [0, 0, 0]]),
                             brightness: Some(90),
                             blend: Some("normal".to_string()),
                             ..Default::default()
@@ -701,7 +701,7 @@ impl Default for WledConfig {
                         effect: "Tri Fade".to_string(),
                         speed: Some(48), // slow breathing
                         brightness: Some(44), // keeps the peak under the 1000 mA ABL limit
-                        colors: Some(vec![[255, 25, 0], [0, 0, 0], [0, 0, 0]]),
+                        colors: Some(vec![[140, 0, 255], [0, 0, 0], [0, 0, 0]]),
                         ..Default::default()
                     })),
                     ..Default::default()
