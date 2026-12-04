@@ -2,121 +2,217 @@
  "01-doom-rip-and-tear.mp3": {
   "gain_db": -4.12,
   "lufs": -9.88,
-  "peak_dbtp": 0.41
+  "peak_dbtp": 0.41,
+  "section": {
+   "end": 127.75,
+   "start": 0.67
+  }
  },
  "02-naruto-heavy-violence.mp3": {
   "gain_db": -6.07,
   "lufs": -7.93,
-  "peak_dbtp": 2.07
+  "peak_dbtp": 2.07,
+  "section": {
+   "end": null,
+   "start": 0.0
+  }
  },
  "03-naruto-raising-fighting-spirit.mp3": {
   "gain_db": -3.48,
   "lufs": -10.52,
-  "peak_dbtp": 0.78
+  "peak_dbtp": 0.78,
+  "section": {
+   "end": 92.0,
+   "start": 0.27
+  }
  },
  "04-need-to-be-strong.mp3": {
-  "gain_db": -2.25,
-  "lufs": -11.75,
-  "peak_dbtp": -0.17
+  "gain_db": -2.24,
+  "lufs": -11.76,
+  "peak_dbtp": -0.17,
+  "section": {
+   "end": null,
+   "start": 4.54
+  }
  },
  "05-heilung-hamrer-hippyer.mp3": {
   "gain_db": -4.17,
   "lufs": -9.83,
-  "peak_dbtp": 0.42
+  "peak_dbtp": 0.42,
+  "section": {
+   "end": 234.8,
+   "start": 93.18
+  }
  },
  "06-carpenter-brut-turbo-killer.mp3": {
   "gain_db": -11.06,
   "lufs": -2.94,
-  "peak_dbtp": 3.9
+  "peak_dbtp": 3.9,
+  "section": {
+   "end": null,
+   "start": 38.74
+  }
  },
  "07-pantera-walk.mp3": {
   "gain_db": -4.69,
   "lufs": -9.31,
-  "peak_dbtp": 2.24
+  "peak_dbtp": 2.24,
+  "section": {
+   "end": 181.25,
+   "start": 0.0
+  }
  },
  "08-limp-bizkit-break-stuff.mp3": {
   "gain_db": -7.01,
   "lufs": -6.99,
-  "peak_dbtp": 1.86
+  "peak_dbtp": 1.86,
+  "section": {
+   "end": null,
+   "start": 0.03
+  }
  },
  "09-godsmack-i-stand-alone.mp3": {
   "gain_db": -7.03,
   "lufs": -6.97,
-  "peak_dbtp": 1.89
+  "peak_dbtp": 1.89,
+  "section": {
+   "end": 157.78,
+   "start": 36.61
+  }
  },
  "10-daft-punk-derezzed.mp3": {
   "gain_db": -5.97,
   "lufs": -8.03,
-  "peak_dbtp": 1.64
+  "peak_dbtp": 1.64,
+  "section": {
+   "end": 177.16,
+   "start": 39.71
+  }
  },
  "11-bjorth-drums-of-midgard.mp3": {
   "gain_db": -1.06,
   "lufs": -12.94,
-  "peak_dbtp": 0.06
+  "peak_dbtp": 0.06,
+  "section": {
+   "end": null,
+   "start": 43.54
+  }
  },
  "12-cyberpunk-rebel-path.mp3": {
   "gain_db": -2.42,
   "lufs": -11.58,
-  "peak_dbtp": -1.0
+  "peak_dbtp": -1.0,
+  "section": {
+   "end": null,
+   "start": 44.38
+  }
  },
  "13-rob-zombie-dragula.mp3": {
   "gain_db": -6.86,
   "lufs": -7.14,
-  "peak_dbtp": 2.26
+  "peak_dbtp": 2.26,
+  "section": {
+   "end": null,
+   "start": 53.12
+  }
  },
  "14-ratm-killing-in-the-name.mp3": {
   "gain_db": -0.25,
   "lufs": -15.12,
-  "peak_dbtp": -0.75
+  "peak_dbtp": -0.75,
+  "section": {
+   "end": 181.5,
+   "start": 89.28
+  }
  },
  "15-metallica-master-of-puppets.mp3": {
   "gain_db": -2.37,
   "lufs": -11.63,
-  "peak_dbtp": 0.56
+  "peak_dbtp": 0.56,
+  "section": {
+   "end": 188.75,
+   "start": 0.0
+  }
  },
  "16-mortal-kombat-techno-syndrome.mp3": {
   "gain_db": -11.25,
   "lufs": -2.75,
-  "peak_dbtp": 3.59
+  "peak_dbtp": 3.59,
+  "section": {
+   "end": 175.25,
+   "start": 16.36
+  }
  },
  "17-tekken-massive-stunner.mp3": {
   "gain_db": -6.84,
   "lufs": -7.16,
-  "peak_dbtp": 2.5
+  "peak_dbtp": 2.5,
+  "section": {
+   "end": 109.0,
+   "start": 0.0
+  }
  },
  "18-mick-gordon-flesh-and-metal.mp3": {
   "gain_db": -2.94,
   "lufs": -11.06,
-  "peak_dbtp": 1.63
+  "peak_dbtp": 1.63,
+  "section": {
+   "end": null,
+   "start": 69.71
+  }
  },
  "19-naruto-strong-and-strike.mp3": {
   "gain_db": -0.02,
   "lufs": -13.98,
-  "peak_dbtp": -2.4
+  "peak_dbtp": -2.4,
+  "section": {
+   "end": null,
+   "start": 0.0
+  }
  },
  "20-bleach-number-one.mp3": {
   "gain_db": -0.03,
   "lufs": -13.97,
-  "peak_dbtp": -3.32
+  "peak_dbtp": -3.32,
+  "section": {
+   "end": null,
+   "start": 0.0
+  }
  },
  "21-khachaturian-sabre-dance.mp3": {
   "gain_db": -0.47,
   "lufs": -13.92,
-  "peak_dbtp": -0.53
+  "peak_dbtp": -0.53,
+  "section": {
+   "end": null,
+   "start": 1.0
+  }
  },
  "22-bizet-carmen-toreadors.mp3": {
   "gain_db": -0.41,
   "lufs": -14.05,
-  "peak_dbtp": -0.59
+  "peak_dbtp": -0.59,
+  "section": {
+   "end": null,
+   "start": 31.7
+  }
  },
  "23-apashe-duel-of-the-fates.mp3": {
   "gain_db": -0.05,
   "lufs": -13.95,
-  "peak_dbtp": -3.96
+  "peak_dbtp": -3.96,
+  "section": {
+   "end": null,
+   "start": 0.0
+  }
  },
  "24-survivor-eye-of-the-tiger-hyperbits.mp3": {
   "gain_db": -0.13,
   "lufs": -13.87,
-  "peak_dbtp": -4.21
+  "peak_dbtp": -4.21,
+  "section": {
+   "end": null,
+   "start": 31.4
+  }
  }
 }

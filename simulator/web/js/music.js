@@ -85,6 +85,7 @@ export class Playlist {
   play() {
     if (!this.available) return false;
     this.attach(); clearInterval(this.fade); this.fade = null;
+    loadLoudness().then((l) => { this.loudness = l; this.applyGain(); });   // picks re-measured since the page loaded
     const seg = this.segment();
     this.audio.src = this.current.url;
     if (seg && seg.start > 0) {

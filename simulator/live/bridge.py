@@ -726,7 +726,63 @@ def make_app(hub):
         except Exception as e:  # noqa: BLE001
             return web.json_response({"error": str(e)}, status=409)
 
-    seg_file = Path(os.environ.get("SW_MUSIC_DIR") or REPO / "music") / "segments.json"  # tracked in git (times only)
+    music_dir = Path(os.environ.get("SW_MUSIC_DIR") or REPO / "music")
+    seg_file = music_dir / "segments.json"  # tracked in git (times only)
+
+    # Loudness follows the picks: after a save, tracks whose section changed are re-measured in the
+    # background (music/measure_loudness.py: ffmpeg under nice, one track at a time). Staleness is
+    # recomputed from the files each round, so saves that arrive meanwhile coalesce into the next round.
+    loud_state = {"task": None, "again": False}
+
+    def _load_measurer():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("measure_loudness", REPO / "music" / "measure_loudness.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    async def loudness_worker():
+        try:
+            ml = await asyncio.to_thread(_load_measurer)
+            gave_up = set()  # failed this run: not retried until the next save (no hot loop)
+            while True:
+                loud_state["again"] = False
+                segs = ml.read_json(seg_file)
+                stale, missing = await asyncio.to_thread(ml.stale_files, music_dir, segs)
+                todo = [f for f in stale if f not in gave_up]
+                if not todo:
+                    if missing:
+                        log.info("loudness: %d track(s) have no audio file here, not measured: %s", len(missing), ", ".join(missing))
+                    if loud_state["again"]:
+                        continue
+                    return
+                f = todo[0]
+                t0 = time.monotonic()
+                try:
+                    old, new = await asyncio.to_thread(ml.update_entry, music_dir, f, segs.get(f))
+                    log.info("loudness: %s re-measured in %.1fs, gain %s -> %+.2f dB (section %s)", f, time.monotonic() - t0,
+                             "none" if old is None else f"{old:+.2f}", new, ml.section_of(segs.get(f)))
+                except Exception as e:  # noqa: BLE001
+                    gave_up.add(f)
+                    log.error("loudness: re-measure of %s failed: %s; the old gain (if any) stays until the next save of this track", f, e)
+        except Exception:  # noqa: BLE001
+            log.exception("loudness worker crashed; loudness.json may be stale until the next save or bridge start")
+        finally:
+            loud_state["task"] = None
+
+    def kick_loudness():
+        # Start the worker, or ask the running one to look again.
+        t = loud_state["task"]
+        if t is None or t.done():
+            loud_state["task"] = asyncio.get_running_loop().create_task(loudness_worker())
+        else:
+            loud_state["again"] = True
+
+    async def loudness_startup(_app):
+        kick_loudness()  # a loudness.json that is stale at start (track missing, section changed)
+
+    app.on_startup.append(loudness_startup)
+    app["kick_loudness"] = kick_loudness
 
     async def music_segments(req):
         # GET: the music sections picked on music.html; POST: replace them (JSON object).
@@ -748,6 +804,7 @@ def make_app(hub):
             tmp = seg_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(clean, indent=1, sort_keys=True))
             tmp.replace(seg_file)
+            kick_loudness()
             return web.json_response({"saved": len(clean)})
         try:
             return web.json_response(json.loads(seg_file.read_text()))

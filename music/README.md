@@ -62,13 +62,30 @@ The tracks are mastered at very different levels (-3 to -17 LUFS), so each gets 
 `music/loudness.json` (tracked) holds, per file, `lufs` and `peak_dbtp` measured with ffmpeg
 `loudnorm` over the section that plays (`segments.json`; the whole track without one) and
 `gain_db`: the gain that brings it to -14 LUFS, never above a true peak of -1 dBTP (those tracks end up
-a little quieter than -14). The MP3s are not changed. Regenerate after tracks or sections change
-(about 2 minutes, needs ffmpeg and the MP3s; covers `playlist.tsv` and `candidates.tsv`):
+a little quieter than -14). The MP3s are not changed. Each entry also stores the `section` it was measured over; an entry is
+**stale** when it is missing, has no `section` or differs from `segments.json`.
+
+**Automatic:** the live bridge (`simulator/live/bridge.py`) re-measures stale tracks in the background
+when it starts and after every save to `/live/music-segments` (the song page): ffmpeg under `nice`, one
+track at a time (1-4 s each), repeated saves coalesce, the save returns at once. Each re-measure logs
+`loudness: <file> re-measured in Ns, gain old -> new dB`; a failure is logged with the track and the
+old gain stays until the next save. The song page and the game re-read `loudness.json` at each play, so
+the new gain applies at the next play without a reload (brain-rs reads it at start-up only).
+
+**Deploy:** `brain-rs/deploy/deploy.py` ships `segments.json`, `loudness.json` and `beats.json` into
+`<dir>/music/` on every deploy (`--no-music-meta` skips it) after `music/package.py` has re-measured
+stale entries, and aborts before touching the station if that fails; `simulator/live/pi/deploy.sh`
+runs `measure_loudness.py --refresh --strict` before its rsync of `music/`. Test without a host:
+`deploy.py --stage-music DIR`, `pi/deploy.sh --stage DIR`.
+
+Manual full run (about 2 minutes, needs ffmpeg and the MP3s; covers `playlist.tsv` and `candidates.tsv`):
 
 ```sh
 nice music/measure_loudness.py     # writes music/loudness.json
 music/measure_loudness.py --check  # only verifies the file is level
+music/measure_loudness.py --stale  # lists stale entries (exit 1 if any)
 ```
+Test of the automatic part and the deploy packaging: `uv run simulator/live/test_music_loudness.py`.
 
 The song page (`js/music_page.js`) and the simulator game (`js/music.js`) put a GainNode with the
 track's gain after the audio; brain-rs (`music_manager`) loads `<playlist_dir>/loudness.json` at

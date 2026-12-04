@@ -13,14 +13,22 @@ keeps its configuration in SQLite (shadow_warrior.db, next to the binary); confi
 seed, copied on the first install and imported by the brain on its first start. Deploys never touch
 the database. --config copies the repo config.yaml and runs `config import` on it (it replaces
 the sections the file contains).
+
+Music metadata (`music/segments.json`, `loudness.json`, `beats.json`) always goes along into
+`<dir>/music/` (the brain's playlist_dir; the MP3s are not deployed here). `loudness.json` is
+re-measured first for every track whose section changed (music/package.py) and the deploy stops
+before touching the station if that fails. `--stage-music DIR` only does that packaging into a local
+folder (no build, no ssh): the way to test it. `--no-music-meta` skips it.
 """
 import argparse
 import pathlib
 import shlex
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+PACKAGE = ROOT.parent / "music/package.py"
 BIN = ROOT / "target/aarch64-unknown-linux-gnu/release/shadow-warrior-brain"
 STAGE = ".shadow-brain-stage"  # in the ssh user's home
 
@@ -32,7 +40,9 @@ def run(cmd, **kw):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("host")
+    ap.add_argument("host", nargs="?")
+    ap.add_argument("--stage-music", metavar="DIR", help="only package the music metadata (fresh loudness.json) into DIR and exit")
+    ap.add_argument("--no-music-meta", action="store_true", help="do not deploy segments/loudness/beats.json")
     ap.add_argument("--user", default="warrior", help="ssh login and service user (default: warrior)")
     ap.add_argument("--dir", default="/opt/shadow-brain")
     ap.add_argument("--ssh-opt", action="append", default=[], help="extra ssh -o option, e.g. HostKeyAlias=...")
@@ -41,6 +51,16 @@ def main():
     ap.add_argument("--config", action="store_true", help="copy config.yaml to the station and `config import` it into the database (replaces the sections it contains)")
     ap.add_argument("--no-restart", action="store_true")
     a = ap.parse_args()
+
+    if a.stage_music:
+        run([sys.executable, str(PACKAGE), a.stage_music])
+        return
+    if not a.host:
+        ap.error("host is required")
+    music_stage = None
+    if not a.no_music_meta:  # before anything touches the station: a stale loudness.json aborts here
+        music_stage = tempfile.mkdtemp(prefix="sw-music-meta-")
+        run([sys.executable, str(PACKAGE), music_stage])
 
     target = f"{a.user}@{a.host}"
     ssh_opts = ["-o", "BatchMode=yes"] + [x for o in a.ssh_opt for x in ("-o", o)]
@@ -59,6 +79,8 @@ def main():
     run(ssh + [f"cat > ~/{STAGE}/shadow-brain.service"], input=unit, text=True)
     run(["rsync", "-az", "-e", rsh, str(BIN), str(ROOT / "config.yaml"), f"{target}:{STAGE}/"])
     run(["rsync", "-az", "--delete", "-e", rsh, str(ROOT / "src/web"), f"{target}:{STAGE}/src/"])
+    if music_stage:
+        run(["rsync", "-az", "--delete", "-e", rsh, music_stage + "/", f"{target}:{STAGE}/music-meta/"])
 
     d, u = shlex.quote(a.dir), shlex.quote(a.user)
     steps = [
@@ -68,6 +90,7 @@ def main():
         f"sudo rsync -a --delete --chown={u}:{u} ~/{STAGE}/src/web {d}/src/",
         # config.yaml is only the first-boot seed; the live configuration is in the database.
         f"[ -f {d}/config.yaml ] || sudo install -m 644 -o {u} -g {u} ~/{STAGE}/config.yaml {d}/config.yaml",
+        *([f"sudo install -d -o {u} -g {u} {d}/music", f"sudo install -m 644 -o {u} -g {u} ~/{STAGE}/music-meta/*.json {d}/music/"] if music_stage else []),
         f"sudo install -m 644 ~/{STAGE}/shadow-brain.service /etc/systemd/system/shadow-brain.service",
         *([f"cd {d} && sudo -u {u} ./shadow-warrior-brain config import ~/{STAGE}/config.yaml"] if a.config else []),
         "sudo systemctl daemon-reload",
@@ -82,4 +105,5 @@ def main():
                    "sudo journalctl -u shadow-brain -n 8 --no-pager -o cat | sed 's/\\x1b\\[[0-9;]*m//g' | cut -c1-200"])
 
 
-main()
+if __name__ == "__main__":
+    main()

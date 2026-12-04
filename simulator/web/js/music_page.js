@@ -127,6 +127,8 @@ function load(c) {
     cur = c; audio.src = c.track.url; c.el.classList.add('playing');
   }
   ensureGraph(); gainNode.gain.value = gainFor(loud, c.track.file);
+  // The bridge re-measures a track after its pick is saved: re-read loudness.json at each play, so the new gain applies without a reload.
+  loadLoudness(BASE).then((l) => { loud = l; if (cur === c) gainNode.gain.value = gainFor(loud, c.track.file); });
 }
 
 function seek(c, t) {
