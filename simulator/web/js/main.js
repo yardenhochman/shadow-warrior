@@ -1072,6 +1072,7 @@ function frame(tms) {
     if (!BRAIN && !R && lampK !== 1) scaleColumns(rig.cols, lampK);
     // No frames for 1.5 s and WLED not holding a realtime frame: the strip shows nothing we can see.
     else if (tms - brainFrame.at > 1500 && brainFrame.at > -1e9 && !live?.status?.brain?.realtime) { rig.cols.forEach((c) => c.fill(0)); brainFrame.at = -1e9; brainFrame.source = null; }
+    if (!BRAIN && !R && !pvl && !bpv && (st === S.Idle || st === S.Cooldown)) brainLeds.beatOverBase(rig, dt); // jukebox song: the beat in every state
     const G = R ? { ...game, ...info, respawnAt: info.respawning ? 0 : null } : game;
     scene.draw({
       state: st, energyPct: info.energyPercentage, hp: G.hp, hpPct: G.hp / G.maxHp, kos: G.kos, round: G.round, healing: G.healing,

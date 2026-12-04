@@ -370,6 +370,37 @@ await block('errors', async () => {
   await ctx.close();
 });
 
+// ---- 8. a jukebox song with Music only off: the beat layer lights the strip in every state (Yarden 4.12:
+// "when I play I see no effect" - it drew only in FIGHT). Beat on vs off, peak light over ~2.5 s per state.
+await block('beat-any-state', async () => {
+  const { ctx, page } = await open('beatall', { hash: '#music' });
+  await waitSongs(page);
+  await page.click('.onlyToggle'); await sleep(200); // Music only off: the whole game, not the beat on black
+  await playSong(page, 0);
+  const peak = (on) => page.evaluate(async (on) => {
+    window.sim.brainLeds.beatOn = on; let best = 0;
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      let sum = 0; for (const c of window.sim.rig.cols) for (const v of c) sum += v; best = Math.max(best, sum);
+    }
+    return best;
+  }, on);
+  for (const st of ['IDLE', 'WARMING', 'COOLDOWN']) {
+    await page.evaluate((st) => window.sim.jump(st), st); await sleep(400);
+    const off = await peak(false), on = await peak(true);
+    check(on > off * 1.05 + 1, `${st} with a song playing: the beat adds light (peak ${off.toFixed(0)} -> ${on.toFixed(0)})`);
+  }
+  // no song: the beat layer is not drawn outside FIGHT (the idle glow breathes, so count draws, not light)
+  await page.evaluate(() => window.sim.playlist.audio.pause()); await page.evaluate(() => window.sim.jump('IDLE')); await sleep(400);
+  const draws = await page.evaluate(async () => {
+    const b = window.sim.brainLeds, orig = b.drawBeat; let n = 0;
+    b.beatOn = true; b.drawBeat = function (...a) { n++; return orig.apply(this, a); };
+    await new Promise((r) => setTimeout(r, 1000)); b.drawBeat = orig; return n;
+  });
+  check(draws === 0, `IDLE, song paused: no beat drawn (${draws} draws in 1 s)`);
+  await ctx.close();
+});
+
 // ---- put segments.json back
 if (segs0) {
   const rp = await browser.newContext(); const q = await rp.newPage(); await q.goto(URL_);

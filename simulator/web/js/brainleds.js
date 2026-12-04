@@ -180,8 +180,10 @@ export class BrainLeds {
     if (!pv && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
     scaleColumns(cols, pv ? (pv.kind === 'background' ? this.strength.background : 1) : this.strength.background);
     this.lastLevel = sum / (255 * k * n * 3);
-    if (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (mode === 'fight' && this.beatOn)) {
-      const m = pv ? { file: null, t: age } : this.music();
+    // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
+    const song = pv ? null : this.music();
+    if (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (this.beatOn && (mode === 'fight' || song))) {
+      const m = pv ? { file: null, t: age } : song;
       const file = m ? m.file : null;
       const dtc = Math.min(Math.max(dt, 0), 0.25);
       if (pv) scaleLayer(cols, pv.kind === 'beat' ? this.strength.beat : this.strength.drums, () => pv.beat.apply(cols, n, m.t, dtc));
@@ -191,6 +193,18 @@ export class BrainLeds {
       }
     }
     return true;
+  }
+
+  /**
+   * IDLE / COOLDOWN have no brain renderer (main.js draws the base look): the beat layer goes over
+   * it while a song plays, so the lights dance to the jukebox in every state.
+   */
+  beatOverBase(rig, dt) {
+    if (!this.beatOn || this.hasPreview()) return;
+    const m = this.music(); if (!m) return;
+    if (m.file !== this.beatFile) { this.beatFile = m.file; const g = m.file ? this.beatGrids[m.file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
+    const cols = rig.cols.slice(0, Math.min(this.columns, rig.cols.length));
+    this.drawBeat(cols, rig.n, m.t, Math.min(Math.max(dt, 0), 0.25), this.beat, this.drumLayer, this.strength.beat, this.strength.drums);
   }
 
   /** The beat layer: one pass as today when both strengths are 100 %; else beat and drums as two layers, each scaled. */
