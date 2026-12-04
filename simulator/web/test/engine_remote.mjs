@@ -147,6 +147,12 @@ try {
   await r2.evaluate(() => { const r = document.getElementById('t_beat_flash_mix'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
   check(await until(async () => { const c = (await engineState()).cfg; return c.beat_dance === 5 && Math.abs(c.beat_flash_mix - 0.8) < 1e-6; }, 3000), `r2 beat_dance 5 (mix) and Mix: flash vs wave ${fm0} -> 0.8 reach the engine`);
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_flash_mix'); r.value = String(v); r.dispatchEvent(new Event('input')); }, fm0);
+  // smooth (6, Yarden 5.12) and its Smoothness slider
+  const sm0 = (await engineState()).cfg.beat_smooth;
+  await r2.evaluate(() => { for (const [id, v] of [['t_beat_dance', '6'], ['t_beat_smooth', '0.9']]) { const r = document.getElementById(id); r.value = v; r.dispatchEvent(new Event('input')); } });
+  check(await until(async () => { const c = (await engineState()).cfg; return c.beat_dance === 6 && Math.abs(c.beat_smooth - 0.9) < 1e-6; }, 3000), `r2 beat_dance 6 (smooth) and Smoothness ${sm0} -> 0.9 reach the engine`);
+  check(await until(() => r1.evaluate(() => window.sim.brainLeds.beat.s.smooth === true && Math.abs(window.sim.brainLeds.beat.s.smoothness - 0.9) < 1e-6), 3000), 'r1 draws the smooth mode with the new smoothness');
+  await r2.evaluate((v) => { const r = document.getElementById('t_beat_smooth'); r.value = String(v); r.dispatchEvent(new Event('input')); }, sm0);
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_dance'); r.value = String(v); r.dispatchEvent(new Event('input')); }, bd0);
   await until(async () => (await engineState()).cfg.beat_dance === bd0, 3000);
   // a remote's tab is the engine's tab: leaving the Music view ends its isolation (shout/punch lights back on, Meta 4.12)

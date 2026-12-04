@@ -37,6 +37,13 @@
 // - Mix (Yarden 4.12, "maybe best a mix"; beat_dance = 5): the wave (the pump as in 1) stays
 //   underneath and every beat also flashes the whole strip. `mixFlash` (0..1, the sim tunable
 //   beat_flash_mix) balances them: 0 = wave only, 0.5 = both full, 1 = flash only.
+// - Smooth (Yarden 5.12, "too flickery; I'd rather it changes with the song's rhythm instead of
+//   turning on and off all the time"; beat_dance = 6): the lower lights stay on (a floor that never
+//   goes dark) and swell on each beat with a soft rise and a slow fall, inner and outer columns
+//   leaning in turn. The colour glides between two shades of the scene's own colour, flipping every
+//   bar, so the light changes with the music instead of blinking. Drum hits only feed the swell
+//   (a kick pushes it up a little); no hi-hat twinkle, snare streaks or kick flashes. `smoothness`
+//   (0..1, the sim tunable beat_smooth) sets how slow the fall and how shallow the swell.
 
 export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
@@ -88,6 +95,15 @@ export const BEAT_STYLE = {
   // mix mode (beat_dance = 5)
   mix: false,
   mixFlash: 0.5,      // 0 = wave only, 0.5 = wave and flash both full, 1 = flash only
+  // smooth mode (beat_dance = 6)
+  smooth: false,
+  smoothness: 0.6,    // 0 = lively (deeper swell, faster fall), 1 = calm
+  smoothBase: 0.22,   // light that always stays on while the music plays
+  smoothDepth: 0.8,   // swell on a full beat at smoothness 0 (x (1 - 0.6 x smoothness))
+  smoothLean: 0.65,   // the columns whose turn it is not swell this much
+  smoothKick: 0.5,    // a kick pushes the swell this much (x its strength)
+  smoothHue: 0.09,    // the bar-to-bar colour shift, share of the colour wheel (~30 degrees)
+  smoothFloor: 0.2, smoothReach: 0.1, // glow height at rest, extra on a full swell
 };
 /** Dance mode (drums = 3): column patterns. f(step, k, c) -> 0..1 for column c of k. */
 const tri = (s, k) => { const m = Math.max(1, 2 * (k - 1)), x = ((s % m) + m) % m; return x < k ? x : m - x; };
@@ -123,6 +139,7 @@ export const BEAT_VARIANTS = {
   stronger: { floor: 0.22, reach: 0.18, boostReach: 0.45, rest: 0.08, pump: 0.85, boostGain: 1.2 },
   subtler: { floor: 0.12, reach: 0.07, boostReach: 0.18, rest: 0.04, pump: 0.32, boostGain: 0.6 },
   mix: { mix: true },     // beat_dance = 5 (Yarden 4.12): the wave underneath plus a flash per beat
+  smooth: { smooth: true }, // beat_dance = 6 (Yarden 5.12): swells and colour shifts, never on/off
   flash: { flash: true }, // beat_dance = 4 (Yarden 4.12): a fast whole-strip flash per beat instead of the pump
 };
 export const beatStyle = (variant) => ({ ...BEAT_STYLE, ...(BEAT_VARIANTS[variant] || {}) });
@@ -143,7 +160,7 @@ export class BeatLayer {
   setTrack(grid) {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
-    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null; this.fl = 0;
+    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null; this.fl = 0; this.sz = null;
     this.fx?.setTrack(grid);
   }
 
@@ -223,9 +240,10 @@ export class BeatLayer {
     if (this.kick.length !== k) { this.kick = new Array(k).fill(0); this.tint = cols.map(() => s.fallback.slice()); }
     this.boost *= Math.exp(-dt / s.boostTau);
     if (t != null) t -= s.latency;
-    const part = this.part, hits = this.drums && part !== 'beat' ? this.drumHits(t) : [];
-    if (part === 'beat') this.hitT = null;
+    const part = this.part, hits = this.drums && part !== 'beat' && !s.smooth ? this.drumHits(t) : [];
+    if (part === 'beat' && !s.smooth) this.hitT = null;
     if (s.flash) { if (part !== 'drums') this.flashBeat(cols, n, t, dt); return; }
+    if (s.smooth) { if (part !== 'drums') this.smoothBeat(cols, n, t, dt); return; }
     if (this.drums === 3) { this.advance(t); if (part !== 'beat') this.dance(cols, n, t, dt, hits); return; }
     const beats = this.advance(t);
     const zones = this.drums === 2;
@@ -334,6 +352,56 @@ export class BeatLayer {
         const sv = s.snare * st.a * (1 - u) * share * (1 + 0.3 * boost);
         const tail = 0.12, lo = Math.max(0, Math.floor((y0 - tail) * n)), up = Math.min(n - 1, Math.ceil((y0 + 0.02) * n));
         for (let i = lo; i <= up; i++) { const y = i / n; add(i, sv * Math.max(0, y > y0 ? 1 - (y - y0) / 0.02 : 1 - (y0 - y) / tail)); }
+      }
+    }
+  }
+
+  /** Smooth mode: a floor that stays on, soft swells on the beat, a colour that glides per bar. */
+  smoothBeat(cols, n, t, dt) {
+    const s = this.s, k = cols.length, sm = Math.min(Math.max(s.smoothness, 0), 1);
+    const z = this.sz || (this.sz = { imp: [], env: [], hue: 0, hueT: 1, period: 0.5 });
+    if (z.env.length !== k) { z.imp = new Array(k).fill(0); z.env = new Array(k).fill(0); }
+    // kicks push the swell (any drum mode); hi-hats, snares and melody are not drawn here
+    const kicks = this.drums ? this.drumHits(t).filter((h) => h.kind === 'kick') : (this.hitT = null, []);
+    const beats = this.advance(t);
+    for (const b of beats) {
+      const amp = 0.5 + 0.5 * b.accent, innerTurn = b.n % 2 === 0;
+      for (let c = 0; c < k; c++) {
+        const inner = Math.abs(c - (k - 1) / 2) <= k / 4;
+        z.imp[c] = Math.max(z.imp[c], amp * (inner === innerTurn ? 1 : s.smoothLean));
+      }
+      z.period = Math.min(1, Math.max(0.25, b.period));
+      if (b.n % 4 === 0) z.hueT = -z.hueT; // a new bar: glide to the other shade
+    }
+    for (const h of kicks) for (let c = 0; c < k; c++) z.imp[c] = Math.min(1.2, Math.max(z.imp[c], z.imp[c] * 0.6 + s.smoothKick * h.a));
+    if (!this.grid || t == null) { z.env.fill(0); z.imp.fill(0); return; }
+    // the swell: a soft rise towards the impulse, which itself falls over most of a beat or more
+    const fall = z.period * (0.35 + 1.2 * sm), rise = 0.06 + 0.1 * sm;
+    const kr = 1 - Math.exp(-dt / rise), kf = Math.exp(-dt / fall);
+    for (let c = 0; c < k; c++) { z.env[c] += (z.imp[c] - z.env[c]) * kr; z.imp[c] *= kf; }
+    z.hue += (z.hueT - z.hue) * (1 - Math.exp(-dt / (z.period * (1 + 1.5 * sm))));
+    const gain = 1 + s.boostGain * this.boost, depth = s.smoothDepth * (1 - 0.6 * sm);
+    const kt = 1 - Math.exp(-dt / s.tintTau);
+    // hue rotation around the grey axis (angle = this bar's shade)
+    const ang = z.hue * s.smoothHue * 2 * Math.PI, cs = Math.cos(ang), sn = Math.sin(ang), q = (1 - cs) / 3, r3 = Math.sqrt(1 / 3) * sn;
+    const rot = (v) => [
+      v[0] * (cs + q) + v[1] * (q - r3) + v[2] * (q + r3),
+      v[0] * (q + r3) + v[1] * (cs + q) + v[2] * (q - r3),
+      v[0] * (q - r3) + v[1] * (q + r3) + v[2] * (cs + q)].map((x) => Math.min(1, Math.max(0, x)));
+    for (let c = 0; c < k; c++) {
+      const a = cols[c], tc = this.tint[c];
+      const top = Math.max(1, Math.round(n * 0.3));
+      let r = 0, g = 0, bl = 0;
+      for (let i = 0; i < top; i++) { r += a[i * 3]; g += a[i * 3 + 1]; bl += a[i * 3 + 2]; }
+      const m = Math.max(r, g, bl), want = m > top * 0.02 ? [r / m, g / m, bl / m] : s.fallback;
+      for (let j = 0; j < 3; j++) tc[j] += (want[j] - tc[j]) * kt;
+      const col = rot(tc), e = z.env[c];
+      const lvl = (s.smoothBase + depth * e) * gain;
+      const h = s.smoothFloor + e * (s.smoothReach + s.boostReach * Math.min(1, this.boost));
+      const hi = Math.min(n, Math.ceil((h + s.edge) * n) + 1);
+      for (let i = 0; i < hi; i++) {
+        const y = i / n, v = lvl * Math.min(1, Math.max(0, (h + s.edge - y) / s.edge)) * (1.15 - 0.3 * y / Math.max(h, 0.01));
+        if (v > 0) for (let j = 0; j < 3; j++) a[i * 3 + j] = Math.min(1, a[i * 3 + j] + col[j] * v);
       }
     }
   }

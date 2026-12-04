@@ -777,7 +777,7 @@ function onTunable(key) {
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
   if (key === 'shout_meter_shout_scale') brainLeds.updateMeterScale();
   if (key === 'shout_fill_boost' || key === 'shout_low_flame') brainLeds.updateLook();
-  if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix') applyBeatGates();
+  if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix' || key === 'beat_smooth') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); scene.intensity = cfg.hit_fx_intensity; }
 }
@@ -788,7 +788,7 @@ let ctlUi = null;
 /** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
 function applyBeatGates() {
   brainLeds.beatOn = !!ctlState['light.beat'] && cfg.beat_dance >= 1;
-  brainLeds.beat.s = { ...beatStyle(['', '', 'stronger', 'subtler', 'flash', 'mix'][cfg.beat_dance] || ''), mixFlash: cfg.beat_flash_mix };
+  brainLeds.beat.s = { ...beatStyle(['', '', 'stronger', 'subtler', 'flash', 'mix', 'smooth'][cfg.beat_dance] || ''), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth };
   brainLeds.beat.drums = ctlState['light.drums'] ? cfg.drum_hits : 0; // 0 off, 1 all together, 2 instruments
 }
 buildTunables();

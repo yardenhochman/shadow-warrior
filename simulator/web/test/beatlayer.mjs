@@ -18,6 +18,8 @@
 // - flash mode (beat_dance = 4): the whole strip lights on the beat frame (every LED, every column),
 //   is gone well before the next beat, a downbeat flashes brighter than a weak beat, a punch makes
 //   it brighter, a seek fires nothing, drum hits draw nothing, and it only adds light.
+// - smooth mode (beat_dance = 6): the lower lights never go dark, change without hard steps, still swell
+//   after each beat, shift colour with the bars; the smoothness slider calms it; a punch brightens it.
 // - mix mode (beat_dance = 5): mixFlash 0 draws exactly the wave, 1 exactly the flash; 0.5 flashes the
 //   top of the strip on the beat while the wave keeps the floor lit between beats; only adds light.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
@@ -241,6 +243,49 @@ for (const mode of [1, 2]) {
   if (!(floorBetween > 0.05)) problems.push(`mix 0.5: no wave on the floor between beats (${floorBetween.toFixed(3)})`);
   if (darker) problems.push('mix: made a pixel darker');
   console.log(`mix: 0 = wave (diff ${diff(m0, wave).toExponential(1)}), 1 = flash (diff ${diff(m1, flash).toExponential(1)}), 0.5 top on beat ${topOnBeat.toFixed(2)}, floor between ${floorBetween.toFixed(2)}`);
+}
+
+// ---- smooth mode (beat_dance = 6, Yarden 5.12 "too flickery: change with the song's rhythm, not on and off")
+{
+  const sgrid = { ...grid, accent: beats.map((_, i) => (i % 4 === 0 ? 1 : 0.5)),
+    hat: { t: beats.flatMap((b) => [b + 0.125, b + 0.375]), a: beats.flatMap(() => [1, 1]) }, mel: { t: beats.filter((_, i) => i % 4 === 1), a: beats.filter((_, i) => i % 4 === 1).map(() => 1) } };
+  const watch = (style, drums, punchAt = -1) => {
+    const L = new BeatLayer(style); L.setTrack(sgrid); L.drums = drums;
+    const fl = [], hue = []; let darker = false;
+    for (let f = 0; f < 8 * FPS; f++) {
+      const t = 0.9 + f * dt, c = cols(); for (const a of c) for (let i = 0; i < a.length; i++) a[i] = 0.1;
+      if (f === punchAt) L.punch(100);
+      L.apply(c, N, t, dt);
+      for (const a of c) for (const v of a) if (v < 0.1 - 1e-6) darker = true;
+      // the lower lights of every column (LED 2 and a few up), and the colour of the middle column
+      fl.push({ t, v: c.map((a) => lum(a, 2) + lum(a, Math.round(N * 0.08)) - 0.6) });
+      const a = c[2], i = 2, r = a[i * 3] - 0.1, g = a[i * 3 + 1] - 0.1, b = a[i * 3 + 2] - 0.1, m = Math.max(r, g, b, 1e-6);
+      hue.push([r / m, g / m, b / m]);
+    }
+    return { fl: fl.filter((x) => x.t > 2), hue: hue.slice(Math.round(1.1 * FPS)), darker };
+  };
+  const stats = (w) => {
+    const all = w.fl.flatMap((x) => x.v), lo = Math.min(...all), hi = Math.max(...all);
+    let jump = 0; for (let f = 1; f < w.fl.length; f++) for (let c = 0; c < COLS; c++) jump = Math.max(jump, Math.abs(w.fl[f].v[c] - w.fl[f - 1].v[c]));
+    const after = w.fl.filter((x) => beats.some((b) => x.t - b >= 0.04 && x.t - b < 0.19)), late = w.fl.filter((x) => beats.some((b) => x.t - b >= 0.32 && x.t - b < 0.47));
+    const mean = (xs) => xs.reduce((s, x) => s + x.v.reduce((p, q) => p + q, 0) / COLS, 0) / Math.max(1, xs.length);
+    let hueMove = 0; for (let f = 0; f < w.hue.length; f += 30) for (let g = f; g < w.hue.length; g += 30) hueMove = Math.max(hueMove, Math.hypot(...w.hue[f].map((x, j) => x - w.hue[g][j])));
+    return { lo, hi, ratio: lo / Math.max(hi, 1e-6), jump, pulse: mean(after) / Math.max(mean(late), 1e-6), hueMove };
+  };
+  const live = stats(watch(beatStyle(''), 2)); // what Yarden watched on 5.12: wave + instruments
+  const sm = stats(watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2));
+  const calm = stats(watch({ ...beatStyle('smooth'), smoothness: 1 }, 2)), lively = stats(watch({ ...beatStyle('smooth'), smoothness: 0 }, 2));
+  const sw = watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2), sp = stats(watch({ ...beatStyle('smooth'), smoothness: 0.6 }, 2, 3 * FPS));
+  if (!(sm.lo > 0.08)) problems.push(`smooth: the lower lights go dark (lowest ${sm.lo.toFixed(3)})`);
+  if (!(sm.ratio > 0.4)) problems.push(`smooth: still switches on and off (lowest/highest ${sm.ratio.toFixed(2)}; live wave ${live.ratio.toFixed(2)})`);
+  if (!(sm.jump < 0.4)) problems.push(`smooth: a hard step between frames (${sm.jump.toFixed(3)}; live wave ${live.jump.toFixed(3)})`);
+  if (!(sm.pulse > 1.08)) problems.push(`smooth: does not follow the beat (just after / late in the beat ${sm.pulse.toFixed(2)})`);
+  if (!(sm.hueMove > 0.15)) problems.push(`smooth: the colour does not move with the music (${sm.hueMove.toFixed(3)})`);
+  if (!(calm.jump < sm.jump && sm.jump < lively.jump && calm.ratio > lively.ratio)) problems.push(`smooth: the smoothness slider does not calm it (jump ${lively.jump.toFixed(3)} / ${sm.jump.toFixed(3)} / ${calm.jump.toFixed(3)}, ratio ${lively.ratio.toFixed(2)} / ${calm.ratio.toFixed(2)})`);
+  if (!(lively.ratio > 0.25)) problems.push(`smooth 0: goes dark (${lively.ratio.toFixed(2)})`);
+  if (!(sp.hi > sm.hi * 1.15)) problems.push(`smooth: a punch does not make it brighter (${sp.hi.toFixed(3)} vs ${sm.hi.toFixed(3)})`);
+  if (sw.darker) problems.push('smooth: made a pixel darker');
+  console.log(`smooth: lowest/highest ${sm.ratio.toFixed(2)} (live wave ${live.ratio.toFixed(2)}), step ${sm.jump.toFixed(3)} (live ${live.jump.toFixed(3)}), beat pulse ${sm.pulse.toFixed(2)}, colour move ${sm.hueMove.toFixed(2)}, slider 0/1 step ${lively.jump.toFixed(3)}/${calm.jump.toFixed(3)}`);
 }
 
 console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);
