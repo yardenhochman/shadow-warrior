@@ -24,6 +24,7 @@ import { initEngine } from './engine.js';
 import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
 import { initShoutPad } from './shout_pad_ui.js';
+import { initShoutDrag } from './shout_drag.js';
 import { beatStyle } from './beatlayer.js';
 import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls } from './controls.js';
 import { loadSegments } from './segments.js';
@@ -227,17 +228,16 @@ function shoutDown() {
   }
   feats.setHeld(true);
 }
-function shoutUp() {
+function shoutUp(noPulse = false) {
   if (remoteShoutTimer) { clearInterval(remoteShoutTimer); remoteShoutTimer = null; shoutBtn.classList.remove('down'); return; }
   if (BRAIN) { clearInterval(brainShoutTimer); brainShoutTimer = null; shoutBtn.classList.remove('down'); return; }
   if (!feats.synthHeld) return;
   feats.setHeld(false); shoutBtn.classList.remove('down');
-  if (performance.now() - shoutDownAt < 300) feats.pulse(450 - (performance.now() - shoutDownAt));
+  if (!noPulse && performance.now() - shoutDownAt < 300) feats.pulse(450 - (performance.now() - shoutDownAt));
 }
-shoutBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); shoutBtn.setPointerCapture?.(e.pointerId); shoutDown(); });
-shoutBtn.addEventListener('pointerup', shoutUp);
-shoutBtn.addEventListener('pointercancel', shoutUp);
-shoutBtn.addEventListener('lostpointercapture', shoutUp);
+// hold + vertical drag = a recorded shout at the dragged loudness (js/shout_drag.js); a plain click is the shout above
+initShoutDrag({ btn: shoutBtn, cfg, pad: () => padUi, enabled: () => !BRAIN,
+  setLoud: (db) => tunEls.synth_shout_db.set(db), down: shoutDown, up: shoutUp });
 
 // Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
 // (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).

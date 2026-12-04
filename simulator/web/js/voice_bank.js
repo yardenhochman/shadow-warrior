@@ -60,3 +60,17 @@ export function clipGain(padDb, peak = 0.89) {
   const max = peak > 0 ? -20 * Math.log10(peak) : Infinity;
   return want > max ? { gainDb: max, capped: true } : { gainDb: want, capped: false };
 }
+
+/**
+ * A seamless loop of one channel: the last `fadeS` seconds are blended (equal power) into the first `fadeS`, and the
+ * tail is dropped, so the wrap-around from the end to the start continues the audio instead of jumping. Returns a
+ * new Float32Array, `fade` samples shorter (the fade is capped at a third of the clip).
+ */
+export function crossfadeLoop(x, sampleRate, fadeS = 0.15) {
+  const f = Math.min(Math.round(fadeS * sampleRate), Math.floor(x.length / 3));
+  if (f < 2) return Float32Array.from(x);
+  const m = x.length - f, y = new Float32Array(m);
+  y.set(x.subarray(0, m));
+  for (let i = 0; i < f; i++) { const t = (i / f) * Math.PI / 2; y[i] = x[i] * Math.sin(t) + x[m + i] * Math.cos(t); }
+  return y;
+}

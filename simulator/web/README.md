@@ -289,6 +289,7 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   strong, max points) play a ~3 s shout through the engine at a target dB and show the measured dB, pts/s and seconds
   to fill. The microphone (detector) reading is what counts, so the speaker volume matters. The Arena screen has a
   *Shout loudness* slider (dB over the floor) beside SHOUT with a fill-rate readout; it works from a remote through the
+  The SHOUT button itself: press and hold, then drag up/down (20-70 dB over 200 px, up = louder) to set the loudness live (`js/shout_drag.js`). While held, a recorded shout clip (`shout_now_screaming`, seamlessly looped, else the synth voice) plays at that many dB above the background through the Shout pad machinery (on the PC engine's speakers from a remote, via `pad` cmds) and the detector feeds the game continuously for the whole hold; a floating readout shows `NN dB above background · fills in X s · measured M dB`. The slider follows the drag. A click or a press under 300 ms without a drag is the plain shout at the slider's level. A hold is cut after 60 s, on window blur / tab hidden, and the engine stops a remote's voice when its updates stop. Test: `test/shout_drag_e2e.mjs`.
   engine. The strip filling is the energy meter (no separate gauge). Sensor off, or a jump to Idle/Suspended, makes the
   arena absent at once and clears the presence fusion.
 

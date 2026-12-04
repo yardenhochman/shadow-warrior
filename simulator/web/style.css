@@ -427,3 +427,8 @@ body[data-view="music"] #actionBar { display: none; }
 .shoutLoud em { font-style: normal; color: var(--text); font-weight: 700; margin-left: 6px; }
 .shoutLoud input { width: 100%; accent-color: var(--accent); }
 .shoutLoud small { font-size: 11.5px; color: var(--dim); min-height: 1.3em; }
+
+/* SHOUT button: hold + vertical drag sets the loudness (js/shout_drag.js) */
+#shoutBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.shoutDragTip { position: fixed; z-index: 50; max-width: calc(100vw - 16px); padding: 8px 12px; border-radius: 10px; background: #1b1233; color: #fff; border: 1px solid #b04dff; box-shadow: 0 4px 18px #0008; font-size: 14px; font-weight: 600; pointer-events: none; text-align: center; }
+.shoutDragTip[hidden] { display: none; }

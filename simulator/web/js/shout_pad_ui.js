@@ -19,6 +19,7 @@ const SETTLE_MS = 900;       // after release: let the detector finish (hangover
 // Seeded noise floor of the tap (the bed's band-limited level, see test/shout_pad.mjs), so the first frame is not the shout.
 const FLOOR_SEED_DB = BED_DB - 8;
 export const PAD_SEND_MS = 40;    // remote: pad updates to the engine (25 per second)
+export const PAD_MAX_HOLD_MS = 60000; // engine + remote: a single hold never lasts longer (a lost pointerup must not leave the voice on)
 export const PAD_LOST_MS = 500;   // engine: no update for this long = the remote is gone, stop the voice
 const PAD_STATE_KEEP_MS = 2000;   // engine: keep reporting the detector reading this long after a remote shout
 const METER_HOLD_FRAMES = 6;      // readout = the loudest of the last ~100 ms of frames (a steady number)
@@ -124,13 +125,15 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   const report = (h, msg) => { log(`Shout pad: ${msg}`, 'ignored'); if (h.remoteId) engineWarn?.('error', `pad: ${msg}`); };
 
   /** Start a shout in this page's audio (a local press, or a remote's on the engine). */
-  async function begin({ pointerId = null, remoteId = null, p, clip, tone, demo: isDemo = false }) {
-    held = { pointerId, remoteId, t0: performance.now(), p, run: new PadRun(), brainTimer: null, last: p, clip, player: null, tone, demo: isDemo };
+  async function begin({ pointerId = null, remoteId = null, p, clip, tone, demo: isDemo = false, extraDb }) {
+    held = { pointerId, remoteId, t0: performance.now(), p, run: new PadRun(), brainTimer: null, last: p, clip, player: null, tone, demo: isDemo, extra: extraDb };
     const h = held; if (!isBrain) current = h.run;
+    if (!remoteId && !isDemo) h.maxTimer = setTimeout(() => { if (held === h) { log('Shout pad: hold limit reached, released', 'ignored'); end(h); } }, PAD_MAX_HOLD_MS);
     meter.detections = 0;
     render(p, true);
     try { await openTap(); } catch (err) { report(h, err.message || err); if (held === h) held = null; return; }
     if (held !== h) { send({ gate: false }); return; } // released while loading
+    if (extraDb !== undefined) applyExtra(extraDb);
     if (clip) { // brain mode: speakers only, the brain hears the room with its own mic
       try { h.player = await rec.play(engine.ctx, clip, isBrain ? [engine.spk] : [engine.spk, engine.det], h.last.db); }
       catch (err) { report(h, err.message || err); if (held === h) held = null; current = null; return; }
@@ -145,37 +148,86 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
       fire(); h.brainTimer = setInterval(fire, 350);
     }
   }
-  function move(h, p) {
-    h.last = p;
+  /** Extra dB on the detector path only (a loud target the speakers cannot give without clipping). */
+  function applyExtra(extraDb) { if (engine) engine.det.gain.value = lin(state.offsetDb + (extraDb || 0)); }
+  function move(h, p, extraDb) {
+    h.last = p; if (extraDb !== undefined && extraDb !== h.extra) { h.extra = extraDb; applyExtra(extraDb); }
     if (h.clip) h.player?.setDb(p.db); else send({ f0: p.f0, db: p.db });
   }
   function end(h) {
     if (held !== h) return;
     held = null;
-    clearInterval(h.brainTimer); clearInterval(h.sendTimer);
+    clearInterval(h.brainTimer); clearInterval(h.sendTimer); clearTimeout(h.maxTimer);
     const heldS = (performance.now() - h.t0) / 1000;
     render(h.last, false);
     $('padHeld').textContent = `${heldS.toFixed(2)} s`;
     if (h.pending) return; // a remote's clip still loading: nothing plays yet
     if (h.sendTimer) { const r = remote(); if (r?.active) r.cmd({ cmd: 'pad', id: h.streamId, on: false }); return; }
     send({ gate: false }); h.player?.stop();
+    if (!h.demo && h.extra !== undefined) applyExtra(0);
     if (h.remoteId) padStateUntil = performance.now() + PAD_STATE_KEEP_MS;
     finish(h, heldS);
   }
 
   // ---- remote page: stream the pad to the engine, play nothing here
-  function remoteDown(pointerId, p, clip) {
-    const h = held = { pointerId, streamId: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, t0: performance.now(), p, last: p, clip, sendTimer: null };
+  function remoteDown(pointerId, p, clip, extraDb) {
+    const h = held = { pointerId, extra: extraDb, streamId: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, t0: performance.now(), p, last: p, clip, sendTimer: null };
     render(p, true);
     const tick = () => {
       const r = R();
       if (held !== h) return;
-      const ok = r && r.cmd({ cmd: 'pad', id: h.streamId, on: true, f0: +h.last.f0.toFixed(1), db: +h.last.db.toFixed(1), tone: state.tone, clip: h.clip?.id ?? null });
+      const ok = r && r.cmd({ cmd: 'pad', id: h.streamId, on: true, f0: +h.last.f0.toFixed(1), db: +h.last.db.toFixed(1), tone: state.tone, clip: h.clip?.id ?? null, ...(h.extra ? { extra_db: +h.extra.toFixed(1) } : {}) });
       if (!ok) { log('Shout pad: the PC engine is not reachable, pad released', 'ignored'); clearInterval(h.sendTimer); h.sendTimer = null; held = null; render(h.last, false); }
     };
     h.sendTimer = setInterval(tick, PAD_SEND_MS);
+    h.maxTimer = setTimeout(() => { if (held === h) { log('Shout pad: hold limit reached, released', 'ignored'); end(h); } }, PAD_MAX_HOLD_MS);
     tick();
   }
+
+  // ---- the Arena SHOUT button (js/shout_drag.js): hold + vertical drag = a recorded shout at a chosen dB above the background
+  /** The detector's reading of the pad tap (dB above the floor; on a remote the engine's report), or NaN. */
+  function measuredDb() {
+    const r = R();
+    if (r) { const v = r.state.pad?.above; return Number.isFinite(v) ? v : NaN; }
+    return engine?.tapOn && performance.now() - meter.at < 400 ? meter.above : NaN;
+  }
+  let btnClipIdx = 0;
+  /**
+   * Start a shout at `target` dB above the background: a recorded shout clip loops (crossfaded, no restarts) through the
+   * speakers and the detector tap for as long as it is held, or the synth voice when no clip is downloaded. On a remote
+   * the PC engine plays it ({cmd: 'pad'} stream). Returns {setTarget(db), end()} or null when the pad is busy / brain mode.
+   * It ends itself after PAD_MAX_HOLD_MS, when the page is hidden, or on pagehide.
+   */
+  function holdStart(target) {
+    if (held || isBrain) return null;
+    const hd = { target, ended: false, h: null };
+    const params = (t) => { const { db, extraDb } = padDbFor(t, state.offsetDb); return { p: { f0: 300, db }, extraDb }; };
+    const api = {
+      get active() { return !hd.ended; },
+      setTarget(t) {
+        hd.target = t;
+        if (!hd.h || held !== hd.h) return;
+        const { p, extraDb } = params(t);
+        if (hd.h.sendTimer) { hd.h.last = p; hd.h.extra = extraDb; render(p, true); } else { move(hd.h, p, extraDb); render(p, true); }
+      },
+      end() { hd.ended = true; if (hd.h && held === hd.h) end(hd.h); },
+    };
+    (async () => {
+      let clip = null;
+      try { clip = rec.recording ? rec.nextClip() : await rec.pickClip(); } catch { clip = null; }
+      if (hd.ended || held) { return; }
+      const { p, extraDb } = params(hd.target);
+      if (R()) { remoteDown(`btn-${Date.now()}`, p, clip, extraDb); hd.h = held; }
+      else { await begin({ pointerId: `btn-${Date.now()}`, p, clip, tone: state.tone, extraDb }); hd.h = held; }
+      if (hd.ended && hd.h && held === hd.h) end(hd.h);
+    })().catch((err) => { hd.ended = true; log(`Shout button: ${err.message || err}`, 'ignored'); });
+    return api;
+  }
+  // a lost pointerup (finger off the screen, tab hidden) must not leave the shout on
+  const dropHeldButton = () => { if (held && typeof held.pointerId === 'string' && held.pointerId.startsWith('btn-')) end(held); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropHeldButton(); });
+  window.addEventListener('pagehide', dropHeldButton);
+  window.addEventListener('blur', dropHeldButton);
 
   // ---- engine page: a remote's pad ({cmd: 'pad'}), see the header
   const num = (v, what) => { const x = Number(v); if (!Number.isFinite(x)) throw new Error(`pad: bad ${what} ${v}`); return x; };
@@ -193,29 +245,31 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     if (m.on === false) { if (held?.remoteId === id) end(held); return; }
     const p = { f0: clampN(num(m.f0 ?? 300, 'f0'), PAD_F0_MIN, PAD_F0_MAX), db: clampN(num(m.db, 'db'), PAD_DB_MIN, PAD_DB_MAX) };
     const tone = TONES[m.tone] ? m.tone : 'AH';
+    const extra = m.extra_db == null ? undefined : clampN(num(m.extra_db, 'extra_db'), 0, 40);
     const clipId = m.clip == null ? null : String(m.clip);
     lastPadCmdAt = performance.now();
     if (held?.remoteId === id) {
       if (!held.clip && tone !== held.tone) { held.tone = tone; send({ tone }); }
-      move(held, p); render(p, true);
+      move(held, p, extra); render(p, true);
       return;
     }
     if (held && !held.remoteId) throw new Error('pad: the engine page\'s own pad is held');
     if (held) end(held); // another remote took over
     lastRemote = { id, clip: clipId };
-    if (!clipId) { begin({ remoteId: id, p, clip: null, tone }); return; }
+    if (!clipId) { begin({ remoteId: id, p, clip: null, tone, extraDb: extra }); return; }
     const h0 = { remoteId: id, p, clip: { id: clipId }, tone };
-    held = { ...h0, last: p, t0: performance.now(), pending: true }; // claim now; updates move held.last while the bank loads
+    held = { ...h0, last: p, t0: performance.now(), pending: true, extra }; // claim now; updates move held.last while the bank loads
     const claim = held;
     remoteClip(clipId).then((clip) => {
       if (held !== claim) return; // released or replaced while loading
       held = null;
-      begin({ remoteId: id, p: claim.last, clip, tone });
+      begin({ remoteId: id, p: claim.last, clip, tone, extraDb: claim.extra });
     }).catch((err) => { if (held === claim) held = null; engineWarn?.('error', `pad: ${err.message || err}`); padStateUntil = performance.now() + PAD_STATE_KEEP_MS; });
   }
   // the engine stops a remote's voice when its updates stop (closed page, lost connection)
   setInterval(() => {
     if (!held?.remoteId || held.demo) return;
+    if (performance.now() - held.t0 > PAD_MAX_HOLD_MS) { engineWarn?.('warn', `pad: a remote hold lasted over ${PAD_MAX_HOLD_MS / 1000} s, voice stopped`); end(held); padStateUntil = performance.now() + PAD_STATE_KEEP_MS; return; }
     const gap = performance.now() - lastPadCmdAt;
     if (gap > PAD_LOST_MS) { engineWarn?.('warn', `pad: no update from the remote for ${Math.round(gap)} ms (connection lost?), voice stopped`); end(held); padStateUntil = performance.now() + PAD_STATE_KEEP_MS; }
   }, 100);
@@ -373,7 +427,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   render(padToParams(0.4, 0.4, 1, 1), false);
   renderHelp();
 
-  return { onFrame, records, state, recorded: rec, get engine() { return engine; }, renderHelp,
+  return { onFrame, records, state, recorded: rec, holdStart, measuredDb, get engine() { return engine; }, renderHelp,
     /** Engine page: run remotes' pad commands; `warn(level, msg)` goes to the engine log. */
     attachEngine(warn) { engineWarn = warn; return { cmd: engineCmd, state: padState, demo: (kind) => { runDemo(String(kind)).catch(() => {}); } }; },
     runDemo, demoStart, demoReading, demoRow };

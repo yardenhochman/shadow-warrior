@@ -2,7 +2,7 @@
 // the synth. While the pad is held the clip loops through the speakers and the same detector path as the synth;
 // the pad's Y axis is the playback level (dBFS RMS, clips are normalised to -20 dBFS), X is unused for clips
 // (pitch-shifting a recording also shifts its formants and speed, so it would no longer be a real voice).
-import { CLASSES, CLASS_LABELS, loadBank, clipPath, clipGain, attribution } from './voice_bank.js';
+import { CLASSES, CLASS_LABELS, loadBank, clipPath, clipGain, attribution, crossfadeLoop } from './voice_bank.js';
 
 const CYCLE = '*';
 const lin = (db) => Math.pow(10, db / 20);
@@ -78,7 +78,10 @@ export function initRecordedVoices({ anchor, prefs, savePrefs, onChange = () => 
       buffers.set(clip.id, (async () => {
         const r = await fetchFn(clipPath(clip.id));
         if (!r.ok) throw new Error(`${clip.id}: HTTP ${r.status} (${bank?.hint || 'run sounds/voice-bank/fetch.sh'})`);
-        const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
+        const raw = await ctx.decodeAudioData(await r.arrayBuffer());
+        // loop without a seam: the end is crossfaded into the start (a held shout must not restart audibly)
+        const buffer = ctx.createBuffer(raw.numberOfChannels, Math.max(raw.length - Math.min(Math.round(0.15 * raw.sampleRate), Math.floor(raw.length / 3)), 1), raw.sampleRate);
+        for (let c = 0; c < raw.numberOfChannels; c++) buffer.copyToChannel(crossfadeLoop(raw.getChannelData(c), raw.sampleRate, 0.15), c);
         let peak = 0; for (const x of buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(x));
         return { buffer, peak };
       })().catch((e) => { buffers.delete(clip.id); throw e; }));
@@ -92,7 +95,7 @@ export function initRecordedVoices({ anchor, prefs, savePrefs, onChange = () => 
     const src = ctx.createBufferSource(); src.buffer = buffer; src.loop = true;
     const g = ctx.createGain();
     const player = { clip, capped: false, setDb(d) { const k = clipGain(d, peak); player.capped = k.capped; g.gain.setTargetAtTime(lin(k.gainDb), ctx.currentTime, 0.015); },
-      stop() { const t = ctx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.02); try { src.stop(t + 0.12); } catch { /* not started */ } } };
+      stop() { const t = ctx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.008); try { src.stop(t + 0.06); } catch { /* not started */ } } };
     const k0 = clipGain(db, peak); g.gain.value = lin(k0.gainDb); player.capped = k0.capped;
     src.connect(g); for (const d of dests) g.connect(d);
     src.start();
@@ -100,5 +103,12 @@ export function initRecordedVoices({ anchor, prefs, savePrefs, onChange = () => 
   }
 
   select(state.source);
-  return { state, get recording() { return state.source !== 'synth'; }, nextClip, play, ensureBank, get bank() { return bank; } };
+  /** A present clip of class `cls` (default: a steady, loud, long shout first: no pauses to split a long hold), or null: for callers that are not the pad picker. */
+  async function pickClip(cls = 'shout', prefer = ['shout_now_screaming', 'shout_alligator_a']) {
+    const b = await ensureBank();
+    const list = b.clips.filter((c) => c.class === cls && c.present);
+    return list.find((c) => prefer.includes(c.id)) || list[0] || null;
+  }
+
+  return { pickClip, state, get recording() { return state.source !== 'synth'; }, nextClip, play, ensureBank, get bank() { return bank; } };
 }
