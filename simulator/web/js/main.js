@@ -13,6 +13,7 @@ import { Scene } from './scene.js';
 import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
 import { LiveAmbience } from './ambience_live.js';
+import { initMusicFocus, musicFocusRequested } from './focus_music.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
 import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, unstripFrame } from './live.js';
@@ -995,6 +996,8 @@ window.sim = {
   get cfg() { return cfg; }, get errors() { return errors; }, get lastFeat() { return lastFeat; }, get detector() { return detector; }, get pad() { return padUi; },
   rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm,
 };
+
+if (musicFocusRequested() && !BRAIN) initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log }); // ?focus=music (card 930)
 
 if (KIOSK && !BRAIN) {
   log('Kiosk mode: starting the mic; without one, punches in WARMING count as shouts', 'presence');
