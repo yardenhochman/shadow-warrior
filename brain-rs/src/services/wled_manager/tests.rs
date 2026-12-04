@@ -148,7 +148,7 @@ async fn pre_16_controller_gets_the_single_segment_fallback() {
     let (wled, seen) = idle_manager(INFO_0, 0).await;
     wled.set_state_effect(ArenaState::Standby).await.unwrap();
     let p = last_state_post(&seen).await;
-    assert_eq!(p["bri"], 40, "standby_brightness overrides the fallback's own");
+    assert_eq!(p["bri"], 110, "standby_brightness overrides the fallback's own");
     let seg = p["seg"].as_array().unwrap();
     let seg0 = seg.iter().find(|s| s["id"] == 0 && s.get("fx").is_some()).unwrap();
     assert_eq!(seg0["sx"], 48);

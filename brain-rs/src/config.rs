@@ -298,7 +298,7 @@ pub(crate) fn default_fault_grace_sec() -> u64 {
 
 /// Master brightness (0..255) of the STANDBY ambient light.
 pub(crate) fn default_standby_brightness() -> u8 {
-    40
+    110
 }
 
 /// Game scoring and timing (docs/GAME.md, Scoring / Fight / Tunables). Every numeric key is
@@ -697,7 +697,7 @@ impl Default for WledConfig {
                         WledSegment {
                             effect: "Solid".to_string(),
                             colors: Some(vec![[140, 0, 255], [0, 0, 0], [0, 0, 0]]),
-                            brightness: Some(90),
+                            brightness: Some(160),
                             blend: Some("normal".to_string()),
                             ..Default::default()
                         },
@@ -705,7 +705,8 @@ impl Default for WledConfig {
                             effect: "Fade".to_string(),
                             speed: Some(0),
                             intensity: Some(128),
-                            colors: Some(vec![[255, 255, 255], [0, 0, 0], [0, 0, 0]]),
+                            // Fade white -> grey: the multiply never reaches black (floor 90/255).
+                            colors: Some(vec![[255, 255, 255], [90, 90, 90], [0, 0, 0]]),
                             brightness: Some(255),
                             blend: Some("multiply".to_string()),
                             ..Default::default()
@@ -714,8 +715,8 @@ impl Default for WledConfig {
                     fallback: Some(Box::new(WledEffect {
                         effect: "Tri Fade".to_string(),
                         speed: Some(48), // slow breathing
-                        brightness: Some(44), // keeps the peak under the 1000 mA ABL limit
-                        colors: Some(vec![[140, 0, 255], [0, 0, 0], [0, 0, 0]]),
+                        brightness: Some(110), // the controller's ABL (1000 mA) caps the peak
+                        colors: Some(vec![[140, 0, 255], [50, 0, 90], [50, 0, 90]]),
                         ..Default::default()
                     })),
                     ..Default::default()

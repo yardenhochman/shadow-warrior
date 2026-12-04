@@ -196,7 +196,7 @@ wled:
   # colors (up to 3 RGB triples, e.g. [[255,0,0],[0,0,255]]).
   effects:
     standby:
-      # STANDBY, the minor ambient light: a slow purple breath while nobody is there (Yarden 2026-12-04, was ember orange). WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim purple Solid
+      # STANDBY, the minor ambient light: a slow purple breath while nobody is there (Yarden 2026-12-04, was ember orange; 2026-12-05: never dark, floor 35 % of the peak, peak ~2.5x brighter so the installation is visible). WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim purple Solid
       # underneath, a white Fade on top blended by multiply: the purple breathes to true black
       # (~6 s at speed 0, the slowest Fade). `effect` is ignored while `segments` is set.
       # Needs gamma 1.8 on the controller (deploy/wled_set_gamma.py). Blend: a name (normal,
@@ -206,12 +206,12 @@ wled:
       segments:
         - effect: "Solid"
           colors: [[140, 0, 255], [0, 0, 0], [0, 0, 0]]
-          brightness: 90
+          brightness: 160
           blend: normal
         - effect: "Fade"
           speed: 0
           intensity: 128
-          colors: [[255, 255, 255], [0, 0, 0], [0, 0, 0]]
+          colors: [[255, 255, 255], [90, 90, 90], [0, 0, 0]]
           brightness: 255
           blend: multiply
       # Controllers older than WLED 16 (no blend modes) get this single-segment look:
@@ -221,11 +221,11 @@ wled:
       fallback:
         effect: "Tri Fade"
         speed: 48
-        brightness: 44
-        colors: [[140, 0, 255], [0, 0, 0], [0, 0, 0]]
+        brightness: 110
+        colors: [[140, 0, 255], [50, 0, 90], [50, 0, 90]]
     # Master brightness (0-255) of the STANDBY light, applied to the effect above (and its
     # fallback). Low on purpose: the installation only has to be findable.
-    standby_brightness: 40
+    standby_brightness: 110
     # Only standby and cooldown use built-in WLED effects. Shout and fight are always UDP
     # realtime, rendered by the brain (docs/LEDS.md). Set them to anything else and the
     # layered scenes are lost. (Old names idle / warming for standby / shout still load.)

@@ -1,6 +1,6 @@
 // Headless check of "nobody there" (empty-arena, 2026-12-04), in the real page:
 //  - SUSPENDED and IDLE: the strip is purple (blue > red > 0, no green) and breathes (varies over a few s,
-//    reaches ~black), the night wind's gain target is up; the light.idle switch blanks both looks;
+//    never dark: min >= 30% of max, peak > 0.182), the night wind's gain target is up; the light.idle switch blanks both looks;
 //  - WARMING / FIGHT / COOLDOWN: the wind target is down and the strip is not the purple breath.
 // Needs the bridge without hardware (it serves the page):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.3
@@ -32,6 +32,8 @@ for (const s of ['SUSPENDED', 'IDLE']) {
   check(r.wind > 0.001, `${s}: wind target up (${r.wind})`);
   check(Math.max(...b) > 0.02 && r.px.every((p) => p[1] === 0 || p[1] < p[2] * 0.2) && r.px.every((p) => p[2] >= p[0]), `${s}: purple (peak b ${Math.max(...b).toFixed(3)})`);
   check(Math.max(...b) - Math.min(...b) > 0.02, `${s}: breathes (min ${Math.min(...b).toFixed(3)} max ${Math.max(...b).toFixed(3)} over 7.5 s)`);
+  check(Math.min(...b) >= 0.3 * Math.max(...b), `${s}: never dark (min ${Math.min(...b).toFixed(3)} >= 30% of max ${Math.max(...b).toFixed(3)})`);
+  check(Math.max(...b) > 0.3, `${s}: peak brighter than the old 0.182 (max ${Math.max(...b).toFixed(3)}, expect ~0.45)`);
 }
 for (const s of ['WARMING', 'FIGHT', 'COOLDOWN']) { await go(s); const r = await sample(500); check(r.wind <= 0.0001, `${s}: wind target down (${r.wind})`); }
 console.log(results.join('\n'));

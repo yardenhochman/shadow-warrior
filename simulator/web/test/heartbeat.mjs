@@ -91,12 +91,12 @@ t('wind target is up in SUSPENDED and IDLE, down in WARMING / FIGHT / COOLDOWN',
 t('wind stays silent with the sound switch off', () => {
   const { to, a } = windRig(); a.sfx.enabled = false; assert.ok(to('SUSPENDED') <= 0.0001);
 });
-t('strip in SUSPENDED and IDLE: purple, breathing to true black, same look', () => {
+t('strip in SUSPENDED and IDLE: purple, breathing but never dark, same look', () => {
   const rig = new LedRig(180), mean = (st, time) => { rig.renderBrainWled(st, time, 1); const c = rig.cols[0]; return [c[90 * 3], c[90 * 3 + 1], c[90 * 3 + 2]]; };
   for (const st of [S.Suspended, S.Idle]) {
     const peak = mean(st, 6.5536 / 2), dark = mean(st, 0);
     assert.ok(peak[2] > peak[0] && peak[0] > 0.02 && peak[1] === 0, `${st} peak purple ${peak}`);
-    assert.deepStrictEqual(dark, [0, 0, 0], `${st} true black at the bottom of the breath`);
+    assert.ok(dark[2] >= 0.3 * peak[2] && dark[2] > 0.05, `${st} never dark at the bottom of the breath ${dark} vs peak ${peak}`);
     const seen = new Set(); for (let time = 0; time < 7; time += 0.5) seen.add(mean(st, time)[2].toFixed(4));
     assert.ok(seen.size > 8, `${st} varies over time`);
   }
