@@ -45,7 +45,7 @@ const SHOUT_TUN = ['energy_decay_per_sec', 'shout_points_per_sec', 'energy_bar_s
 export const STEPS = [
   {
     id: 'music', n: '1', title: 'מוזיקה לבד', state: 'FIGHT', music: true,
-    items: ['sound.music', 'light.beat', 'light.drums'], tunables: ['beat_dance', 'drum_hits'], song: true,
+    items: ['sound.music', 'light.beat', 'light.drums'], tunables: ['beat_dance', 'beat_flash_mix', 'drum_hits'], song: true,
     goal: 'לראות איך האורות רוקדים עם השיר, בלי שום אפקט אחר.',
     todo: ['לחיצה על Start this step מעבירה את המשחק ל-FIGHT ומתחילה את השיר; כל השאר כבוי.',
       'הסתכל על הלדים: הפעימה למטה עם הקצב, והבזקים עם התופים.',

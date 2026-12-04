@@ -141,6 +141,12 @@ try {
   await r2.evaluate(() => { const r = document.getElementById('t_beat_dance'); r.value = '4'; r.dispatchEvent(new Event('input')); });
   check(await until(async () => (await engineState()).cfg.beat_dance === 4, 3000), `r2 tunable beat_dance ${bd0} -> 4 (flash) reaches the engine`);
   check(await until(() => r1.evaluate(() => window.sim.cfg.beat_dance === 4), 3000), 'r1 shows the new beat_dance');
+  // mix (5) and its balance slider (Controls -> Music) from a remote
+  await r2.evaluate(() => { const r = document.getElementById('t_beat_dance'); r.value = '5'; r.dispatchEvent(new Event('input')); });
+  const fm0 = (await engineState()).cfg.beat_flash_mix;
+  await r2.evaluate(() => { const r = document.getElementById('t_beat_flash_mix'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
+  check(await until(async () => { const c = (await engineState()).cfg; return c.beat_dance === 5 && Math.abs(c.beat_flash_mix - 0.8) < 1e-6; }, 3000), `r2 beat_dance 5 (mix) and Mix: flash vs wave ${fm0} -> 0.8 reach the engine`);
+  await r2.evaluate((v) => { const r = document.getElementById('t_beat_flash_mix'); r.value = String(v); r.dispatchEvent(new Event('input')); }, fm0);
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_dance'); r.value = String(v); r.dispatchEvent(new Event('input')); }, bd0);
   await until(async () => (await engineState()).cfg.beat_dance === bd0, 3000);
   // a remote's tab is the engine's tab: leaving the Music view ends its isolation (shout/punch lights back on, Meta 4.12)

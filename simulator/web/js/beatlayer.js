@@ -34,6 +34,9 @@
 //   on every beat the whole strip flashes once, in the frame's own colour mixed with white, and
 //   fades in ~70 ms. Accented beats (downbeats) flash brighter; a punch makes the flashes brighter.
 //   No pump, no rising bands, no drum hits.
+// - Mix (Yarden 4.12, "maybe best a mix"; beat_dance = 5): the wave (the pump as in 1) stays
+//   underneath and every beat also flashes the whole strip. `mixFlash` (0..1, the sim tunable
+//   beat_flash_mix) balances them: 0 = wave only, 0.5 = both full, 1 = flash only.
 
 export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
@@ -82,6 +85,9 @@ export const BEAT_STYLE = {
   flashTau: 0.07,     // seconds, the flash fades this fast
   flashWhite: 0.4,    // white mixed into the colour
   flashMinAccent: 0.35, // a beat's flash x (this + (1 - this) x accent), so downbeats stand out
+  // mix mode (beat_dance = 5)
+  mix: false,
+  mixFlash: 0.5,      // 0 = wave only, 0.5 = wave and flash both full, 1 = flash only
 };
 /** Dance mode (drums = 3): column patterns. f(step, k, c) -> 0..1 for column c of k. */
 const tri = (s, k) => { const m = Math.max(1, 2 * (k - 1)), x = ((s % m) + m) % m; return x < k ? x : m - x; };
@@ -116,6 +122,7 @@ export const ZONE_COLOR = { kick: [1, 0.3, 0.05], snare: [0.35, 0.8, 1], mel: [0
 export const BEAT_VARIANTS = {
   stronger: { floor: 0.22, reach: 0.18, boostReach: 0.45, rest: 0.08, pump: 0.85, boostGain: 1.2 },
   subtler: { floor: 0.12, reach: 0.07, boostReach: 0.18, rest: 0.04, pump: 0.32, boostGain: 0.6 },
+  mix: { mix: true },     // beat_dance = 5 (Yarden 4.12): the wave underneath plus a flash per beat
   flash: { flash: true }, // beat_dance = 4 (Yarden 4.12): a fast whole-strip flash per beat instead of the pump
 };
 export const beatStyle = (variant) => ({ ...BEAT_STYLE, ...(BEAT_VARIANTS[variant] || {}) });
@@ -137,6 +144,7 @@ export class BeatLayer {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
     this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null; this.fl = 0;
+    this.fx?.setTrack(grid);
   }
 
   /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
@@ -149,6 +157,7 @@ export class BeatLayer {
   punch(power) {
     const p = Math.min(Math.max(power, 0), 100) / 100;
     this.boost = Math.min(this.s.boostMax, this.boost + 0.35 + 0.65 * p);
+    this.fx?.punch(power); // mix: the flash layer gets brighter too
   }
 
   /** Index of the first time in `list` (default: the beats) after `t`. */
@@ -193,6 +202,23 @@ export class BeatLayer {
    * the middle one(s) nearest the bag.
    */
   apply(cols, n, t, dt) {
+    const s = this.s;
+    if (!s.mix || s.flash) { this.applyWave(cols, n, t, dt); return; }
+    // mix: the wave scaled by its share, then a second layer that only flashes, on top
+    const m = Math.min(Math.max(s.mixFlash, 0), 1), ww = Math.min(1, 2 * (1 - m)), wf = Math.min(1, 2 * m);
+    if (!this.fx) { this.fx = new BeatLayer(); this.fx.setTrack(this.grid); }
+    this.fx.s = { ...s, mix: false, flash: true, flashLevel: s.flashLevel * wf };
+    this.fx.part = this.part;
+    if (ww >= 1) this.applyWave(cols, n, t, dt);
+    else {
+      const before = cols.map((a) => a.slice());
+      this.applyWave(cols, n, t, dt);
+      for (let c = 0; c < cols.length; c++) { const a = cols[c], b = before[c]; for (let i = 0; i < a.length; i++) a[i] = b[i] + (a[i] - b[i]) * ww; }
+    }
+    this.fx.applyWave(cols, n, t, dt);
+  }
+
+  applyWave(cols, n, t, dt) {
     const s = this.s, k = cols.length;
     if (this.kick.length !== k) { this.kick = new Array(k).fill(0); this.tint = cols.map(() => s.fallback.slice()); }
     this.boost *= Math.exp(-dt / s.boostTau);

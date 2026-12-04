@@ -18,6 +18,8 @@
 // - flash mode (beat_dance = 4): the whole strip lights on the beat frame (every LED, every column),
 //   is gone well before the next beat, a downbeat flashes brighter than a weak beat, a punch makes
 //   it brighter, a seek fires nothing, drum hits draw nothing, and it only adds light.
+// - mix mode (beat_dance = 5): mixFlash 0 draws exactly the wave, 1 exactly the flash; 0.5 flashes the
+//   top of the strip on the beat while the wave keeps the floor lit between beats; only adds light.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
 
 const FPS = 60, dt = 1 / FPS, COLS = 5, N = 180;
@@ -206,6 +208,39 @@ for (const mode of [1, 2]) {
   if (c.some((a) => a.some((x) => x > 0.02))) seekFire = true;
   if (seekFire) problems.push('flash: a seek flashed');
   console.log(`flash: ${peaks.length} flashes, downbeat ${down.length ? down[0].tot.toFixed(3) : '-'} vs weak ${weak.length ? weak[0].tot.toFixed(3) : '-'}, after a punch ${after.length ? after[0].tot.toFixed(3) : '-'}`);
+}
+
+// ---- mix mode
+{
+  const mgrid = { ...grid, accent: beats.map((_, i) => (i % 4 === 0 ? 1 : 0.3)) };
+  const frames = (style) => {
+    const L = new BeatLayer(style); L.setTrack(mgrid); L.drums = 0; const out = [];
+    for (let f = 0; f < 3 * FPS; f++) {
+      const c = cols(); for (const a of c) for (let i = 0; i < a.length; i++) a[i] = 0.1;
+      if (f === FPS) L.punch(80);
+      L.apply(c, N, 0.9 + f * dt, dt); out.push(c);
+    }
+    return out;
+  };
+  const diff = (A, B) => { let d = 0; A.forEach((c, f) => c.forEach((a, k) => a.forEach((v, i) => { d = Math.max(d, Math.abs(v - B[f][k][i])); }))); return d; };
+  const wave = frames(beatStyle('')), flash = frames(beatStyle('flash'));
+  const m0 = frames({ ...beatStyle('mix'), mixFlash: 0 }), m1 = frames({ ...beatStyle('mix'), mixFlash: 1 }), mh = frames({ ...beatStyle('mix'), mixFlash: 0.5 });
+  // mixFlash 0: wave + a zero flash (exact); 1: flash + a wave scaled to 0 (exact up to rounding)
+  if (diff(m0, wave) > 1e-6) problems.push(`mix 0 is not the wave (max diff ${diff(m0, wave)})`);
+  if (diff(m1, flash) > 1e-5) problems.push(`mix 1 is not the flash (max diff ${diff(m1, flash)})`);
+  let topOnBeat = 0, topBetween = 0, floorBetween = 0, darker = false;
+  mh.forEach((c, f) => {
+    const t = 0.9 + f * dt, onBeat = beats.some((b) => b <= t && t < b + dt), mid = beats.some((b) => t - b > 0.3 && t - b < 0.35);
+    const top = lum(c[0], N - 1) - 0.3, floor = lum(c[0], 2) - 0.3;
+    if (onBeat) topOnBeat = Math.max(topOnBeat, top);
+    if (mid) { topBetween = Math.max(topBetween, top); floorBetween = Math.max(floorBetween, floor); }
+    for (const a of c) for (const v of a) if (v < 0.1 - 1e-6) darker = true;
+  });
+  if (!(topOnBeat > 0.1)) problems.push(`mix 0.5: no flash at the top of the strip on the beat (${topOnBeat.toFixed(3)})`);
+  if (topBetween > 0.005) problems.push(`mix 0.5: the top still lit between beats (${topBetween.toFixed(3)})`);
+  if (!(floorBetween > 0.05)) problems.push(`mix 0.5: no wave on the floor between beats (${floorBetween.toFixed(3)})`);
+  if (darker) problems.push('mix: made a pixel darker');
+  console.log(`mix: 0 = wave (diff ${diff(m0, wave).toExponential(1)}), 1 = flash (diff ${diff(m1, flash).toExponential(1)}), 0.5 top on beat ${topOnBeat.toFixed(2)}, floor between ${floorBetween.toFixed(2)}`);
 }
 
 console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);
