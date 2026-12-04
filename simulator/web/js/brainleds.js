@@ -15,7 +15,7 @@ import init, { LedRenderer, PresetPicker, preset_names, preset_label } from './l
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
-import { ReactionMask, scaleColumns } from './controls.js';
+import { ReactionMask, scaleColumns, scaleLayer } from './controls.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
@@ -73,6 +73,11 @@ export class BrainLeds {
     // Controls panel layers (controls.js); all on = today's frames, byte for byte.
     this.gate = { shout: true, meter: true, punch: true, background: true };
     this.mask = new ReactionMask();
+    // Strength sliders (0..2, 1 = today's frames exactly): shout / punch / meter scale the input the renderer gets,
+    // background scales the whole SHOUT / FIGHT frame, beat / drums scale what that layer adds.
+    this.strength = { shout: 1, meter: 1, punch: 1, background: 1, beat: 1, drums: 1 };
+    this.drumLayer = new BeatLayer(); // only used when beat and drums have different strengths
+    this.pv = null;        // a one-off preview of one layer (the ▶ buttons): { kind, mode, r, t0, until, ... }
     this.music = () => null; // -> { file, t } of the playing track, or null (set by main.js)
     loadBeats().then((g) => { this.beatGrids = g; });
   }
@@ -121,7 +126,7 @@ export class BrainLeds {
   /** `ShoutDetected` (sim detector event). In FIGHT a shout also fills the FIGHT bar. */
   shout(d) {
     if (!this.r) return;
-    if (this.gate.shout) { this.r.shout(d.intensity); this.mask.poke(performance.now() / 1000); }
+    if (this.gate.shout && this.strength.shout > 0) { this.r.shout(d.intensity * this.strength.shout); this.mask.poke(performance.now() / 1000); }
     if (this.mode === 'fight') this.addFight(shoutPoints(d.duration_sec ?? 0, d.db_above_floor ?? 30));
   }
 
@@ -129,8 +134,8 @@ export class BrainLeds {
   punch(power) {
     if (!this.r || this.mode !== 'fight') return;
     const pts = punchPoints(power);
-    if (this.gate.punch) { this.r.punch(pulseIntensity(pts)); this.mask.poke(performance.now() / 1000); }
-    this.beat.punch(power);
+    if (this.gate.punch && this.strength.punch > 0) { this.r.punch(clamp(pulseIntensity(pts) * this.strength.punch, 0, 100)); this.mask.poke(performance.now() / 1000); }
+    this.beat.punch(power); this.drumLayer.punch(power);
     this.addFight(pts);
   }
 
@@ -158,7 +163,7 @@ export class BrainLeds {
     else this.meter = Math.max(this.meter * Math.exp(-frames * FRAME_SECS / Math.max(D('audio.shout_meter_release_ms') / 1000, FRAME_SECS)), raw);
     if (this.meter < 0.005) this.meter = 0;
     if (this.gate.meter && this.meter > 0.05) this.mask.poke(performance.now() / 1000);
-    if (this.r && ++this.meterFrames % 2 === 0) this.r.shout_level(this.gate.meter ? this.meter : 0);
+    if (this.r && ++this.meterFrames % 2 === 0) this.r.shout_level(this.gate.meter ? clamp(this.meter * this.strength.meter, 0, 1) : 0);
   }
 
   /**
@@ -166,27 +171,106 @@ export class BrainLeds {
    * the sim's SHOUT bar; in FIGHT the brain shows its FIGHT bar instead.
    */
   render(dt, rig, energy, maxEnergy) {
-    if (!this.r) return false;
-    if (this.mode === 'fight') this.r.energy(this.fightBar, D('arena.energy_bar_size'));
-    else this.r.energy(energy, maxEnergy);
-    const frame = this.r.render(Math.min(Math.max(dt, 0), 0.25)); // the brain caps dt at 0.25 s
+    const pv = this.activePreview();
+    const r = pv ? pv.r : this.r, mode = pv ? pv.mode : this.mode;
+    if (!r) return false;
+    const age = pv ? performance.now() / 1000 - pv.t0 : 0;
+    if (pv) { energy = pv.energy(age); maxEnergy = 1; this.stepPreview(pv, age); }
+    if (mode === 'fight' && !pv) r.energy(this.fightBar, D('arena.energy_bar_size'));
+    else r.energy(energy, maxEnergy);
+    const frame = r.render(Math.min(Math.max(dt, 0), 0.25)); // the brain caps dt at 0.25 s
     const n = rig.n, k = Math.min(this.columns, rig.cols.length);
     let sum = 0;
     for (let c = 0; c < k; c++) {
       const a = rig.cols[c], off = c * n * 3;
       for (let j = 0; j < n * 3; j++) { a[j] = frame[off + j] / 255; sum += frame[off + j]; }
     }
-    if (!this.gate.background) scaleColumns(rig.cols.slice(0, k), this.mask.factor(performance.now() / 1000));
+    const cols = rig.cols.slice(0, k);
+    if (!pv && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
+    scaleColumns(cols, pv ? (pv.kind === 'background' ? this.strength.background : 1) : this.strength.background);
     this.lastLevel = sum / (255 * k * n * 3);
-    if (this.mode === 'fight' && this.beatOn) {
-      const m = this.music();
+    if (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (mode === 'fight' && this.beatOn)) {
+      const m = pv ? { file: null, t: age } : this.music();
       const file = m ? m.file : null;
-      if (file !== this.beatFile) { this.beatFile = file; this.beat.setTrack(file ? this.beatGrids[file] : null); }
-      this.beat.apply(rig.cols.slice(0, k), n, m ? m.t : null, Math.min(Math.max(dt, 0), 0.25));
+      const dtc = Math.min(Math.max(dt, 0), 0.25);
+      if (pv) scaleLayer(cols, pv.kind === 'beat' ? this.strength.beat : this.strength.drums, () => pv.beat.apply(cols, n, m.t, dtc));
+      else {
+        if (file !== this.beatFile) { this.beatFile = file; const g = file ? this.beatGrids[file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
+        this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat, this.strength.drums);
+      }
     }
     return true;
   }
+
+  /** The beat layer: one pass as today when both strengths are 100 %; else beat and drums as two layers, each scaled. */
+  drawBeat(cols, n, t, dt, beat, drumLayer, sb, sd) {
+    if (sb === 1 && sd === 1) { beat.apply(cols, n, t, dt); return; }
+    const drums = beat.drums;
+    beat.drums = false;
+    scaleLayer(cols, sb, () => beat.apply(cols, n, t, dt));
+    beat.drums = drums;
+    if (drums) {
+      drumLayer.s = { ...beat.s, rest: 0, pump: 0 }; // drum hits only: no glow, no bands (no beats in its grid)
+      if (drumLayer.grid) drumLayer.grid = { ...drumLayer.grid, beats: [] };
+      drumLayer.drums = true;
+      scaleLayer(cols, sd, () => drumLayer.apply(cols, n, t, dt));
+    }
+  }
+
+  // ---------------------------------------------------------------- one-off layer previews (the ▶ buttons)
+  activePreview() {
+    const pv = this.pv; if (!pv) return null;
+    if (performance.now() / 1000 >= pv.until) { pv.r.free(); this.pv = null; return null; }
+    return pv;
+  }
+  hasPreview() { return !!this.activePreview(); }
+
+  /**
+   * Play one layer on a scratch renderer for a few seconds, whatever the arena does, ignoring the on/off switch
+   * but not the strength: kind = shout | meter | punch | background | beat | drums. Returns false when it cannot.
+   */
+  preview(kind, leds) {
+    const spec = PREVIEWS[kind];
+    if (!spec || !this.picker) return false;
+    this.pv?.r.free();
+    let p = this.picker.change(spec.mode);
+    if (this.pin) p = this.pin;
+    const t0 = performance.now() / 1000;
+    const pv = { kind, mode: spec.mode, r: new LedRenderer(this.columns, leds, spec.mode, p), t0, until: t0 + spec.dur, fired: false, energy: spec.energy, beat: null, frames: 0 };
+    if (this.signatures) pv.r.set_heavy_signatures(true);
+    if (kind === 'beat' || kind === 'drums') {
+      const beats = [], kick = { t: [], a: [] }, snare = { t: [], a: [] };
+      for (let i = 1; i < 14; i++) {
+        beats.push(i * 0.5);
+        if (i % 2) { kick.t.push(i * 0.5); kick.a.push(0.9); } else { snare.t.push(i * 0.5); snare.a.push(0.9); }
+      }
+      pv.beat = new BeatLayer(this.beat.s);
+      pv.beat.drums = kind === 'drums';
+      pv.beat.setTrack({ beats: kind === 'beat' ? beats : [0], accent: beats.map((_, i) => (i % 4 ? 0.6 : 1)), kick, snare });
+      if (kind === 'drums') { pv.beat.s = { ...pv.beat.s, rest: 0, pump: 0 }; pv.beat.grid.beats = []; }
+    }
+    this.pv = pv;
+    return true;
+  }
+
+  /** The scripted inputs of a preview at `age` seconds. */
+  stepPreview(pv, age) {
+    const s = this.strength;
+    if (pv.kind === 'shout' && !pv.fired) { pv.fired = true; if (s.shout > 0) pv.r.shout(s.shout); }
+    else if (pv.kind === 'punch' && !pv.fired) { pv.fired = true; if (s.punch > 0) pv.r.punch(clamp(70 * s.punch, 0, 100)); }
+    else if (pv.kind === 'meter' && ++pv.frames % 2 === 0) pv.r.shout_level(clamp(Math.sin(Math.min(1, age / 2.4) * Math.PI) * s.meter, 0, 1));
+  }
 }
+
+// ▶ previews: the renderer mode, how long (s) and the SHOUT bar fill over time.
+const PREVIEWS = {
+  shout: { mode: 'fight', dur: 1.8, energy: () => 0 },
+  meter: { mode: 'shout', dur: 2.6, energy: () => 0.4 },
+  punch: { mode: 'fight', dur: 1.8, energy: () => 0 },
+  background: { mode: 'shout', dur: 3.5, energy: (a) => Math.min(1, a / 3) },
+  beat: { mode: 'fight', dur: 6, energy: () => 0 },
+  drums: { mode: 'fight', dur: 6, energy: () => 0 },
+};
 
 /** music/beats.json (beat times per track, music/beats.py); {} when the repo folder is not served. */
 async function loadBeats(base = '../../music/') {

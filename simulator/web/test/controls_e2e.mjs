@@ -96,6 +96,53 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-tuning.png` });
   await page.evaluate(() => { const el = document.getElementById('t_energy_decay_rate'); el.value = 0.5; el.dispatchEvent(new Event('input')); });
 
+  // ---- strength sliders and ▶ previews (round 2)
+  await preset(page, 'everything'); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
+  const ids = await page.$$eval('.ctlStr input[type=range]', (e) => e.map((x) => x.closest('.ctlItem').dataset.id));
+  check(ids.length === 11 && ids.includes('sound.heart') && ids.includes('light.beat'), `strength slider on every light + heartbeat (${ids.length})`);
+  check((await page.$$eval('.ctlItem', (els) => els.filter((e) => /^sound\./.test(e.dataset.id)).every((e) => e.querySelector('.mixTest') && e.querySelector('input[type=range]')))), 'every sound item has volume + ▶');
+  check((await page.$$eval('.ctlStr .mixTest', (b) => b.length)) === 10, 'every light item has a ▶ preview');
+  const setStr = (id, v) => page.$eval(`[data-id="${id}"] .ctlStr input`, (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
+  const frames2 = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // idle glow: 100 % = same, 50 % half, 200 % brighter, 0 % dark (read two frames after each change)
+  const peak = async () => { await frames2(); return (await lit(page)).cols; };
+  await setStr('light.idle', 1); const i1 = await peak();
+  await setStr('light.idle', 0.5); const ih = await peak();
+  await setStr('light.idle', 2); const i2 = await peak();
+  await setStr('light.idle', 0); const i0 = await peak();
+  await setStr('light.idle', 1); const ib = await peak();
+  check(i1 > 0 && ih < i2 && i2 > i1 && i0 === 0 && ib > 0, /* the glow breathes (6.5 s): only the order is checked here; exact scaling is in controls.mjs */ `idle strength 0/50/100/200 %: ${i0} ${ih.toFixed(4)} ${i1.toFixed(4)} ${i2.toFixed(4)}`);
+  // brain-renderer layers: ▶ plays them in IDLE; total light over the preview, per strength
+  const total = (ms) => page.evaluate(async (ms) => { const t0 = performance.now(); let sum = 0; while (performance.now() - t0 < ms) { await new Promise((r) => requestAnimationFrame(r)); for (const a of window.sim.rig.cols) for (const v of a) sum += v; } return sum; }, ms);
+  const run = async (id, v, ms) => { await setStr(id, v); await jsclick(page, `[data-preview="${id}"]`); return total(ms); };
+  await page.evaluate(() => { window.sim.brainLeds.pin = 'classic'; }); // same base look every run
+  for (const [id, ms] of [['light.shout', 700], ['light.punch', 900], ['light.meter', 1200], ['light.beat', 1600], ['light.drums', 1600]]) {
+    await preset(page, 'silentlights'); // everything light on; idle glow would add the same constant to each run
+    await setStr('light.idle', 0);
+    const a0 = await run(id, 0, ms), a1 = await run(id, 1, ms), a2 = await run(id, 2, ms);
+    await setStr(id, 1);
+    check(a1 > 0 && a0 < a1 && a2 >= a1 * 0.9, `${id} preview: 0 % (${a0.toFixed(0)}) < 100 % (${a1.toFixed(0)}) <= 200 % (${a2.toFixed(0)})`);
+  }
+  await setStr('light.idle', 1);
+  await jsclick(page, '[data-preview="light.cooldown"]'); await sleep(300);
+  check((await lit(page)).cols > 0, '▶ Cooldown fire lights the LEDs while the arena is IDLE');
+  await jsclick(page, '[data-preview="light.victory"]'); await sleep(500);
+  check((await lit(page)).cols > 0, '▶ Victory finale (sandbox look) plays even with the brain renderer selected');
+  // heartbeat: sound strength scales the thump
+  const heart = async (v) => { await setStr('sound.heart', v); return page.evaluate(() => {
+    const sim = window.sim; sim.sfx.ensure(); sim.ambience.setup(); const peaks = [], c = sim.sfx.ctx, og = c.createGain;
+    c.createGain = function () { const g = og.call(this), f = g.gain.exponentialRampToValueAtTime.bind(g.gain); g.gain.exponentialRampToValueAtTime = (x, t) => { peaks.push(x); return f(x, t); }; return g; };
+    sim.ambience.beat(c.currentTime + 0.1, 0.6, 0.75); c.createGain = og; return Math.max(0, ...peaks.filter((x) => x > 0.001)); }); };
+  const h1 = await heart(1), hh = await heart(0.5), h0 = await heart(0);
+  check(h1 > 0 && Math.abs(hh / h1 - 0.5) < 0.01 && h0 === 0, `heartbeat strength 100/50/0 %: ${h1.toFixed(3)} ${hh.toFixed(3)} ${h0}`);
+  await setStr('sound.heart', 1);
+  await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-strength.png` });
+  await jsclick(page, '#ctlReset');
+  // strengths persist across reload
+  await setStr('light.beat', 0.4); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state); await sleep(400);
+  check(await page.evaluate(() => Math.abs(window.sim.brainLeds.strength.beat - 0.4) < 1e-9), 'strength persists across reload');
+  await setStr('light.beat', 1);
+
   // persistence
   await preset(page, 'silentlights'); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state); await sleep(400);
   check(await page.evaluate(() => !window.sim.sfx.mix.punch.on && window.sim.brainLeds.gate.punch), 'Silent lights persists across reload');

@@ -205,6 +205,18 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).
   Every item has its own switch, a one-line description, tag chips and its existing slider (volume,
   punch strength, beat style).
+- **Strength and ▶ on every light** (and the heartbeat): each light item has a *Strength* slider, 0-200 %, default
+  100 % = today's output exactly, 0 % = that layer absent, 200 % = brighter (capped at full). It scales the input of
+  the brain renderer's shout flash, voice level and punch light, what the beat dance and drum hits add on top of
+  the frame, the whole frame of the SHOUT bar / FIGHT look (the wasm frame also holds the shout and punch light),
+  and the idle glow, cooldown fire, fight-start flash and victory finale (sandbox) brightness. **▶** plays that
+  layer once on the LED columns (and so the real strip), ignoring its on/off switch but not its strength; the beat
+  and drum previews use a made-up 120 bpm track. Sound items have volume and ▶ (music plays 8 s, wind 5 s).
+  Strengths are kept in this browser; in brain mode (`?brain`) the light sliders and ▶ are disabled.
+  `?focus=music` draws its own LEDs and ignores the strengths.
+- **Heartbeat**: only a sound exists (WARMING; the LEDs have no heartbeat, their pulses are the FIGHT red throb
+  and the idle breathing). Ambience has its volume and a separate *Beat strength* (scales the thump before the
+  heartbeat's saturation, so it also softens the character; 0 % = no heartbeat).
 - **Search** filters by name, description and tag as you type; clicking a tag chip filters by it.
 - Switches are remembered in this browser (`localStorage`; the page works without it).
 - Lights off means off on the real strip too: the strip mirrors the LED columns after the gates.

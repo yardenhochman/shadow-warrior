@@ -91,4 +91,24 @@ t('drain readout: default 100 / 0.5 = 200 s; faster drain; zero never', () => {
   assert.strictEqual(C.drainText(100, 20), 'full bar empties in 5.0 s'); assert.strictEqual(C.drainText(100, 0), 'full bar never empties');
   assert.match(C.drainText(100, 0.5, 4), /50 s \(at 4x game speed\)/);
 });
+t('scaleColumns above 1 brightens, capped at 1', () => {
+  const a = [new Float32Array([0.2, 0.6, 0])]; C.scaleColumns(a, 2); assert.deepStrictEqual([...a[0]].map((x) => +x.toFixed(6)), [0.4, 1, 0]);
+});
+t('scaleLayer: 100 % identical, 0 % layer absent, 200 % brighter', () => {
+  const mk = () => [new Float32Array([0.1, 0.2, 0.3, 0, 0, 0])];
+  const draw = (c) => () => { c[0][0] += 0.2; c[0][3] += 0.3; };
+  const a = mk(), ref = mk(); draw(ref)(); C.scaleLayer(a, 1, draw(a)); assert.deepStrictEqual([...a[0]], [...ref[0]]);
+  const z = mk(); C.scaleLayer(z, 0, draw(z)); assert.deepStrictEqual([...z[0]], [...mk()[0]]);
+  const d = mk(); C.scaleLayer(d, 2, draw(d)); assert(d[0][0] > ref[0][0] && d[0][3] > ref[0][3]); assert(d[0].every((x) => x <= 1));
+});
+t('strength items: every light layer plus the heartbeat, default 100 %', () => {
+  assert.deepStrictEqual(C.STRENGTH_IDS.filter((i) => i.startsWith('light.')).sort(), C.ITEM_IDS.filter((i) => i.startsWith('light.')).sort());
+  assert(C.STRENGTH_IDS.includes('sound.heart'));
+  assert(Object.values(C.defaultStrengths()).every((v) => v === 1));
+});
+t('strengths persistence: clamp to 0..2, unknown dropped, broken storage = all 100 %', () => {
+  const st = store(); assert(C.saveStrengths({ ...C.defaultStrengths(), 'light.idle': 0.5, 'sound.heart': 7, 'light.beat': -1 }, st));
+  const l = C.loadStrengths(st); assert.strictEqual(l['light.idle'], 0.5); assert.strictEqual(l['sound.heart'], 2); assert.strictEqual(l['light.beat'], 0);
+  assert.deepStrictEqual(C.loadStrengths(broken), C.defaultStrengths()); assert.strictEqual(C.saveStrengths({}, broken), false);
+});
 console.log(`${n} controls checks passed`);

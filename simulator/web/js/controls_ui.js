@@ -2,7 +2,7 @@
 // one row per layer (toggle, description, tags, its existing slider). The model is controls.js.
 import {
   GROUPS, ITEMS, TAGS, PRESETS, presetState, activePreset, groupItems, groupStatus, setGroup, solo, isSolo,
-  matches, saveState, allOn, drainText,
+  matches, saveState, allOn, drainText, STRENGTH_IDS, STRENGTH_MAX,
 } from './controls.js';
 
 const OPEN_KEY = 'sw-sim-controls-open-v1';
@@ -111,8 +111,30 @@ export function initControls(opts) {
       extra.append(rng, val);
       if (opts.tests[it.mixId]) { const bt = el('button', 'btn small ghost mixTest', '▶'); bt.type = 'button'; bt.title = `Play ${it.name}`; bt.onclick = () => { sfx.ensure(); opts.tests[it.mixId](); }; extra.append(bt); }
     }
+    let strRow = null;
+    if (STRENGTH_IDS.includes(it.id)) { // strength 0-200 % (100 % = today's output) and, for lights, a one-off preview
+      const sr = el('div', 'ctlStr'); sr.style.cssText = 'display:grid;grid-template-columns:auto minmax(0,1fr) 42px 30px;gap:4px 8px;align-items:center;margin-top:2px';
+      const rng = document.createElement('input'); rng.type = 'range'; rng.min = 0; rng.max = STRENGTH_MAX; rng.step = 0.05; rng.setAttribute('aria-label', `${it.name} strength`);
+      rng.style.cssText = 'width:100%;accent-color:var(--accent)';
+      const val = el('span', 'mixVal');
+      const lab = el('span', '', it.id === 'sound.heart' ? 'Beat strength' : 'Strength'); lab.style.cssText = 'font-size:11.5px;color:var(--dim)';
+      lab.title = it.id === 'sound.heart' ? 'How hard the heartbeat thumps (volume is above). 100% = as approved' : 'How strong this light layer is. 100% = today\'s output, 0% = absent';
+      const show = () => { const v = opts.strengths[it.id]; rng.value = v; val.textContent = `${Math.round(v * 100)}%`; val.classList.toggle('changed', Math.abs(v - 1) > 1e-6); };
+      rng.oninput = () => { opts.onStrength(it.id, Number(rng.value)); show(); };
+      sr.append(lab, rng, val);
+      if (it.id.startsWith('light.')) {
+        const bt = el('button', 'btn small ghost mixTest', '▶'); bt.type = 'button'; bt.title = `Play ${it.name} once on the LEDs`; bt.dataset.preview = it.id;
+        bt.onclick = () => opts.previews[it.id]?.();
+        if (brain) bt.disabled = true;
+        sr.append(bt);
+      }
+      if (brain && it.id.startsWith('light.')) rng.disabled = true;
+      it.showStr = show; show();
+      strRow = sr; sr.style.gridColumn = '2';
+    }
     if (it.select) { const s = $(it.select); if (s) { s.classList.add('ctlSelect'); extra.append(s); } }
     if (extra.childNodes.length) row.append(extra);
+    if (strRow) row.append(strRow);
     if (it.slider) { const tr = opts.tunRow(it.slider); tr.classList.add('ctlTun'); row.append(tr); }
     itemEls[it.id] = { row, cb, lightBrain };
     if (lightBrain) { cb.disabled = true; row.classList.add('unavail'); }
@@ -215,7 +237,7 @@ export function initControls(opts) {
     noMatch.hidden = !filtering || anyVisible;
     for (const it of ITEMS) {
       const e = itemEls[it.id]; e.cb.checked = !!state[it.id]; e.row.classList.toggle('off', !state[it.id]);
-      it.show?.();
+      it.show?.(); it.showStr?.();
     }
     for (const i of inputs) i.cb.checked = i.on();
   }

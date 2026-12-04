@@ -165,10 +165,44 @@ export class ReactionMask {
   }
 }
 
-/** Scale every column (Float32Array RGB) by f in place; f=1 leaves it untouched, f=0 blanks. */
+/** Scale every column (Float32Array RGB) by f in place; f=1 leaves it untouched, f=0 blanks, f>1 brightens (capped at 1). */
 export function scaleColumns(cols, f) {
-  if (f >= 1) return;
-  for (const a of cols) { if (f <= 0) a.fill(0); else for (let i = 0; i < a.length; i++) a[i] *= f; }
+  if (f === 1) return;
+  for (const a of cols) {
+    if (f <= 0) a.fill(0);
+    else if (f < 1) for (let i = 0; i < a.length; i++) a[i] *= f;
+    else for (let i = 0; i < a.length; i++) a[i] = Math.min(1, a[i] * f);
+  }
+}
+
+/**
+ * Run `draw()` (which adds a layer onto `cols`) and keep only `s` times what it added: before + (after - before) * s,
+ * capped to 0..1. s=1 just draws (identical frames), s=0 leaves the layer out (its state still advances).
+ */
+export function scaleLayer(cols, s, draw) {
+  if (s === 1) { draw(); return; }
+  const before = cols.map((a) => Float32Array.from(a));
+  draw();
+  cols.forEach((a, c) => { const b = before[c]; for (let i = 0; i < a.length; i++) a[i] = Math.min(1, Math.max(0, b[i] + (a[i] - b[i]) * s)); });
+}
+
+// ---------------------------------------------------------------- strength sliders
+export const STRENGTH_KEY = 'sw-sim-strengths-v1';
+export const STRENGTH_MAX = 2;
+/** Items with a strength slider (0..200 %, default 100 % = today's output): every light layer and the heartbeat sound. */
+export const STRENGTH_ITEMS = ITEMS.filter((i) => i.id.startsWith('light.') || i.id === 'sound.heart');
+export const STRENGTH_IDS = STRENGTH_ITEMS.map((i) => i.id);
+export const defaultStrengths = () => Object.fromEntries(STRENGTH_IDS.map((id) => [id, 1]));
+export function loadStrengths(storage) {
+  const s = defaultStrengths();
+  try {
+    const o = JSON.parse((storage ?? globalThis.localStorage)?.getItem(STRENGTH_KEY) || 'null');
+    if (o && typeof o === 'object') for (const id of STRENGTH_IDS) if (Number.isFinite(o[id])) s[id] = Math.min(STRENGTH_MAX, Math.max(0, o[id]));
+  } catch { /* no storage or bad JSON: all 100 % */ }
+  return s;
+}
+export function saveStrengths(s, storage) {
+  try { (storage ?? globalThis.localStorage).setItem(STRENGTH_KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
 
 // ---------------------------------------------------------------- shout bar drain readout

@@ -21,7 +21,7 @@ import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
 import { initShoutPad } from './shout_pad_ui.js';
 import { beatStyle } from './beatlayer.js';
-import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns } from './controls.js';
+import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths } from './controls.js';
 import { initControls } from './controls_ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -39,6 +39,10 @@ const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false
 const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* not kept */ } };
 
 const lightOn = (id) => ctlState[id] !== false; // Controls panel: is this light layer on
+let ctlStr = loadStrengths(); // Controls: strength 0..2 per light layer (1 = today's output)
+const strength = (id) => ctlStr[id] ?? 1;
+let fxWin = null;    // { until, s }: a one-off sandbox effect (fight-start flash, victory) scaled by its strength while it plays
+let lightPv = null;  // { state, until, sandbox }: a ▶ preview that shows a base look (idle glow, cooldown fire, sandbox effects)
 const reactMask = new ReactionMask(); // sandbox/idle frames when 'SHOUT bar and FIGHT look' is off
 let simNow = 0;
 const now = () => simNow;
@@ -116,7 +120,7 @@ bus.subscribe((e) => {
       game.shouts++; game.lastShout = e;
       const st = sm.currentState;
       log(`ShoutDetected intensity=${e.intensity.toFixed(2)} dur=${e.duration_sec.toFixed(2)}s level=${e.level_db.toFixed(1)}dB${st === S.Warming ? ` (+${(arena.energyBar?.lastAdded ?? e.intensity * cfg.shout_energy_multiplier).toFixed(1)} energy)` : st === S.Fight ? ' (FIGHT, visual only)' : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
-      if (lightOn('light.shout')) { rig.shout(e.intensity, st); reactMask.poke(performance.now() / 1000); }
+      if (lightOn('light.shout') && strength('light.shout') > 0) { rig.shout(e.intensity * strength('light.shout'), st); reactMask.poke(performance.now() / 1000); }
       brainLeds.shout(e); sfx.shout(e.intensity);
       if (st === S.Fight) scene.shoutWave(e.intensity);
       const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
@@ -146,7 +150,7 @@ function onStateEnter(to) {
     scene.resetDamage();
     scene.showBanner('FIGHT!', 'punch the shadow');
     // Full bar -> FIGHT: one arena-opening moment (LED burst, screen ring, sound), synced on the impact.
-    if (lightOn('light.fightstart')) rig.fightStart();
+    if (lightOn('light.fightstart') && strength('light.fightstart') > 0) { rig.fightStart(); fxWin = { until: performance.now() / 1000 + 2.4, s: strength('light.fightstart') }; }
     scene.fightOpen(); sfx.arenaOpen();
   } else if (to === S.Cooldown) {
     const endReason = BRAIN ? game.endReason : arena.lastEndReason;
@@ -274,7 +278,7 @@ function landPunch(power, info, state) {
   const tier = tierOf(power);
   // Brain mode: the LEDs pick their own effect (the brain's preset), so the arena and the sound get no named signature.
   const sig = hitPicker.pick(power, { combo, rage: rig.rage, dir: info.dir, variety: sandbox() && cfg.hit_fx_variety >= 1, table: hitTable(rig.presetFor(tier)), hueShift: rig.P(tier).hue });
-  scene.hit(power, info, sig); if (lightOn('light.punch')) { rig.punch(power, sig); reactMask.poke(performance.now() / 1000); } sfx.punch(power, sig);
+  scene.hit(power, info, sig); if (lightOn('light.punch') && strength('light.punch') > 0) { rig.punch(power, sig); reactMask.poke(performance.now() / 1000); } sfx.punch(power, sig);
   if (counted) brainLeds.punch(power);
   if (!counted) { log(`PunchDetected power=${power.toFixed(0)} (not counted: ${state})`, 'ignored'); return; }
   game.punches = (game.punches || 0) + 1; game.maxPower = Math.max(game.maxPower || 0, power);
@@ -295,7 +299,7 @@ function landPunch(power, info, state) {
     const st = { round: game.round, time: simNow - rs.t0, punches: rs.punches, maxCombo: rs.maxCombo, hardest: rs.maxPower };
     game.lastVictory = st;
     // Victory: LED finale, arena finale and fanfare on one clock (VICTORY in hitfx.js); the fight clock pauses.
-    if (lightOn('light.victory')) rig.victory();
+    if (lightOn('light.victory') && strength('light.victory') > 0) { rig.victory(); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; }
     scene.victory(st); sfx.victory();
     log(`Shadow defeated, round ${st.round}: ${st.time.toFixed(1)} s, ${st.punches} punches, max combo ${st.maxCombo}, hardest hit ${st.hardest.toFixed(0)}`, 'ko');
     game.respawnAt = t + VICTORY.dur;
@@ -649,7 +653,7 @@ function onBrainEvent(type, d) {
     case 'ShoutDetected': {
       const st = brain.info().currentState, mult = brain.tunables?.shout_energy_multiplier ?? 10;
       log(`ShoutDetected intensity=${(d.intensity ?? 0).toFixed(2)}${st === S.Warming ? ` (+${(d.intensity * mult).toFixed(1)} energy)` : st === S.Fight ? ' (FIGHT, visual only)' : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
-      sfx.shout(d.intensity ?? 1); if (lightOn('light.shout')) rig.shout(d.intensity ?? 1, st);
+      sfx.shout(d.intensity ?? 1); if (lightOn('light.shout') && strength('light.shout') > 0) rig.shout((d.intensity ?? 1) * strength('light.shout'), st);
       if (st === S.Fight) scene.shoutWave(d.intensity ?? 1);
       const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
       if (st === S.Warming) scene.floater(`+${(d.intensity * mult).toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
@@ -730,7 +734,7 @@ function onTunable(key) {
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
   if (key === 'beat_dance' || key === 'drum_hits') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
-  if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity; scene.intensity = cfg.hit_fx_intensity; }
+  if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); scene.intensity = cfg.hit_fx_intensity; }
 }
 // Controls panel state (controls.js): every sound and light layer on/off. All on = today's behaviour.
 let ctlState = loadControls();
@@ -752,7 +756,26 @@ const MIX_TESTS = {
   ko: () => sfx.ko(),
   victory: () => sfx.victory(),
   defeat: () => sfx.defeat(),
+  music: () => { if (sfx.music || playlist.playing) { sfx.stopMusic(); return; } sfx.ensure(); sfx.startMusic(); setTimeout(() => sfx.stopMusic(), 8000); },
+  wind: () => { ambience.setup(); ambience.windUntil = sfx.ctx.currentTime + 5; },
   heart: () => { ambience.setup(); const t = sfx.ctx.currentTime + 0.05; for (let i = 0; i < 4; i++) ambience.beat(t + i * 0.75, 0.6, 0.75); },
+};
+// ▶ on a light item: play that layer once on the LED columns (and so the real strip), whatever the arena is doing.
+// Layers the brain renderer draws play on a scratch renderer (brainleds.js preview); the idle glow, cooldown fire and
+// the sandbox's fight-start / victory show their look for a few seconds.
+const lightPreviewState = (state, sec, sb = false) => { brainLeds.pv?.r.free(); brainLeds.pv = null; const until = performance.now() / 1000 + sec; lightPv = { state, until, sandbox: sb }; rig.previewFor(sec, state, PREVIEW_G); return until; };
+const brainPreview = (kind) => { lightPv = null; return brainLeds.preview(kind, rig.n); };
+const LIGHT_PREVIEWS = {
+  'light.shout': () => brainPreview('shout'),
+  'light.meter': () => brainPreview('meter'),
+  'light.punch': () => brainPreview('punch'),
+  'light.background': () => brainPreview('background'),
+  'light.beat': () => brainPreview('beat'),
+  'light.drums': () => brainPreview('drums'),
+  'light.idle': () => { lightPreviewState(S.Idle, 4); },
+  'light.cooldown': () => { lightPreviewState(S.Cooldown, 5); },
+  'light.fightstart': () => { lightPreviewState(S.Fight, 2.4, true); rig.fightStart(); fxWin = { until: performance.now() / 1000 + 2.4, s: strength('light.fightstart') }; },
+  'light.victory': () => { lightPreviewState(S.Fight, VICTORY.dur + 0.3, true); rig.victory(); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; },
 };
 const saveMix = () => { prefs.mix = sfx.mix; savePrefs(); };
 
@@ -763,6 +786,9 @@ function applyControls(st, init = false) {
   saveMix();
   brainLeds.gate.shout = !!st['light.shout']; brainLeds.gate.meter = !!st['light.meter']; brainLeds.gate.punch = !!st['light.punch']; brainLeds.gate.background = !!st['light.background'];
   applyBeatGates();
+  const S2 = brainLeds.strength; S2.shout = strength('light.shout'); S2.meter = strength('light.meter'); S2.punch = strength('light.punch'); S2.background = strength('light.background');
+  S2.beat = strength('light.beat'); S2.drums = strength('light.drums');
+  rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); ambience.strength = strength('sound.heart');
   // music muted: the speakers are not playing it, so the mic gets no extra margin for it
   if (!BRAIN && sm.currentState === S.Fight && prefs.musicPlayback) feats.setPlaybackActive(sfx.isOn('music'));
   if (!init) { const off = CTL_ITEMS.filter((i) => !st[i.id]).map((i) => i.name); log(off.length ? `Controls off: ${off.join(', ')}` : 'Controls: everything on', 'ignored'); }
@@ -774,6 +800,9 @@ ctlUi = initControls({
   tunRow: (key, over) => tunRow(key, over),
   apply: (st) => applyControls(st),
   onVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); },
+  strengths: ctlStr,
+  onStrength: (id, v) => { ctlStr[id] = v; saveStrengths(ctlStr); applyControls(ctlState, true); },
+  previews: LIGHT_PREVIEWS,
   mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick() },
 });
 $('mixReset').onclick = () => {
@@ -949,12 +978,19 @@ function frame(tms) {
     scene.micLevel = level;
     const coolTotal = BRAIN ? brain.tunables?.cooldown_duration_sec ?? 60 : cfg.cooldown_duration_sec;
     const cooldownProgress = st === S.Cooldown && info.cooldownRemainingSec != null ? 1 - info.cooldownRemainingSec / Math.max(1, coolTotal) : 0;
-    if (!BRAIN && sandbox()) {
+    const pvl = lightPv && t < lightPv.until ? lightPv : (lightPv = null); // a ▶ base-look preview in progress
+    const bpv = brainLeds.hasPreview(); // a ▶ layer preview on the brain renderer replaces the base look
+    const shown = pvl ? pvl.state : bpv ? 'PREVIEW' : st;
+    if (!BRAIN && (sandbox() || pvl?.sandbox) && !bpv) {
       rig.render(st, { energyPct: info.energyPercentage, fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, level });
-      if (!lightOn('light.background') && st !== S.Idle && st !== S.Cooldown) scaleColumns(rig.cols, reactMask.factor(t));
-    } else if (!BRAIN) { if (!brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) rig.renderBrainWled(st, t, dt * 60); }
-    // Controls: idle glow / cooldown fire blanked on request (the strip mirrors rig.cols, so it goes dark too)
-    if (!BRAIN && ((st === S.Idle && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown')))) scaleColumns(rig.cols, 0);
+      if (!lightOn('light.background') && st !== S.Idle && st !== S.Cooldown && !pvl) scaleColumns(rig.cols, reactMask.factor(t));
+      if (!pvl && st !== S.Idle && st !== S.Cooldown) scaleColumns(rig.cols, strength('light.background'));
+    } else if (!BRAIN) { if (pvl || !brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) rig.renderBrainWled(shown, t, dt * 60); }
+    if (fxWin) { if (t >= fxWin.until) fxWin = null; else scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength
+    // Controls: idle glow / cooldown fire blanked or scaled on request (the strip mirrors rig.cols, so it follows)
+    const lampK = !pvl && !bpv && ((st === S.Idle && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown'))) ? 0
+      : shown === S.Idle ? strength('light.idle') : shown === S.Cooldown ? strength('light.cooldown') : 1;
+    if (!BRAIN && lampK !== 1) scaleColumns(rig.cols, lampK);
     // No frames for 1.5 s and WLED not holding a realtime frame: the strip shows nothing we can see.
     else if (tms - brainFrame.at > 1500 && brainFrame.at > -1e9 && !live?.status?.brain?.realtime) { rig.cols.forEach((c) => c.fill(0)); brainFrame.at = -1e9; brainFrame.source = null; }
     scene.draw({
@@ -981,7 +1017,7 @@ if (!LIVE_REQUESTED) initConnect({ log });
 
 // Test / console hook
 window.sim = {
-  playlist,
+  playlist, ambience,
   get state() { return BRAIN ? brain.info().currentState : sm.currentState; }, get info() { return BRAIN ? brain.info() : arena.getStateInfo(); }, get game() { return game; },
   get cfg() { return cfg; }, get errors() { return errors; }, get lastFeat() { return lastFeat; }, get detector() { return detector; }, get pad() { return padUi; },
   rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm, jump: (s) => jumpTo(s), sfx,

@@ -21,7 +21,7 @@ async function renderWindLoop(sampleRate) {
 }
 
 export class LiveAmbience {
-  constructor(sfx) { this.sfx = sfx; this.wind = null; this.windGain = null; this.loading = false; this.beatBus = null; this.nextBeat = 0; }
+  constructor(sfx) { this.sfx = sfx; this.wind = null; this.windGain = null; this.loading = false; this.beatBus = null; this.nextBeat = 0; this.strength = 1; this.windUntil = 0; }
 
   setup() {
     const c = this.sfx.ctx;
@@ -45,7 +45,7 @@ export class LiveAmbience {
     this.setup();
     const on = this.sfx.enabled, t = c.currentTime;
     // wind: only while idle
-    const wantWind = on && state === 'IDLE' ? WIND_LEVEL : 0.0001;
+    const wantWind = on && (state === 'IDLE' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
     if (this.windTarget !== wantWind) { this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t); g.exponentialRampToValueAtTime(wantWind, t + FADE); }
     // heartbeat: someone is here and the meter is filling
     if (!on || state !== 'WARMING' || !this.sfx.isOn('heart')) { this.nextBeat = 0; return; }
@@ -71,6 +71,8 @@ export class LiveAmbience {
       const src = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(); src.buffer = b; bp.type = 'bandpass'; bp.frequency.value = 220; bp.Q.value = 1.2; g.gain.value = pk;
       src.connect(bp).connect(g).connect(this.beatBus); src.start(at);
     };
+    level *= this.strength; // Controls: heartbeat strength (1 = as approved)
+    if (!(level > 0)) return; // strength 0: no heartbeat (a gain ramp to 0 would throw)
     const dub = t + gap * 0.3;
     thump(t, 75, 42, 1.1 * level, 0.16); thump(t, 130, 70, 0.45 * level, 0.07); knock(t, 1.4 * level);       // lub
     thump(dub, 64, 38, 0.8 * level, 0.14); thump(dub, 115, 62, 0.3 * level, 0.06); knock(dub, 1.0 * level); // dub
