@@ -118,7 +118,7 @@ renders a side-by-side demo with the music (and fails if the layer darkens a pix
 `{"file.mp3": "YYYY-MM-DD"}`. Unlisted tracks play every day. brain-rs reads it with the playlist
 and, at the start of each fight, leaves out tracks whose day has not come yet (the Pi's local date,
 so its clock must be right). If every track is held back, all of them play. Copy it to the Pi with
-`segments.json`. Now: `20-bleach-number-one.mp3`, `21-khachaturian-sabre-dance.mp3` and `22-bizet-carmen-toreadors.mp3` (from 31.7 s) from 11.12.2026, day 2 of Burnerot
+`segments.json`. Now: `20-bleach-number-one.mp3`, `21-khachaturian-sabre-dance.mp3`, `22-bizet-carmen-toreadors.mp3` (from 31.7 s) and `23-apashe-duel-of-the-fates.mp3` from 11.12.2026, day 2 of Burnerot
 (Yarden 1.12: day 2 gets more varied music). Sabre Dance starts at 1.0 s, past its lead-in silence.
 
 ## Adding a track
