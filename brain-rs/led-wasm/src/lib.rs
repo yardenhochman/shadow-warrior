@@ -8,6 +8,7 @@
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 use shadow_warrior_led::arena::{ArenaScene, SceneStyle};
+use shadow_warrior_led::presets::moments::{self, Moment};
 use shadow_warrior_led::presets::{self, Mode, PresetId};
 use shadow_warrior_led::ColumnLayout;
 use wasm_bindgen::prelude::*;
@@ -178,4 +179,67 @@ pub fn preset_names() -> Vec<String> {
 #[wasm_bindgen]
 pub fn preset_label(preset_name: &str) -> String {
     PresetId::parse(preset_name).map_or_else(|| preset_name.to_string(), |p| p.label().to_string())
+}
+
+/// A preset moment (`presets::moments`): the preset's idle look, its fight start ("open") or its
+/// victory finale on `columns` strips of `leds` LEDs. Opt-in in the sim ("Preset moments"); the brain's
+/// SHOUT / FIGHT frames do not use it.
+#[wasm_bindgen]
+pub struct MomentRenderer {
+    arena: moments::MomentArena,
+}
+
+#[wasm_bindgen]
+impl MomentRenderer {
+    /// `preset` a preset name, `moment` `idle`, `open` or `victory`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(columns: u32, leds: u32, preset_name: &str, moment_name: &str) -> Result<MomentRenderer, JsError> {
+        let p = preset(preset_name)?.ok_or_else(|| JsError::new("the classic look has no preset moments"))?;
+        let m = Moment::parse(moment_name)
+            .ok_or_else(|| JsError::new(&format!("unknown moment '{moment_name}' (idle, open, victory)")))?;
+        let (columns, leds) = (columns.max(1) as usize, leds.max(1) as usize);
+        let strips: Vec<ColumnLayout> = (0..columns).map(|c| ColumnLayout::new(c, columns, leds, false)).collect();
+        Ok(MomentRenderer { arena: moments::MomentArena::new(p, m, &strips) })
+    }
+
+    pub fn preset(&self) -> String {
+        self.arena.preset().name().to_string()
+    }
+
+    pub fn moment(&self) -> String {
+        self.arena.moment().as_str().to_string()
+    }
+
+    /// Seconds since the moment started.
+    pub fn age(&self) -> f32 {
+        self.arena.age()
+    }
+
+    /// The open / victory has played to its end (never for idle).
+    pub fn done(&self) -> bool {
+        self.arena.done()
+    }
+
+    /// The next frame, `dt` s after the previous one: every column in order, `leds * 3` RGB bytes each.
+    pub fn render(&mut self, dt: f32) -> Vec<u8> {
+        self.arena.render(dt)
+    }
+}
+
+/// Length in seconds of a preset's `moment` (0 for idle, which runs until replaced; -1 if unknown).
+#[wasm_bindgen]
+pub fn moment_duration(preset_name: &str, moment_name: &str) -> f32 {
+    match (PresetId::parse(preset_name), Moment::parse(moment_name)) {
+        (Some(p), Some(m)) => moments::duration(p, m).unwrap_or(0.0),
+        _ => -1.0,
+    }
+}
+
+/// Display name of a preset's `moment` ("Lava lamp"); "" if unknown.
+#[wasm_bindgen]
+pub fn moment_name(preset_name: &str, moment_name: &str) -> String {
+    match (PresetId::parse(preset_name), Moment::parse(moment_name)) {
+        (Some(p), Some(m)) => moments::name(p, m).to_string(),
+        _ => String::new(),
+    }
 }

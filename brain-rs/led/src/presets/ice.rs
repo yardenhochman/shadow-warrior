@@ -7,7 +7,7 @@ use super::{kd, kicks, warm_base, KindDef, Look};
 pub struct Ice;
 
 const FROST_STOPS: [Rgb; 6] = [hx(0x000006), hx(0x020a30), hx(0x0a2a80), hx(0x3a6ad0), hx(0x8ab4ff), hx(0xe8f0ff)];
-fn frost(x: f32) -> Rgb {
+pub(super) fn frost(x: f32) -> Rgb {
     pal(&FROST_STOPS, x)
 }
 

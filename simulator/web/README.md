@@ -377,8 +377,20 @@ in `brain-rs/` and commit `js/led-wasm/`; CI fails on a stale build.
   `bag_distance` comes from that layout, so punches reach the middle column first.
 - **Presets**: the brain's rules. A random preset when SHOUT starts and when FIGHT starts, never
   the one that ran last in that mode, and a cut to another one when the FIGHT bar fills. The menu
-  above the columns can pin one preset (or the classic look) to study it, like the dashboard's
-  force; **Next preset** does what a full FIGHT bar does.
+  above the columns, and the same one in **All controls > LED effect preset**, pins one preset (or the
+  classic look) to study it, like the dashboard's force: it cuts in on the next frame and holds through
+  new SHOUT / FIGHT starts and full FIGHT bars until you pick **Random** again. **Next preset** moves a
+  pin to the next preset in the list (random: a cut, as a full FIGHT bar does). A **Strip now** line
+  under each picker says what the strip shows and whether it is pinned (`js/preset_select.js`). On a
+  remote (phone, Mac) the pickers are the PC engine's: a pick is the engine command
+  `{cmd: 'preset', pin}` (or `next: true`), the engine keeps the pin in its profile and reports
+  `engine_state.leds` (`pin`, `preset`, `mode`, `state`, `moment`, `moments`), which the pickers show.
+  Tests: `test/engine_preset.mjs` (engine + remote), `test/preset_moments.mjs` (frames per preset).
+- **Preset moments** (All controls > LED effect preset > **Preset idle, fight start and victory**,
+  `leds.moments`, off by default): the preset's own idle look in IDLE / SUSPENDED, its fight start when
+  FIGHT begins and its victory finale after a knock-out, from the led crate's `MomentRenderer`
+  (brain-rs/docs/LEDS.md "Preset moments"). The idle look is the pinned preset (random: the last one
+  shown). Off, those states keep the idle glow and cooldown fire. The brain itself has no such moments.
 - **Inputs**, as the brain's realtime loop gets them: the SHOUT bar (the sim's energy) in SHOUT, the
   FIGHT bar in FIGHT, `ShoutDetected` intensity, the live shout meter (`services/shout_meter.rs`,
   ported, fed by the sim's front-end frames) and `PunchScored` intensity. Both bars and the points

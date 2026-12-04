@@ -4,7 +4,7 @@
 // (js/remote.js):
 // - about 4 times per second it sends {type: 'engine_state', ...} through the bridge: music (track,
 //   position, play state, Music only, view) and arena every time; tracks, tunables (cfg), Controls
-//   (ctl), strengths (str), mixer (mix) and strip settings only when they change (the bridge merges
+//   (ctl), strengths (str), mixer (mix), the LED preset (leds: pin and what the strip shows) and strip settings only when they change (the bridge merges
 //   them, so a remote that connects later gets everything);
 // - it runs the commands remotes send ({type: 'cmd', cmd, ...}, list in CMDS below);
 // - failures (unknown or failing commands, audio that does not start) go to the bridge log as
@@ -16,7 +16,7 @@ const ALWAYS = new Set(['music', 'arena']);
 
 /**
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
- *        setControls(state), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
+ *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
  *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
  *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
  */
@@ -74,6 +74,8 @@ export function initEngine(api) {
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),
     strip: (m) => api.setStrip(m),
+    // the LED effect preset (js/preset_select.js): {pin: 'random' | 'classic' | <name>} cuts to it now and stays; {next: true}
+    preset: (m) => api.preset(m),
     pad: (m) => { if (!pad) throw new Error('no shout pad on the engine'); pad.cmd(m); },
     // a remote's loudness demo button (js/shout_demo.js): the engine plays a ~3 s shout at the target level; the result is engine_state.pad.demo
     padDemo: (m) => { if (!pad) throw new Error('no shout pad on the engine'); if (!['counts', 'average', 'strong'].includes(m.kind)) throw new Error(`bad demo ${m.kind}`); pad.demo(m.kind); },
@@ -97,6 +99,7 @@ export function initEngine(api) {
       tracks: playlist.tracks.map((x) => ({ title: x.title, file: x.file, url: x.url, candidate: !!x.candidate })),
       cfg: { ...api.cfg }, ctl: api.controls(), str: { ...api.strengths },
       mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, x]) => [id, { on: x.on, vol: x.vol }])),
+      leds: api.leds?.() ?? null,
       strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },
     };
   }

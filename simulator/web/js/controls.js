@@ -11,7 +11,8 @@
 //   light.beat/drums  BrainLeds.beatOn / beat.drums (together with the beat_dance / drum_hits tunables)
 //   light.background  masks the renderer frame (SHOUT bar / FIGHT look) except just after a shout or punch
 //   light.idle/cooldown  the IDLE glow and COOLDOWN fire (renderBrainWled) are blanked
-//   light.fightstart/victory  the design sandbox's fight-start flash and victory finale
+//   light.fightstart/victory  the design sandbox's fight-start flash and victory finale (and, with leds.moments, the preset's)
+//   leds.moments      BrainLeds.moments: the preset's idle look, fight start and victory (MomentRenderer); off by default
 
 export const STORAGE_KEY = 'sw-sim-controls-v1';
 
@@ -19,6 +20,7 @@ export const STORAGE_KEY = 'sw-sim-controls-v1';
 export const TAGS = ['sound', 'lights', 'music', 'shout', 'punch', 'ambience', 'flow', 'input', 'tuning'];
 
 export const GROUPS = [
+  { id: 'preset', name: 'LED effect preset', desc: 'Which effect preset the LED columns use, and whether it also draws the idle, fight-start and victory looks. On a phone or the Mac it switches the PC engine\'s strip.' },
   { id: 'reactions', name: 'Reactions', desc: 'What shouting and punching trigger: the sounds and the lights.' },
   { id: 'shoutmeter', name: 'Shout meter', desc: 'SHOUT on the LEDs: the points bar that fills as people shout, and the live voice level over it.' },
   { id: 'music', name: 'Music', desc: 'The fight music and the lights that dance with it.' },
@@ -74,6 +76,7 @@ export const ITEMS = [
   { id: 'light.fightstart', group: 'flow', name: 'Fight start flash (sandbox)', desc: 'The sandbox look\'s burst at fight start. Only in the design sandbox; the brain renderer has none.', tags: ['lights', 'flow'], sandbox: true },
   { id: 'light.victory', group: 'flow', name: 'Victory finale (sandbox)', desc: 'The sandbox look\'s LED finale after a knock-out. Only in the design sandbox.', tags: ['lights', 'flow'], sandbox: true },
 
+  { id: 'leds.moments', group: 'preset', name: 'Preset idle, fight start and victory', select: 'presetCtl', defaultOff: true, tags: ['lights', 'flow'], desc: 'Which effect preset the LEDs use (Random = the brain\'s rules; Always X keeps X, also when the FIGHT bar fills). Switch on to also show the preset\'s own idle look, fight start and victory finale (off: idle glow and cooldown fire as today). Sim and PC engine only: the brain has no idle, fight-start or victory effects.' },
   { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow purple breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
   { id: 'light.cooldown', group: 'base', name: 'Cooldown fire', desc: 'The embers on the LEDs after a fight.', tags: ['lights', 'flow'] },
 ];

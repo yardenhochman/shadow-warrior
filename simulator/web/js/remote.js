@@ -18,7 +18,7 @@ export class RemoteMode {
   /**
    * api: { live, log, playlist, sfx, rig,
    *        snapshot() -> this page's own settings, restore(snap),
-   *        apply(kind, value) for 'cfg' | 'ctl' | 'str' | 'mix' | 'strip' engine values,
+   *        apply(kind, value) for 'cfg' | 'ctl' | 'str' | 'mix' | 'strip' | 'leds' engine values,
    *        onEngage(), onDisengage() }
    */
   constructor(api) {
@@ -127,6 +127,7 @@ export class RemoteMode {
       if (Object.keys(v).length) this.api.apply(kind, v);
     }
     if (m.strip) this.api.apply('strip', m.strip);
+    if (m.leds) this.api.apply('leds', m.leds);
     let relist = false;
     if (m.tracks) {
       const key = m.tracks.map((t) => t.file).join('\n');

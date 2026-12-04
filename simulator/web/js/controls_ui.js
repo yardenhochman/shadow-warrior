@@ -19,7 +19,7 @@ export function initControls(opts) {
   const root = $('controlsRoot');
   root.textContent = '';
   let query = '', tag = '';
-  let open = { reactions: true, music: true, ambience: false, flow: false, base: false, input: false, tuning: false };
+  let open = { preset: true, reactions: true, music: true, ambience: false, flow: false, base: false, input: false, tuning: false };
   try { Object.assign(open, JSON.parse(localStorage.getItem(OPEN_KEY) || '{}')); } catch { /* no storage */ }
   const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch { /* no storage */ } };
 

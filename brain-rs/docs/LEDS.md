@@ -329,7 +329,9 @@ audio:                               # the signal itself: docs/SOUND.md
 ### Effect presets (`led/src/presets/`, bead dgl)
 
 SHOUT and FIGHT are drawn by one of five **presets** ported from the browser simulator
-(`simulator/web/js/presets.js`). When SHOUT starts and when FIGHT starts the brain picks a **random** enabled preset
+(`simulator/web/js/presets.js`). In the simulator and on the strip the PC engine drives, **All controls > LED effect
+preset** (or the menu above the LED columns, on the phone too) pins one; the brain's own dashboard has its force
+(below). When SHOUT starts and when FIGHT starts the brain picks a **random** enabled preset
 for that mode (never the one that ran last in that mode); when the FIGHT bar fills (`Event::FightBarFull { n }`) it
 **cuts** to a different random fight preset (instant cut: the scenes are rebuilt, no crossfade). Every change is
 published as `Event::PresetChanged { mode, preset }` (SSE) and is in `GET /api/state` under `led_presets`.
@@ -358,9 +360,10 @@ How the sim maps onto the brain:
   identically on every strip.
 - `rage` is the sim's (adds `0.08 + 0.4 p^2` per punch, x0.72 per second), `esc` (escalation of heavies) uses a combo
   counter (punches under 2 s apart) and rage. Shouts come from the rising edge of `Inputs.shout`.
-- Not ported: the idle look (STANDBY is a WLED effect), the fight-start "open" effect, the victory finale, the
-  per-stage Speed / Size / Intensity / Colour-shift tunables, the hit direction (a random side per punch) and
-  shout ripples in SHOUT mode beyond the bar kicks (`ShoutGlow` is not used with presets).
+- Not ported: the per-stage Speed / Size / Intensity / Colour-shift tunables, the hit direction (a random side per
+  punch) and shout ripples in SHOUT mode beyond the bar kicks (`ShoutGlow` is not used with presets). The idle look,
+  the fight-start "open" effect and the victory finale are ported as opt-in **preset moments** (below); the brain's
+  realtime loop does not draw them.
 
 Configuration (`led` section of the config store; `shadow-warrior-brain config set led.fight_presets '["inferno","ice_ghost"]'`):
 
@@ -389,6 +392,36 @@ script of jab, hook, heavy, a flurry and shouts):
 LED_PREVIEW_OUT=/tmp/led cargo test presets::tests::render_filmstrips -- --ignored
 uv run deploy/ppm_to_png.py /tmp/led --sheet     # PNGs + sheet_shout.png / sheet_fight.png, all presets in a row
 ```
+
+### Preset moments (`led/src/presets/moments/`, sim and PC engine only, off by default)
+
+Each preset's idle look, fight start ("open") and victory finale from the simulator's design sandbox
+(`presets.js` `idle` / `open` / `victory`), ported 5.12 so Yarden can try them on the live strip through the sim
+engine. `moments::MomentArena` (wasm: `MomentRenderer`) draws one on every strip; the open and the victory play
+over the preset's own FIGHT ambient (the open kicks its rage like the sim), with the same 0.72 frame cap.
+
+| Preset | Idle | Fight start (s) | Victory (6.5 s: crimson freeze and shatter, build, climax 2.4 s, golden afterglow) |
+|---|---|---|---|
+| Neon dojo | neon outline, a slow chaser walks column to column | lines zip up column by column, then all flash (1.6) | racing neon chasers |
+| Storm | drizzle and distant sheet lightning | darkness, one huge bolt, then the downpour (1.7) | a storm of bolts |
+| Retro arcade | insert coin: blinking blocks, scanline sweep | READY? blinks, then FIGHT! blocks fill (1.8) | block power-up |
+| Ice / ghost | ghost wisps and frost twinkle | the columns freeze, then the ice shatters (1.8) | ice crystals, cold crest |
+| Inferno | lava lamp | eruption from the floor (1.8) | fire fountains |
+
+Nothing in `ArenaScene` or `wled_manager` uses them: STANDBY stays the WLED purple breath, the brain has no
+knock-out, and the SHOUT / FIGHT frames and `golden.txt` are unchanged. In the simulator (and so on the strip the
+PC engine drives) they are behind **All controls > LED effect preset > Preset idle, fight start and victory**
+(`leds.moments`, off by default; the Fight start / Victory light switches gate theirs). The idle look uses the
+pinned preset, or in random mode the last preset SHOUT / FIGHT showed; the classic pin has none.
+
+Differences from the sim: the brain draws one column per strip, so the neon idle chaser walks across
+`columns_total` columns (5) instead of 4, retro's idle colours repeat every 4 columns, and the Size / Speed /
+Intensity / Colour-shift tunables are not ported. The sim's `proposal` preset (violet breathing, suck-in burst,
+fountain finale) is not a brain preset, so it has no moments here.
+
+Tests: `presets::moments::tests` (every preset and moment lights every column, frame cap, lengths, determinism,
+the victory's crimson start and golden end, reversed strips); `simulator/web/test/preset_moments.mjs` renders each
+one in the page (IDLE, WARMING, open, FIGHT, victory) and checks every column is lit.
 
 ### Heavy signatures (`led/src/presets/signatures.rs`, off by default)
 

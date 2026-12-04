@@ -171,6 +171,111 @@ export class LedRenderer {
 if (Symbol.dispose) LedRenderer.prototype[Symbol.dispose] = LedRenderer.prototype.free;
 
 /**
+ * A preset moment (`presets::moments`): the preset's idle look, its fight start ("open") or its
+ * victory finale on `columns` strips of `leds` LEDs. Opt-in in the sim ("Preset moments"); the brain's
+ * SHOUT / FIGHT frames do not use it.
+ */
+export class MomentRenderer {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        MomentRendererFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_momentrenderer_free(ptr, 0);
+    }
+    /**
+     * Seconds since the moment started.
+     * @returns {number}
+     */
+    age() {
+        const ret = wasm.momentrenderer_age(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The open / victory has played to its end (never for idle).
+     * @returns {boolean}
+     */
+    done() {
+        const ret = wasm.momentrenderer_done(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {string}
+     */
+    moment() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.momentrenderer_moment(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * `preset` a preset name, `moment` `idle`, `open` or `victory`.
+     * @param {number} columns
+     * @param {number} leds
+     * @param {string} preset_name
+     * @param {string} moment_name
+     */
+    constructor(columns, leds, preset_name, moment_name) {
+        const val3 = +columns;
+        const val4 = +leds;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(preset_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(moment_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.momentrenderer_new(val3, val4, ptr0, len0, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        MomentRendererFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @returns {string}
+     */
+    preset() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.momentrenderer_preset(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * The next frame, `dt` s after the previous one: every column in order, `leds * 3` RGB bytes each.
+     * @param {number} dt
+     * @returns {Uint8Array}
+     */
+    render(dt) {
+        const ret = wasm.momentrenderer_render(this.__wbg_ptr, dt);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+}
+if (Symbol.dispose) MomentRenderer.prototype[Symbol.dispose] = MomentRenderer.prototype.free;
+
+/**
  * The brain's preset rules (`PresetPicker`): a random enabled preset when a mode starts and
  * when the fight bar fills, never the one that ran last in that mode.
  */
@@ -285,6 +390,58 @@ export class PresetPicker {
 if (Symbol.dispose) PresetPicker.prototype[Symbol.dispose] = PresetPicker.prototype.free;
 
 /**
+ * Length in seconds of a preset's `moment` (0 for idle, which runs until replaced; -1 if unknown).
+ * @param {string} preset_name
+ * @param {string} moment_name
+ * @returns {number}
+ */
+export function moment_duration(preset_name, moment_name) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(preset_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(moment_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.moment_duration(ptr0, len0, ptr1, len1);
+    return ret;
+}
+
+/**
+ * Display name of a preset's `moment` ("Lava lamp"); "" if unknown.
+ * @param {string} preset_name
+ * @param {string} moment_name
+ * @returns {string}
+ */
+export function moment_name(preset_name, moment_name) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(preset_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(moment_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.moment_name(ptr0, len0, ptr1, len1);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * Display label of a preset name ("Neon dojo"); the name itself if unknown.
  * @param {string} preset_name
  * @returns {string}
@@ -355,6 +512,9 @@ function __wbg_get_imports() {
 const LedRendererFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_ledrenderer_free(ptr, 1));
+const MomentRendererFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_momentrenderer_free(ptr, 1));
 const PresetPickerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_presetpicker_free(ptr, 1));

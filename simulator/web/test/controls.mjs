@@ -13,7 +13,9 @@ t('every item belongs to a group and has name, desc, tags', () => {
   for (const i of C.ITEMS) { assert(gids.has(i.group), i.id); assert(i.name && i.desc && i.tags.length, i.id); assert(C.TAGS.includes(i.tags[0]) || true); }
   assert.strictEqual(new Set(C.ITEM_IDS).size, C.ITEM_IDS.length);
 });
-t('Everything = all on (except default-off items) = default', () => { assert(C.ITEM_IDS.every((id) => C.allOn()[id] === !C.ITEM_BY_ID[id].defaultOff)); assert.deepStrictEqual(C.ITEM_IDS.filter((id) => C.ITEM_BY_ID[id].defaultOff), ['sound.heartwarm']); assert.strictEqual(C.activePreset(C.allOn()), 'everything'); });
+t('Everything = all on (except default-off items) = default', () => { assert(C.ITEM_IDS.every((id) => C.allOn()[id] === !C.ITEM_BY_ID[id].defaultOff)); assert.deepStrictEqual(C.ITEM_IDS.filter((id) => C.ITEM_BY_ID[id].defaultOff), ['sound.heartwarm', 'leds.moments']); assert.strictEqual(C.activePreset(C.allOn()), 'everything'); });
+// the preset moments (idle look, fight start, victory) are opt-in until after the 9.12 event: no quick preset turns them on
+t('LED effect preset moments: off by default and in every quick preset', () => { for (const p of C.PRESETS) assert.strictEqual(!!p.state['leds.moments'], false, p.id); });
 t('Reactions only', () => {
   const s = C.presetState('reactions');
   assert.deepStrictEqual(on(s).sort(), ['light.meter', 'light.punch', 'light.shout', 'sound.punch', 'sound.shout']);

@@ -7,7 +7,7 @@ use super::{kd, kicks, warm_base, KindDef, Look};
 pub struct Storm;
 
 const CLOUD_STOPS: [Rgb; 5] = [hx(0x000000), hx(0x05060f), hx(0x0e1430), hx(0x1c2450), hx(0x34407a)];
-fn cloud(x: f32) -> Rgb {
+pub(super) fn cloud(x: f32) -> Rgb {
     pal(&CLOUD_STOPS, x)
 }
 

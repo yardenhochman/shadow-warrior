@@ -9,7 +9,8 @@ import { ShoutDetector } from './shout_detector.js';
 import { FeatureSource } from './feature_source.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { LedRig, COLUMNS, EFFECT_LABELS } from './wled.js';
-import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, brainLedError } from './brainleds.js';
+import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, momentName, brainLedError } from './brainleds.js';
+import { initPresetSelect } from './preset_select.js';
 import { Scene } from './scene.js';
 import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
@@ -161,7 +162,7 @@ function onStateEnter(to) {
     scene.resetDamage();
     scene.showBanner('FIGHT!', 'punch the shadow');
     // Full bar -> FIGHT: one arena-opening moment (LED burst, screen ring, sound), synced on the impact.
-    if (lightOn('light.fightstart') && strength('light.fightstart') > 0) { rig.fightStart(); fxWin = { until: performance.now() / 1000 + 2.4, s: strength('light.fightstart') }; }
+    if (lightOn('light.fightstart') && strength('light.fightstart') > 0) { rig.fightStart(); brainLeds.open(rig.n); fxWin = { until: performance.now() / 1000 + 2.4, s: strength('light.fightstart') }; }
     scene.fightOpen(); sfx.arenaOpen();
   } else if (to === S.Cooldown) {
     const endReason = BRAIN ? game.endReason : arena.lastEndReason;
@@ -330,7 +331,7 @@ function landPunch(power, info, state) {
     const st = { round: game.round, time: simNow - rs.t0, punches: rs.punches, maxCombo: rs.maxCombo, hardest: rs.maxPower };
     game.lastVictory = st;
     // Victory: LED finale, arena finale and fanfare on one clock (VICTORY in hitfx.js); the fight clock pauses.
-    if (lightOn('light.victory') && strength('light.victory') > 0) { rig.victory(); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; }
+    if (lightOn('light.victory') && strength('light.victory') > 0) { rig.victory(); brainLeds.victory(rig.n); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; }
     scene.victory(st); sfx.victory();
     log(`Shadow defeated, round ${st.round}: ${st.time.toFixed(1)} s, ${st.punches} punches, max combo ${st.maxCombo}, hardest hit ${st.hardest.toFixed(0)}`, 'ko');
     game.respawnAt = t + VICTORY.dur;
@@ -402,18 +403,9 @@ const ledMode = $('ledMode');
 for (const id of PRESET_IDS) if (!ledMode.querySelector(`option[value="${id}"]`)) ledMode.add(new Option(PRESETS[id].name, id));
 ledMode.value = rig.mode;
 ledMode.onchange = () => { rig.mode = ledMode.value; prefs.ledMode = rig.mode; savePrefs(); log(`LED effects: ${PRESETS[rig.mode].name}`, 'ignored'); buildFxStages(); };
-// Brain mode (default): the preset rules of the brain, or one preset pinned (sim convenience,
-// like the dashboard's force); Next = what a full FIGHT bar does.
-const brainPreset = $('brainPreset');
-brainPreset.add(new Option('Random preset (brain rules)', 'random'));
-for (const p of PRESET_NAMES) brainPreset.add(new Option(`Always ${presetLabel(p)}`, p));
-brainPreset.add(new Option('Always classic (empty preset list)', 'classic'));
-brainPreset.value = prefs.brainPreset;
-brainPreset.onchange = () => {
-  prefs.brainPreset = brainPreset.value; savePrefs(); brainLeds.setPin(brainPreset.value);
-  log(`LED preset: ${brainPreset.value === 'random' ? 'random on every SHOUT / FIGHT start and full FIGHT bar (brain rules)' : presetLabel(brainPreset.value)}`, 'ignored');
-};
-$('brainNext').onclick = () => { brainLeds.next('next preset (button)'); log(`LED preset: next (${brainLeds.preset ? presetLabel(brainLeds.preset) : 'only in SHOUT / FIGHT'})`, 'ignored'); };
+// Brain mode (default): the preset rules of the brain, or one preset pinned (sim convenience, like the dashboard's
+// force). The LED panel and Controls pickers; on a remote they command the PC engine (js/preset_select.js).
+const presetSel = initPresetSelect({ $, brainLeds, PRESET_NAMES, presetLabel, momentName, prefs, savePrefs, log, remote: () => remote });
 /** Design sandbox on / off: the sim-only JS looks (4 columns) or the brain's renderer (5 columns). */
 function setSandbox(on) {
   prefs.ledSandbox = !!on; savePrefs();
@@ -590,12 +582,13 @@ function updateBrainNowPlaying(st) {
   const b = brainLeds, rows = [];
   const err = brainLedError();
   if (err) rows.push(npRow('LEDS', 'brain', 'renderer did not load', String(err.message || err), '', 'amb'));
+  else if (b.mo) rows.push(npRow(st, 'brain', b.momentLabel(), `preset moment${b.pin ? ' (pinned)' : ''}: sim and PC engine only, the brain shows its WLED look here`, 'brain renderer (wasm)', 'amb'));
   else if (b.mode) {
     const ai = arena.getStateInfo(), bar = b.mode === 'fight' ? `FIGHT bar ${(ai.fightEnergy ?? 0).toFixed(0)} / ${cfg.energy_bar_size} (full: next preset), fills ${ai.fightBarFills ?? 0}` : 'energy = the SHOUT bar';
     rows.push(npRow(b.mode.toUpperCase(), 'brain', `${presetLabel(b.preset)}${b.pin ? ' (pinned)' : ''}`, `${bar}, shout meter ${b.meter.toFixed(2)}`, 'brain renderer (wasm)', 'amb'));
   } else rows.push(npRow(st, 'brain', EFFECT_LABELS.brain[st] || 'dark', 'what the brain asks WLED for (approximated)', '', 'amb'));
   const lv = document.createElement('div'); lv.className = 'npLevel';
-  lv.textContent = `frame level ${(b.mode ? b.lastLevel : rig.level()).toFixed(2)} (the brain caps each strip's preset frame at 0.72)`;
+  lv.textContent = `frame level ${(b.mode || b.mo ? b.lastLevel : rig.level()).toFixed(2)} (the brain caps each strip's preset frame at 0.72)`;
   rows.push(lv);
   npEl.replaceChildren(...rows);
   const now = performance.now() / 1000;
@@ -834,6 +827,7 @@ function applyControls(st, init = false) {
   }
   saveMix();
   brainLeds.gate.shout = !!st['light.shout']; brainLeds.gate.meter = !!st['light.meter']; brainLeds.gate.punch = !!st['light.punch']; brainLeds.gate.background = !!st['light.background'];
+  brainLeds.moments = !!st['leds.moments']; // the preset's idle look, fight start and victory (off by default)
   applyBeatGates();
   const S2 = brainLeds.strength; S2.shout = strength('light.shout'); S2.meter = strength('light.meter'); S2.punch = strength('light.punch'); S2.background = strength('light.background');
   S2.beat = strength('light.beat'); S2.drums = strength('light.drums');
@@ -963,7 +957,7 @@ function updatePanels(info) {
   $('coolLeft').textContent = st === S.Cooldown ? `${info.cooldownRemainingSec.toFixed(0)} s` : '-';
   $('kos').textContent = game.kos;
   if (sandbox()) { const np = rig.nowPlaying(st); $('effectLabel').textContent = `${np.preview ? `${np.ambient.stage.toUpperCase()} (preview)` : st}: ${np.ambient.effect}`; }
-  else $('effectLabel').textContent = `${st}: ${brainLeds.preset ? `${presetLabel(brainLeds.preset)} (brain renderer)` : EFFECT_LABELS.brain[st]}`;
+  else $('effectLabel').textContent = `${st}: ${brainLeds.momentLabel() ?? (brainLeds.preset ? `${presetLabel(brainLeds.preset)} (brain renderer)` : EFFECT_LABELS.brain[st])}`;
   updateNowPlaying(st);
 
   // shout detector
@@ -1034,10 +1028,11 @@ function remoteHooks() {
       else if (kind === 'ctl') setCtl({ ...ctlState, ...v }, false);
       else if (kind === 'str') setStr(v, false);
       else if (kind === 'mix') setMix(v, false);
+      else if (kind === 'leds') presetSel.apply(v);
       else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; $('liveLayout').value = v.layout ? stripLayout(v.layout) : 'four'; showLayout(); }
     },
     onEngage: () => { clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
-    onDisengage: () => { rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
+    onDisengage: () => { presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
   };
 }
 
@@ -1180,6 +1175,7 @@ if (ENGINE_REQUESTED && live) {
     setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
+    preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
     pad: padUi,
     hold: (s) => { engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },

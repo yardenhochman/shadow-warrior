@@ -6,7 +6,10 @@
 //   ShoutDetected -> shout(intensity)
 //   ShoutLevel    -> shout_level (the live meter, services/shout_meter.rs, ported below)
 //   PunchScored   -> punch(intensity) (services/scoring.rs via js/scoring.js, live tunables)
-//   FightBarFull  -> the next preset (PresetPicker: random, never the same twice in a row)
+//   FightBarFull  -> the next preset (PresetPicker: random, never the same twice in a row), unless one is pinned
+// Preset moments (Controls "Preset idle, fight start and victory" switch, leds.moments, off by default): the preset's idle look in
+// IDLE / SUSPENDED, its fight start when FIGHT begins and its victory finale after a knock-out, drawn by the
+// led crate's MomentRenderer (brain-rs/led/src/presets/moments). Off: those states keep today's looks.
 //   config led.heavy_signatures -> set_heavy_signatures (tunable heavy_signatures, off by default)
 //   config led.shout_meter_shout_scale -> set_shout_meter_shout_scale (tunable, 0.4: the voice level's strength over the points bar)
 //   config audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms -> the meter port below (live tunables)
@@ -16,7 +19,7 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, PresetPicker, preset_names, preset_label } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { LedRenderer, MomentRenderer, PresetPicker, preset_names, preset_label, moment_name } from './led-wasm/shadow_warrior_led_wasm.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
@@ -58,11 +61,13 @@ try { await init(); } catch (e) { wasmError = e; console.error('LED wasm rendere
 /** Why the brain renderer is unavailable (null when it loaded). */
 export const brainLedError = () => wasmError;
 export const PRESET_NAMES = wasmError ? [] : preset_names();
+export const momentName = (p, m) => (wasmError ? '' : moment_name(p, m));
 export const presetLabel = (p) => (p === 'classic' ? 'Classic (no preset)' : wasmError ? p : preset_label(p));
 
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 
 const MODE = { [ArenaState.Warming]: 'shout', [ArenaState.Fight]: 'fight' };
+const IDLE_STATES = new Set([ArenaState.Idle, ArenaState.Suspended]);
 
 export class BrainLeds {
   /** @param {object} cfg the live tunables (config.js); scoring keys are read on every punch */
@@ -76,6 +81,11 @@ export class BrainLeds {
     this.mode = null;
     this.meter = 0; this.meterFrames = 0; this.meterIndex = null;
     this.history = [];     // preset changes, newest first
+    this.state = ArenaState.Idle; // the arena state of the last enter()
+    this.moments = false;  // Controls leds.moments: draw the preset's idle / fight start / victory (MomentRenderer)
+    this.mo = null;        // the MomentRenderer showing (idle look, or a one-shot open / victory over FIGHT)
+    this.moKey = '';       // `${moment}:${preset}` of this.mo
+    this.lastShown = null; // the last preset SHOUT / FIGHT showed (the idle look in random mode)
     this.lastLevel = 0;
     // Beat dance prototype (card 930): drawn over the brain frame in FIGHT while music plays.
     this.beat = new BeatLayer(); this.beatOn = true; this.beatGrids = {}; this.beatFile = null;
@@ -94,6 +104,7 @@ export class BrainLeds {
   get preset() { return this.r ? this.r.preset() : null; }
 
   log(what) {
+    const p = this.preset; if (p && p !== 'classic') this.lastShown = p;
     this.history.unshift({ at: performance.now() / 1000, mode: this.mode, preset: this.preset, what });
     if (this.history.length > 8) this.history.length = 8;
   }
@@ -101,6 +112,8 @@ export class BrainLeds {
   /** The arena entered `state`: SHOUT / FIGHT pick a preset (brain rules) and start a fresh scene. */
   enter(state, leds) {
     this.r?.free(); this.r = null;
+    this.endMoment();
+    this.state = state;
     this.mode = MODE[state] || null;
     if (!this.mode || !this.picker) return;
     let p = this.picker.change(this.mode);
@@ -150,10 +163,74 @@ export class BrainLeds {
 
   /** Pin a preset ('random' = the brain's rules); cuts to it now when SHOUT / FIGHT is showing. */
   setPin(p) {
-    this.pin = p === 'random' ? null : p;
+    this.pin = p === 'random' || p == null ? null : p;
+    if (this.mo) this.endMoment(); // an idle look rebuilds with the new preset on the next frame; a one-shot stops
     if (!this.r || !this.pin) return;
     if (this.pin !== 'classic') this.picker.force(this.mode, this.pin);
     this.r.set_preset(this.pin); this.log('pinned');
+  }
+
+  /** The pin as the pickers show it: 'random', 'classic' or a preset name. */
+  get pinName() { return this.pin || 'random'; }
+
+  /**
+   * "Next preset": pinned, the pin moves to the next preset in the list (so each effect can be looked at in
+   * turn, and it stays); random, a cut to another random preset, as a full FIGHT bar does. Returns the pin.
+   */
+  nextPin(why = 'next preset') {
+    if (this.pin) {
+      const i = PRESET_NAMES.indexOf(this.pin);
+      this.setPin(PRESET_NAMES[(i + 1) % PRESET_NAMES.length]);
+      if (!this.r) this.log(`${why}: pinned ${this.pin}`);
+    } else this.next(why);
+    return this.pinName;
+  }
+
+  /** What the strip shows now, for the pickers' "Strip now" line and the engine's state (engine.js). */
+  status() {
+    const showing = this.mo ? this.mo.preset() : this.r ? this.r.preset() : null;
+    return { pin: this.pinName, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments };
+  }
+
+  // ---------------------------------------------------------------- preset moments (leds.moments)
+  /** The preset for the idle look: the pin, else the last preset SHOUT / FIGHT showed, else the first. Null = classic. */
+  momentPreset() {
+    if (this.pin === 'classic') return null;
+    return this.pin || this.lastShown || PRESET_NAMES[0] || null;
+  }
+
+  startMoment(moment, preset, leds) {
+    this.endMoment();
+    if (!preset || preset === 'classic' || wasmError) return false;
+    this.mo = new MomentRenderer(this.columns, leds, preset, moment);
+    this.moKey = `${moment}:${preset}`;
+    this.history.unshift({ at: performance.now() / 1000, mode: this.mode, preset, what: `${moment}: ${momentName(preset, moment)}` });
+    if (this.history.length > 8) this.history.length = 8;
+    return true;
+  }
+
+  /** "Retro arcade fight start: READY? 3-2-1 ..." while a moment shows, else null. */
+  momentLabel() {
+    if (!this.mo) return null;
+    const p = this.mo.preset(), m = this.mo.moment();
+    return `${presetLabel(p)} ${m === 'idle' ? 'idle look' : m === 'open' ? 'fight start' : 'victory'}: ${momentName(p, m)}`;
+  }
+
+  endMoment() { this.mo?.free(); this.mo = null; this.moKey = ''; }
+
+  /** FIGHT just started (main.js, with the fight-start light on): the fight preset's opening, when moments are on. */
+  open(leds) { if (this.moments && this.r && this.mode === 'fight') this.startMoment('open', this.r.preset(), leds); }
+
+  /** The shadow was knocked out (main.js, with the victory light on): the fight preset's finale, when moments are on. */
+  victory(leds) { if (this.moments && this.r && this.mode === 'fight') this.startMoment('victory', this.r.preset(), leds); }
+
+  /** Once per frame: drop a finished one-shot; show / rebuild / drop the idle look as the state, pin and switch say. */
+  syncMoment(leds) {
+    if (this.mo && this.mo.done()) this.endMoment();
+    if (this.mo && this.moKey.startsWith('idle:') === false) return; // a one-shot is playing
+    const p = this.moments && IDLE_STATES.has(this.state) ? this.momentPreset() : null;
+    if (!p) { if (this.mo) this.endMoment(); return; }
+    if (this.moKey !== `idle:${p}`) this.startMoment('idle', p, leds);
   }
 
   /** `FightBarFull { n }` from the arena: cut to another preset unless one is pinned. */
@@ -202,12 +279,16 @@ export class BrainLeds {
    */
   render(dt, rig, energy, maxEnergy) {
     const pv = this.activePreview();
+    if (!pv) this.syncMoment(rig.n);
+    const mo = pv ? null : this.mo;
     const r = pv ? pv.r : this.r, mode = pv ? pv.mode : this.mode;
-    if (!r) return false;
+    if (!r && !mo) return false;
     const age = pv ? performance.now() / 1000 - pv.t0 : 0;
     if (pv) { energy = pv.energy(age); maxEnergy = 1; this.stepPreview(pv, age); }
-    r.energy(energy, maxEnergy);
-    const frame = r.render(Math.min(Math.max(dt, 0), 0.25)); // the brain caps dt at 0.25 s
+    const dtc = Math.min(Math.max(dt, 0), 0.25); // the brain caps dt at 0.25 s
+    let frame;
+    if (r) { r.energy(energy, maxEnergy); frame = r.render(dtc); } // under a one-shot moment FIGHT keeps running (its punches, rage)
+    if (mo) frame = mo.render(dtc);
     const n = rig.n, k = Math.min(this.columns, rig.cols.length);
     let sum = 0;
     for (let c = 0; c < k; c++) {
@@ -215,8 +296,10 @@ export class BrainLeds {
       for (let j = 0; j < n * 3; j++) { a[j] = frame[off + j] / 255; sum += frame[off + j]; }
     }
     const cols = rig.cols.slice(0, k);
-    if (!pv && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
-    scaleColumns(cols, pv ? (pv.kind === 'background' || pv.kind === 'fullbar' ? this.strength.background : 1) : this.strength.background);
+    if (r) { // SHOUT / FIGHT (an idle look is scaled by Controls "Idle glow" in main.js, not by the background switch)
+      if (!pv && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
+      scaleColumns(cols, pv ? (pv.kind === 'background' || pv.kind === 'fullbar' ? this.strength.background : 1) : this.strength.background);
+    }
     this.lastLevel = sum / (255 * k * n * 3);
     // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
     const song = pv ? null : this.music();
@@ -238,7 +321,7 @@ export class BrainLeds {
    * it while a song plays, so the lights dance to the jukebox in every state.
    */
   beatOverBase(rig, dt) {
-    if (!this.beatOn || this.hasPreview()) return;
+    if (!this.beatOn || this.hasPreview() || this.mo) return; // a preset idle look went through render(), beat included
     const m = this.music(); if (!m) return;
     if (m.file !== this.beatFile) { this.beatFile = m.file; const g = m.file ? this.beatGrids[m.file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
     const cols = rig.cols.slice(0, Math.min(this.columns, rig.cols.length));

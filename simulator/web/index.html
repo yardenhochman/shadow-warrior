@@ -82,6 +82,7 @@
         </div>
         <div class="foldBody" id="ledBody">
         <label class="toggle sandboxToggle" id="ledSandboxRow" title="Sim-only JS looks that the brain does not have (proposal preset, idle / fight-start / victory effects, punch signatures, per-stage fine-tuning). Off: the LEDs are the brain's own renderer."><input type="checkbox" id="ledSandbox"><span class="sw"></span><span>Design sandbox (not in brain)</span></label>
+        <div class="presetNow brainOnly" id="brainNow" role="status" aria-live="polite"></div>
         <div class="effectLabel" id="effectLabel"></div>
         <canvas id="strips" aria-label="Per-LED view of the LED columns"></canvas>
         <div class="fxNowWrap" id="fxNowWrap">
@@ -232,6 +233,7 @@
           <div hidden id="mixHold">
             <select id="impactSel" aria-label="Punch sound" title="Sound of each punch (Sound lab, impact families)"></select>
             <select id="openSel" aria-label="Fight-start sound" title="Sound when the fight starts (Sound lab has them all)"></select>
+            <span id="presetCtl" class="presetCtl"><select id="presetPinCtl" aria-label="LED effect preset" title="Random = the brain's rules (a new preset on every SHOUT / FIGHT start and full FIGHT bar); Always X pins X until you change it"></select><button class="btn small" id="presetNextCtl" type="button" title="Pinned: pin the next preset in the list. Random: cut to another random preset">Next preset</button><small class="presetNow" id="presetNowCtl" role="status" aria-live="polite"></small></span>
           </div>
           <p class="note">Switch layers on and off to test one at a time. 100 % volume is the approved level. Everything is remembered in this browser; ▶ plays a sound once.</p>
         </div>
