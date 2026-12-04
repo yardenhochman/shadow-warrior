@@ -610,15 +610,18 @@ export class LedRig {
    * What the brain asks WLED for outside SHOUT / FIGHT (brain-rs/config.yaml `wled.effects`,
    * docs/LEDS.md), approximated in screen colours. OFF: power off (the fault light is not
    * simulated in the brain, but the sim shows the STANDBY breath in SUSPENDED too: nobody there). STANDBY: the two-segment look of WLED 16, a Solid purple [140,0,255] at segment
-   * brightness 160 multiplied by a white-to-grey Fade at speed 0 (a 6.55 s triangle down to 35 %, never dark), master
+   * brightness 160 multiplied by a white-to-grey Fade at speed 0 (a 6.55 s triangle down to 35 %, never dark; the sim eases
+   * it into a raised cosine: WLED has no eased Fade, and Breathe keeps a corner at its peak), master
    * brightness `standby_brightness` 110, through the controller's gamma 1.8. COOLDOWN: Fire 2012,
    * palette Lava, speed 150 (the sandbox's fire approximation, which matches it).
    */
   renderBrainWled(state, t, frameScale) {
     const n = this.n, k = this.cols.length;
     if (state === ArenaState.Idle || state === ArenaState.Suspended) { // nobody there: the same purple breath in both (empty-arena, 2026-12-04)
-      const ph = (t * 1000 / 6553.6) % 1, tri = ph < 0.5 ? 2 * ph : 2 - 2 * ph; // WLED triwave16
-      const fade = STANDBY_FLOOR + (1 - STANDBY_FLOOR) * tri; // Fade white -> grey [90,90,90]: never black (2026-12-05)
+      // The station's WLED Fade is a triangle (triwave16, 6.55 s); here a raised cosine with the same period, floor
+      // and peak, so the turn at the bright end is smooth instead of a corner (Yarden 5.12: choppy bright -> dim).
+      const ph = (t * 1000 / 6553.6) % 1, wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);
+      const fade = STANDBY_FLOOR + (1 - STANDBY_FLOOR) * wave; // Fade white -> grey [90,90,90]: never black (2026-12-05)
       // display value of LED light: ((colour x segment brightness x fade) ^ 1.8 x master) ^ (1 / 2.2)
       const lit = (c) => Math.pow(Math.pow(c * (STANDBY_SEG_BRI / 255) * fade, 1.8) * (STANDBY_MASTER / 255), 1 / 2.2);
       const r = lit(STANDBY_RGB[0] / 255), g = lit(STANDBY_RGB[1] / 255), b = lit(STANDBY_RGB[2] / 255);

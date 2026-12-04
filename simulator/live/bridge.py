@@ -13,7 +13,9 @@ Serves the repo root over HTTP (so the fight music in music/ works too); / opens
 Sim mode (default): the page runs the game in JavaScript and streams every rendered LED frame
 over a WebSocket (/live/ws, binary: <count> x RGB bytes, already laid out for the strip); the
 bridge applies brightness and gamma and sends it to WLED as UDP realtime DNRGB (port 21324)
-with a 2 s timeout, so WLED returns to its own effect when frames stop. The bridge also
+with a 2 s timeout, so WLED returns to its own effect when frames stop. Dim colours are
+temporally dithered at the strip's real resolution (WLED scales realtime data by its master
+brightness) and each frame is re-sent once, re-dithered, half a frame later (Wled.send). The bridge also
 connects to the punching bag over BLE (bleak), keeps its fight mode on while a page is
 connected, folds each burst of acceleration notifications into one punch (as brain-rs
 ble_manager.rs: power = min(100, 10 x m/s^2), 350 ms refractory) and pushes it to every page
@@ -48,6 +50,7 @@ import asyncio
 import collections
 import json
 import logging
+import math
 import os
 import signal
 import socket
@@ -87,7 +90,13 @@ class Wled:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
         self.timeout_s = timeout_s
-        self.lut = bytes(round(255 * brightness * (i / 255) ** gamma) for i in range(256))
+        # screen byte -> LED duty in output bytes, unrounded (send dithers the fraction)
+        self.duty = [255 * brightness * (i / 255) ** gamma for i in range(256)]
+        self.bri = 255  # WLED master brightness, applied to realtime data unless "force max brightness" (probe)
+        self.err = None  # per channel dither accumulator
+        self.last = None  # last page frame, re-sent half a frame later
+        self.gap = 1 / 30  # recent page frame interval, s
+        self._refresh = None
         self.count = None
         self.default_count = leds
         self.frames = 0
@@ -103,13 +112,22 @@ class Wled:
             log.warning("no --wled: strip output off, %d LEDs assumed", self.count)
             return
         try:
-            with urllib.request.urlopen(f"http://{self.host}/json/info", timeout=3) as r:
-                info = json.load(r)
+            with urllib.request.urlopen(f"http://{self.host}/json/si", timeout=3) as r:
+                si = json.load(r)
+            info = si["info"]
             self.count = int(info["leds"]["count"])
-            log.info("WLED %s %s, %d LEDs", self.host, info.get("ver"), self.count)
+            self.bri = int(si["state"].get("bri", 255))
+            log.info("WLED %s %s, %d LEDs, master brightness %d", self.host, info.get("ver"), self.count, self.bri)
         except Exception as e:  # noqa: BLE001
-            log.warning("WLED info unavailable (%s); assuming %d LEDs", e, self.default_count)
+            log.warning("WLED info unavailable (%s); assuming %d LEDs, brightness 255", e, self.default_count)
             self.count = self.default_count
+            return
+        try:  # "Force max brightness" for realtime (Sync settings): WLED then ignores bri for our frames
+            with urllib.request.urlopen(f"http://{self.host}/json/cfg", timeout=3) as r:
+                if json.load(r).get("if", {}).get("live", {}).get("maxbri"):
+                    self.bri = 255
+        except Exception as e:  # noqa: BLE001
+            log.warning("WLED cfg unavailable (%s); dithering for master brightness %d", e, self.bri)
 
     def forward(self, packet: bytes):
         """Pass a UDP realtime packet on unchanged (brain mode)."""
@@ -119,10 +137,56 @@ class Wled:
             except (BlockingIOError, OSError) as e:
                 log.debug("udp forward: %s", e)
 
+    def dither(self, rgb: bytes) -> bytes:
+        """Page frame -> output bytes. WLED scales each byte to duty (byte * (bri + 1)) >> 8, so at
+        bri 128 a dim purple has only a handful of duty levels (the IDLE breath: red 1-5, blue 2-16)
+        and plain rounding shows stairs of up to 50-100 %. Each channel keeps its rounding error and
+        adds it to the next frame (first-order sigma-delta), so its average over a few frames is the
+        exact duty; the accumulators start spread over the strip (golden ratio), so at any moment
+        the right fraction of LEDs is one level up. Below one duty level: plain rounding (dark stays dark)."""
+        step = 256 / (self.bri + 1)  # output bytes per duty level
+        if self.err is None or len(self.err) != len(rgb):
+            self.err = [(i * 0.6180339887) % 1.0 for i in range(len(rgb))]
+        err, duty, out = self.err, self.duty, bytearray(len(rgb))
+        for i, v in enumerate(rgb):
+            u = duty[v] / step
+            if u < 1:
+                n = round(u)
+            else:
+                a = err[i] + u
+                n = int(a)
+                err[i] = a - n
+            out[i] = min(255, math.ceil(n * step))  # smallest byte WLED shows at duty level n
+        return bytes(out)
+
     def send(self, rgb: bytes):
+        """A page frame: dithered now and once more half a frame later (doubles the dither rate)."""
         if not self.addr:
             return
-        px = rgb.translate(self.lut)
+        now = time.monotonic()
+        if self.last_frame_at:
+            self.gap = 0.8 * self.gap + 0.2 * min(0.1, max(0.005, now - self.last_frame_at))
+        self.last = rgb
+        self._udp(self.dither(rgb))
+        self.frames += 1
+        self._fps_n += 1
+        self.last_frame_at = now
+        if now - self._fps_t0 >= 1.0:
+            self.fps = self._fps_n / (now - self._fps_t0)
+            self._fps_t0, self._fps_n = now, 0
+        if self._refresh:
+            self._refresh.cancel()
+        try:
+            self._refresh = asyncio.get_running_loop().call_later(self.gap / 2, self._resend)
+        except RuntimeError:  # no event loop (direct calls)
+            self._refresh = None
+
+    def _resend(self):
+        self._refresh = None
+        if self.last is not None:
+            self._udp(self.dither(self.last))
+
+    def _udp(self, px: bytes):
         n = len(px) // 3
         for start in range(0, n, DNRGB_MAX):
             chunk = px[start * 3:(start + DNRGB_MAX) * 3]
@@ -131,18 +195,15 @@ class Wled:
                 self.sock.sendto(hdr + chunk, self.addr)
             except (BlockingIOError, OSError) as e:
                 log.debug("udp send: %s", e)
-        self.frames += 1
-        self._fps_n += 1
-        now = time.monotonic()
-        self.last_frame_at = now
-        if now - self._fps_t0 >= 1.0:
-            self.fps = self._fps_n / (now - self._fps_t0)
-            self._fps_t0, self._fps_n = now, 0
 
     def release(self):
         """Timeout byte 1 + black: WLED drops realtime after 1 s and resumes its effect."""
         if not self.addr:
             return
+        if self._refresh:
+            self._refresh.cancel()
+            self._refresh = None
+        self.last = None
         n = self.count or self.default_count
         for start in range(0, n, DNRGB_MAX):
             m = min(DNRGB_MAX, n - start)

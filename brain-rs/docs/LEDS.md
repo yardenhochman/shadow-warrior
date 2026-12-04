@@ -5,7 +5,7 @@ Two ways to drive a WLED strip, one per arena state (states and rules: [../../do
 | State | Mode | Who animates | Look |
 |-------|------|--------------|------|
 | Off | HTTP | - | strip off; when the cause is a fault, a **red** (error) or **yellow** (network error) light in the middle of every strip, rest dark (see below) |
-| Standby | **built-in WLED effects** (HTTP) | the controller | minor ambient light: purple breathing that never goes dark (floor 35 % of the peak), dimmed by `wled.effects.standby_brightness` (default 110/255); two overlaid segments (WLED 16), single Tri Fade on older firmware |
+| Standby | **built-in WLED effects** (HTTP) | the controller | minor ambient light: purple breathing that never goes dark (floor 35 % of the peak), dimmed by `wled.effects.standby_brightness` (default 110/255); two overlaid segments (WLED 16), single Tri Fade on older firmware; the Fade is a triangle (WLED has no eased fade, Breathe keeps a corner at its peak), while the home sim engine draws the same period, floor and peak as a raised cosine and its bridge dithers the dim levels (`simulator/live/bridge.py`) |
 | Shout | **UDP realtime** | the brain, 30 fps | energy bar (persistent) + shout meter (live, cyan) + shout glow (live) |
 | Fight | **UDP realtime** | the brain, 30 fps | punch pulses, shout effects, music-driven effects, optional energy bar |
 | Cooldown | **built-in WLED effect** (HTTP) | the controller | "Fire 2012", Lava palette |

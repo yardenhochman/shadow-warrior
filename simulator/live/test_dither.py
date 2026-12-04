@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["aiohttp>=3.9", "bleak>=1.1.0", "pyyaml>=6"]
+# ///
+"""Hardware-free test of the bridge's dithering (Wled.dither): `uv run simulator/live/test_dither.py`.
+
+WLED scales realtime bytes to LED duty as (byte * (bri + 1)) >> 8. With master brightness 128 the
+IDLE purple breath has only a handful of duty levels; the bridge must reproduce the exact duty on
+average over time and across the strip, so a slow breath shows no stairs.
+"""
+import math
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bridge import Wled  # noqa: E402
+
+LEDS = 180
+
+
+def strip(bri):
+    w = Wled(None, 0.7, 2.2, leds=LEDS)
+    w.bri = bri
+    return w
+
+
+def wled_duty(byte, bri):
+    return (byte * (bri + 1)) >> 8
+
+
+def breath_b(t):
+    """Screen blue of the IDLE breath (simulator/web/js/wled.js renderBrainWled), raised cosine."""
+    fade = 90 / 255 + (1 - 90 / 255) * (0.5 - 0.5 * math.cos(2 * math.pi * t / 6.5536))
+    return round(255 * ((255 / 255 * 160 / 255 * fade) ** 1.8 * 110 / 255) ** (1 / 2.2))
+
+
+class Dither(unittest.TestCase):
+    def test_mean_duty_exact(self):
+        """A constant dim colour: per-frame strip mean and per-LED 30-frame mean match the exact duty."""
+        for bri in (128, 255, 60):
+            w = strip(bri)
+            for v in (40, 61, 99, 119, 200):
+                want = w.duty[v] * (bri + 1) / 256
+                if want < 1:
+                    continue
+                frames = [[wled_duty(b, bri) for b in w.dither(bytes([v]) * LEDS * 3)] for _ in range(30)]
+                for f in frames:
+                    self.assertAlmostEqual(sum(f) / len(f), want, delta=0.03, msg=f"bri {bri} v {v}: strip mean")
+                for i in (0, 1, 271, 539):
+                    led = sum(f[i] for f in frames) / 30
+                    self.assertAlmostEqual(led, want, delta=1 / 30 + 1e-9, msg=f"bri {bri} v {v}: LED {i} mean")
+                for f in frames:  # never more than one level from the target
+                    self.assertTrue(all(math.floor(want) <= d <= math.ceil(want) for d in f))
+
+    def test_breath_has_no_stairs(self):
+        """The IDLE breath at 60 Hz (frames + half-frame resends), bri 128: the strip-mean blue duty moves
+        smoothly (no step above 6 % per frame: what is left is one step of the page's 8-bit blue at the floor, ~5 %), where plain
+        rounding jumps a whole level (25-50 %)."""
+        w = strip(128)
+        means, prev, worst_round = [], None, 0
+        for k in range(int(6.5536 * 60)):
+            v = breath_b(k / 60)
+            f = w.dither(bytes([0, 0, v]) * LEDS)
+            means.append(sum(wled_duty(f[i * 3 + 2], 128) for i in range(LEDS)) / LEDS)
+            r = wled_duty(round(w.duty[v]), 128)
+            if prev is not None and r != prev:
+                worst_round = max(worst_round, abs(r - prev) / min(r, prev))
+            prev = r
+        steps = [abs(b - a) / min(a, b) for a, b in zip(means, means[1:])]
+        self.assertLess(max(steps), 0.06, f"largest strip-mean step {100 * max(steps):.1f} %")
+        self.assertGreaterEqual(worst_round, 0.25, "plain rounding should show the stairs this test guards against")
+        self.assertGreater(min(means), 1.5)  # never dark
+
+    def test_dark_stays_dark(self):
+        w = strip(128)
+        for _ in range(10):
+            self.assertEqual(w.dither(bytes(LEDS * 3)), bytes(LEDS * 3))
+            self.assertEqual(set(w.dither(bytes([10]) * LEDS * 3)), {0})  # below one duty level: rounded, no sparkle
+
+    def test_full_white(self):
+        for bri in (128, 255):
+            out = strip(bri).dither(bytes([255]) * 30)
+            self.assertTrue(all(b <= 255 for b in out))
+            want = 255 * 0.7 * (bri + 1) / 256
+            self.assertTrue(all(math.floor(want) <= wled_duty(b, bri) <= math.ceil(want) for b in out))
+
+
+if __name__ == "__main__":
+    unittest.main()
