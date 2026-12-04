@@ -52,7 +52,9 @@ Stop the brain first: BLE allows one central, and two writers fight over the str
   sends WLED UDP realtime DNRGB to port 21324 with a 2 s timeout. When the page closes,
   mirroring is switched off or the bridge stops, WLED goes back to its own effect.
   The newest tab drives the strip; other tabs show "another tab is driving it" and a
-  **Use this tab** button. Browsers pause hidden tabs, so keep the simulator tab visible.
+  **Use this tab** button. Browsers pause hidden tabs, so keep the simulator tab visible, or run
+  the **PC engine** ([../live/README.md](../live/README.md)): the page runs headless on the PC, owns
+  the strip and plays the music there, and every open page becomes a remote control for it.
 - **Bag**: the bridge connects to `ShadowWarriorPunchingBag` over BLE (bleak), writes
   `bags.alpha`/`bags.threshold` from `brain-rs/config.yaml` (0.8, 2.0 m/s^2), and keeps fight
   mode (IMU on) while a page is connected. As `ble_manager.rs` does, it folds each burst of

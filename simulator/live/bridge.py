@@ -33,6 +33,14 @@ listener per controller (its ip, port 21324, or its `bind`), each controller's p
 into strips and written into columns; the page gets four columns bottom-first, serpentine off.
 See simulator/web/README.md. Without --layout one controller is split into 4 equal columns.
 
+Engine (sim mode, see simulator/live/README.md): one page connects with /live/ws?role=engine (the
+headless sw-sim-engine service, simulator/live/engine.mjs). While it is connected it always drives
+the strip, whatever other pages connect; it sends {"type": "engine_state", ...} about 4 times per
+second (the bridge merges the keys and relays them to every other page, which become remotes) and its
+strip frames are also relayed to the remotes as binary [3, seq u32 BE, RGB x count]. Remotes send
+{"type": "cmd", "cmd": ...}; the bridge forwards them to the engine unchanged. Without an engine the
+newest page drives the strip, as before. GET /live/engine returns the merged engine state.
+
 Stop the brain (sim mode) first: BLE allows one central and two writers fight over the strip.
 """
 import argparse
@@ -275,7 +283,7 @@ class Bag:
                 log.warning("fight mode off failed: %s", e)
 
 
-FRAME_BRAIN, FRAME_WLED = 1, 2  # page frame tags: brain UDP realtime, WLED's own live view
+FRAME_BRAIN, FRAME_WLED, FRAME_ENGINE = 1, 2, 3  # page frame tags: brain UDP realtime, WLED's own live view, the engine's strip frame
 
 
 class BrainLink:
@@ -522,11 +530,24 @@ class Hub:
         self.brain = BrainLink(self, brain_url, wled, layout) if brain_url else None
         self.owner = None  # the newest page drives the strip; frames from older tabs are dropped
         self.bag = Bag(self, *use_ble) if use_ble else None
+        # Engine (sim mode): the headless page that owns the strip while connected; other pages are remotes.
+        self.engine = None
+        self.engine_since = 0.0
+        self.engine_state = {}  # merged engine_state keys, sent whole to a remote when it connects
+        self.engine_seq = 0
+        self.relay_busy = set()  # remotes with a frame still being written (dropped, not queued)
+        self.joined = {}  # ws -> connect time, to hand the strip to the newest page when the engine leaves
+        self.cmds = 0
+        self.cmd_errors = 0
 
     def status(self):
         off = {"state": "disabled", "detail": "the brain holds the bag" if self.brain else "--no-ble", "fight": False, "punches": 0}
         st = {"type": "status", "mode": "brain" if self.brain else "sim", "wled": self.wled.status(),
-              "bag": self.bag.status() if self.bag else off, "clients": len(self.clients)}
+              "bag": self.bag.status() if self.bag else off, "clients": len(self.clients),
+              "engine": {"connected": self.engine is not None,
+                         "for_s": round(time.monotonic() - self.engine_since, 1) if self.engine is not None else 0,
+                         "owns_strip": self.engine is not None and self.owner is self.engine,
+                         "remotes": len(self.clients) - (self.engine is not None), "cmds": self.cmds, "cmd_errors": self.cmd_errors}}
         if self.brain:
             st["brain"] = self.brain.status()
             st["wled"]["streaming"] = self.brain.realtime() and bool(self.wled.host or self.brain.layout)
@@ -538,7 +559,7 @@ class Hub:
     def broadcast(self, msg):
         for ws in list(self.clients):
             if not ws.closed:
-                m = dict(msg, owner=ws is self.owner) if msg.get("type") == "status" else msg
+                m = dict(msg, owner=ws is self.owner, you_engine=ws is self.engine) if msg.get("type") == "status" else msg
                 asyncio.ensure_future(ws.send_str(json.dumps(m)))
 
     def broadcast_status(self):
@@ -549,30 +570,115 @@ class Hub:
             # Fight mode (IMU on) while any page is live, so punches count in every state.
             self.bag.set_fight(len(self.clients) > 0)
 
+    def relay_frame(self, rgb: bytes):
+        """Engine strip frame -> every remote, tagged FRAME_ENGINE. A remote still writing the last one skips this one."""
+        self.engine_seq = (self.engine_seq + 1) & 0xFFFFFFFF
+        msg = bytes([FRAME_ENGINE]) + self.engine_seq.to_bytes(4, "big") + rgb
+        for ws in list(self.clients):
+            if ws is self.engine or ws.closed or ws in self.relay_busy:
+                continue
+            self.relay_busy.add(ws)
+            asyncio.ensure_future(self._send_frame(ws, msg))
+
+    async def _send_frame(self, ws, msg):
+        try:
+            await ws.send_bytes(msg)
+        except Exception as e:  # noqa: BLE001  a remote that went away; its handler cleans up
+            log.debug("frame relay to a remote: %s", e)
+        finally:
+            self.relay_busy.discard(ws)
+
+    def _send_json(self, ws, obj):
+        if not ws.closed:
+            asyncio.ensure_future(ws.send_str(json.dumps(obj)))
+
+    def _relay_text(self, data, skip):
+        for ws in list(self.clients):
+            if ws is not skip and not ws.closed:
+                asyncio.ensure_future(ws.send_str(data))
+
+    def _on_text(self, ws, data):
+        try:
+            m = json.loads(data)
+        except ValueError:
+            log.warning("page sent a non-JSON text message (%d bytes), ignored", len(data))
+            return
+        kind = m.get("type")
+        if kind == "take":  # "drive the strip from this tab"
+            if self.engine is not None and ws is not self.engine:
+                self._send_json(ws, {"type": "cmd_result", "ok": False, "cmd": "take", "error": "the PC engine owns the strip"})
+                return
+            self.owner = ws
+            self.broadcast_status()
+        elif kind == "engine_state":
+            if ws is not self.engine:
+                log.warning("engine_state from a page that is not the engine, ignored")
+                return
+            m.pop("type", None)
+            self.engine_state.update(m)
+            self._relay_text(data, skip=ws)
+        elif kind == "engine_log":
+            if ws is self.engine:
+                lvl = {"error": logging.ERROR, "warn": logging.WARNING}.get(m.get("level"), logging.INFO)
+                log.log(lvl, "engine: %s", str(m.get("msg"))[:500])
+        elif kind == "cmd":
+            what = str(m.get("cmd"))[:40]
+            if self.engine is None or self.engine.closed:
+                self.cmd_errors += 1
+                log.warning("command %s from a remote dropped: no engine connected", what)
+                self._send_json(ws, {"type": "cmd_result", "ok": False, "cmd": what, "error": "no engine connected"})
+                return
+            self.cmds += 1
+            log.info("command %s -> engine", what)
+            asyncio.ensure_future(self._forward_cmd(ws, data, what))
+
+    async def _forward_cmd(self, src, data, what):
+        eng = self.engine
+        try:
+            await eng.send_str(data)
+        except Exception as e:  # noqa: BLE001
+            self.cmd_errors += 1
+            log.error("command %s relay to the engine failed: %s", what, e)
+            self._send_json(src, {"type": "cmd_result", "ok": False, "cmd": what, "error": f"relay failed: {e}"})
+
     async def ws(self, request):
         ws = web.WebSocketResponse(heartbeat=10, max_msg_size=1 << 20)
         await ws.prepare(request)
+        is_engine = request.query.get("role") == "engine" and not self.brain
         self.clients.add(ws)
-        self.owner = ws
+        self.joined[ws] = time.monotonic()
+        if is_engine:
+            if self.engine is not None and not self.engine.closed:
+                log.warning("a second engine connected: it replaces the first (now a plain page)")
+            self.engine, self.engine_since, self.engine_state = ws, time.monotonic(), {}
+            self.owner = ws
+            log.info("engine connected from %s: it drives the strip, other pages are remotes", request.remote)
+        elif self.engine is None:
+            self.owner = ws
         self._update_fight()
         log.info("page connected (%d)", len(self.clients))
         self.broadcast_status()
+        if not is_engine and self.engine is not None and self.engine_state:
+            self._send_json(ws, {"type": "engine_state", "full": True, **self.engine_state})
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.BINARY:
                     if ws is self.owner and not self.brain:
                         self.wled.send(msg.data)
+                        if ws is self.engine:
+                            self.relay_frame(msg.data)
                 elif msg.type == WSMsgType.TEXT:
-                    try:
-                        m = json.loads(msg.data)
-                    except ValueError:
-                        continue
-                    if m.get("type") == "take":  # "drive the strip from this tab"
-                        self.owner = ws
-                        self.broadcast_status()
+                    self._on_text(ws, msg.data)
         finally:
             self.clients.discard(ws)
-            if self.owner is ws:
+            self.joined.pop(ws, None)
+            self.relay_busy.discard(ws)
+            if self.engine is ws:
+                log.warning("engine disconnected after %.0f s (close code %s); the newest page drives the strip until it is back",
+                            time.monotonic() - self.engine_since, ws.close_code)
+                self.engine, self.engine_state = None, {}
+                self.owner = max(self.joined, key=self.joined.get, default=None)
+            elif self.owner is ws:
                 self.owner = next(iter(self.clients), None)
             self._update_fight()
             self.broadcast_status()
@@ -594,6 +700,12 @@ def make_app(hub):
 
     async def status(_req):
         return web.json_response(hub.status())
+
+    async def engine_state(_req):
+        # The merged engine state the remotes see (tests, debugging); 404 while no engine is connected.
+        if hub.engine is None:
+            return web.json_response({"error": "no engine connected"}, status=404)
+        return web.json_response(hub.engine_state)
 
     async def test_punch(req):
         # Same message a real bag punch produces; for tests and for punching from a phone.
@@ -672,6 +784,7 @@ def make_app(hub):
     app.router.add_get("/", root)
     app.router.add_get("/live/ws", hub.ws)
     app.router.add_get("/live/status", status)
+    app.router.add_get("/live/engine", engine_state)
     app.router.add_post("/live/punch", test_punch)
     app.router.add_route("*", "/live/threshold", threshold)
     app.router.add_route("*", "/live/music-segments", music_segments)

@@ -7,7 +7,9 @@ import { COLUMNS } from './wled.js';
 const QS = new URLSearchParams(location.search);
 /** Brain mode (bridge.py --brain): the real brain-rs runs the game; the page shows and drives it. */
 export const BRAIN_REQUESTED = QS.has('brain');
-export const LIVE_REQUESTED = QS.has('live') || BRAIN_REQUESTED;
+/** Engine (?engine=1, the headless sw-sim-engine service): this page always drives the strip; other pages remote-control it. */
+export const ENGINE_REQUESTED = QS.has('engine') && !BRAIN_REQUESTED;
+export const LIVE_REQUESTED = QS.has('live') || BRAIN_REQUESTED || ENGINE_REQUESTED;
 
 /**
  * Resample one column (Float32Array RGB 0..1, n LEDs) into `m` 8-bit LEDs by area
@@ -64,12 +66,12 @@ export function unstripFrame(rgb, count, serpentine, rig) {
   return rig;
 }
 
-/** Frame tags the bridge puts before brain-mode frames (bridge.py FRAME_BRAIN / FRAME_WLED). */
-export const FRAME_SOURCE = { 1: 'brain', 2: 'wled' };
+/** Frame tags the bridge puts before relayed frames (bridge.py FRAME_BRAIN / FRAME_WLED / FRAME_ENGINE). */
+export const FRAME_SOURCE = { 1: 'brain', 2: 'wled', 3: 'engine' };
 
 export class LiveLink {
-  constructor({ onPunch, onStatus, onFrame, log }) {
-    this.onPunch = onPunch; this.onStatus = onStatus; this.onFrame = onFrame; this.log = log;
+  constructor({ onPunch, onStatus, onFrame, onMessage, log }) {
+    this.onPunch = onPunch; this.onStatus = onStatus; this.onFrame = onFrame; this.onMessage = onMessage; this.log = log;
     this.ws = null; this.status = null; this.connected = false;
     this.enabled = true; this.serpentine = false;
     this.count = 180; this.buf = new Uint8Array(this.count * 3);
@@ -77,14 +79,15 @@ export class LiveLink {
     this.connect();
     // The tab in use drives the strip: a hidden tab renders no frames, so the newest-tab rule alone
     // left the strip frozen while Yarden punched in an older tab (4.12).
-    const claim = (why) => { if (this.connected && this.status?.owner === false && document.visibilityState === 'visible') { this.log?.(`Live: this tab now drives the strip (${why})`, 'state'); this.take(); } };
+    // While the PC engine is connected it owns the strip (remote.js): no claim, the bridge refuses it too.
+    const claim = (why) => { if (this.connected && this.status?.owner === false && !this.status?.engine?.connected && document.visibilityState === 'visible') { this.log?.(`Live: this tab now drives the strip (${why})`, 'state'); this.take(); } };
     document.addEventListener('visibilitychange', () => claim('tab shown'));
     window.addEventListener('pointerdown', () => claim('input'), { capture: true });
     window.addEventListener('keydown', () => claim('input'), { capture: true });
   }
 
   connect() {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws`);
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws${ENGINE_REQUESTED ? '?role=engine' : ''}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => { this.connected = true; this.log?.(BRAIN_REQUESTED ? 'Live bridge connected: showing the brain\'s LED frames' : 'Live bridge connected: LED frames go to the real strip', 'state'); this.onStatus?.(this); };
@@ -110,8 +113,14 @@ export class LiveLink {
         this.onStatus?.(this);
       } else if (m.type === 'punch') {
         this.onPunch?.(m);
-      }
+      } else this.onMessage?.(m); // engine_state / cmd / cmd_result (engine.js, remote.js)
     };
+  }
+
+  /** Send a JSON message to the bridge; false when not connected. */
+  send(obj) {
+    if (!this.connected || this.ws.readyState !== 1) return false;
+    this.ws.send(JSON.stringify(obj)); return true;
   }
 
   /** Make this tab the one that drives the strip (the newest tab does by default). */

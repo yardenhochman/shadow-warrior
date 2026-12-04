@@ -18,12 +18,15 @@ import { initMusicView } from './focus_music.js';
 import { initViews } from './views.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
-import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, unstripFrame } from './live.js';
+import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame } from './live.js';
+import { RemoteMode } from './remote.js';
+import { initEngine } from './engine.js';
 import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
 import { initShoutPad } from './shout_pad_ui.js';
 import { beatStyle } from './beatlayer.js';
-import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths } from './controls.js';
+import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls } from './controls.js';
+import { loadSegments } from './segments.js';
 import { initControls } from './controls_ui.js';
 import { initPlan } from './plan.js';
 
@@ -40,7 +43,9 @@ const PREFS_KEY = 'sw-sim-prefs-v1';
 const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false },
   (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
 let mixForSave = null; // set by the Music view: the mixer without its temporary "Music only" mutes
-const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(mixForSave && prefs.mix ? { ...prefs, mix: mixForSave() } : prefs)); } catch { /* not kept */ } };
+// Remote mode (remote.js) shows the PC engine's settings: this page's own are restored afterwards, never overwritten.
+let remote = null, engine = null;
+const savePrefs = () => { if (remote?.active) return; try { localStorage.setItem(PREFS_KEY, JSON.stringify(mixForSave && prefs.mix ? { ...prefs, mix: mixForSave() } : prefs)); } catch { /* not kept */ } };
 
 const lightOn = (id) => ctlState[id] !== false; // Controls panel: is this light layer on
 let ctlStr = loadStrengths(); // Controls: strength 0..2 per light layer (1 = today's output)
@@ -206,7 +211,13 @@ $('resetFloor').onclick = () => { feats.resetFloor(); log('Noise floor reset', '
 const shoutBtn = $('shoutBtn');
 let shoutDownAt = 0;
 let brainShoutTimer = null;
+let remoteShoutTimer = null;
 function shoutDown() {
+  if (remote?.active) { // a held shout = 400 ms shouts on the engine every 350 ms
+    if (remoteShoutTimer) return;
+    shoutBtn.classList.add('down'); remote.cmd({ cmd: 'shout', ms: 450 }); remoteShoutTimer = setInterval(() => remote.cmd({ cmd: 'shout', ms: 400 }), 350);
+    return;
+  }
   sfx.ensure(); shoutDownAt = performance.now(); shoutBtn.classList.add('down');
   if (BRAIN) {
     // POST /api/arena/shout (intensity 1) now and every 350 ms while held.
@@ -217,6 +228,7 @@ function shoutDown() {
   feats.setHeld(true);
 }
 function shoutUp() {
+  if (remoteShoutTimer) { clearInterval(remoteShoutTimer); remoteShoutTimer = null; shoutBtn.classList.remove('down'); return; }
   if (BRAIN) { clearInterval(brainShoutTimer); brainShoutTimer = null; shoutBtn.classList.remove('down'); return; }
   if (!feats.synthHeld) return;
   feats.setHeld(false); shoutBtn.classList.remove('down');
@@ -236,6 +248,7 @@ const presenceToggle = $('presenceToggle');
 let brainPresenceTimer = null;
 function setSensor(on) {
   sensorOn = on; presenceToggle.checked = on;
+  if (remote?.active) { remote.cmd({ cmd: 'sensor', on }); return; }
   if (BRAIN) {
     // The toggle forces the brain's presence fusion; re-asserted every 20 s so it outlasts leave_timeout_sec.
     clearInterval(brainPresenceTimer); brainPresenceTimer = null;
@@ -259,6 +272,7 @@ const KIOSK = new URLSearchParams(location.search).has('kiosk');
 function punch(power, info) {
   sfx.ensure();
   power = Math.max(1, Math.min(100, power));
+  if (remote?.active) { remote.cmd({ cmd: 'punch', power: Math.round(power) }); return; } // the PC engine counts it
   if (BRAIN) {
     // The brain counts it; its PunchDetected event (SSE) animates the hit, like a bag punch.
     pendingHit = info || null;
@@ -606,11 +620,13 @@ if (LIVE_REQUESTED) {
   };
   const renderLive = (l) => {
     if (BRAIN) { renderBrainLive(l); return; }
+    remote?.onStatus(l.status);
     const st = l.status, w = st?.wled, b = st?.bag;
     $('liveTag').classList.toggle('on', l.connected && !!w?.streaming);
     if (!l.connected) { dot('wledDot', 'bad'); $('wledStatus').textContent = 'Strip: bridge not connected (retrying)'; dot('bagDot', 'bad'); $('bagStatus').textContent = 'Bag: -'; return; }
-    $('liveTake').hidden = st?.owner !== false;
-    if (st?.owner === false) { dot('wledDot', 'warn'); $('wledStatus').textContent = 'Strip: another tab is driving it'; }
+    $('liveTake').hidden = st?.owner !== false || !!st?.engine?.connected;
+    if (st?.owner === false && st?.engine?.connected) { dot('wledDot', w?.streaming ? 'ok' : 'warn'); $('wledStatus').textContent = `Strip: driven by the PC engine${w?.streaming ? `, ${w.fps} fps to WLED ${w.host}` : ' (no frames yet)'}`; }
+    else if (st?.owner === false) { dot('wledDot', 'warn'); $('wledStatus').textContent = 'Strip: another tab is driving it'; }
     else if (!l.enabled) { dot('wledDot', 'warn'); $('wledStatus').textContent = `Strip: mirroring off (WLED ${w?.host ?? ''} back on its own effect)`; }
     else if (w?.streaming) { dot('wledDot', 'ok'); $('wledStatus').textContent = `Strip: live, ${w.fps} fps to WLED ${w.host} (${w.leds} LEDs, ${l.count / 4 | 0} per column)`; }
     else { dot('wledDot', 'warn'); $('wledStatus').textContent = `Strip: waiting for frames (WLED ${w?.host ?? '?'})`; }
@@ -623,17 +639,20 @@ if (LIVE_REQUESTED) {
     log,
     onStatus: renderLive,
     onFrame: (f) => {
-      if (!BRAIN) return;
+      if (!BRAIN) { remote?.onFrame(f); return; }
       unstripFrame(f.rgb, f.rgb.length / 3, live.serpentine, rig);
       Object.assign(brainFrame, { seq: f.seq, source: f.source, at: performance.now(), count: f.rgb.length / 3 });
     },
+    onMessage: (m) => { remote?.onMessage(m); engine?.onMessage(m); },
     onPunch: (m) => { if (live.status?.owner === false) return; log(`Bag punch: ${m.accel} m/s^2 -> power ${m.power.toFixed(0)}`, 'punch'); punch(m.power); },
   });
   const mirror = $('liveMirror'), serp = $('liveSerp');
   mirror.checked = live.enabled = prefs.liveMirror; serp.checked = live.serpentine = prefs.liveSerp;
-  mirror.onchange = () => { live.enabled = prefs.liveMirror = mirror.checked; savePrefs(); renderLive(live); };
+  mirror.onchange = () => { if (remote?.active) { remote.cmd({ cmd: 'strip', mirror: mirror.checked }); return; } live.enabled = prefs.liveMirror = mirror.checked; savePrefs(); renderLive(live); };
   $('liveTake').onclick = () => live.take();
-  serp.onchange = () => { live.serpentine = prefs.liveSerp = serp.checked; savePrefs(); };
+  serp.onchange = () => { if (remote?.active) { remote.cmd({ cmd: 'strip', serpentine: serp.checked }); return; } live.serpentine = prefs.liveSerp = serp.checked; savePrefs(); };
+  if (ENGINE_REQUESTED) live.enabled = mirror.checked = true; // the engine always drives the strip
+  else if (!BRAIN) remote = new RemoteMode({ live, log, playlist, sfx, rig, ...remoteHooks() });
 }
 
 if (BRAIN) {
@@ -711,7 +730,8 @@ function tunRow(t, over = {}) {
     if (src !== num) num.value = t.bool ? String(v) : formatValue(t, v);
     lab.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def));
     onTunable(t.key);
-    saveTunables(cfg);
+    if (src !== 'engine') remote?.local('cfg', t.key, v); // remote: the change goes to the PC engine
+    if (!remote?.active) saveTunables(cfg);
   };
   rng.oninput = () => set(rng.value, rng);
   num.onchange = () => set(num.value, num);
@@ -802,10 +822,10 @@ applyControls(ctlState, true);
 ctlUi = initControls({
   $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: MIX_TESTS,
   tunRow: (key, over) => tunRow(key, over),
-  apply: (st) => { applyControls(st); musicView?.reapply(); }, // the Music view's isolation stays on top
-  onVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); },
+  apply: (st) => { applyControls(st); musicView?.reapply(); remote?.controls(st); }, // the Music view's isolation stays on top
+  onVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); remote?.local('mix', id, v); },
   strengths: ctlStr,
-  onStrength: (id, v) => { ctlStr[id] = v; saveStrengths(ctlStr); applyControls(ctlState, true); },
+  onStrength: (id, v) => { ctlStr[id] = v; if (!remote?.active) saveStrengths(ctlStr); applyControls(ctlState, true); remote?.local('str', id, v); },
   previews: LIGHT_PREVIEWS,
   mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick() },
 });
@@ -862,6 +882,7 @@ function statePath(from, to) {
   return path;
 }
 async function jumpTo(target) {
+  if (remote?.active) { remote.cmd({ cmd: 'jump', state: target }); return; }
   const from = BRAIN ? (brain?.info().currentState || S.Idle) : sm.currentState;
   const path = statePath(from, target);
   if (!path.length) return;
@@ -889,6 +910,7 @@ function updatePanels(info) {
   $('stState').textContent = st;
   $('stTime').textContent = `${info.timeInStateSec.toFixed(1)} s`;
   if (BRAIN) { updateBrainPanels(info); return; }
+  if (remote?.active) { updateRemotePanels(info); return; }
   const fu = presence.fusion;
   $('stPresence').textContent = fu.present ? `present (${Math.max(0, cfg.leave_timeout_sec - presence.secondsSinceEvidence()).toFixed(0)}s)` : 'absent';
   $('stSessions').textContent = arena.totalSessions;
@@ -933,6 +955,57 @@ function updatePanels(info) {
   $('runVal').textContent = `${dur.toFixed(2)} / ${cfg.shout_min_duration_sec} s`;
 }
 
+/** Remote mode: the PC engine's arena (engine.js arena snapshot) in the status panel. */
+function updateRemotePanels(info) {
+  const st = info.currentState, num = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : '-');
+  $('stPresence').textContent = info.present ? 'present (PC engine)' : 'absent (PC engine)';
+  $('stSessions').textContent = info.sessions ?? '-';
+  if ((st === S.Warming || st === S.Fight) && info.maxEnergy) { $('energyBar').style.width = pct(info.energyPercentage); $('energyVal').textContent = `${num(info.energy, 1)} / ${info.maxEnergy}${st === S.Fight ? ` FIGHT, full x${info.fightBarFills ?? 0}` : ''}`; }
+  else { $('energyBar').style.width = '0%'; $('energyVal').textContent = '-'; }
+  $('fightLeft').textContent = info.fightRemainingSec != null ? `${num(info.fightRemainingSec)} s` : '-';
+  $('inactive').textContent = info.timeSinceLastActivitySec != null ? `${num(info.timeSinceLastActivitySec)} / ${cfg.fight_inactivity_timeout_sec} s` : '-';
+  $('punches').textContent = info.punches ?? '-';
+  $('maxPower').textContent = num(info.maxPower);
+  $('coolLeft').textContent = info.cooldownRemainingSec != null ? `${num(info.cooldownRemainingSec)} s` : '-';
+  $('kos').textContent = info.kos ?? '-';
+  const fresh = performance.now() - remote.frameAt < 1500;
+  $('effectLabel').textContent = `${st}: the PC engine's strip${fresh ? '' : ' (no frames)'}`;
+}
+
+/** The engine's view of the arena for remotes (engine.js). */
+function arenaSnapshot() {
+  const i = arena.getStateInfo(), out = {};
+  for (const [k, v] of Object.entries(i)) if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) out[k] = typeof v === 'number' ? Math.round(v * 100) / 100 : v;
+  return { ...out, hp: Math.round(game.hp), maxHp: game.maxHp, kos: game.kos, round: game.round, combo: game.combo, healing: game.healing, summary: game.summary,
+    respawning: game.respawnAt != null, present: presence.fusion.present || sensorOn, sensor: sensorOn, punches: arena.currentSessionPunches,
+    maxPower: Math.round(arena.currentSessionMaxPower), sessions: arena.totalSessions };
+}
+
+/** RemoteMode's hooks into this page's settings: snapshot / restore its own, apply the engine's. */
+function remoteHooks() {
+  const setTun = (k, v) => { if (tunEls[k] && cfg[k] !== v) tunEls[k].set(v, 'engine'); };
+  const setCtl = (st, save) => { applyControls(st, true); ctlUi?.setState(st); musicView?.reapply(); if (save) saveControls(st); };
+  const setStr = (o, save) => { Object.assign(ctlStr, o); if (save) saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi?.refresh(); };
+  const setMix = (o, save) => { for (const [id, m] of Object.entries(o)) if (sfx.mix[id] && Number.isFinite(m?.vol)) sfx.setMix(id, { vol: m.vol }); if (save) saveMix(); ctlUi?.refresh(); };
+  return {
+    snapshot: () => ({ cfg: { ...cfg }, ctl: { ...ctlState }, str: { ...ctlStr }, mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m }])), serp: live.serpentine, mirror: live.enabled }),
+    restore: (s) => {
+      for (const [k, v] of Object.entries(s.cfg)) setTun(k, v);
+      setCtl(s.ctl, true); setStr(s.str, true); setMix(s.mix, true);
+      live.serpentine = $('liveSerp').checked = s.serp; live.enabled = $('liveMirror').checked = s.mirror;
+    },
+    apply: (kind, v) => {
+      if (kind === 'cfg') for (const [k, x] of Object.entries(v)) setTun(k, x);
+      else if (kind === 'ctl') setCtl({ ...ctlState, ...v }, false);
+      else if (kind === 'str') setStr(v, false);
+      else if (kind === 'mix') setMix(v, false);
+      else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; }
+    },
+    onEngage: () => { clearInterval(remoteShoutTimer); remoteShoutTimer = null; },
+    onDisengage: () => { rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
+  };
+}
+
 function updateBrainPanels(info) {
   const st = info.currentState, tu = brain.tunables || {};
   $('stPresence').textContent = brain.ok === false ? 'brain unreachable' : brain.present ? 'present' : 'absent';
@@ -963,7 +1036,8 @@ function frame(tms) {
       presence.tick(simNow, sensorOn);
       arena.tick(simNow);
     }
-    const info = BRAIN ? brain.info() : arena.getStateInfo();
+    const R = remote?.active ? remote : null; // remote mode: the PC engine's arena and strip frames
+    const info = BRAIN ? brain.info() : R ? R.info() : arena.getStateInfo();
     const st = info.currentState;
     // after the victory finale: the next round (or, with "knocking out ends the fight", the cooldown)
     const t = performance.now() / 1000;
@@ -985,27 +1059,29 @@ function frame(tms) {
     const pvl = lightPv && t < lightPv.until ? lightPv : (lightPv = null); // a ▶ base-look preview in progress
     const bpv = brainLeds.hasPreview(); // a ▶ layer preview on the brain renderer replaces the base look
     const shown = pvl ? pvl.state : bpv ? 'PREVIEW' : st;
-    if (!BRAIN && (sandbox() || pvl?.sandbox) && !bpv) {
+    if (R) { /* rig.cols hold the engine's last strip frame (remote.js) */ }
+    else if (!BRAIN && (sandbox() || pvl?.sandbox) && !bpv) {
       rig.render(st, { energyPct: info.energyPercentage, fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, level });
       if (!lightOn('light.background') && st !== S.Idle && st !== S.Cooldown && !pvl) scaleColumns(rig.cols, reactMask.factor(t));
       if (!pvl && st !== S.Idle && st !== S.Cooldown) scaleColumns(rig.cols, strength('light.background'));
     } else if (!BRAIN) { if (pvl || !brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) rig.renderBrainWled(shown, t, dt * 60); }
-    if (fxWin) { if (t >= fxWin.until) fxWin = null; else scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength
+    if (fxWin) { if (t >= fxWin.until) fxWin = null; else if (!R) scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength
     // Controls: idle glow / cooldown fire blanked or scaled on request (the strip mirrors rig.cols, so it follows)
     const lampK = !pvl && !bpv && ((st === S.Idle && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown'))) ? 0
       : shown === S.Idle ? strength('light.idle') : shown === S.Cooldown ? strength('light.cooldown') : 1;
-    if (!BRAIN && lampK !== 1) scaleColumns(rig.cols, lampK);
+    if (!BRAIN && !R && lampK !== 1) scaleColumns(rig.cols, lampK);
     // No frames for 1.5 s and WLED not holding a realtime frame: the strip shows nothing we can see.
     else if (tms - brainFrame.at > 1500 && brainFrame.at > -1e9 && !live?.status?.brain?.realtime) { rig.cols.forEach((c) => c.fill(0)); brainFrame.at = -1e9; brainFrame.source = null; }
+    const G = R ? { ...game, ...info, respawnAt: info.respawning ? 0 : null } : game;
     scene.draw({
-      state: st, energyPct: info.energyPercentage, hp: game.hp, hpPct: game.hp / game.maxHp, kos: game.kos, round: game.round, healing: game.healing,
-      combo: game.combo, comboMult: 1 + Math.min(game.combo - 1, 10) * 0.1, present: (BRAIN ? brain.present : presence.fusion.present) || sensorOn,
-      fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, summary: game.summary, respawning: game.respawnAt != null,
+      state: st, energyPct: info.energyPercentage, hp: G.hp, hpPct: G.hp / G.maxHp, kos: G.kos, round: G.round, healing: G.healing,
+      combo: G.combo, comboMult: 1 + Math.min(G.combo - 1, 10) * 0.1, present: R ? !!info.present : (BRAIN ? brain.present : presence.fusion.present) || sensorOn,
+      fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, summary: G.summary, respawning: G.respawnAt != null,
       inactiveFor: info.timeSinceLastActivitySec ?? 0, inactivityTimeout: BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 30 : cfg.fight_inactivity_timeout_sec,
     }, dt);
     ambience.update(st, info.energyPercentage);
     drawStrips();
-    if (!BRAIN) live?.frame(rig, tms);
+    if (!BRAIN && !R) live?.frame(rig, tms);
     if (tms - lastPanel > 66) { lastPanel = tms; updatePanels(info); }
   } catch (err) {
     errors.push(String(err && err.stack || err));
@@ -1028,7 +1104,8 @@ window.sim = {
 };
 
 // Layout: one page, several views (views.js); the Music view owns the shared player (card 930).
-const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true) });
+const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true), remote: () => (remote?.active ? remote : null) });
+if (remote) remote.musicView = musicView;
 if (musicView) mixForSave = () => musicView.mixForSave();
 if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
 // Plan tab (js/plan.js): guided steps over the same Controls state, strengths, mixer and tunables.
@@ -1047,6 +1124,27 @@ const plan = initPlan({
 window.sim.plan = plan;
 const views = initViews({ onChange: (v) => { musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); } });
 window.sim.view = (v) => views.show(v);
+window.sim.remote = remote;
+if (ENGINE_REQUESTED && live) {
+  engine = initEngine({
+    live, log, musicView, views, playlist, sfx, cfg, TUNABLES,
+    tunable: (k, v) => tunEls[k].set(v),
+    controls: () => ({ ...ctlState }),
+    setControls: (st) => { saveControls(st); applyControls(st); ctlUi.setState(st); musicView.reapply(); },
+    strengths: ctlStr,
+    setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
+    setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
+    arena: arenaSnapshot,
+    punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
+    reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
+    setStrip: (m) => {
+      if ('serpentine' in m) { live.serpentine = prefs.liveSerp = $('liveSerp').checked = !!m.serpentine; savePrefs(); }
+      if ('mirror' in m) { live.enabled = prefs.liveMirror = $('liveMirror').checked = m.mirror !== false; savePrefs(); }
+    },
+  });
+  window.sim.engine = engine;
+  document.querySelector('.brand small').textContent = 'PC engine';
+}
 Object.defineProperty(window.sim, 'currentView', { get: () => views.current });
 
 if (KIOSK && !BRAIN) {

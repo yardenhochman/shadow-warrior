@@ -1,0 +1,20 @@
+# The PC engine for the browser simulator (simulator/live/README.md, "PC engine").
+# Install: ln -sf ~/dev/shadow-warrior/simulator/live/sw-sim-engine.service ~/.config/systemd/user/
+#          systemctl --user daemon-reload && systemctl --user enable --now sw-sim-engine
+# Needs the bridge on 8091 (simulator/live/bridge.py --wled <ip> --port 8091).
+[Unit]
+Description=Shadow Warrior simulator engine (headless page: music to the PC speakers, drives the strip via the bridge on 8091)
+After=pipewire-pulse.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dev/shadow-warrior
+UnsetEnvironment=DISPLAY WAYLAND_DISPLAY
+Environment=SW_ENGINE_URL=http://127.0.0.1:8091
+ExecStart=/usr/bin/node %h/dev/shadow-warrior/simulator/live/engine.mjs
+Restart=always
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target

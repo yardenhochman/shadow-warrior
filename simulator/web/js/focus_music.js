@@ -12,6 +12,8 @@
 //   the play position. A manual seek frees the song from its section end until the next track.
 // - Candidates (music/candidates.tsv) are in the list too, with Keep / Skip (music/candidates.json).
 // ?focus=music opens this view.
+// - Remote (js/remote.js): while the PC engine runs, opts.remote() returns the link to it. The
+//   controls then send commands, and the clock, play state and Music only come from the engine.
 import { loadSegments, loadLocal, saveLocal, saveToBridge } from './segments.js';
 
 const KEEP = new Set(['constructor', 'ensure', 'bus', 'level', 'isOn', 'setMix', 'env', 'noiseHit', 'tone']);
@@ -21,10 +23,11 @@ const fmt = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.fl
 const fmt1 = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}` : '-');
 
 /**
- * opts: { brainLeds, rig, playlist, sfx, ambience, log, restoreMix() (re-apply the Controls state to the mixer) }
- * Returns { setActive(viewIsMusic) }.
+ * opts: { brainLeds, rig, playlist, sfx, ambience, log, restoreMix() (re-apply the Controls state to the mixer),
+ *         remote() -> the engine link while this page is a remote, else null }
+ * Returns { setActive(viewIsMusic), control (for the engine), refresh(), tick() }.
  */
-export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix }) {
+export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix, remote = () => null }) {
   const root = document.getElementById('musicView');
   let viewOpen = false, jukebox = false, freed = null;
   let musicOnly = true; try { musicOnly = localStorage.getItem(ONLY_KEY) !== '0'; } catch { /* default on */ }
@@ -74,7 +77,10 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   const skipOf = playlist.skip.bind(playlist);
   playlist.skip = () => { skipOf(); if (!jukebox && !playlist.playing) toGameTrack(); };
   const a = playlist.audio;
+  // The play position, length and pause state shown: this page's player, or the engine's while remote.
+  const clk = () => remote()?.clock() || { t: a.currentTime, dur: a.duration, paused: a.paused };
   const startJukebox = (idx) => {
+    const r = remote(); if (r) { r.cmd(idx != null ? { cmd: 'play', idx } : { cmd: 'resume' }); return; }
     if (!playlist.available) { status('No songs loaded yet'); return; }
     sfx.ensure(); sfx.ctx?.resume?.(); jukebox = true;
     if (idx != null) { playlist.idx = idx; playlist.play(); }
@@ -82,10 +88,10 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     else if (!playlist.playing) playlist.play();
     render();
   };
-  const pause = () => { a.pause(); render(); };
-  const stop = () => { jukebox = false; playlist.stop(true); playlist.idx = (playlist.idx - 1 + playlist.tracks.length) % Math.max(1, playlist.tracks.length); render(); log('Music: stopped, the game plays music in FIGHT again', 'state'); };
-  const step = (d) => { const n = playlist.tracks.length; if (!n) return; startJukebox((playlist.idx + d + n) % n); };
-  const playing = () => playlist.playing && !a.paused;
+  const pause = () => { if (remote()) { remote().cmd({ cmd: 'pause' }); return; } a.pause(); render(); };
+  const stop = () => { if (remote()) { remote().cmd({ cmd: 'stop' }); return; } jukebox = false; playlist.stop(true); playlist.idx = (playlist.idx - 1 + playlist.tracks.length) % Math.max(1, playlist.tracks.length); render(); log('Music: stopped, the game plays music in FIGHT again', 'state'); };
+  const step = (d) => { if (remote()) { remote().cmd({ cmd: 'step', d }); return; } const n = playlist.tracks.length; if (!n) return; startJukebox((playlist.idx + d + n) % n); };
+  const playing = () => playlist.playing && !clk().paused;
 
   // ---- DOM
   const deck = el('section', 'panel deck'); deck.setAttribute('aria-label', 'Player');
@@ -116,7 +122,8 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   const onlyLab = el('label', 'toggle onlyToggle'); const onlyCb = el('input'); onlyCb.type = 'checkbox'; onlyCb.id = 'musicOnly'; onlyCb.checked = musicOnly;
   const onlyTxt = el('span'); onlyTxt.append(el('b', '', 'Music only'), el('small', '', 'While this view is open: other sounds off, the LEDs show just the beat and the drums.'));
   onlyLab.append(onlyCb, el('span', 'sw'), onlyTxt);
-  onlyCb.onchange = () => { musicOnly = onlyCb.checked; try { localStorage.setItem(ONLY_KEY, musicOnly ? '1' : '0'); } catch { /* no storage */ } applyIsolation(); };
+  const setOnly = (v) => { musicOnly = !!v; onlyCb.checked = musicOnly; try { localStorage.setItem(ONLY_KEY, musicOnly ? '1' : '0'); } catch { /* no storage */ } applyIsolation(); };
+  onlyCb.onchange = () => { if (remote()) { remote().cmd({ cmd: 'musiconly', on: onlyCb.checked }); return; } musicOnly = onlyCb.checked; try { localStorage.setItem(ONLY_KEY, musicOnly ? '1' : '0'); } catch { /* no storage */ } applyIsolation(); };
   deck.append(titleRow, wave, seekRow, transport, segRow, pickRow, stat, onlyLab);
 
   const listBox = el('section', 'panel songs');
@@ -132,7 +139,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   fetch('/live/music-candidates', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((c) => { choice = c || {}; renderList(); render(); });
   async function setSeg(what) {
     const t = playlist.current; if (!t) return;
-    const pos = a.currentTime || 0;
+    const pos = clk().t || 0;
     // the bridge file is the truth (other chats edit it too): reload it, change this one song
     let segs = null; try { const r = await fetch('/live/music-segments', { cache: 'no-store' }); if (r.ok) segs = await r.json(); } catch { /* no bridge */ }
     const bridge = !!segs; if (!segs) segs = { ...playlist.segments };
@@ -147,6 +154,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     const local = loadLocal(); if (ok) delete local[t.file]; else if (what === 'clear') delete local[t.file]; else local[t.file] = cur; saveLocal(local);
     playlist.segments = { ...segs, ...local };
     status(ok ? 'Saved: fights use it' : 'Saved in this browser only (no bridge)');
+    if (ok) remote()?.cmd({ cmd: 'segments' }); // the engine reloads the sections file
     renderList(); render();
   }
   async function pick(v) {
@@ -177,7 +185,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     const dpr = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
     if (wave.width !== W || wave.height !== H) { wave.width = W; wave.height = H; }
     const g = wave.getContext('2d'); g.clearRect(0, 0, W, H);
-    const t = playlist.current, d = a.duration, p = t ? peaks.get(t.file) : null;
+    const c = clk(), t = playlist.current, d = c.dur, p = t ? peaks.get(t.file) : null;
     const seg = t ? playlist.segments[t.file] : null;
     const css = getComputedStyle(wave);
     if (seg && Number.isFinite(d)) {
@@ -193,9 +201,10 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
         const h = Math.max(1, p[i] * H * 0.92); g.fillRect(i * bw, (H - h) / 2, Math.max(1, bw - dpr * 0.5), h);
       }
     } else { g.fillStyle = css.getPropertyValue('--wave-off'); g.fillRect(0, H / 2 - dpr, W, 2 * dpr); }
-    if (Number.isFinite(d) && d > 0) { g.fillStyle = css.getPropertyValue('--head'); g.fillRect((a.currentTime / d) * W - dpr, 0, 2 * dpr, H); }
+    if (Number.isFinite(d) && d > 0) { g.fillStyle = css.getPropertyValue('--head'); g.fillRect((c.t / d) * W - dpr, 0, 2 * dpr, H); }
   }
   const seekTo = (s) => {
+    const r = remote(); if (r) { const d = clk().dur; if (Number.isFinite(d)) r.cmd({ cmd: 'seek', t: Math.max(0, Math.min(d - 0.05, s)) }); return; }
     if (!Number.isFinite(a.duration)) return;
     freed = playlist.current?.file ?? null;
     if (playlist.fade) { clearInterval(playlist.fade); playlist.fade = null; a.volume = 1; }
@@ -204,13 +213,13 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   let dragging = false;
   seek.addEventListener('input', () => { dragging = true; tNow.textContent = fmt(Number(seek.value)); });
   seek.addEventListener('change', () => { dragging = false; seekTo(Number(seek.value)); });
-  const waveSeek = (e) => { const r = wave.getBoundingClientRect(); seekTo(((e.clientX - r.left) / r.width) * a.duration); };
-  wave.addEventListener('pointerdown', (e) => { if (!Number.isFinite(a.duration)) return; wave.setPointerCapture(e.pointerId); waveSeek(e); wave.onpointermove = waveSeek; });
+  const waveSeek = (e) => { const r = wave.getBoundingClientRect(); seekTo(((e.clientX - r.left) / r.width) * clk().dur); };
+  wave.addEventListener('pointerdown', (e) => { if (!Number.isFinite(clk().dur)) return; wave.setPointerCapture(e.pointerId); waveSeek(e); wave.onpointermove = waveSeek; });
   wave.addEventListener('pointerup', () => { wave.onpointermove = null; });
   function showTime() {
-    const d = a.duration;
+    const c = clk(), d = c.dur;
     seek.max = Number.isFinite(d) ? String(d) : '0'; seek.disabled = !Number.isFinite(d);
-    if (!dragging) { seek.value = String(a.currentTime || 0); tNow.textContent = fmt(a.currentTime); }
+    if (!dragging) { seek.value = String(c.t || 0); tNow.textContent = fmt(c.t); }
     tDur.textContent = fmt(d);
     if (viewOpen) drawWave();
   }
@@ -248,7 +257,8 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   document.getElementById('mpNext').onclick = () => step(1);
 
   function render() {
-    const t = playlist.current, on = playing();
+    const t = playlist.current, on = playing(), r = remote();
+    onlyCb.checked = r ? r.musicOnly : musicOnly;
     title.textContent = t ? `${playlist.idx + 1}. ${t.title}` : (playlist.tracks.length ? 'Pick a song' : 'Loading songs…');
     badge.hidden = !t?.candidate;
     bPlay.textContent = on ? '❚❚' : '▶'; bPlay.setAttribute('aria-label', on ? 'Pause' : 'Play'); bPlay.title = on ? 'Pause' : 'Play';
@@ -280,6 +290,13 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
       if (open && musicOnly) log('Music view: music only (other sounds off, the LEDs show just the beat and drums)', 'state');
     },
     reapply() { if (isolated()) applyIsolation(); },
+    /** The engine (js/engine.js) drives this view's own player with these. */
+    control: { play: (idx) => startJukebox(idx), pause, stop, step, seek: (t) => seekTo(t), setMusicOnly: setOnly },
+    get musicOnly() { return musicOnly; },
+    get isolated() { return isolated(); },
+    /** Re-draw from the playlist (remote.js after an engine update; relist: the track list changed). */
+    refresh(relist = false) { if (relist) listed = -1; render(); },
+    tick: () => showTime(),
     /** The mixer as the user set it (a copy, without this view's borrowed mutes), for saving. */
     mixForSave() { return Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m, on: borrowed.has(id) ? true : m.on }])); },
     get jukebox() { return jukebox; },

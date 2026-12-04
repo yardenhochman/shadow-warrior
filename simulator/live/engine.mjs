@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// The PC engine (card 930, Yarden 4.12): the simulator page runs headless on the PC with
+// ?engine=1, plays the music to the PC's default audio sink, runs the game and the LEDs and always
+// drives the strip through the bridge. Phones and desktop pages are remotes (simulator/live/README.md).
+//
+//   node simulator/live/engine.mjs [--url http://127.0.0.1:8091] [--mute] [--profile DIR]
+//
+// Runs as the systemd user service sw-sim-engine (simulator/live/sw-sim-engine.service). Never opens a
+// window: DISPLAY and WAYLAND_DISPLAY are removed and Chromium runs in headless mode. The browser
+// profile (tunables, Controls, Music only, view) is kept in --profile across restarts. The page's
+// console goes to stdout (the journal). Exits non-zero when the page crashes, closes or does not load,
+// so systemd restarts it.
+// Env: PLAYWRIGHT_CORE (path to playwright-core), CHROMIUM (default /usr/bin/chromium), SW_ENGINE_URL, SW_ENGINE_MUTE=1.
+import { createRequire } from 'module';
+import { mkdirSync } from 'fs';
+import { homedir } from 'os';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || `${homedir()}/.local/opt/vikunja/shots/node_modules/playwright-core`);
+
+const argv = process.argv.slice(2);
+const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+const BASE = (opt('--url', process.env.SW_ENGINE_URL || 'http://127.0.0.1:8091')).replace(/\/$/, '');
+const MUTE = argv.includes('--mute') || process.env.SW_ENGINE_MUTE === '1';
+const PROFILE = opt('--profile', `${process.env.XDG_STATE_HOME || `${homedir()}/.local/state`}/sw-sim-engine/profile`);
+const URL = `${BASE}/simulator/web/index.html?live=1&engine=1&focus=music`;
+const stamp = () => new Date().toISOString().slice(11, 23);
+const say = (...a) => console.log(stamp(), ...a);
+
+mkdirSync(PROFILE, { recursive: true });
+const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
+const ctx = await chromium.launchPersistentContext(PROFILE, {
+  executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+  headless: true, env,
+  viewport: { width: 900, height: 700 },
+  // Playwright mutes headless audio by default; the engine is the PC's sound unless --mute (tests).
+  ignoreDefaultArgs: MUTE ? [] : ['--mute-audio'],
+  args: ['--autoplay-policy=no-user-gesture-required', '--ozone-platform=headless', '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...(MUTE ? ['--mute-audio'] : [])],
+});
+const fail = (why) => { say(`engine: ${why}; exiting so systemd restarts it`); ctx.close().catch(() => {}).finally(() => process.exit(1)); };
+ctx.on('close', () => fail('browser closed'));
+for (const p of ctx.pages().slice(1)) await p.close();
+const page = ctx.pages()[0] || await ctx.newPage();
+page.on('console', (m) => say(`page ${m.type()}: ${m.text()}`));
+page.on('pageerror', (e) => say(`page error: ${e.message}`));
+page.on('crash', () => fail('page crashed'));
+page.on('close', () => fail('page closed'));
+say(`engine: ${URL} (audio ${MUTE ? 'muted' : 'to the default sink'}, profile ${PROFILE})`);
+// The bridge may start after us: retry the first load.
+for (let i = 0; ; i++) {
+  try { await page.goto(URL, { waitUntil: 'load', timeout: 15000 }); break; } catch (e) {
+    say(`engine: load failed (${e.message.split('\n')[0]}), retry ${i + 1}`);
+    if (i >= 30) fail('the page never loaded');
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+try {
+  await page.waitForFunction(() => window.sim?.engine && window.sim.live?.connected, null, { timeout: 20000 });
+  say('engine: running, connected to the bridge');
+} catch { say('engine: not connected to the bridge yet (the page keeps retrying)'); }
+const stop = () => { say('engine: stopping'); ctx.close().catch(() => {}).finally(() => process.exit(0)); };
+process.on('SIGTERM', stop); process.on('SIGINT', stop);
