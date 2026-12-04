@@ -22,6 +22,11 @@ Onsets in the percussive part of the track (HPSS), in a low band (kick, 30-150 H
 high band (snare and claps, 1.5-6 kHz); `a` is 0..1 (95th percentile = 1). Only the
 strongest stay: at most one kick per beat and one snare per two beats, so busy hi-hats and
 bass notes don't flicker the lights.
+
+Instruments (Yarden 4.12: each light zone its own instrument, not all doing the same):
+    "hat": hi-hats and cymbals, 6-11 kHz, percussive, at most two per beat;
+    "mel": melody and chord changes, 200-1500 Hz, strength from the harmonic part, at most one per beat.
+Same format as kick and snare; they don't move the grid.
 """
 
 import json
@@ -36,10 +41,11 @@ OUT = HERE / "beats.json"
 SR = 22050
 HOP = 512
 DRUM_HOP = 256          # ~12 ms, so a hit lands within a frame at 30-60 fps
-DRUM_BANDS = {"kick": (30, 150), "snare": (1500, 6000)}
+# band (Hz) and the part of the track that sets a hit's strength: percussive (drums) or harmonic (melody)
+DRUM_BANDS = {"kick": (30, 150, "perc"), "snare": (1500, 6000, "perc"), "hat": (6000, 11000, "perc"), "mel": (200, 1500, "harm")}
 DRUM_FFT = 1024        # 46 ms window; still ~5 bins in the kick band
 DRUM_MIN = 0.3
-DRUM_RATE = {"kick": (1.0, 0.45), "snare": (0.5, 0.9)}  # at most per beat, min spacing in beats
+DRUM_RATE = {"kick": (1.0, 0.45), "snare": (0.5, 0.9), "hat": (2.0, 0.22), "mel": (1.0, 0.4)}  # at most per beat, min spacing in beats
 
 
 def contrast(env: np.ndarray, frames: np.ndarray) -> float:
@@ -79,13 +85,15 @@ def drums(y: np.ndarray, sr: int, period: float) -> dict:
     Timing from the plain signal: HPSS's percussive part smears low frequencies by its 93 ms
     window and put kicks ~60 ms early (music/test_beats.py). Strength from the percussive part
     (max within -60..+12 ms of the hit, times the hit's own flux), so tonal bass, strings and pads score low."""
-    perc = librosa.effects.percussive(y, margin=3.0)
+    harm, perc = librosa.effects.hpss(y, margin=3.0)
     spec = np.abs(librosa.stft(y, n_fft=DRUM_FFT, hop_length=DRUM_HOP))
-    spec_p = np.abs(librosa.stft(perc, n_fft=DRUM_FFT, hop_length=DRUM_HOP))
+    parts = {"perc": np.abs(librosa.stft(perc, n_fft=DRUM_FFT, hop_length=DRUM_HOP)),
+             "harm": np.abs(librosa.stft(harm, n_fft=DRUM_FFT, hop_length=DRUM_HOP))}
     freqs = librosa.fft_frequencies(sr=sr, n_fft=DRUM_FFT)
     secs = len(y) / sr
     out = {}
-    for name, (lo, hi) in DRUM_BANDS.items():
+    for name, (lo, hi, part) in DRUM_BANDS.items():
+        spec_p = parts[part]
         sel = (freqs >= lo) & (freqs < hi)
         flux = lambda S: np.concatenate([[0.0], np.maximum(0, np.diff(np.log1p(100 * S[sel]), axis=1)).mean(axis=0)])
         env, env_p = flux(spec), flux(spec_p)
@@ -138,7 +146,7 @@ def grid(path: Path) -> dict:
     tempo, frames = pick_tempo(env, sr)
     times = librosa.frames_to_time(frames, sr=sr, hop_length=HOP)
     dr = drums(y, sr, 60 / max(float(np.atleast_1d(tempo)[0]), 1))
-    strong = np.sort(np.array([t for k in dr.values() for t, a in zip(k["t"], k["a"]) if a >= 0.5]))
+    strong = np.sort(np.array([t for k in (dr["kick"], dr["snare"]) for t, a in zip(k["t"], k["a"]) if a >= 0.5]))
     shift = grid_shift(times, strong)
     # Accent: the strongest onset within +-2 frames of each beat, scaled per track.
     peak = np.array([env[max(0, f - 2):f + 3].max() for f in frames]) if len(frames) else np.array([])
@@ -161,7 +169,7 @@ def main() -> None:
         data[f.name] = g
         mins = max(g["beats"][-1] if g["beats"] else 1, 1) / 60
         print(f"{f.name}: {g['bpm']} bpm, {len(g['beats'])} beats, kick {len(g['kick']['t']) / mins:.0f}/min, "
-              f"snare {len(g['snare']['t']) / mins:.0f}/min, grid shifted {g['shift'] * 1000:+.0f} ms", flush=True)
+              f"snare {len(g['snare']['t']) / mins:.0f}/min, hat {len(g['hat']['t']) / mins:.0f}/min, mel {len(g['mel']['t']) / mins:.0f}/min, grid shifted {g['shift'] * 1000:+.0f} ms", flush=True)
     OUT.write_text(json.dumps(dict(sorted(data.items())), separators=(",", ":")) + "\n")
     print(f"wrote {OUT} ({len(data)} tracks)")
 

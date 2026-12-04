@@ -89,13 +89,15 @@ The MP3s must be in `music/` of the served checkout.
 
 `music/beats.json` holds the beat times and drum hits of every track (`{"file.mp3": {"bpm",
 "shift", "beats": [s, ...], "accent": [0..1, ...], "kick": {"t": [s, ...], "a": [0..1, ...]},
-"snare": {"t", "a"}}}`, seconds from the start of the file). `music/beats.py` makes it offline with
+"snare", "hat", "mel": {"t", "a"}}}`, seconds from the start of the file). `music/beats.py` makes it offline with
 librosa (`uv run music/beats.py`, or name files to add only those). Run it again after adding a
 track. Like `segments.json` it is tracked: beat times are not copyrighted.
 
 - **Drum hits**: spectral flux in the kick (30–150 Hz) and snare (1.5–6 kHz) bands gives the time;
   the strength also needs the percussive part (HPSS), so bass notes and strings don't count. At most
-  one kick per beat and one snare per two beats are kept, strongest first.
+  one kick per beat and one snare per two beats are kept, strongest first. Hi-hats (6–11 kHz,
+  percussive) and melody (200–1500 Hz, harmonic part) are picked the same way, at most two hats per
+  beat and one melody note per beat; they feed only the instruments mode.
 - **Grid shift**: librosa's beat grid trailed the drums by about 45 ms on most tracks. `shift` (s) is
   already added to `beats`: the grid is moved onto the most common kick/snare offset.
 - Tempos under 80 bpm are doubled (half-time tracking).
@@ -104,9 +106,12 @@ track. Like `segments.json` it is tracked: beat times are not copyrighted.
 
 The simulator's **Lights dance to the beat** tunable (prototype, card 930, `js/beatlayer.js`)
 reads it: in FIGHT the lower lights pump on each beat and a punch makes the dance bigger (0 off,
-1 as is, 2 stronger, 3 subtler). **Drum hits** (on by default) adds a separate drum layer: a kick
-flashes every column up from the floor, a snare sends a streak up an outer column, alternating
-sides. Both only add light on top of the punch effects, and cost well under a millisecond per frame
+1 as is, 2 stronger, 3 subtler). **Drum hits** (0 off, 1 all together, 2 instruments; 2 by default) adds a
+separate drum layer. In mode 1 a kick flashes every column up from the floor and a snare sends a
+streak up an outer column, alternating sides. In mode 2 (Yarden 4.12, "each column a different
+instrument") every column is one instrument with its own colour: kick ember, snare ice blue, melody
+violet, hi-hat gold shimmer; a strong kick on an accented beat (at most every 1.5 s) flashes all
+columns together. Both only add light on top of the punch effects, and cost well under a millisecond per frame
 even at 6x CPU throttling. Not in brain-rs yet.
 `node simulator/web/test/beatlayer.mjs` checks the layer's timing (kicks and snares on the frame,
 latency, no burst on a seek, never darker); `node simulator/web/test/beat_video.mjs out.mp4`

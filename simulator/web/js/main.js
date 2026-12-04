@@ -744,7 +744,7 @@ let ctlUi = null;
 function applyBeatGates() {
   brainLeds.beatOn = !!ctlState['light.beat'] && cfg.beat_dance >= 1;
   brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler'][cfg.beat_dance] || '');
-  brainLeds.beat.drums = !!ctlState['light.drums'] && cfg.drum_hits >= 1;
+  brainLeds.beat.drums = ctlState['light.drums'] ? cfg.drum_hits : 0; // 0 off, 1 all together, 2 instruments
 }
 buildTunables();
 

@@ -4,7 +4,10 @@
 // - a snare streak shows on the outer columns right after the snare;
 // - `latency` moves the flashes later by that much;
 // - a seek (jump in the music position) fires nothing on that frame;
-// - the layer only adds light: no channel of the input frame gets darker.
+// - the layer only adds light: no channel of the input frame gets darker;
+// - instruments mode (drums = 2): a kick lights only the kick column, except a strong kick on an
+//   accented beat (at most every unisonGap) which lights every column; hats and melody light
+//   only their own columns.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
 
 const FPS = 60, dt = 1 / FPS, COLS = 5, N = 180;
@@ -75,6 +78,36 @@ for (let t = 1; t < 4; t += dt) {
 }
 if (darker) problems.push(`${darker} channel values got darker or went over 1`);
 
+// 5. instruments mode
+const zgrid = { ...grid, hat: { t: [3.25, 5.25], a: [1, 1] }, mel: { t: [2.75, 4.75], a: [1, 1] } };
+const Z = new BeatLayer(beatStyle('')), Z0 = new BeatLayer(beatStyle('')); Z.setTrack(zgrid); Z0.setTrack(zgrid); Z.drums = 2; Z0.drums = 0;
+const lit = {}; // event time -> which columns lit up within 50 ms after it
+const events = [...zgrid.kick.t.map((t) => ['kick', t]), ['hat', 3.25], ['hat', 5.25], ['mel', 2.75], ['mel', 4.75]].filter(([, t]) => t > 1.2 && t < 5.5);
+let zdark = 0;
+for (let t = 1; t < 5.6; t += dt) {
+  const c = cols(), o = cols();
+  for (const a of c) for (let j = 0; j < a.length; j++) a[j] = 0.1;
+  for (const a of o) for (let j = 0; j < a.length; j++) a[j] = 0.1;
+  Z.apply(c, N, t, dt); Z0.apply(o, N, t, dt);
+  for (let x = 0; x < 4; x++) for (let j = 0; j < N * 3; j++) if (c[x][j] < 0.1 - 1e-6) zdark++;
+  for (const [kind, et] of events) if (t >= et && t < et + 0.05) {
+    const key = `${kind}@${et}`; lit[key] = lit[key] || new Set();
+    for (let x = 0; x < 4; x++) { let d = 0; for (let i = 0; i < N * 0.4; i++) d = Math.max(d, lum(c[x], i) - lum(o[x], i)); if (d > 0.25) lit[key].add(x); }
+  }
+}
+const own = { kick: 0, snare: 1, mel: 2, hat: 3 };
+let unisons = 0;
+for (const [kind, et] of events) {
+  const s = lit[`${kind}@${et}`] || new Set();
+  if (!s.has(own[kind])) problems.push(`instruments: ${kind} at ${et} did not light its column ${own[kind]} (lit ${[...s]})`);
+  if (s.size === 4 && kind === 'kick') unisons++;
+  else if ([...s].some((x) => x !== own[kind] && x !== 1)) problems.push(`instruments: ${kind} at ${et} also lit columns ${[...s]}`); // snares share kick times +10 ms
+}
+const kicksIn = events.filter(([k]) => k === 'kick').length;
+if (unisons < 1 || unisons > Math.ceil(kicksIn / 2)) problems.push(`instruments: ${unisons} all-together kicks of ${kicksIn} (want 1..${Math.ceil(kicksIn / 2)})`);
+if (zdark) problems.push(`instruments: ${zdark} channel values got darker`);
+
+console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);
 console.log(`kicks ${base.kicks.length}/${expectK.length} on the frame, snares ${base.snares.length}/${expectS.length}, latency ok: ${near(late.kicks, expectLate, 0.2)}`);
 console.log(problems.length ? `PROBLEMS:\n- ${problems.join('\n- ')}` : 'NO PROBLEMS');
 process.exit(problems.length ? 1 : 0);

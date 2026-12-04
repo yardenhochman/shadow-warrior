@@ -16,6 +16,11 @@
 //   top of the dance, locked to the track's own kick and snare hits (music/beats.py finds them
 //   offline). Kick = a hard flash from the floor on every column; snare = a bright streak that
 //   shoots up the outer columns. Both short (~0.1-0.2 s), so they read as hits, not glow.
+// - Instruments (Yarden 4.12, "not all three spots doing the same; each a different instrument or
+//   pitch range, sometimes together, sometimes apart"; drums = 2): each column is one instrument,
+//   in its own colour: kick (ember flash), snare (ice streak), melody (violet band that rises),
+//   hi-hats (gold shimmer). The shared beat pump drops to a faint pulse. Only a strong kick on an
+//   accented beat (at most every ~1.5 s) lights every column together.
 
 export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
@@ -41,7 +46,17 @@ export const BEAT_STYLE = {
   snareRise: 2.4,     // streak speed, columns per second
   snareLife: 0.2,     // seconds
   white: 0.35,        // drum hits mix this much white into the colour, so they pop out of the glow
+  // instruments mode (drums = 2)
+  zoneBeat: 0.3,      // the shared beat pump, x this
+  zoneTint: 0.25,     // share of the frame's own colour in an instrument's colour
+  unison: 0.7,        // a kick at least this strong (0.4..1) on an accented beat lights every column
+  unisonGap: 1.5,     // seconds, at most one all-together moment per this
+  unisonAccent: 0.4,  // ... on a beat with at least this accent (0..1)
+  hat: 0.75, hatTau: 0.06, mel: 0.7, melTau: 0.22, zoneKickTau: 0.11, zoneSnareTau: 0.14,
 };
+/** Instrument per column (instruments mode), repeating; colours are RGB 0..1. */
+export const ZONES = ['kick', 'snare', 'mel', 'hat'];
+export const ZONE_COLOR = { kick: [1, 0.3, 0.05], snare: [0.35, 0.8, 1], mel: [0.75, 0.3, 1], hat: [1, 0.82, 0.3] };
 
 // Strength options shown to Yarden on card 930 (A = BEAT_STYLE as is). The sim's beat_dance
 // tunable picks one: 1 = as is, 2 = stronger, 3 = subtler.
@@ -56,13 +71,21 @@ export class BeatLayer {
     this.s = style;
     this.grid = null; this.idx = 0; this.lastT = null; this.n = 0;
     this.kick = []; this.bands = []; this.boost = 0; this.tint = [];
-    this.drums = true; this.cur = { kick: 0, snare: 0 }; this.thump = 0; this.streaks = [];
+    this.drums = 1; this.cur = { kick: 0, snare: 0, hat: 0, mel: 0 }; this.thump = 0; this.streaks = [];
+    this.ze = []; this.zthump = 0; this.lastUnison = -1e9; this.frameNo = 0;
   }
 
   /** The playing track's grid ({beats, accent}) or null. Resets the dance. */
   setTrack(grid) {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
+    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9;
+  }
+
+  /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
+  onAccent(t) {
+    const b = this.grid.beats, a = this.grid.accent || [], i = this.seek(t);
+    return [i - 1, i].some((j) => j >= 0 && j < b.length && Math.abs(b[j] - t) < 0.07 && (a[j] ?? 0) >= this.s.unisonAccent);
   }
 
   /** A counted punch (power 0..100): the dance gets stronger for a while. */
@@ -83,12 +106,12 @@ export class BeatLayer {
     const out = [], g = this.grid;
     if (!g || t == null) return out;
     const jump = this.lastT == null || t < this.lastT || t - this.lastT > 0.5;
-    for (const kind of ['kick', 'snare']) {
+    for (const kind of this.drums === 2 ? ZONES : ['kick', 'snare']) {
       const d = g[kind]; if (!d?.t?.length) continue;
-      if (jump) { this.cur[kind] = this.seek(t, d.t); continue; }
+      if (jump) { this.cur[kind] = this.seek(t, d.t); this.lastUnison = -1e9; continue; }
       for (; this.cur[kind] < d.t.length && d.t[this.cur[kind]] <= t; this.cur[kind]++) {
         const a = d.a[this.cur[kind]] ?? 0.6;
-        if (a >= this.s.drumMin) out.push({ kind, a: (a - this.s.drumMin) / (1 - this.s.drumMin) * 0.6 + 0.4, n: this.cur[kind] });
+        if (a >= this.s.drumMin) out.push({ kind, a: (a - this.s.drumMin) / (1 - this.s.drumMin) * 0.6 + 0.4, n: this.cur[kind], t: d.t[this.cur[kind]] });
       }
     }
     return out;
@@ -117,13 +140,29 @@ export class BeatLayer {
     if (t != null) t -= s.latency;
     const hits = this.drums ? this.drumHits(t) : [];
     const beats = this.advance(t);
+    const zones = this.drums === 2;
+    if (this.ze.length !== k) this.ze = new Array(k).fill(0);
     this.thump *= Math.exp(-dt / s.kickTau);
+    this.zthump *= Math.exp(-dt / s.kickTau);
+    for (let c = 0; c < k; c++) this.ze[c] *= Math.exp(-dt / s[{ kick: 'zoneKickTau', snare: 'zoneSnareTau', hat: 'hatTau', mel: 'melTau' }[ZONES[c % ZONES.length]]]);
     for (const st of this.streaks) st.age += dt;
     this.streaks = this.streaks.filter((st) => st.age < s.snareLife);
     for (const h of hits) {
-      if (h.kind === 'kick') this.thump = Math.max(this.thump, h.a);
-      else this.streaks.push({ age: 0, a: h.a, side: h.n % 2 });
+      if (!zones) {
+        if (h.kind === 'kick') this.thump = Math.max(this.thump, h.a);
+        else this.streaks.push({ age: 0, a: h.a, side: h.n % 2 });
+        continue;
+      }
+      for (let c = 0; c < k; c++) if (ZONES[c % ZONES.length] === h.kind) this.ze[c] = Math.max(this.ze[c], h.a);
+      if (h.kind === 'kick') {
+        if (h.a >= s.unison && h.t - this.lastUnison >= s.unisonGap && this.onAccent(h.t)) {
+          this.lastUnison = h.t; this.thump = Math.max(this.thump, h.a);
+          this.bands.push({ age: 0, amp: h.a, life: s.bandLife * 1.3, all: true });
+        } else this.zthump = Math.max(this.zthump, h.a);
+      } else if (h.kind === 'snare') this.streaks.push({ age: 0, a: h.a, side: h.n % 2, zone: true });
+      else if (h.kind === 'mel') this.bands.push({ age: 0, amp: h.a * s.mel, life: s.bandLife * 1.4, zone: 'mel' });
     }
+    this.frameNo++;
     for (const b of beats) {
       const amp = 0.45 + 0.55 * b.accent;
       const innerTurn = b.n % 2 === 0;
@@ -131,7 +170,7 @@ export class BeatLayer {
         const inner = Math.abs(c - (k - 1) / 2) <= k / 4;
         this.kick[c] = Math.max(this.kick[c], amp * (inner === innerTurn ? 1 : s.otherSide));
       }
-      this.bands.push({ age: 0, amp, life: s.bandLife * (1 + 0.6 * Math.min(1, this.boost)), inner: innerTurn });
+      if (!zones) this.bands.push({ age: 0, amp, life: s.bandLife * (1 + 0.6 * Math.min(1, this.boost)), inner: innerTurn });
       this.tau = Math.min(0.25, Math.max(0.08, 0.4 * b.period));
     }
     const tau = this.tau ?? 0.15;
@@ -152,8 +191,12 @@ export class BeatLayer {
       const want = m > top * 0.02 ? [r / m, g / m, bl / m] : s.fallback;
       for (let j = 0; j < 3; j++) tc[j] += (want[j] - tc[j]) * kt;
 
-      const kc = this.kick[c];
-      const h = s.floor + kc * (s.reach + s.boostReach * Math.min(1, boost)); // top of the glow, share of the column
+      // instruments mode: this column's instrument sets its colour, height and pulse
+      const zone = zones ? ZONES[c % ZONES.length] : null;
+      const col = zone ? ZONE_COLOR[zone].map((x, j) => x * (1 - s.zoneTint) + tc[j] * s.zoneTint) : tc;
+      const zr = zone === 'mel' ? 1.6 : zone === 'hat' ? 0.6 : 1;
+      const kc = zone ? Math.max(s.zoneBeat * this.kick[c], this.ze[c] * (zone === 'hat' ? s.hat : zone === 'mel' ? s.mel : 0.85)) : this.kick[c];
+      const h = s.floor + kc * (s.reach + s.boostReach * Math.min(1, boost)) * zr; // top of the glow, share of the column
       const lvl = (s.rest + s.pump * kc) * gain;
       const inner = Math.abs(c - (k - 1) / 2) <= k / 4;
       const hi = Math.min(n, Math.ceil((h + s.edge) * n) + 1);
@@ -161,32 +204,44 @@ export class BeatLayer {
         const y = i / n;
         // glow: full up to h, soft edge above, a little brighter near the floor
         let v = lvl * Math.min(1, Math.max(0, (h + s.edge - y) / s.edge)) * (1.15 - 0.3 * y / Math.max(h, 0.01));
-        if (v > 0) { a[i * 3] = Math.min(1, a[i * 3] + tc[0] * v); a[i * 3 + 1] = Math.min(1, a[i * 3 + 1] + tc[1] * v); a[i * 3 + 2] = Math.min(1, a[i * 3 + 2] + tc[2] * v); }
+        if (v > 0) { a[i * 3] = Math.min(1, a[i * 3] + col[0] * v); a[i * 3 + 1] = Math.min(1, a[i * 3 + 1] + col[1] * v); a[i * 3 + 2] = Math.min(1, a[i * 3 + 2] + col[2] * v); }
+      }
+      // hi-hats: a gold shimmer, a few LEDs above the floor glow twinkling while the hats play
+      if (zone === 'hat' && this.ze[c] > 0.05) {
+        const lo = Math.floor(s.floor * 0.5 * n), span = Math.max(1, Math.ceil(0.3 * n));
+        for (let i = lo; i < Math.min(n, lo + span); i++) {
+          const r = ((i * 2654435761 + this.frameNo * 40503) >>> 0) % 1000 / 1000;
+          if (r > 0.82) { const v = this.ze[c] * s.hat * (r - 0.82) / 0.18 * gain; a[i * 3] = Math.min(1, a[i * 3] + (col[0] * 0.6 + 0.4) * v); a[i * 3 + 1] = Math.min(1, a[i * 3 + 1] + (col[1] * 0.6 + 0.4) * v); a[i * 3 + 2] = Math.min(1, a[i * 3 + 2] + (col[2] * 0.6 + 0.4) * v); }
+        }
       }
       // rising bands: from the floor up to ~2x the glow, fading as they go
       for (const b of this.bands) {
         const u = b.age / b.life, y0 = u * (2 * s.floor + s.boostReach * Math.min(1, boost) * 1.5);
-        const bv = b.amp * (1 - u) * 0.5 * gain * (inner === b.inner ? 1 : s.otherSide);
+        const share = b.all ? 1 : b.zone ? (zone === b.zone ? 1 : 0) : inner === b.inner ? 1 : s.otherSide;
+        if (!share) continue;
+        const bv = b.amp * (1 - u) * 0.5 * gain * share;
         const lo = Math.max(0, Math.floor((y0 - 2 * s.band) * n)), up = Math.min(n - 1, Math.ceil((y0 + 2 * s.band) * n));
         for (let i = lo; i <= up; i++) {
           const d = (i / n - y0) / s.band, v = bv * Math.exp(-d * d);
-          a[i * 3] = Math.min(1, a[i * 3] + Math.min(1, tc[0] * 0.6 + 0.4) * v);
-          a[i * 3 + 1] = Math.min(1, a[i * 3 + 1] + Math.min(1, tc[1] * 0.6 + 0.4 * tc[1]) * v);
-          a[i * 3 + 2] = Math.min(1, a[i * 3 + 2] + Math.min(1, tc[2] * 0.6 + 0.4 * tc[2]) * v);
+          a[i * 3] = Math.min(1, a[i * 3] + Math.min(1, col[0] * 0.6 + 0.4) * v);
+          a[i * 3 + 1] = Math.min(1, a[i * 3 + 1] + Math.min(1, col[1] * 0.6 + 0.4 * col[1]) * v);
+          a[i * 3 + 2] = Math.min(1, a[i * 3 + 2] + Math.min(1, col[2] * 0.6 + 0.4 * col[2]) * v);
         }
       }
       // drums: a kick flashes every column from the floor, a snare shoots a streak up the outer
       // columns (left and right take turns); white-mixed so they stand out of the beat glow
-      const w = s.white, hc = [tc[0] * (1 - w) + w, tc[1] * (1 - w) + w, tc[2] * (1 - w) + w];
+      const w = s.white, hc = [col[0] * (1 - w) + w, col[1] * (1 - w) + w, col[2] * (1 - w) + w];
       const add = (i, v) => { a[i * 3] = Math.min(1, a[i * 3] + hc[0] * v); a[i * 3 + 1] = Math.min(1, a[i * 3 + 1] + hc[1] * v); a[i * 3 + 2] = Math.min(1, a[i * 3 + 2] + hc[2] * v); };
-      if (this.thump > 0.02) {
-        const kh = s.kickH * (0.6 + 0.4 * this.thump) * (1 + 0.5 * Math.min(1, boost)), top = Math.min(n, Math.ceil(kh * n));
-        const kv = s.kick * this.thump * (1 + 0.4 * boost);
+      const th = Math.max(this.thump, zone === 'kick' ? this.zthump : 0);
+      if (th > 0.02) {
+        const kh = s.kickH * (0.6 + 0.4 * th) * (1 + 0.5 * Math.min(1, boost)), top = Math.min(n, Math.ceil(kh * n));
+        const kv = s.kick * th * (1 + 0.4 * boost);
         for (let i = 0; i < top; i++) add(i, kv * (1 - 0.7 * i / top));
       }
       const side = c < (k - 1) / 2 ? 0 : c > (k - 1) / 2 ? 1 : -1;
       for (const st of this.streaks) {
-        const share = inner ? 0.35 : side === st.side ? 1 : 0.6;
+        const share = st.zone ? (zone === 'snare' ? 1 : 0) : inner ? 0.35 : side === st.side ? 1 : 0.6;
+        if (!share) continue;
         const u = st.age / s.snareLife, y0 = s.floor * 0.5 + u * s.snareLife * s.snareRise * (1 + 0.4 * Math.min(1, boost));
         const sv = s.snare * st.a * (1 - u) * share * (1 + 0.3 * boost);
         const tail = 0.12, lo = Math.max(0, Math.floor((y0 - tail) * n)), up = Math.min(n - 1, Math.ceil((y0 + 0.02) * n));
