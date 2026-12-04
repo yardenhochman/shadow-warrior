@@ -36,7 +36,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
 {
   const { ctx, page } = await open(1280, 900);
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-default.png` });
-  check((await page.evaluate(() => window.sim.cfg.energy_decay_rate)) === 0.5, 'energy_decay_rate default untouched (0.5)');
+  check((await page.evaluate(() => window.sim.cfg.energy_decay_per_sec)) === 5, 'energy_decay_per_sec default untouched (5)');
   const drainTxt = await page.textContent('#drainReadout'); check(/empties in 200 s/.test(drainTxt), `drain readout: ${drainTxt}`);
 
   // IDLE glow: on by default, blank when "Reactions only"
@@ -91,10 +91,10 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
 
   // drain live readout
   await jsclick(page, '[data-group="tuning"] .ctlFold');
-  await page.evaluate(() => { const el = document.getElementById('t_energy_decay_rate'); el.value = 2; el.dispatchEvent(new Event('input')); });
+  await page.evaluate(() => { const el = document.getElementById('t_energy_decay_per_sec'); el.value = 20; el.dispatchEvent(new Event('input')); });
   const d2 = await page.textContent('#drainReadout'); check(/empties in 50 s/.test(d2), `drain readout follows slider: ${d2}`);
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-tuning.png` });
-  await page.evaluate(() => { const el = document.getElementById('t_energy_decay_rate'); el.value = 0.5; el.dispatchEvent(new Event('input')); });
+  await page.evaluate(() => { const el = document.getElementById('t_energy_decay_per_sec'); el.value = 5; el.dispatchEvent(new Event('input')); });
 
   // ---- strength sliders and ▶ previews (round 2)
   await preset(page, 'everything'); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);

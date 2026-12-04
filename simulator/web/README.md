@@ -248,8 +248,14 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   "SHOUT bar and FIGHT look" off shows that look only for ~2.5 s after a shout or punch, because the
   brain renderer draws it and the reactions in one frame. In brain mode (`?brain`) the brain draws the
   LEDs, so light switches are disabled; sound switches still work and Game tuning is hidden.
-- **Game tuning** starts with *Energy drain while waiting* (`energy_decay_rate`: how fast the SHOUT
-  bar empties after you stop shouting) with a live "full bar empties in N s" readout.
+- **Game tuning** starts with *SHOUT bar drain* (`energy_decay_per_sec`: how fast the SHOUT
+  bar empties after you stop shouting) with a live "full bar empties in N s" readout (default 1000 / 5 =
+  200 s). The scoring tunables are the brain's `arena:` keys with the same names, units and defaults
+  (`energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_ref_db`,
+  `shout_strong_full_db`, `shout_strong_max_mult`, `punch_points`, `punch_strong_max_mult`,
+  `punch_ref_power`); **Export YAML** writes them under `arena:` for `brain-rs/config.yaml`. Defaults:
+  about 10.6 s of continuous normal shouting (≈51 detections of 0.208 s) or 5.2 s of loud shouting
+  (65 dB over the floor, ≈25 detections) fill the SHOUT bar against the drain.
 
 Tests: `node test/controls.mjs` (presets, search, persistence), `test/controls_e2e.mjs` (headless
 browser: gates reach the strip frame, screenshots).
@@ -306,10 +312,11 @@ in `brain-rs/` and commit `js/led-wasm/`; CI fails on a stale build.
   force; **Next preset** does what a full FIGHT bar does.
 - **Inputs**, as the brain's realtime loop gets them: the SHOUT bar (the sim's energy) in SHOUT, the
   FIGHT bar in FIGHT, `ShoutDetected` intensity, the live shout meter (`services/shout_meter.rs`,
-  ported, fed by the sim's front-end frames) and `PunchScored` intensity. The sim's game logic has
-  no FIGHT bar and no scoring, so `brainleds.js` mirrors the brain's scoring for the LEDs
-  (`punch_points`, the strong-punch modifier, `energy_bar_size` 1000). Its `BRAIN_DEFAULTS` are
-  checked against the brain's config defaults (`architecture_tests::sim_led_defaults_match_the_brain`).
+  ported, fed by the sim's front-end frames) and `PunchScored` intensity. Both bars and the points
+  come from the sim's arena (`js/scoring.js`, live tunables); `FightBarFull` cuts the preset. The
+  `arena.*` entries of `BRAIN_DEFAULTS` are only a cross-check: the brain checks them against its
+  config defaults (`architecture_tests::sim_led_defaults_match_the_brain`) and `test/scoring.mjs`
+  checks the tunable defaults against them and against `config.yaml`.
 - **Heavy signatures**: the tunable **Heavy punch signatures** (section "LED look", key
   `heavy_signatures`, off by default) is the brain's `led.heavy_signatures`. On, the wasm renderer draws
   the brain's port of the six heavy signatures (THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT, SUPERNOVA)
@@ -356,12 +363,13 @@ delete; that is a product call):
 | Sim file | brain-rs source | Fidelity |
 | --- | --- | --- |
 | `js/state_machine.js` | `src/core/state_machine.rs` | Faithful: states, allowed transitions, hook order |
-| `js/arena_manager.js` | `src/services/arena_manager.rs`, `EnergyBar` in `audio_manager.rs` | Faithful: presence/shout/punch/energy-full handling, 100 ms decay tick, 1 s fight monitor with `num_seconds()` truncation, cooldown sleep task. Startup goes to IDLE as in `main.rs` |
+| `js/arena_manager.js` | `src/services/arena_manager.rs` | Scoring faithful: shout points per shout-second to the SHOUT bar in WARMING (= SHOUT), `EnergyFull` -> FIGHT, 100 ms decay tick, FIGHT bar from punches (`PunchScored`) and shouts with `FightBarFull { n }`, shouts count as fight activity, bars reset on every state change. 1 s fight monitor with `num_seconds()` truncation, cooldown sleep task. **State flow is the older one** (SUSPENDED/IDLE/WARMING, presence handling, no OFF/STANDBY, no song-end) |
+| `js/scoring.js` | `src/services/scoring.rs` | **Port** of the scoring math and `Bars` (JS doubles vs f32). `test/scoring.mjs` runs the brain's scoring and arena unit-test cases against it |
 | `js/audio_frontend.js` | `src/services/audio_frontend.rs` | Faithful: 4th-order band-pass 250 Hz-4 kHz, linear resampler to 16 kHz, 256-sample frames, asymmetric noise floor, FFT centroid/tilt/flatness, autocorrelation pitch. **VAD is a proxy** (see below) |
 | `js/shout_detector.js` | `src/services/shout_detector.rs` | Faithful: VAD gate with hangover, margin (+ playback margin), 4 feature checks, score, gap tolerance, min duration, intensity |
 | `js/presence.js` | `src/services/presence.rs` | Faithful: `MicSource`, `PunchSource`, `PresenceFusion` (leaky accumulator, enter threshold, leave timeout, force) |
 | `js/led-wasm/` | `brain-rs/led` (via `brain-rs/led-wasm`) | **Identical**: the brain's renderer as WebAssembly, byte for byte (`test/led_parity.mjs`) |
-| `js/brainleds.js` | `wled_manager::Scene`, `led::presets::PresetSelector`, `services/shout_meter.rs`, `services/scoring.rs` | Faithful: the inputs the realtime loop feeds the renderer, the preset rules (the crate's `PresetPicker`), the shout meter and the punch scoring for the LEDs |
+| `js/brainleds.js` | `wled_manager::Scene`, `led::presets::PresetSelector`, `services/shout_meter.rs` | Faithful: the inputs the realtime loop feeds the renderer (bars and punch pulse from the arena's scoring), the preset rules (the crate's `PresetPicker`), the shout meter |
 | `js/wled.js` | `config.yaml wled.effects` | Default mode: OFF / STANDBY / COOLDOWN as the brain asks WLED for them (approximated). Design sandbox: the sim-only looks, including the superseded "brain-rs" approximations (Breathe/Ocean, Rainbow, the red fight pulse) |
 | `js/config.js` | `config.yaml`, `src/config.rs` defaults | Faithful defaults; export uses config.yaml key names and sections |
 | `js/scene.js`, `js/sfx.js`, `js/hitfx.js`, `js/presets.js`, `js/feature_source.js`, `js/main.js` | - | Simulator only |

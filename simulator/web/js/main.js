@@ -3,6 +3,7 @@ import { TUNABLES, SECTIONS, loadTunables, saveTunables, exportYaml, formatValue
 import { EventBus } from './events.js';
 import { StateMachine, ArenaState, canTransitionTo } from './state_machine.js';
 import { ArenaManager } from './arena_manager.js';
+import { shoutPoints } from './scoring.js';
 import { PresenceService } from './presence.js';
 import { ShoutDetector } from './shout_detector.js';
 import { FeatureSource } from './feature_source.js';
@@ -76,7 +77,7 @@ document.getElementById('musicFiles').addEventListener('change', (e) => {
 document.getElementById('musicNext').addEventListener('click', () => playlist.skip());
 const rig = new LedRig(cfg.leds_per_column); rig.mode = prefs.ledMode;
 // Default: SHOUT / FIGHT drawn by the brain's renderer (wasm), the rest as the brain asks WLED.
-const brainLeds = new BrainLeds();
+const brainLeds = new BrainLeds(cfg);
 brainLeds.music = () => (playlist.playing && !playlist.audio.paused && playlist.current ? { file: playlist.current.file, t: playlist.audio.currentTime } : null);
 if (brainLedError() && !prefs.ledSandbox) { prefs.ledSandbox = true; console.warn('brain LED renderer unavailable: design sandbox'); }
 brainLeds.pin = prefs.brainPreset === 'random' ? null : prefs.brainPreset;
@@ -121,15 +122,16 @@ bus.subscribe((e) => {
     case 'ShoutDetected': {
       game.shouts++; game.lastShout = e;
       const st = sm.currentState;
-      log(`ShoutDetected intensity=${e.intensity.toFixed(2)} dur=${e.duration_sec.toFixed(2)}s level=${e.level_db.toFixed(1)}dB${st === S.Warming ? ` (+${(arena.energyBar?.lastAdded ?? e.intensity * cfg.shout_energy_multiplier).toFixed(1)} energy)` : st === S.Fight ? ' (FIGHT, visual only)' : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
+      log(`ShoutDetected intensity=${e.intensity.toFixed(2)} dur=${e.duration_sec.toFixed(2)}s level=${e.level_db.toFixed(1)}dB${st === S.Warming ? ` (+${arena.lastShoutPoints.toFixed(1)} SHOUT bar, ${e.db_above_floor.toFixed(0)} dB over floor)` : st === S.Fight ? ` (+${arena.lastShoutPoints.toFixed(1)} FIGHT bar)` : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
       if (lightOn('light.shout') && strength('light.shout') > 0) { rig.shout(e.intensity * strength('light.shout'), st); reactMask.poke(performance.now() / 1000); }
       brainLeds.shout(e); sfx.shout(e.intensity);
       if (st === S.Fight) scene.shoutWave(e.intensity);
       const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
-      if (st === S.Warming) scene.floater(`+${(e.intensity * cfg.shout_energy_multiplier).toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
+      if (st === S.Warming) scene.floater(`+${arena.lastShoutPoints.toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
       break;
     }
     case 'EnergyFull': log('EnergyFull', 'state'); break;
+    case 'FightBarFull': log(`FightBarFull { n: ${e.n} }`, 'state'); brainLeds.fightBarFull(e.n); break;
     case 'FightEnded': log(`FightEnded { reason: ${e.reason} }`, 'state'); break;
     case 'FightStarted':
       if (prefs.musicPlayback && sfx.isOn('music')) { feats.setPlaybackActive(true); log('MusicStarted -> playback_active = true', 'ignored'); }
@@ -251,7 +253,7 @@ document.querySelectorAll('#brainStates button').forEach((b) => { b.onclick = ()
 // ------------------------------------------------------------------ punches
 let pendingHit = null;
 // Pi kiosk (?kiosk): nobody clicks this page. The mic starts by itself when the Pi has one; with no mic,
-// a punch while WARMING also counts as a shout (energy 10-20 per punch, so 5-10 punches wake the shadow).
+// a punch while WARMING also counts as a 1 s shout, louder with power (100-200 points, so 5-10 punches wake the shadow).
 const KIOSK = new URLSearchParams(location.search).has('kiosk');
 function punch(power, info) {
   sfx.ensure();
@@ -264,7 +266,7 @@ function punch(power, info) {
   }
   bus.publish({ type: 'PunchDetected', power });
   if (KIOSK && !feats.micActive && sm.currentState === S.Warming) {
-    bus.publish({ type: 'ShoutDetected', intensity: 1 + power / 100, duration_sec: 0.4, level_db: 0 });
+    bus.publish({ type: 'ShoutDetected', intensity: 1, duration_sec: 1, level_db: 0, db_above_floor: cfg.shout_strong_ref_db + (cfg.shout_strong_full_db - cfg.shout_strong_ref_db) * power / 100 });
   }
   landPunch(power, info, sm.currentState);
 }
@@ -562,7 +564,7 @@ function updateBrainNowPlaying(st) {
   const err = brainLedError();
   if (err) rows.push(npRow('LEDS', 'brain', 'renderer did not load', String(err.message || err), '', 'amb'));
   else if (b.mode) {
-    const bar = b.mode === 'fight' ? `FIGHT bar ${b.fightBar.toFixed(0)} / 1000 (full: next preset), fills ${b.fills}` : 'energy = the SHOUT bar';
+    const ai = arena.getStateInfo(), bar = b.mode === 'fight' ? `FIGHT bar ${(ai.fightEnergy ?? 0).toFixed(0)} / ${cfg.energy_bar_size} (full: next preset), fills ${ai.fightBarFills ?? 0}` : 'energy = the SHOUT bar';
     rows.push(npRow(b.mode.toUpperCase(), 'brain', `${presetLabel(b.preset)}${b.pin ? ' (pinned)' : ''}`, `${bar}, shout meter ${b.meter.toFixed(2)}`, 'brain renderer (wasm)', 'amb'));
   } else rows.push(npRow(st, 'brain', EFFECT_LABELS.brain[st] || 'dark', 'what the brain asks WLED for (approximated)', '', 'amb'));
   const lv = document.createElement('div'); lv.className = 'npLevel';
@@ -653,12 +655,12 @@ function onBrainEvent(type, d) {
     case 'StateChanged': log(`${d.from} -> ${d.to}`, 'state'); onStateEnter(d.to, d.from); break;
     case 'PresenceDetected': log(`PresenceDetected { detected: ${d.detected} }`, 'presence'); break;
     case 'ShoutDetected': {
-      const st = brain.info().currentState, mult = brain.tunables?.shout_energy_multiplier ?? 10;
-      log(`ShoutDetected intensity=${(d.intensity ?? 0).toFixed(2)}${st === S.Warming ? ` (+${(d.intensity * mult).toFixed(1)} energy)` : st === S.Fight ? ' (FIGHT, visual only)' : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
+      const st = brain.info().currentState, pts = shoutPoints({ ...cfg, ...brain.tunables }, d.duration_sec, d.db_above_floor ?? 0);
+      log(`ShoutDetected intensity=${(d.intensity ?? 0).toFixed(2)}${st === S.Warming ? ` (+${pts.toFixed(1)} SHOUT bar)` : st === S.Fight ? ` (+${pts.toFixed(1)} FIGHT bar)` : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
       sfx.shout(d.intensity ?? 1); if (lightOn('light.shout') && strength('light.shout') > 0) rig.shout((d.intensity ?? 1) * strength('light.shout'), st);
       if (st === S.Fight) scene.shoutWave(d.intensity ?? 1);
       const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
-      if (st === S.Warming) scene.floater(`+${(d.intensity * mult).toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
+      if (st === S.Warming) scene.floater(`+${pts.toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
       break;
     }
     case 'PunchDetected': {
@@ -718,7 +720,7 @@ function tunRow(t, over = {}) {
   return row;
 }
 // Tunables shown inside a Controls item instead of the Game tuning list.
-const TUN_EMBEDDED = new Set(['energy_decay_rate', 'beat_dance', 'drum_hits', 'hit_fx_intensity']);
+const TUN_EMBEDDED = new Set(['energy_decay_per_sec', 'beat_dance', 'drum_hits', 'hit_fx_intensity']);
 function buildTunables() {
   const root = $('tunables'); root.textContent = '';
   for (const [sec, title] of Object.entries(SECTIONS)) {
@@ -730,7 +732,6 @@ function buildTunables() {
 }
 function onTunable(key) {
   ctlUi?.onTunable(key);
-  if (['warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate'].includes(key)) arena.onTunablesChanged();
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
@@ -893,9 +894,9 @@ function updatePanels(info) {
   const cap = Math.max(cfg.max_score, cfg.enter_threshold);
   $('presBar').style.width = pct(fu.score / cap); $('presThr').style.left = pct(cfg.enter_threshold / cap);
   $('presVal').textContent = `${fu.score.toFixed(2)} / ${cfg.enter_threshold}`;
-  if (st === S.Warming) {
-    $('energyBar').style.width = pct(info.energyPercentage); $('energyVal').textContent = `${info.energy.toFixed(1)} / ${info.maxEnergy}`;
-  } else { $('energyBar').style.width = st === S.Fight ? '100%' : '0%'; $('energyVal').textContent = st === S.Fight ? 'full' : '-'; }
+  if (st === S.Warming || st === S.Fight) { // the active bar: SHOUT bar, then the FIGHT bar (fills counted)
+    $('energyBar').style.width = pct(info.energyPercentage); $('energyVal').textContent = `${info.energy.toFixed(1)} / ${info.maxEnergy}${st === S.Fight ? ` FIGHT, full x${info.fightBarFills}` : ''}`;
+  } else { $('energyBar').style.width = '0%'; $('energyVal').textContent = '-'; }
   $('fightLeft').textContent = st === S.Fight ? `${info.fightRemainingSec.toFixed(0)} s` : '-';
   $('inactive').textContent = st === S.Fight ? `${info.timeSinceLastActivitySec.toFixed(0)} / ${cfg.fight_inactivity_timeout_sec} s` : '-';
   $('punches').textContent = arena.currentSessionPunches;

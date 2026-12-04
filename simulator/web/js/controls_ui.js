@@ -164,16 +164,16 @@ export function initControls(opts) {
   // ---- game tuning group: featured drain row, then the existing tunables UI
   const tuneBody = groupEls.tuning.body;
   if (!brain) {
-    const drainT = TUNABLES.find((t) => t.key === 'energy_decay_rate');
+    const drainT = TUNABLES.find((t) => t.key === 'energy_decay_per_sec');
     const feat = el('div', 'ctlFeature'); feat.dataset.id = 'tuning.drain';
     feat.append(el('div', 'ctlFeatTitle', 'SHOUT bar drain'));
-    const tr = opts.tunRow('energy_decay_rate', { name: 'Energy drain while waiting: how fast the SHOUT bar empties once you stop shouting', help: 'The SHOUT bar leaks this many points every second during warming up. Higher = it empties faster, so people must keep shouting.' });
+    const tr = opts.tunRow('energy_decay_per_sec', { name: 'Energy drain while waiting: how fast the SHOUT bar empties once you stop shouting', help: 'The SHOUT bar leaks this many points every second during warming up. Higher = it empties faster, so people must keep shouting.' });
     const read = el('div', 'ctlDrain'); read.id = 'drainReadout';
     feat.append(tr, read);
     tuneBody.append(feat);
-    records.push({ node: feat, gid: 'tuning', rec: { name: 'Energy drain while waiting SHOUT bar empties', desc: drainT.help, tags: ['tuning', 'shout'], extra: 'energy_decay_rate drain slow fast leak' } });
-    const upd = () => { read.textContent = drainText(cfg.warming_energy_threshold, cfg.energy_decay_rate, cfg.time_scale); };
-    opts.onTunable = (k) => { if (['warming_energy_threshold', 'energy_decay_rate', 'time_scale'].includes(k)) upd(); };
+    records.push({ node: feat, gid: 'tuning', rec: { name: 'Energy drain while waiting SHOUT bar empties', desc: drainT.help, tags: ['tuning', 'shout'], extra: 'energy_decay_per_sec drain slow fast leak' } });
+    const upd = () => { read.textContent = drainText(cfg.energy_bar_size, cfg.energy_decay_per_sec, cfg.time_scale); };
+    opts.onTunable = (k) => { if (['energy_bar_size', 'energy_decay_per_sec', 'time_scale'].includes(k)) upd(); };
     upd();
   }
   const hold = $('tunHold');

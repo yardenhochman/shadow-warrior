@@ -1,33 +1,8 @@
-// Port of brain-rs/src/services/arena_manager.rs and EnergyBar
-// (brain-rs/src/services/audio_manager.rs). Tokio tasks become sim-clock
-// timers driven by tick(now). Timer phases match tokio::time::interval
-// started at process start (t = 0).
+// Port of brain-rs/src/services/arena_manager.rs, scoring through js/scoring.js (services/scoring.rs).
+// Tokio tasks become sim-clock timers driven by tick(now). Timer phases match tokio::time::interval
+// started at process start (t = 0). The sim keeps its older state names: WARMING is the brain's SHOUT.
 import { ArenaState } from './state_machine.js';
-
-/** EnergyBar (audio_manager.rs) */
-export class EnergyBar {
-  constructor(max, multiplier, decayRate, eventBus) {
-    this.current = 0; this.max = max; this.multiplier = multiplier; this.decayRate = decayRate;
-    this.eventBus = eventBus;
-  }
-  updateParameters(max, multiplier, decayRate) { this.max = max; this.multiplier = multiplier; this.decayRate = decayRate; }
-  addEnergy(intensity) {
-    // Sim proposal: early shouts count more, late ones less. Gain falls linearly from
-    // gainStart on an empty bar to gainEnd on a full one, so the bar races ahead at first
-    // and then makes you work for the last stretch.
-    const x = this.max > 0 ? this.current / this.max : 0;
-    const g0 = this.gainStart ?? 1, g1 = this.gainEnd ?? 1;
-    const added = intensity * this.multiplier * (g0 + (g1 - g0) * x);
-    this.lastAdded = Math.min(added, this.max - this.current);
-    this.current = Math.min(this.current + added, this.max);
-    this.eventBus.publish({ type: 'EnergyChanged', energy: this.current, max: this.max, added });
-    if (this.current >= this.max) this.eventBus.publish({ type: 'EnergyFull' });
-  }
-  decay(deltaSec) {
-    this.current = Math.max(this.current - this.decayRate * deltaSec, 0);
-    this.eventBus.publish({ type: 'EnergyChanged', energy: this.current, max: this.max, added: 0 });
-  }
-}
+import { Bars, shoutPoints, punchPoints, punchPulseIntensity } from './scoring.js';
 
 /** chrono Duration::num_seconds truncates toward zero */
 const numSeconds = (s) => Math.trunc(s);
@@ -43,7 +18,8 @@ export class ArenaManager {
     this.eventBus = eventBus;
     this.now = now;
     this.fixes = fixes;
-    this.energyBar = null;
+    this.bars = new Bars(); // the SHOUT and FIGHT energy bars (scoring.rs)
+    this.lastShoutPoints = 0; // points of the last ShoutDetected (sim log)
     this.fightStartedAt = null;
     this.lastActivityAt = now(); // Utc::now() at construction; only punches update it
     this.totalSessions = 0;
@@ -65,7 +41,7 @@ export class ArenaManager {
   handleEvent(event) {
     switch (event.type) {
       case 'PresenceDetected': this.handlePresence(event.detected); break;
-      case 'ShoutDetected': this.handleShout(event.intensity); break;
+      case 'ShoutDetected': this.handleShout(event.duration_sec, event.db_above_floor); break;
       case 'PunchDetected': this.handlePunch(event.power); break;
       case 'EnergyFull': this.handleEnergyFull(); break;
       default: break;
@@ -91,20 +67,41 @@ export class ArenaManager {
     }
   }
 
-  handleShout(intensity) {
-    if (this.stateMachine.currentState === ArenaState.Warming && this.energyBar) {
-      this.energyBar.gainStart = this.config.energy_gain_start ?? 1;
-      this.energyBar.gainEnd = this.config.energy_gain_end ?? 1;
-      this.energyBar.addEnergy(intensity);
+  /** EnergyChanged: the active bar (SHOUT bar in WARMING, FIGHT bar in FIGHT). */
+  publishEnergy(value) { this.eventBus.publish({ type: 'EnergyChanged', energy: value, max: this.config.energy_bar_size }); }
+
+  /** handle_shout: WARMING fills the SHOUT bar; FIGHT adds the same points to the FIGHT bar and counts as activity. */
+  handleShout(durationSec, dbAboveFloor) {
+    const st = this.stateMachine.currentState;
+    if (st !== ArenaState.Warming && st !== ArenaState.Fight) return;
+    const points = shoutPoints(this.config, durationSec, dbAboveFloor);
+    this.lastShoutPoints = points;
+    if (st === ArenaState.Warming) {
+      const u = this.bars.addShout(this.config, points);
+      this.publishEnergy(u.value);
+      if (u.filled) this.eventBus.publish({ type: 'EnergyFull' });
+    } else {
+      this.lastActivityAt = this.now();
+      this.addFightPoints(points);
     }
   }
 
-  /** returns true if the punch counted (FIGHT) */
+  /** add_fight_points: a full FIGHT bar resets to 0 and announces FightBarFull { n }. */
+  addFightPoints(points) {
+    const u = this.bars.addFight(this.config, points);
+    if (u.filled) this.eventBus.publish({ type: 'FightBarFull', n: u.fills });
+    this.publishEnergy(u.value);
+  }
+
+  /** handle_punch: in FIGHT the punch scores points (PunchScored) for the FIGHT bar. Returns true if it counted. */
   handlePunch(power) {
     if (this.stateMachine.currentState !== ArenaState.Fight) return false;
     this.currentSessionPunches += 1;
     if (power > this.currentSessionMaxPower) this.currentSessionMaxPower = power;
     this.lastActivityAt = this.now();
+    const points = punchPoints(this.config, power);
+    this.eventBus.publish({ type: 'PunchScored', points, intensity: punchPulseIntensity(this.config, points) });
+    this.addFightPoints(points);
     return true;
   }
 
@@ -114,10 +111,13 @@ export class ArenaManager {
 
   /** Drive the background tasks up to sim time `now`. */
   tick(now) {
-    // start_energy_decay_task: 100 ms interval, decay(0.1) while WARMING
+    // start_energy_decay_task: 100 ms interval, the SHOUT bar loses energy_decay_per_sec x 0.1 s while WARMING
     while (now >= this.nextDecayTick) {
       this.nextDecayTick += 0.1;
-      if (this.stateMachine.currentState === ArenaState.Warming && this.energyBar) this.energyBar.decay(0.1);
+      if (this.stateMachine.currentState === ArenaState.Warming) {
+        const before = this.bars.shout, after = this.bars.decayShout(this.config, 0.1);
+        if (after !== before) this.publishEnergy(after);
+      }
     }
     // start_fight_monitor_task: 1 s interval
     while (now >= this.nextMonitorTick) {
@@ -163,11 +163,14 @@ export class ArenaManager {
     const now = this.now();
     const s = this.stateMachine.currentState;
     const info = { currentState: s, timeInStateSec: now - this.stateMachine.stateEnteredAt };
-    if (s === ArenaState.Warming && this.energyBar) {
-      info.energy = this.energyBar.current;
-      info.maxEnergy = this.config.warming_energy_threshold;
+    // Both bars, and the active one (SHOUT bar in WARMING, FIGHT bar in FIGHT) as `energy`.
+    if (s === ArenaState.Warming || s === ArenaState.Fight) {
+      info.energy = s === ArenaState.Fight ? this.bars.fight : this.bars.shout;
+      info.maxEnergy = this.config.energy_bar_size;
       info.energyPercentage = info.energy / info.maxEnergy;
-    } else if (s === ArenaState.Fight && this.fightStartedAt != null) {
+      info.shoutEnergy = this.bars.shout; info.fightEnergy = this.bars.fight; info.fightBarFills = this.bars.fills;
+    }
+    if (s === ArenaState.Fight && this.fightStartedAt != null) {
       const elapsed = now - this.fightStartedAt;
       info.fightElapsedSec = elapsed;
       info.fightRemainingSec = Math.max(this.config.fight_duration_sec - elapsed, 0);
@@ -177,11 +180,6 @@ export class ArenaManager {
       info.cooldownRemainingSec = Math.max(at - now, 0); // sim-only convenience
     }
     return info;
-  }
-
-  /** update_tunables: also pushes into the live energy bar */
-  onTunablesChanged() {
-    this.energyBar?.updateParameters(this.config.warming_energy_threshold, this.config.shout_energy_multiplier, this.config.energy_decay_rate);
   }
 
   makeHook() {
@@ -199,9 +197,14 @@ export class ArenaManager {
             }
             break;
           case S.Warming:
-            self.energyBar = new EnergyBar(self.config.warming_energy_threshold, self.config.shout_energy_multiplier, self.config.energy_decay_rate, self.eventBus);
+            // The SHOUT bar starts empty (and the LED energy bar with it).
+            self.bars.enterShout();
+            self.publishEnergy(0);
             break;
           case S.Fight:
+            // The FIGHT bar is separate and starts at 0: nothing is carried over.
+            self.bars.enterFight();
+            self.publishEnergy(0);
             self.fightStartedAt = self.now();
             self.currentSessionPunches = 0;
             self.currentSessionMaxPower = 0;
@@ -219,8 +222,8 @@ export class ArenaManager {
         }
       },
       onExit(state) {
-        if (state === ArenaState.Warming) self.energyBar = null;
-        if (state === ArenaState.Fight) self.fightStartedAt = null;
+        if (state === ArenaState.Warming) self.bars.clear();
+        if (state === ArenaState.Fight) { self.fightStartedAt = null; self.bars.clear(); }
       },
     };
   }

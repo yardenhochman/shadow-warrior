@@ -5,17 +5,22 @@
 //   EnergyChanged -> energy (the SHOUT bar in SHOUT, the FIGHT bar in FIGHT)
 //   ShoutDetected -> shout(intensity)
 //   ShoutLevel    -> shout_level (the live meter, services/shout_meter.rs, ported below)
-//   PunchScored   -> punch(intensity) (services/scoring.rs, ported below)
+//   PunchScored   -> punch(intensity) (services/scoring.rs via js/scoring.js, live tunables)
 //   FightBarFull  -> the next preset (PresetPicker: random, never the same twice in a row)
 //   config led.heavy_signatures -> set_heavy_signatures (tunable heavy_signatures, off by default)
-// The sim's game logic is the older JS port (no FIGHT bar, no scoring), so the scoring numbers the
-// LEDs need are mirrored here from the brain's config defaults (BRAIN_DEFAULTS; a brain test,
-// architecture_tests::sim_led_defaults_match_the_brain, keeps them equal).
+// The SHOUT and FIGHT bars and all scoring live in the sim's arena (js/arena_manager.js +
+// js/scoring.js, tunables from config.js); render() gets the active bar from it.
+// BRAIN_DEFAULTS mirrors the brain's config defaults the LED inputs depend on. A brain test
+// (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
+// `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
+// config.js tunable defaults equal them.
 import init, { LedRenderer, PresetPicker, preset_names, preset_label } from './led-wasm/shadow_warrior_led_wasm.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
 import { ReactionMask, scaleColumns, scaleLayer } from './controls.js';
+import { punchPoints, punchPulseIntensity } from './scoring.js';
+import { defaults } from './config.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
@@ -48,23 +53,19 @@ export const PRESET_NAMES = wasmError ? [] : preset_names();
 export const presetLabel = (p) => (p === 'classic' ? 'Classic (no preset)' : wasmError ? p : preset_label(p));
 
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
-// services/scoring.rs
-const shoutModifier = (db) => 1 + clamp((db - D('arena.shout_strong_ref_db')) / Math.max(0.01, D('arena.shout_strong_full_db') - D('arena.shout_strong_ref_db')), 0, 1) * (Math.max(1, D('arena.shout_strong_max_mult')) - 1);
-const shoutPoints = (dur, db) => (dur > 0 ? D('arena.shout_points_per_sec') * dur * shoutModifier(db) : 0);
-const punchPoints = (power) => D('arena.punch_points') * clamp(power / D('arena.punch_ref_power'), 1, Math.max(1, D('arena.punch_strong_max_mult')));
-const pulseIntensity = (points) => clamp(points / (D('arena.punch_points') * Math.max(1, D('arena.punch_strong_max_mult'))) * 100, 0, 100);
 
 const MODE = { [ArenaState.Warming]: 'shout', [ArenaState.Fight]: 'fight' };
 
 export class BrainLeds {
-  constructor() {
+  /** @param {object} cfg the live tunables (config.js); scoring keys are read on every punch */
+  constructor(cfg = defaults()) {
+    this.cfg = cfg;
     this.columns = BRAIN_COLUMNS;
     this.picker = wasmError ? null : new PresetPicker(PRESET_NAMES, PRESET_NAMES, (Math.random() * 2 ** 32) >>> 0);
     this.signatures = false; // brain config led.heavy_signatures (tunable heavy_signatures): heavies draw the six signatures
     this.pin = null;       // sim convenience: show this preset (or 'classic') every time instead of the brain's random pick
     this.r = null;         // LedRenderer of the current mode
     this.mode = null;
-    this.fightBar = 0; this.fills = 0;
     this.meter = 0; this.meterFrames = 0; this.meterIndex = null;
     this.history = [];     // preset changes, newest first
     this.lastLevel = 0;
@@ -98,7 +99,7 @@ export class BrainLeds {
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
     this.r = new LedRenderer(this.columns, leds, this.mode, p);
     if (this.signatures) this.r.set_heavy_signatures(true);
-    this.fightBar = 0; this.fills = 0; this.meter = 0;
+    this.meter = 0;
     this.log(this.pin ? 'pinned' : 'random pick on entry');
   }
 
@@ -117,35 +118,26 @@ export class BrainLeds {
     this.r.set_preset(this.pin); this.log('pinned');
   }
 
+  /** `FightBarFull { n }` from the arena: cut to another preset unless one is pinned. */
+  fightBarFull(n) { if (this.r && this.mode === 'fight' && !this.pin) this.next(`FIGHT bar full (#${n})`); }
+
   /** The FIGHT bar filled (or "Next preset"): cut to another random preset, as the brain does. */
   next(why = 'next preset') {
     if (!this.r) return;
     this.r.set_preset(this.picker.change(this.mode)); this.log(why);
   }
 
-  /** `ShoutDetected` (sim detector event). In FIGHT a shout also fills the FIGHT bar. */
+  /** `ShoutDetected` (sim detector event); its points go to the bars in the arena. */
   shout(d) {
     if (!this.r) return;
     if (this.gate.shout && this.strength.shout > 0) { this.r.shout(d.intensity * this.strength.shout); this.mask.poke(performance.now() / 1000); }
-    if (this.mode === 'fight') this.addFight(shoutPoints(d.duration_sec ?? 0, d.db_above_floor ?? 30));
   }
 
-  /** A punch that counts (FIGHT): `PunchScored` to the LEDs and points to the FIGHT bar. */
+  /** A punch that counts (FIGHT): `PunchScored` intensity to the LEDs (the arena adds the points to the FIGHT bar). */
   punch(power) {
     if (!this.r || this.mode !== 'fight') return;
-    const pts = punchPoints(power);
-    if (this.gate.punch && this.strength.punch > 0) { this.r.punch(clamp(pulseIntensity(pts) * this.strength.punch, 0, 100)); this.mask.poke(performance.now() / 1000); }
+    if (this.gate.punch && this.strength.punch > 0) { this.r.punch(clamp(punchPulseIntensity(this.cfg, punchPoints(this.cfg, power)) * this.strength.punch, 0, 100)); this.mask.poke(performance.now() / 1000); }
     this.beat.punch(power); this.drumLayer.punch(power);
-    this.addFight(pts);
-  }
-
-  addFight(points) {
-    const size = Math.max(1, D('arena.energy_bar_size'));
-    if (points > 0) this.fightBar += points;
-    if (this.fightBar + 0.01 >= size) {
-      this.fightBar = 0; this.fills++;
-      if (!this.pin) this.next(`FIGHT bar full (#${this.fills})`);
-    }
   }
 
   /** One front-end frame (16 ms): the brain's shout meter (gate off by default) -> `ShoutLevel` every 2nd frame. */
@@ -168,7 +160,7 @@ export class BrainLeds {
 
   /**
    * Render one frame into `rig.cols` (the brain's frame, bytes / 255). `energy` / `maxEnergy` is
-   * the sim's SHOUT bar; in FIGHT the brain shows its FIGHT bar instead.
+   * the arena's active bar (`EnergyChanged`): the SHOUT bar in SHOUT, the FIGHT bar in FIGHT.
    */
   render(dt, rig, energy, maxEnergy) {
     const pv = this.activePreview();
@@ -176,8 +168,7 @@ export class BrainLeds {
     if (!r) return false;
     const age = pv ? performance.now() / 1000 - pv.t0 : 0;
     if (pv) { energy = pv.energy(age); maxEnergy = 1; this.stepPreview(pv, age); }
-    if (mode === 'fight' && !pv) r.energy(this.fightBar, D('arena.energy_bar_size'));
-    else r.energy(energy, maxEnergy);
+    r.energy(energy, maxEnergy);
     const frame = r.render(Math.min(Math.max(dt, 0), 0.25)); // the brain caps dt at 0.25 s
     const n = rig.n, k = Math.min(this.columns, rig.cols.length);
     let sum = 0;

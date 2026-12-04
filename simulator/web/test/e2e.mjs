@@ -44,10 +44,13 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   const shoutBtn = await page.$('#shoutBtn');
   const box = await shoutBtn.boundingBox();
   const holdShout = async (ms) => { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await sleep(ms); await page.mouse.up(); };
-  while ((await page.evaluate(() => window.sim.info.energyPercentage || 0)) < 0.45) { await holdShout(700); await sleep(100); }
-  for (let i = 0; i < 40 && (await st()) === 'WARMING'; i++) await holdShout(700);
+  // Brain scoring (energy_bar_size 1000, 100 pts per shout-second, drain 5/s): the button's ~24 dB shout
+  // scores 1x, so about 10.5 s of shouting, about 16 holds of 0.7 s (~51 detections), fill the SHOUT bar.
+  let holds = 0;
+  while ((await page.evaluate(() => window.sim.info.energyPercentage || 0)) < 0.45) { await holdShout(700); holds++; await sleep(100); }
+  for (let i = 0; i < 40 && (await st()) === 'WARMING'; i++) { await holdShout(700); holds++; }
   await waitState('FIGHT', 5000);
-  results.push(`[${tag}] energy full -> FIGHT ok`);
+  results.push(`[${tag}] energy full -> FIGHT ok (${holds} holds of 0.7 s, ${await page.evaluate(() => window.sim.game.shouts)} ShoutDetected)`);
   await sleep(1200);
   const music = await page.evaluate(() => { const p = window.sim.playlist; return { source: p.source, paused: p.audio.paused, t: p.audio.currentTime }; });
   results.push(`[${tag}] fight music: source ${music.source}, paused ${music.paused}, t ${music.t.toFixed(1)}s`);
