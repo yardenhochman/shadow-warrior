@@ -1,0 +1,122 @@
+{
+ "01-doom-rip-and-tear.mp3": {
+  "gain_db": -4.12,
+  "lufs": -9.88,
+  "peak_dbtp": 0.41
+ },
+ "02-naruto-heavy-violence.mp3": {
+  "gain_db": -6.07,
+  "lufs": -7.93,
+  "peak_dbtp": 2.07
+ },
+ "03-naruto-raising-fighting-spirit.mp3": {
+  "gain_db": -3.48,
+  "lufs": -10.52,
+  "peak_dbtp": 0.78
+ },
+ "04-need-to-be-strong.mp3": {
+  "gain_db": -2.25,
+  "lufs": -11.75,
+  "peak_dbtp": -0.17
+ },
+ "05-heilung-hamrer-hippyer.mp3": {
+  "gain_db": -4.17,
+  "lufs": -9.83,
+  "peak_dbtp": 0.42
+ },
+ "06-carpenter-brut-turbo-killer.mp3": {
+  "gain_db": -11.06,
+  "lufs": -2.94,
+  "peak_dbtp": 3.9
+ },
+ "07-pantera-walk.mp3": {
+  "gain_db": -4.69,
+  "lufs": -9.31,
+  "peak_dbtp": 2.24
+ },
+ "08-limp-bizkit-break-stuff.mp3": {
+  "gain_db": -7.01,
+  "lufs": -6.99,
+  "peak_dbtp": 1.86
+ },
+ "09-godsmack-i-stand-alone.mp3": {
+  "gain_db": -7.03,
+  "lufs": -6.97,
+  "peak_dbtp": 1.89
+ },
+ "10-daft-punk-derezzed.mp3": {
+  "gain_db": -5.97,
+  "lufs": -8.03,
+  "peak_dbtp": 1.64
+ },
+ "11-bjorth-drums-of-midgard.mp3": {
+  "gain_db": -1.06,
+  "lufs": -12.94,
+  "peak_dbtp": 0.06
+ },
+ "12-cyberpunk-rebel-path.mp3": {
+  "gain_db": -2.42,
+  "lufs": -11.58,
+  "peak_dbtp": -1.0
+ },
+ "13-rob-zombie-dragula.mp3": {
+  "gain_db": -6.86,
+  "lufs": -7.14,
+  "peak_dbtp": 2.26
+ },
+ "14-ratm-killing-in-the-name.mp3": {
+  "gain_db": -0.25,
+  "lufs": -15.12,
+  "peak_dbtp": -0.75
+ },
+ "15-metallica-master-of-puppets.mp3": {
+  "gain_db": -2.37,
+  "lufs": -11.63,
+  "peak_dbtp": 0.56
+ },
+ "16-mortal-kombat-techno-syndrome.mp3": {
+  "gain_db": -11.25,
+  "lufs": -2.75,
+  "peak_dbtp": 3.59
+ },
+ "17-tekken-massive-stunner.mp3": {
+  "gain_db": -6.84,
+  "lufs": -7.16,
+  "peak_dbtp": 2.5
+ },
+ "18-mick-gordon-flesh-and-metal.mp3": {
+  "gain_db": -2.94,
+  "lufs": -11.06,
+  "peak_dbtp": 1.63
+ },
+ "19-naruto-strong-and-strike.mp3": {
+  "gain_db": -0.02,
+  "lufs": -13.98,
+  "peak_dbtp": -2.4
+ },
+ "20-bleach-number-one.mp3": {
+  "gain_db": -0.03,
+  "lufs": -13.97,
+  "peak_dbtp": -3.32
+ },
+ "21-khachaturian-sabre-dance.mp3": {
+  "gain_db": -0.47,
+  "lufs": -13.92,
+  "peak_dbtp": -0.53
+ },
+ "22-bizet-carmen-toreadors.mp3": {
+  "gain_db": -0.41,
+  "lufs": -14.05,
+  "peak_dbtp": -0.59
+ },
+ "23-apashe-duel-of-the-fates.mp3": {
+  "gain_db": -0.05,
+  "lufs": -13.95,
+  "peak_dbtp": -3.96
+ },
+ "24-survivor-eye-of-the-tiger-hyperbits.mp3": {
+  "gain_db": -0.13,
+  "lufs": -13.87,
+  "peak_dbtp": -4.21
+ }
+}

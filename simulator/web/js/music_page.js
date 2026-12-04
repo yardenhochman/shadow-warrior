@@ -1,5 +1,6 @@
 // music.html: pick the section of each fight track that plays in FIGHT (see segments.js).
 import { loadSegments, saveLocal, saveToBridge } from './segments.js';
+import { loadLoudness, gainFor } from './loudness.js';
 import { features, suggest, DECODE_RATE } from './suggest.js';
 
 const mode = new URLSearchParams(location.search).get('review');
@@ -16,6 +17,16 @@ const status = $('#status');
 const audio = new Audio(); audio.preload = 'auto';
 
 let segs = {};
+let loud = {};           // file -> {lufs, peak_dbtp, gain_db} (music/loudness.json): every track plays at the same loudness
+let ctx = null, gainNode = null;
+// audio -> GainNode -> speakers; the gain of the loaded track is set in load(). Made on first use (a click).
+function ensureGraph() {
+  if (!ctx) {
+    ctx = new AudioContext(); gainNode = ctx.createGain();
+    ctx.createMediaElementSource(audio).connect(gainNode); gainNode.connect(ctx.destination);
+  }
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+}
 let cards = [];
 let cur = null;          // card whose track is loaded in `audio`
 let gameMode = false;    // playing "as in game": fades and stop/loop at the end
@@ -115,6 +126,7 @@ function load(c) {
     if (cur) cur.el.classList.remove('playing');
     cur = c; audio.src = c.track.url; c.el.classList.add('playing');
   }
+  ensureGraph(); gainNode.gain.value = gainFor(loud, c.track.file);
 }
 
 function seek(c, t) {
@@ -430,8 +442,8 @@ window.addEventListener('resize', () => cards.forEach(draw));
 
 (async () => {
   try {
-    const [tracks, s, ch] = await Promise.all([loadTracks(), loadSegments(), candidates ? loadChoice() : {}]);
-    segs = s; choice = ch;
+    const [tracks, s, ch, ld] = await Promise.all([loadTracks(), loadSegments(), candidates ? loadChoice() : {}, loadLoudness(BASE)]);
+    segs = s; choice = ch; loud = ld;
     const list = $('#list');
     cards = tracks.map(makeCard);
     if (candidates) {
@@ -456,7 +468,7 @@ window.addEventListener('resize', () => cards.forEach(draw));
     cards.forEach((c) => io.observe(c.el));
     const n = Object.keys(segs).length;
     setStatus(n ? `${n} sections picked` : 'No sections yet', !!n);
-    window.__musicPage = { choice: () => choice, cards, segs: () => segs, suggest: (c) => c.sugg, audio, player: () => ({ playAll, cur: cur ? cards.indexOf(cur) : -1, paused: audio.paused, t: audio.currentTime }) };
+    window.__musicPage = { gain: () => gainNode ? gainNode.gain.value : null, loud: () => loud, choice: () => choice, cards, segs: () => segs, suggest: (c) => c.sugg, audio, player: () => ({ playAll, cur: cur ? cards.indexOf(cur) : -1, paused: audio.paused, t: audio.currentTime }) };
   } catch (e) {
     setStatus('Music not found: serve the repo with the bridge and run music/fetch.sh');
   }

@@ -7,6 +7,7 @@
 // A track with a section picked on music.html plays only that part (fade in, fade out,
 // then the next track's section).
 import { loadSegments } from './segments.js';
+import { loadLoudness, gainFor } from './loudness.js';
 
 export class Playlist {
   constructor(sfx) {
@@ -14,6 +15,7 @@ export class Playlist {
     this.source = 'none'; this.onchange = () => {};
     this.audio = new Audio(); this.audio.preload = 'auto';
     this.segments = {}; loadSegments().then((s) => { this.segments = s; });
+    this.loudness = {}; this.gainNode = null; loadLoudness().then((l) => { this.loudness = l; this.applyGain(); });
     this.audio.addEventListener('ended', () => this.skip());
     this.audio.addEventListener('timeupdate', () => {
       const seg = this.segment();
@@ -67,7 +69,17 @@ export class Playlist {
 
   attach() {
     const ctx = this.sfx.ensure();
-    if (!this.node) { this.node = ctx.createMediaElementSource(this.audio); this.node.connect(this.sfx.bus('music')); }
+    if (!this.node) {
+      this.node = ctx.createMediaElementSource(this.audio);
+      this.gainNode = ctx.createGain();   // per-track loudness gain (loudness.js)
+      this.node.connect(this.gainNode); this.gainNode.connect(this.sfx.bus('music'));
+    }
+    this.applyGain();
+  }
+
+  // Set the loudness gain of the current track (also when loudness.json arrives after play started).
+  applyGain() {
+    if (this.gainNode && this.current) this.gainNode.gain.value = gainFor(this.loudness, this.current.file);
   }
 
   play() {

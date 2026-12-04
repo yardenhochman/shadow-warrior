@@ -56,6 +56,27 @@ To get the times to the Pi, copy the file next to the MP3s (`scp music/segments.
 <brain>:<brain-rs dir>/music/`) or point `playlist_dir` at this folder. The brain reads it at
 start-up only: restart it after changing the file.
 
+## Loudness (every track at the same level)
+
+The tracks are mastered at very different levels (-3 to -17 LUFS), so each gets a gain.
+`music/loudness.json` (tracked) holds, per file, `lufs` and `peak_dbtp` measured with ffmpeg
+`loudnorm` over the section that plays (`segments.json`; the whole track without one) and
+`gain_db`: the gain that brings it to -14 LUFS, never above a true peak of -1 dBTP (those tracks end up
+a little quieter than -14). The MP3s are not changed. Regenerate after tracks or sections change
+(about 2 minutes, needs ffmpeg and the MP3s; covers `playlist.tsv` and `candidates.tsv`):
+
+```sh
+nice music/measure_loudness.py     # writes music/loudness.json
+music/measure_loudness.py --check  # only verifies the file is level
+```
+
+The song page (`js/music_page.js`) and the simulator game (`js/music.js`) put a GainNode with the
+track's gain after the audio; brain-rs (`music_manager`) loads `<playlist_dir>/loudness.json` at
+start-up (copy it next to `segments.json`) and amplifies each track by its gain; a missing file or
+entry plays the track unchanged. Tracks now play 0 to 11 dB quieter than before: raise
+`music.volume` in the brain config if the whole mix is too quiet.
+Test: `simulator/web/test/music_loudness.mjs` (header has the command).
+
 ## Review the automatic picks (listening pass)
 
 `simulator/web/music.html?review=suggested` lists only the tracks still flagged `suggested`:
