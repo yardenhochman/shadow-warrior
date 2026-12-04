@@ -430,6 +430,52 @@ build (`led_parity.mjs`); `presets::signatures::tests` check that the script rea
 the strips agree, and each signature's key moments. Filmstrips:
 `LED_PREVIEW_OUT=<dir> cargo test -p shadow-warrior-led render_signature_strips -- --ignored`.
 
+### Beat layer (`src/led/beat/`, off by default)
+
+Card 930: in FIGHT the lower lights pump with the music's beat and punches make that dance bigger. A port
+of the sim's `BeatLayer.apply()` (`simulator/web/js/beatlayer.js`) with `drums = 0` and `BEAT_STYLE` as
+is, the look Yarden picked on 4.12. It only adds light on top of the FIGHT frame, after the preset and
+the punch effects: a glow at the floor of every column that pumps on each beat (inner and outer columns
+take turns) and a band that runs up from the floor; a `PunchDetected` raises `boost` (stronger hits
+more), which makes the pump brighter and taller for ~1.5 s. The colour is the slow average of the
+column's own lower lights, so it fits every preset (ember when they are dark).
+
+Two config keys under `led:`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `beat_layer` | `false` | Draw the layer in FIGHT. Off = the FIGHT frames are byte-identical to before. |
+| `beat_latency` | `0.0` | Seconds the speaker plays behind the player's position (the sim's `BEAT_STYLE.latency`). A wired output needs ~0; **Bluetooth needs about 0.15-0.25 s, to be measured on the station** (raise it until the pump lands on the kick you hear). |
+
+The beat times come from `<music.playlist_dir>/beats.json` (`music/beats.py`; only `beats` and
+`accent` are read), copied next to the MP3s like `segments.json`; it is read at start, only when the
+flag is on. The play position comes from the music manager's lock-free clock (docs/MUSIC.md "Play
+position"). No music, or a file without a grid = the layer draws nothing.
+
+**Enable after the event (from 2026-12-10).** Frozen off until the 9 Dec 2026 event. Then, on the
+station (service stopped):
+
+```
+cd /opt/shadow-brain && ./shadow-warrior-brain config set led.beat_layer true
+./shadow-warrior-brain config set led.beat_latency 0.2   # Bluetooth speaker; measure
+```
+
+and start the service again (the LED config is read at start).
+
+Differences from the sim: the brain draws strip by strip (`draw_column` per `ColumnLayout.column`), with
+the frame-wide part (beats crossed, pump, bands, boost) advanced once per frame; a new FIGHT starts a
+fresh layer (the sim keeps its boost and colour across fights). The layer lives in the brain, not in
+the `led` crate, so the sim's wasm build is unchanged; the sim keeps its JS original.
+
+Tests: `led/testdata/beat_golden.json` is made by the sim's own layer (`node
+brain-rs/led/testdata/beat_golden.mjs > brain-rs/led/testdata/beat_golden.json`: 9 s of a real
+grid, a seek, a stretch without music, punches, latency 0.2 and 5 columns); `led::beat::layer::tests`
+match it within one byte per channel (today: exact). `wled_manager::led_golden` checks that the flag
+off leaves the frames byte-identical to `golden.txt` even with music playing, that on it only adds
+light, at the floor of forward and reversed strips, only in FIGHT with music and a grid, and that
+punches boost it; `fight_beat_layer_lights_the_floor_while_music_plays` runs it through the realtime
+UDP loop.
+
 ### Shout meter latency budget (event to strip)
 
 `ShoutLevel` -> bus -> realtime loop is not buffered: the loop drains the bus with `try_recv`

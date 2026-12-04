@@ -108,7 +108,20 @@ async fn main() -> Result<()> {
     let audio_manager = Arc::new(AudioManager::new(config.audio.clone(), event_bus.clone()).with_config_store(config_store.clone()));
     info!("Audio manager initialized");
 
-    let wled_manager = Arc::new(WledManager::new(config.wled.clone(), db_manager.clone(), event_bus.clone()).with_led_config(config.led.clone()));
+    let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()));
+    // A fight plays the one song it started with; its end ends the fight (docs/GAME.md).
+    music_manager.set_single_track(true);
+    info!("Music manager initialized");
+
+    let mut wled_manager = WledManager::new(config.wled.clone(), db_manager.clone(), event_bus.clone()).with_led_config(config.led.clone());
+    // Beat layer (led.beat_layer, off by default): FIGHT lights pump with the music's beat,
+    // reading the music manager's play position without locks (docs/MUSIC.md "Play position").
+    if config.led.beat_layer {
+        let grids = crate::led::beat::load_beat_grids(&config.music.playlist_dir);
+        info!("Beat layer on: latency {} s", config.led.beat_latency);
+        wled_manager = wled_manager.with_beat_layer(crate::services::wled_manager::BeatSource { clock: music_manager.clock(), grids: Arc::new(grids) });
+    }
+    let wled_manager = Arc::new(wled_manager);
     info!("WLED manager initialized");
 
     let tasmota_manager = Arc::new(TasmotaManager::new(
@@ -117,10 +130,6 @@ async fn main() -> Result<()> {
     ));
     info!("Tasmota manager initialized");
 
-    let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()));
-    // A fight plays the one song it started with; its end ends the fight (docs/GAME.md).
-    music_manager.set_single_track(true);
-    info!("Music manager initialized");
 
     // A bad stored schedule must not keep the installation down: run unscheduled and say so.
     if let Err(e) = ScheduleManager::validate(&config.schedule) {

@@ -54,28 +54,49 @@ fn run_signatures(preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -
 }
 
 fn run_script(s: serde_json::Value, led: &LedConfig, state: ArenaState, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
+    let mut h = 0x811c_9dc5u32;
+    run_frames(s, led, state, preset, controllers, None, |_, _, rgb| fnv(&mut h, rgb));
+    format!("{h:08x}")
+}
+
+/// The script through [`Scene`] as the realtime loop drives it (event drain, inputs, beat layer
+/// when `beat` is on per [`beat_for`], render per controller); `each(frame, controller, rgb)`.
+fn run_frames(
+    s: serde_json::Value,
+    led: &LedConfig,
+    state: ArenaState,
+    preset: Option<PresetId>,
+    controllers: &[Vec<ColumnLayout>],
+    beat: Option<&BeatSource>,
+    mut each: impl FnMut(usize, usize, &[u8]),
+) {
     let list: Vec<PresetId> = preset.into_iter().collect();
     let sel = Arc::new(PresetSelector::with_rng(list.clone(), list, None, rand::rngs::StdRng::seed_from_u64(1)));
     let mut scene = Scene::with_presets(state, led, sel);
+    if let Some(source) = beat_for(led, state, beat) {
+        scene.set_beat(source, led);
+    }
     let bus = EventBus::new(256);
     let mut rx = bus.subscribe();
     let dts: Vec<f32> = s["dt"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
     let events = s["events"].as_array().unwrap();
-    let mut h = 0x811c_9dc5u32;
     let mut next = 0;
     for f in 0..s["frames"].as_u64().unwrap() as usize {
         while next < events.len() && events[next]["f"].as_u64().unwrap() as usize == f {
             bus.publish(event(&events[next]));
+            if let Some(power) = events[next].get("detected").and_then(|v| v.as_f64()) {
+                bus.publish(Event::PunchDetected { power: power as f32, acceleration: crate::core::events::AccelerationData { x: 0.0, y: 0.0, z: 0.0, magnitude: 0.0, timestamp: chrono::Utc::now() } });
+            }
             next += 1;
         }
         scene.drain_events(&mut rx);
         let dt = dts[f % dts.len()];
         let inputs = scene.begin_frame(dt);
+        scene.begin_beat(dt, || controllers.iter().flatten().map(|s| s.columns_total).max().unwrap_or(0));
         for (idx, strips) in controllers.iter().enumerate() {
-            fnv(&mut h, &scene.render(idx, strips, &inputs, dt));
+            each(f, idx, &scene.render(idx, strips, &inputs, dt));
         }
     }
-    format!("{h:08x}")
 }
 
 /// The script's layout: one controller per column, 5 x 180, no reverse (frames = columns in order).
@@ -128,4 +149,102 @@ fn led_golden_frames_are_unchanged() {
 #[test]
 fn renderer_style_defaults_are_the_config_defaults() {
     assert_eq!(scene_style(&LedConfig::default()), SceneStyle::default());
+}
+
+/// A beat source playing `file` from 0.3 s on a 120 bpm grid (and the handle to move the clock).
+fn beat_source(file: &str) -> (BeatSource, Arc<crate::services::music_manager::FixedPosition>) {
+    let (clock, pos) = crate::services::music_manager::MusicClock::fixed(file, 0.3);
+    let grid = crate::led::beat::BeatGrid { beats: (0..200).map(|i| i as f64 * 0.5).collect(), accent: vec![0.8; 200] };
+    let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
+    (BeatSource { clock, grids: Arc::new(grids) }, pos)
+}
+
+/// Every frame of the script, per (frame, controller).
+fn frames(led: &LedConfig, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>], beat: Option<&BeatSource>) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    run_frames(script(), led, ArenaState::Fight, preset, controllers, beat, |_, _, rgb| out.push(rgb.to_vec()));
+    out
+}
+
+/// Event freeze: with `led.beat_layer` off (the default) the FIGHT frames are byte-identical to
+/// the golden frames, even with music playing and a grid for it.
+#[test]
+fn beat_layer_off_leaves_the_frames_byte_identical() {
+    assert!(!LedConfig::default().beat_layer, "off by default");
+    assert_eq!(LedConfig::default().beat_latency, 0.0);
+    let (source, _) = beat_source("song.mp3");
+    for (preset, controllers) in [(None, columns()), (Some(PresetId::Inferno), mixed())] {
+        assert_eq!(
+            frames(&LedConfig::default(), preset, &controllers, Some(&source)),
+            frames(&LedConfig::default(), preset, &controllers, None),
+        );
+    }
+    // and the hash of that path is the checked-in golden
+    let golden = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("led/testdata/golden.txt")).unwrap();
+    let mut h = 0x811c_9dc5u32;
+    run_frames(script(), &LedConfig::default(), ArenaState::Fight, None, &columns(), Some(&source), |_, _, rgb| fnv(&mut h, rgb));
+    assert!(golden.contains(&format!("fight classic {h:08x}\n")), "fight classic {h:08x} not in golden.txt");
+}
+
+/// On: FIGHT gets brighter lower lights (never dimmer anywhere), drawn at the floor of reversed
+/// strips too; SHOUT, no music, or a file without a grid stay byte-identical.
+#[test]
+fn beat_layer_on_adds_light_at_the_floor_only_in_fight_with_music() {
+    let on = LedConfig { beat_layer: true, ..LedConfig::default() };
+    let layout = mixed();
+    let (source, pos) = beat_source("song.mp3");
+    let base = frames(&on, None, &layout, None);
+    let lit = frames(&on, None, &layout, Some(&source));
+    assert_eq!(base.len(), lit.len());
+    let mut changed = 0;
+    for (b, l) in base.iter().zip(&lit) {
+        assert!(b.iter().zip(l).all(|(x, y)| y >= x), "the beat layer only adds light");
+        changed += (b != l) as usize;
+    }
+    assert!(changed > base.len() / 2, "drawn in most frames ({changed}/{})", base.len());
+    // controller 0: strip 0 (column 0, LED 0 first) then strip 1 (column 1, reversed: its floor
+    // is the end of the frame); the top of each strip is untouched
+    let n = 180 * 3;
+    let (mut floor_fwd, mut floor_rev, mut top) = (0, 0, 0);
+    for (b, l) in base.iter().zip(&lit).step_by(layout.len()) {
+        let diff = |r: std::ops::Range<usize>| r.filter(|&i| b[i] != l[i]).count();
+        floor_fwd += diff(0..30);
+        floor_rev += diff(2 * n - 30..2 * n);
+        top += diff(n - 30..n) + diff(n..n + 30);
+    }
+    assert!(floor_fwd > 0 && floor_rev > 0, "floor of both strips lit ({floor_fwd}, {floor_rev})");
+    assert_eq!(top, 0, "the top of the strips stays as it was");
+
+    pos.set(None);
+    assert_eq!(frames(&on, None, &layout, Some(&source)), base, "no music: nothing drawn");
+    let (other, _) = beat_source("no-grid.mp3");
+    assert_eq!(frames(&on, None, &layout, Some(&other)), base, "no grid for the file: nothing drawn");
+    let mut shout = Vec::new();
+    run_frames(script(), &on, ArenaState::Shout, None, &layout, Some(&source), |_, _, rgb| shout.push(rgb.to_vec()));
+    let mut shout_base = Vec::new();
+    run_frames(script(), &on, ArenaState::Shout, None, &layout, None, |_, _, rgb| shout_base.push(rgb.to_vec()));
+    assert_eq!(shout, shout_base, "SHOUT has no beat layer");
+}
+
+/// A punch makes the beat layer bigger: the same frames with the script's punches as
+/// `PunchDetected` light more LEDs than without.
+#[test]
+fn punches_boost_the_beat_layer() {
+    let on = LedConfig { beat_layer: true, ..LedConfig::default() };
+    let layout = columns();
+    let lit_sum = |punch: bool| -> u64 {
+        let (source, _) = beat_source("song.mp3");
+        let mut s = script();
+        if punch {
+            for e in s["events"].as_array_mut().unwrap() {
+                if e.get("punch").is_some() {
+                    e["detected"] = serde_json::json!(90.0);
+                }
+            }
+        }
+        let mut sum = 0u64;
+        run_frames(s, &on, ArenaState::Fight, None, &layout, Some(&source), |_, _, rgb| sum += rgb.iter().map(|&x| x as u64).sum::<u64>());
+        sum
+    };
+    assert!(lit_sum(true) > lit_sum(false));
 }

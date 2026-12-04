@@ -1238,3 +1238,69 @@ async fn slow_controller_does_not_queue_behind_fast_one() {
     assert!(started.elapsed() < Duration::from_millis(200));
     drop(slow);
 }
+
+/// End to end through the realtime loop: with `led.beat_layer` on and the music clock playing a
+/// file with a grid, the FIGHT frames light the floor of each strip more than with the music
+/// stopped (the loop reads the clock, switches grids and draws per strip).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fight_beat_layer_lights_the_floor_while_music_plays() {
+    use crate::config::StripConfig;
+    use crate::led::beat::BeatGrid;
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let mut config = Config::default();
+    config.wled.effects.fight.effect = "realtime".into();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let (clock, pos) = crate::services::music_manager::MusicClock::fixed("song.mp3", 0.0);
+    let grid = BeatGrid { beats: (0..2000).map(|i| i as f64 * 0.4).collect(), accent: vec![1.0; 2000] };
+    let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
+    let led = LedConfig { beat_layer: true, fight_presets: vec![], ..LedConfig::default() };
+    let wled = Arc::new(
+        WledManager::new(config.wled.clone(), db, bus.clone())
+            .with_led_config(led)
+            .with_beat_layer(BeatSource { clock, grids: Arc::new(grids) })
+            .with_realtime_port(port),
+    );
+    *wled.controllers.write().await = vec![WledController {
+        ip: "127.0.0.1".into(),
+        num_leds: 120,
+        strips: vec![StripConfig { column: 0, leds: 60, reverse: false }, StripConfig { column: 1, leds: 60, reverse: true }],
+        auto_layout: false,
+        ..Default::default()
+    }];
+    wled.rebuild_sockets().await.unwrap();
+    wled.clone().start_event_loop();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+
+    // floor = the lowest 8 LEDs of each strip (strip 1 is reversed: the end of the frame)
+    let floor_sum = |rx: &std::net::UdpSocket, frames: usize| -> u64 {
+        (0..frames)
+            .map(|_| {
+                let f = last_of(rx, 1);
+                f[..8 * 3].iter().chain(&f[f.len() - 8 * 3..]).map(|&b| b as u64).sum::<u64>()
+            })
+            .sum()
+    };
+    let mut t = 0.0;
+    let ticker = {
+        let pos = pos.clone();
+        tokio::spawn(async move {
+            loop {
+                pos.set(Some(t));
+                t += 0.02;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+    };
+    bus.publish(Event::state_changed("WARMING", "FIGHT"));
+    let _ = last_of(&rx, 5);
+    let playing = floor_sum(&rx, 40);
+    ticker.abort();
+    pos.set(None);
+    let _ = last_of(&rx, 5);
+    let stopped = floor_sum(&rx, 40);
+    eprintln!("beat floor: playing {playing}, stopped {stopped}");
+    assert!(playing > stopped * 3 / 2, "beat glow on the floor: playing {playing}, stopped {stopped}");
+    wled.stop_realtime_mode().await;
+}

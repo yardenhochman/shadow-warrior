@@ -3,6 +3,7 @@
 //! through WebAssembly (docs/architecture/decisions/0005); it is re-exported here so the brain
 //! keeps one `led` path. This module adds what needs the brain: the shared [`presets::PresetSelector`]
 //! (publishes on the event bus) and the controller layouts from the WLED config ([`layout`]).
+pub mod beat;
 pub mod layout;
 pub mod presets;
 

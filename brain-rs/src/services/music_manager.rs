@@ -227,6 +227,107 @@ pub trait AudioPlayer: Send + Sync {
     fn stop(&self);
     /// Output volume (linear), applied now and to tracks queued later.
     fn set_volume(&self, volume: f32);
+    /// Play position in the file now playing: where the player is in its sound plus the start
+    /// of that sound's window (`segments.json`). Zero when nothing plays.
+    fn position(&self) -> Duration;
+}
+
+/// Window starts of the sounds a player holds, front = the one playing. `current` pairs the
+/// player's queue length with them, so a sound that just ended is dropped at once (the player
+/// moves to the next sound before the 250 ms tick pops its name).
+#[derive(Default)]
+struct SegmentStarts(std::sync::Mutex<VecDeque<Duration>>);
+
+impl SegmentStarts {
+    fn push(&self, start: Duration) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push_back(start);
+    }
+
+    /// Start of the sound playing when the player holds `queued` sounds.
+    fn current(&self, queued: usize) -> Duration {
+        let mut starts = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        while starts.len() > queued {
+            starts.pop_front();
+        }
+        if queued == 0 { Duration::ZERO } else { starts.front().copied().unwrap_or_default() }
+    }
+
+    fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
+/// What the music plays now, for the LED loop (beat layer, docs/MUSIC.md "Play position").
+/// `MusicManager` publishes the tracks the player holds (file name, window start) and a handle to
+/// the player; `now` reads it with a std mutex held for microseconds, no async lock, so the
+/// frame path never waits on the music manager. Cleared on stop.
+#[derive(Default)]
+pub struct MusicClock(std::sync::Mutex<Option<ClockState>>);
+
+struct ClockState {
+    player: Arc<dyn AudioPlayer>,
+    /// Name and window start of every sound the player holds, front = the one playing.
+    queue: VecDeque<(Arc<str>, Duration)>,
+}
+
+impl MusicClock {
+    /// The file playing and the position in it (seconds from the start of the file), or `None`
+    /// when no music plays. The file is the one the player is on now, even in the moment between
+    /// a gapless track change and the tick that reports it.
+    pub fn now(&self) -> Option<(Arc<str>, f64)> {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let st = guard.as_ref()?;
+        let queued = st.player.queued();
+        if queued == 0 {
+            return None;
+        }
+        let (file, _) = st.queue.get(st.queue.len().saturating_sub(queued))?;
+        Some((file.clone(), st.player.position().as_secs_f64()))
+    }
+
+    fn publish(&self, player: Arc<dyn AudioPlayer>, names: &VecDeque<(String, Duration)>) {
+        let queue = names.iter().map(|(n, s)| (Arc::from(n.as_str()), *s)).collect();
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(ClockState { player, queue });
+    }
+
+    fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// A clock playing `file` at `position` seconds, moved with `set` (LED tests).
+    #[cfg(test)]
+    pub fn fixed(file: &str, position: f64) -> (Arc<MusicClock>, Arc<FixedPosition>) {
+        let pos = Arc::new(FixedPosition(std::sync::Mutex::new(Some(position))));
+        let clock = Arc::new(MusicClock::default());
+        clock.publish(pos.clone(), &VecDeque::from([(file.to_string(), Duration::ZERO)]));
+        (clock, pos)
+    }
+}
+
+/// Test player for [`MusicClock::fixed`]: one sound at a set position, `None` = nothing playing.
+#[cfg(test)]
+pub struct FixedPosition(pub std::sync::Mutex<Option<f64>>);
+
+#[cfg(test)]
+impl FixedPosition {
+    pub fn set(&self, position: Option<f64>) {
+        *self.0.lock().unwrap() = position;
+    }
+}
+
+#[cfg(test)]
+impl AudioPlayer for FixedPosition {
+    fn queued(&self) -> usize {
+        self.0.lock().unwrap().is_some() as usize
+    }
+    fn enqueue(&self, _: &Path, _: PlayWindow) -> Result<()> {
+        Ok(())
+    }
+    fn stop(&self) {}
+    fn set_volume(&self, _: f32) {}
+    fn position(&self) -> Duration {
+        Duration::from_secs_f64(self.0.lock().unwrap().unwrap_or(0.0))
+    }
 }
 
 /// Decode `path` and cut it to `window`: seek to the start (fade-in), stop after the length.
@@ -249,7 +350,7 @@ fn windowed_source(path: &Path, window: PlayWindow) -> Result<Box<dyn Source + S
     Ok(source)
 }
 
-struct RodioPlayer(Player);
+struct RodioPlayer(Player, SegmentStarts);
 
 impl AudioPlayer for RodioPlayer {
     fn queued(&self) -> usize {
@@ -258,15 +359,23 @@ impl AudioPlayer for RodioPlayer {
 
     fn enqueue(&self, path: &Path, window: PlayWindow) -> Result<()> {
         self.0.append(windowed_source(path, window)?);
+        self.1.push(window.start);
         Ok(())
     }
 
     fn stop(&self) {
         self.0.stop();
+        self.1.clear();
     }
 
     fn set_volume(&self, volume: f32) {
         self.0.set_volume(volume);
+    }
+
+    /// rodio's `get_pos` counts from where the sound was appended (after the seek to the window
+    /// start) and resets when the next sound starts; `fade_in` / `take_duration` keep it.
+    fn position(&self) -> Duration {
+        self.1.current(self.0.len()) + self.0.get_pos()
     }
 }
 
@@ -287,9 +396,11 @@ pub struct MusicManager {
     /// This session's tracks: the library minus tracks not on air today, (re)shuffled.
     playlist: Arc<RwLock<Vec<PathBuf>>>,
     current_track: Arc<RwLock<Option<String>>>,
-    sink: Arc<RwLock<Option<Box<dyn AudioPlayer>>>>,
-    /// Names of tracks held by the player; front is the one currently playing.
-    queued_names: Arc<RwLock<VecDeque<String>>>,
+    sink: Arc<RwLock<Option<Arc<dyn AudioPlayer>>>>,
+    /// Names and window starts of tracks held by the player; front is the one currently playing.
+    queued_names: Arc<RwLock<VecDeque<(String, Duration)>>>,
+    /// The playing file and position for the LED loop (see `MusicClock`).
+    clock: Arc<MusicClock>,
     playing: Arc<RwLock<bool>>,
     /// Sections from `<playlist_dir>/segments.json`, by file name (tracks without one play whole).
     segments: Arc<RwLock<HashMap<String, Segment>>>,
@@ -343,6 +454,7 @@ impl MusicManager {
             current_track: Arc::new(RwLock::new(None)),
             sink: Arc::new(RwLock::new(None)),
             queued_names: Arc::new(RwLock::new(VecDeque::new())),
+            clock: Arc::default(),
             playing: Arc::new(RwLock::new(false)),
             segments: Arc::new(RwLock::new(HashMap::new())),
             cursor: Arc::new(RwLock::new(PlaylistCursor::default())),
@@ -351,6 +463,11 @@ impl MusicManager {
             single_track: std::sync::atomic::AtomicBool::new(false),
             track_end_reported: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// The play position handle for the LED loop (the beat layer).
+    pub fn clock(&self) -> Arc<MusicClock> {
+        self.clock.clone()
     }
 
     /// Single-track mode (see the field). The brain enables it: a fight never changes songs.
@@ -469,7 +586,7 @@ impl MusicManager {
 
         // Leak the device_sink to keep the audio stream alive
         Box::leak(Box::new(device_sink));
-        let player = RodioPlayer(player);
+        let player: Arc<dyn AudioPlayer> = Arc::new(RodioPlayer(player, SegmentStarts::default()));
 
         // Load and play track
         let window = window_for(&*self.segments.read().await, &track_path);
@@ -477,8 +594,10 @@ impl MusicManager {
             Ok(()) => {
                 info!("Playing: {}", track_name);
 
-                *self.sink.write().await = Some(Box::new(player));
-                *self.queued_names.write().await = VecDeque::from([track_name.clone()]);
+                let names = VecDeque::from([(track_name.clone(), window.start)]);
+                self.clock.publish(player.clone(), &names);
+                *self.sink.write().await = Some(player);
+                *self.queued_names.write().await = names;
                 *self.current_track.write().await = Some(track_name.clone());
                 *self.playing.write().await = true;
 
@@ -531,7 +650,8 @@ impl MusicManager {
             changed = true;
         }
         if changed {
-            if let Some(current) = names.front().cloned() {
+            self.clock.publish(player.clone(), &names);
+            if let Some((current, _)) = names.front().cloned() {
                 info!("Advancing to: {}", current);
                 *self.current_track.write().await = Some(current.clone());
                 self.event_bus.publish(Event::MusicStarted { track_name: current });
@@ -550,9 +670,11 @@ impl MusicManager {
             };
             let path = &playlist[idx];
             let name = track_name(path);
-            match player.enqueue(path, window_for(&segments, path)) {
+            let window = window_for(&segments, path);
+            match player.enqueue(path, window) {
                 Ok(()) => {
-                    names.push_back(name.clone());
+                    names.push_back((name.clone(), window.start));
+                    self.clock.publish(player.clone(), &names);
                     if names.len() == 1 {
                         // Queue had fully drained: this track starts immediately.
                         info!("Advancing to: {}", name);
@@ -600,6 +722,7 @@ impl MusicManager {
 
         *self.current_track.write().await = None;
         self.queued_names.write().await.clear();
+        self.clock.clear();
         *self.playing.write().await = false;
 
         self.event_bus.publish(Event::MusicStopped);
@@ -727,6 +850,9 @@ mod tests {
         windows: Mutex<Vec<PlayWindow>>,
         fail: Mutex<Vec<PathBuf>>,
         volume: Mutex<f32>,
+        /// Position in the sound playing (rodio's `get_pos`); the window start is added on top.
+        pos: Mutex<Duration>,
+        starts: SegmentStarts,
     }
 
     impl AudioPlayer for Arc<FakePlayer> {
@@ -739,13 +865,18 @@ mod tests {
             }
             self.queue.lock().unwrap().push(path.to_path_buf());
             self.windows.lock().unwrap().push(window);
+            self.starts.push(window.start);
             Ok(())
         }
         fn stop(&self) {
             self.queue.lock().unwrap().clear();
+            self.starts.clear();
         }
         fn set_volume(&self, volume: f32) {
             *self.volume.lock().unwrap() = volume;
+        }
+        fn position(&self) -> Duration {
+            self.starts.current(self.queued()) + *self.pos.lock().unwrap()
         }
     }
 
@@ -770,8 +901,11 @@ mod tests {
         let fake = Arc::new(FakePlayer::default());
         // Simulate play(): first track queued, cursor at 0.
         fake.enqueue(Path::new(tracks[0]), PlayWindow::default()).unwrap();
-        *m.sink.write().await = Some(Box::new(fake.clone()));
-        *m.queued_names.write().await = VecDeque::from([track_name(Path::new(tracks[0]))]);
+        let player: Arc<dyn AudioPlayer> = Arc::new(fake.clone());
+        let names = VecDeque::from([(track_name(Path::new(tracks[0])), Duration::ZERO)]);
+        m.clock.publish(player.clone(), &names);
+        *m.sink.write().await = Some(player);
+        *m.queued_names.write().await = names;
         *m.current_track.write().await = Some(track_name(Path::new(tracks[0])));
         *m.playing.write().await = true;
         (m, fake)
@@ -935,6 +1069,42 @@ mod tests {
         assert!(w[0].is_whole(), "a.mp3 was queued by the test helper");
         assert_eq!(w[1].start, Duration::from_secs(30));
         assert_eq!(w[1].length, Some(Duration::from_secs(60)));
+    }
+
+    /// The clock reports the file playing and its position in the file: the player's position
+    /// plus the window start; it follows a gapless change before the tick reports it, and is
+    /// cleared on stop.
+    #[tokio::test]
+    async fn clock_adds_the_window_start_and_clears_on_stop() {
+        let (m, fake) = manager(&["a.mp3", "b.mp3"]).await;
+        let clock = m.clock();
+        *m.segments.write().await = parse_segments(r#"{"b.mp3": {"start": 62.5, "end": 180}}"#);
+        *fake.pos.lock().unwrap() = Duration::from_millis(3_250);
+        assert_eq!(clock.now(), Some((Arc::from("a.mp3"), 3.25)), "whole track: no offset");
+
+        m.tick().await; // queues b.mp3 behind a.mp3
+        assert_eq!(clock.now().unwrap().0.as_ref(), "a.mp3", "a queued track is not the playing one");
+
+        // a.mp3 ends; the player moves on and restarts its position before the tick pops the name
+        fake.finish_current();
+        *fake.pos.lock().unwrap() = Duration::from_millis(100);
+        assert_eq!(clock.now(), Some((Arc::from("b.mp3"), 62.6)), "the window start is added at once");
+        m.tick().await;
+        assert_eq!(clock.now(), Some((Arc::from("b.mp3"), 62.6)));
+
+        m.stop().await;
+        assert_eq!(clock.now(), None, "stop clears the clock");
+        assert_eq!(fake.position(), Duration::ZERO + *fake.pos.lock().unwrap(), "stop drops the window starts");
+    }
+
+    /// The player's queue drained (the song ended, not yet reported): no position.
+    #[tokio::test]
+    async fn clock_is_empty_when_the_player_holds_nothing() {
+        let (m, fake) = manager(&["a.mp3"]).await;
+        m.set_single_track(true);
+        assert!(m.clock().now().is_some());
+        fake.finish_current();
+        assert_eq!(m.clock().now(), None);
     }
 
     #[tokio::test]

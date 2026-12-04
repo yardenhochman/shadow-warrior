@@ -45,6 +45,13 @@ pub struct LedConfig {
     /// SHATTER, STROBE, SPLIT, SUPERNOVA) in every preset and in the classic fight. Off by default
     /// (event freeze until 2026-12-09; docs/LEDS.md "Heavy signatures").
     pub heavy_signatures: bool,
+    /// Beat layer (card 930, docs/MUSIC.md "Play position"): in FIGHT the lower lights pump with
+    /// the music's beat (grids from `<music.playlist_dir>/beats.json`) and punches make it bigger.
+    /// Only adds light on top of the FIGHT frame. Off by default (event freeze until 2026-12-09).
+    pub beat_layer: bool,
+    /// Seconds the speaker plays behind the player's position (the sim's `BEAT_STYLE.latency`):
+    /// 0 for a wired output; Bluetooth needs about 0.15-0.25, to be measured on the station.
+    pub beat_latency: f32,
 }
 
 impl Default for LedConfig {
@@ -55,6 +62,8 @@ impl Default for LedConfig {
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,
+            beat_layer: false,
+            beat_latency: 0.0,
         }
     }
 }

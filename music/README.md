@@ -117,7 +117,13 @@ at each song section and every 4 bars; quiet parts swap slowly, loud parts chase
 section that starts much louder (a drop) hits every column and strobes for a bar. Snares light the
 dark columns, hi-hats sparkle on the lit ones. It reads `energy` (per-beat loudness, 0..1),
 `bar` (downbeat phase) and `sections` (section starts) from beats.json. Both only add light on top of the punch effects, and cost well under a millisecond per frame
-even at 6x CPU throttling. Not in brain-rs yet.
+even at 6x CPU throttling.
+
+**brain-rs** has the first look (the beat pump, no drum hits: `drums = 0`, `BEAT_STYLE` as is) behind
+`led.beat_layer` in config.yaml, off by default until after the 9 Dec 2026 event; `led.beat_latency`
+(seconds, default 0) is `BEAT_STYLE.latency`: Bluetooth needs about 0.15-0.25 s, measured on the
+station. The brain reads `<music.playlist_dir>/beats.json`, so copy this file next to the MP3s on the
+station as for `segments.json`. How to turn it on: brain-rs/docs/LEDS.md "Beat layer".
 `node simulator/web/test/beatlayer.mjs` checks the layer's timing (kicks and snares on the frame,
 latency, no burst on a seek, never darker); `node simulator/web/test/beat_video.mjs out.mp4`
 renders a side-by-side demo with the music (and fails if the layer darkens a pixel).

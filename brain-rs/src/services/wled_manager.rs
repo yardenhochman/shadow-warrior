@@ -13,7 +13,9 @@ use crate::core::{ArenaState, Event, FaultKind, SharedEventBus, Subscription};
 use crate::led::arena::{ArenaScene, SceneStyle};
 use crate::led::layout::controller_strips;
 use crate::led::presets::{Mode as PresetMode, PresetSelector};
+use crate::led::beat::{BeatGrids, BeatLayer, BeatStyle};
 use crate::led::{ColumnLayout, Inputs};
+use crate::services::music_manager::MusicClock;
 use crate::models::{WledOutput, WledStatus};
 use crate::services::database_manager::SharedDatabaseManager;
 use crate::services::diagnostics::counters::{SendOutcome, WledStats};
@@ -85,6 +87,20 @@ pub struct WledManager {
     /// Performance counters: realtime loop timing, per-controller sends and polls (diagnostics).
     loop_stats: Arc<LoopStats>,
     stats: Arc<WledStats>,
+    /// Beat layer source (`led.beat_layer`): the music clock and the beat grids. `None` = off.
+    beat: Option<BeatSource>,
+}
+
+/// The beat layer a realtime scene for `state` gets: only FIGHT, only with `led.beat_layer` on.
+fn beat_for(led: &LedConfig, state: ArenaState, source: Option<&BeatSource>) -> Option<BeatSource> {
+    source.filter(|_| led.beat_layer && state == ArenaState::Fight).cloned()
+}
+
+/// What the FIGHT beat layer reads: the playing file and position, and a grid per file.
+#[derive(Clone)]
+pub struct BeatSource {
+    pub clock: Arc<MusicClock>,
+    pub grids: Arc<BeatGrids>,
 }
 
 impl WledManager {
@@ -116,6 +132,7 @@ impl WledManager {
             browse_gate: BrowseGate::new(rediscover::MIN_BROWSE_INTERVAL),
             loop_stats: Arc::default(),
             stats: Arc::default(),
+            beat: None,
         }
     }
 
@@ -133,6 +150,13 @@ impl WledManager {
     pub fn with_led_config(mut self, led: LedConfig) -> Self {
         self.presets = Arc::new(PresetSelector::from_config(&led, Some(self.event_bus.clone())));
         self.led = led;
+        self
+    }
+
+    /// Draw the beat layer in FIGHT (call only when `led.beat_layer` is on): the lower lights
+    /// pump with the music's beat from `source`, `led.beat_latency` behind the player.
+    pub fn with_beat_layer(mut self, source: BeatSource) -> Self {
+        self.beat = Some(source);
         self
     }
 
@@ -657,6 +681,7 @@ impl WledManager {
         let fps = self.config.udp_fps.max(1);
         let led = self.led.clone();
         let presets = self.presets.clone();
+        let beat = beat_for(&self.led, state, self.beat.as_ref());
         let period = Duration::from_millis(1000 / fps as u64);
         let loop_stats = self.loop_stats.clone();
         let stats = self.stats.clone();
@@ -669,6 +694,9 @@ impl WledManager {
             let mut ticker = interval(period);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut scene = Scene::with_presets(state, &led, presets);
+            if let Some(source) = beat {
+                scene.set_beat(source, &led);
+            }
             let mut last_frame = Instant::now();
             // UDP send errors are reported at most once per second per controller.
             let mut last_report: std::collections::HashMap<std::net::IpAddr, std::time::Instant> =
@@ -690,6 +718,9 @@ impl WledManager {
 
                 // Send to all controllers, each frame covering that controller's strips
                 let sockets_guard = sockets.read().await;
+                scene.begin_beat(dt, || {
+                    sockets_guard.iter().flat_map(|(_, s, _)| s.iter()).map(|s| s.columns_total).max().unwrap_or(0)
+                });
                 let mut outcomes: Vec<(&str, SendOutcome)> = Vec::with_capacity(sockets_guard.len());
                 for (idx, (socket, strips, ip)) in sockets_guard.iter().enumerate() {
                     // Frames go out every tick even when nothing changed: WLED leaves
@@ -1107,8 +1138,16 @@ fn realtime_addr(ip: &str, port: u16) -> String {
 /// `drain_events`/`begin_frame`, draw it in `render`.
 enum Scene {
     /// SHOUT or FIGHT: one compositor per strip, keyed by (controller, strip) index.
-    Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>> },
+    Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>>, beat: Option<Box<BeatState>> },
     Dark,
+}
+
+/// The beat layer of a FIGHT scene (`led.beat_layer`): drawn on each strip after the FIGHT frame.
+struct BeatState {
+    layer: BeatLayer,
+    source: BeatSource,
+    /// File whose grid the layer has (`None` = no music).
+    file: Option<Arc<str>>,
 }
 
 /// The renderer's style from the brain's `led:` config.
@@ -1127,17 +1166,46 @@ impl Scene {
             ArenaState::Fight => PresetMode::Fight,
             _ => return Scene::Dark,
         };
-        Scene::Live { scene: ArenaScene::new(mode, &scene_style(led), None), presets: None }
+        Scene::Live { scene: ArenaScene::new(mode, &scene_style(led), None), presets: None, beat: None }
     }
 
     /// Like [`Scene::new`], with effect presets: entering SHOUT / FIGHT picks a random one.
     fn with_presets(state: ArenaState, led: &LedConfig, sel: Arc<PresetSelector>) -> Self {
         let mut scene = Self::new(state, led);
-        if let Scene::Live { scene, presets } = &mut scene {
+        if let Scene::Live { scene, presets, .. } = &mut scene {
             scene.set_preset(sel.enter(scene.mode()));
             *presets = Some(sel);
         }
         scene
+    }
+
+    /// Add the beat layer (FIGHT only; a SHOUT or dark scene ignores it).
+    fn set_beat(&mut self, source: BeatSource, led: &LedConfig) {
+        if let Scene::Live { scene, beat, .. } = self {
+            if scene.mode() == PresetMode::Fight {
+                let style = BeatStyle { latency: led.beat_latency as f64, ..BeatStyle::default() };
+                *beat = Some(Box::new(BeatState { layer: BeatLayer::new(style), source, file: None }));
+            }
+        }
+    }
+
+    /// Advance the beat layer one frame: read the music clock (no async lock), switch grids on a
+    /// track change. `columns` (the arena's column count) is only computed when the layer is on.
+    fn begin_beat(&mut self, dt: f32, columns: impl FnOnce() -> usize) {
+        let Scene::Live { beat: Some(b), .. } = self else {
+            return;
+        };
+        let now = b.source.clock.now();
+        let file = now.as_ref().map(|(f, _)| f.clone());
+        if file != b.file {
+            let grid = file.as_ref().and_then(|f| b.source.grids.get(f.as_ref()).cloned());
+            if let Some(f) = &file {
+                debug!("Beat layer: {} ({})", f, if grid.is_some() { "grid" } else { "no grid in beats.json" });
+            }
+            b.layer.set_track(grid);
+            b.file = file;
+        }
+        b.layer.begin_frame(now.map(|(_, t)| t), dt as f64, columns());
     }
 
     /// Preset showing (`None` = classic look or dark).
@@ -1151,14 +1219,14 @@ impl Scene {
 
     /// Cut to the selector's current preset when it changed (fight bar full, API, dashboard).
     fn sync_preset(&mut self) {
-        if let Scene::Live { scene, presets: Some(sel) } = self {
+        if let Scene::Live { scene, presets: Some(sel), .. } = self {
             scene.set_preset(sel.current(scene.mode()));
         }
     }
 
     /// Fold queued bus events into the scene's inputs without blocking.
     fn drain_events(&mut self, rx: &mut Subscription) {
-        let Scene::Live { scene, presets } = self else {
+        let Scene::Live { scene, presets, beat } = self else {
             return;
         };
         let fight = scene.mode() == PresetMode::Fight;
@@ -1179,6 +1247,13 @@ impl Scene {
                 // The arena scores the punch (services/scoring.rs); the pulse renders the awarded
                 // points as a share of the strongest punch, 0..100.
                 Some(Event::PunchScored { intensity, .. }) => inputs.on_punch(intensity),
+                // The beat layer gets bigger with the punch's power, as in the sim (every punch
+                // in FIGHT counts).
+                Some(Event::PunchDetected { power, .. }) => {
+                    if let Some(b) = beat.as_mut() {
+                        b.layer.punch(power);
+                    }
+                }
                 Some(_) => {}
                 None => break,
             }
@@ -1205,6 +1280,16 @@ impl Scene {
         dt: f32,
     ) -> Vec<u8> {
         match self {
+            Scene::Live { scene, beat: Some(b), .. } if b.layer.active() => {
+                // As ArenaScene::render, with the beat layer drawn on each strip (LED 0 at the floor).
+                let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+                for (j, strip) in strips.iter().enumerate() {
+                    let mut rgb = scene.render_strip(idx, j, strip, inputs, dt).to_vec();
+                    b.layer.draw_column_bytes(&mut rgb, strip.column);
+                    shadow_warrior_led::layout::append_strip(&mut frame, &rgb, strip.reverse);
+                }
+                frame
+            }
             Scene::Live { scene, .. } => scene.render(idx, strips, inputs, dt),
             Scene::Dark => vec![0u8; strips.iter().map(|s| s.leds * 3).sum()],
         }

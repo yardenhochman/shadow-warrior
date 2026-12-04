@@ -68,9 +68,17 @@ On a build machine, not on the station; the files are not in git.
 At -14 LUFS the music is quieter than the raw tracks (most were -7 to -10), so raise
 `music.volume` and the speaker's own volume as needed.
 
-## Play position (design for the beat layer, card 930)
+## Play position (beat layer, card 930; built)
 
-Status: design only, not built. The sim's beat layer (`simulator/web/js/beatlayer.js`) needs the
+Status: **built** (card 930), behind `led.beat_layer` (off by default; docs/LEDS.md "Beat layer").
+As built: `AudioPlayer::position()` (`RodioPlayer`: window start of the sound playing + `get_pos()`),
+`queued_names` holds `(name, window start)`, and `MusicManager::clock()` hands `main.rs` a
+`MusicClock` (a `std::sync::Mutex` held for microseconds) that the WLED loop reads with
+`now() -> Option<(file, seconds)>`; it is cleared on stop. The gapless race below is guarded: the clock
+and the player both pick the playing entry by the player's queue length, so the file and the window
+start switch the moment the player does, not at the next tick. The original design note follows.
+
+The sim's beat layer (`simulator/web/js/beatlayer.js`) needs the
 playing file and the position in it, in seconds from the start of the file (the unit of
 `music/beats.json`). Today the brain knows only the file: `MusicManager.current_track`
 (`src/services/music_manager.rs`). Nothing reads a position.
