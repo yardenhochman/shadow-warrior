@@ -37,7 +37,7 @@ export function initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log })
   const bar = document.createElement('div');
   bar.id = 'musicFocus';
   bar.style.cssText = 'position:fixed;z-index:1000;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;'
-    + 'max-width:calc(100vw - 32px);padding:8px 12px;border-radius:10px;background:#1d1030;color:#f3e9ff;font:14px system-ui,sans-serif;'
+    + 'max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px 12px;border-radius:10px;background:#1d1030;color:#f3e9ff;font:14px system-ui,sans-serif;'
     + 'box-shadow:0 4px 18px #0008;border:1px solid #7a4bd1';
   const label = document.createElement('span'); label.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
   const btn = (text, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = text; b.title = title; b.onclick = fn; return b; };
@@ -54,8 +54,49 @@ export function initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log })
   const pick = document.createElement('select'); pick.title = 'Play this song';
   pick.style.cssText = 'max-width:min(52vw,420px);font:inherit;padding:4px;border-radius:6px;background:#2b1a45;color:inherit;border:1px solid #7a4bd1';
   pick.onchange = () => { playlist.idx = Number(pick.value); sfx.ensure(); sfx.ctx?.resume?.(); playlist.play(); render(); };
+  // seek bar: jump anywhere in the song. A manual seek frees the track from its fight-section end
+  // (segments.json), so seeking past it does not fade out and skip at once; the next play() resets that.
+  const seek = document.createElement('input'); seek.type = 'range'; seek.min = '0'; seek.max = '0'; seek.step = '0.1'; seek.value = '0';
+  seek.id = 'musicFocusSeek'; seek.setAttribute('aria-label', 'Position in the song');
+  seek.style.cssText = 'flex:1 1 160px;min-width:100px;accent-color:#b07cff';
+  const time = document.createElement('span'); time.id = 'musicFocusTime';
+  time.style.cssText = 'font:12px ui-monospace,monospace;white-space:nowrap;opacity:.85';
+  const fmt = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '-:--');
+  let freed = null, dragging = false;
+  const segOf = playlist.segment.bind(playlist);
+  playlist.segment = () => { const s = segOf(); return s && freed && playlist.current?.file === freed ? { ...s, end: null } : s; };
+  const playOf = playlist.play.bind(playlist);
+  playlist.play = () => { freed = null; return playOf(); };
+  const showTime = () => {
+    const a = playlist.audio, d = a.duration;
+    seek.max = Number.isFinite(d) ? String(d) : '0'; seek.disabled = !Number.isFinite(d);
+    if (!dragging) seek.value = String(a.currentTime || 0);
+    time.textContent = `${fmt(dragging ? Number(seek.value) : a.currentTime)} / ${fmt(d)}`;
+  };
+  seek.addEventListener('input', () => { dragging = true; showTime(); });
+  seek.addEventListener('change', () => {
+    dragging = false; const a = playlist.audio;
+    if (!Number.isFinite(a.duration)) return;
+    freed = playlist.current?.file ?? null;
+    if (playlist.fade) { clearInterval(playlist.fade); playlist.fade = null; a.volume = 1; }
+    a.currentTime = Number(seek.value); showTime();
+  });
+  for (const ev of ['timeupdate', 'loadedmetadata', 'durationchange', 'emptied']) playlist.audio.addEventListener(ev, showTime);
+  // minimize: keep only a small pill so the bar does not cover the page
+  const body = document.createElement('div'); body.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1 1 auto;min-width:0';
+  const mini = btn('–', 'Minimize the music bar', () => setMin(!minimized));
+  mini.id = 'musicFocusMin'; mini.style.alignSelf = 'flex-start'; mini.setAttribute('aria-expanded', 'true');
+  let minimized = false;
+  const setMin = (m) => {
+    minimized = m; body.style.display = m ? 'none' : 'flex'; mini.textContent = m ? '♫ Music only' : '–';
+    mini.title = m ? 'Show the music bar' : 'Minimize the music bar'; mini.setAttribute('aria-expanded', String(!m));
+    bar.style.width = m ? 'auto' : 'min(860px, calc(100vw - 32px))';
+    try { localStorage.setItem('sw-sim-musicfocus-min', m ? '1' : '0'); } catch { /* no storage */ }
+  };
   let listed = -1;
-  bar.append(label, pick, start, pause, next);
+  body.append(label, pick, start, pause, next, seek, time);
+  bar.append(body, mini);
+  try { if (localStorage.getItem('sw-sim-musicfocus-min') === '1') setMin(true); else setMin(false); } catch { setMin(false); }
   document.body.append(bar);
   const render = () => {
     const on = playlist.playing && !playlist.audio.paused;
@@ -66,6 +107,7 @@ export function initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log })
     pick.value = String(playlist.idx);
     label.textContent = `Music only${playlist.tracks.length ? '' : ': loading tracks'}`;
     start.style.display = on ? 'none' : ''; pause.style.display = on ? '' : 'none';
+    showTime();
   };
   addCandidates(playlist).then(render);
   const prev = playlist.onchange;
