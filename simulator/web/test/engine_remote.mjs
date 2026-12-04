@@ -112,6 +112,18 @@ try {
   check(quiet.paused && quiet.ctx !== 'running', `r1 plays no audio (audio paused, AudioContext ${quiet.ctx})`);
   check(quiet.frames > 20, `r1 received ${quiet.frames} engine frames (${quiet.lit} lit channels)`);
   await r2.screenshot({ path: `${OUT}/remote-phone-playing.png` });
+  // strip layout: the engine's (default one column over the whole strip); a remote shows that one column on every
+  // column; a remote's change goes to the engine, which writes the strip
+  check((await engineState()).strip?.layout === 'one', `engine strip layout defaults to one column (${(await engineState()).strip?.layout})`);
+  const same = () => r1.evaluate(() => { const c = window.sim.rig.cols; return c.length === 4 && window.sim.rig.n === 180 && c.every((x) => x.every((v, i) => v === c[0][i])); });
+  check(await until(same, 2000), 'r1 shows the one-column strip frame on every column (180 LEDs each)');
+  await r2.evaluate(() => window.sim.view('arena'));
+  await r2.selectOption('#liveLayout', 'four');
+  check(await until(async () => (await engineState()).strip.layout === 'four', 3000), 'r2 Strip layout 4 columns -> engine');
+  check(await until(() => r1.evaluate(() => document.getElementById('liveLayout').value === 'four' && window.sim.rig.n === 45), 3000), 'r1 follows: 4 columns of 45 LEDs');
+  await r2.selectOption('#liveLayout', 'one');
+  check(await until(async () => (await engineState()).strip.layout === 'one', 3000), 'r2 Strip layout one column -> engine');
+  await r2.evaluate(() => window.sim.view('music'));
   // pause from r1's mini player / deck button
   await r1.click('#musicPlay');
   const paused = await until(async () => { const s = await engineState(); return s.music.paused ? s : null; }, 3000);

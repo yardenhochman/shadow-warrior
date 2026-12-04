@@ -163,6 +163,41 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   check(await page.evaluate(() => !window.sim.sfx.mix.wind.on), 'no-storage page: preset still applies');
   ctx.close();
 }
+{ // the Shout meter group: Controls sliders reach the renderer, ▶ Full bar moment, phone 375 px
+  const { ctx, page } = await open(375, 812);
+  await page.evaluate(() => window.sim.sm.transition('WARMING')); await sleep(300);
+  const g = '#controlsPanel .ctlGroup[data-group="shoutmeter"]';
+  if (await page.evaluate((g) => document.querySelector(g).classList.contains('collapsed'), g)) await page.click(`${g} .ctlFold`);
+  const rows = await page.evaluate((g) => ({
+    items: [...document.querySelectorAll(`${g} .ctlItem`)].map((r) => r.dataset.id),
+    tuns: [...document.querySelectorAll(`${g} .ctlItem[data-id="light.meter"] .tun`)].map((r) => `${r.dataset.tkey}:${r.querySelector('.nm').textContent}`),
+    labels: [...document.querySelectorAll(`${g} .ctlStr span:first-child`)].map((s) => s.textContent),
+    inTuning: !!document.querySelector('#tunables [data-tkey="shout_meter_shout_scale"]'),
+  }), g);
+  check(rows.items.join() === 'light.background,light.meter', `Shout meter group: points bar and voice level (${rows.items})`);
+  check(rows.tuns.length === 4 && /Prominence over the points bar/.test(rows.tuns[0]) && /Fall speed/.test(rows.tuns[3]), `voice level sliders: ${rows.tuns.join(' | ')}`);
+  check(rows.labels.join() === 'Brightness,Height' && !rows.inTuning, `labels ${rows.labels}; prominence not repeated in Game tuning (${rows.inTuning})`);
+  await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_scale'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
+  const sc = await page.evaluate(() => ({ cfg: window.sim.cfg.shout_meter_shout_scale, r: window.sim.brainLeds.meterScale, saved: JSON.parse(localStorage.getItem('sw-sim-tunables-v1') || '{}').shout_meter_shout_scale }));
+  check(sc.cfg === 0.8 && sc.r === 0.8 && sc.saved === 0.8, `Controls prominence -> cfg, renderer, saved (${JSON.stringify(sc)})`);
+  await page.evaluate(() => { for (const [k, v] of [['shout_meter_shout_lo_db', 40], ['shout_meter_release_ms', 600]]) { const r = document.getElementById(`t_${k}`); r.value = String(v); r.dispatchEvent(new Event('input')); } });
+  // sensitivity: a 30 dB voice frame moves the meter at the default start (13 dB), not at 40 dB
+  const meterAt = () => page.evaluate(() => { const L = window.sim.brainLeds; L.meter = 0; L.meterIndex = null; L.meterFrame({ index: 1, db_above_floor: 30 }, 'WARMING', false); return L.meter; });
+  const m40 = await meterAt();
+  await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_lo_db'); r.value = '13'; r.dispatchEvent(new Event('input')); });
+  const m13 = await meterAt();
+  check(m40 === 0 && m13 > 0.1, `sensitivity start 40 dB / 13 dB: a 30 dB voice -> meter ${m40} / ${m13.toFixed(2)}`);
+  // fall speed: one quiet frame after full keeps more with 600 ms than with 200 ms
+  const fall = (ms) => page.evaluate((ms) => { const r = document.getElementById('t_shout_meter_release_ms'); r.value = String(ms); r.dispatchEvent(new Event('input')); const L = window.sim.brainLeds; L.meter = 1; L.meterIndex = 1; L.meterFrame({ index: 6, db_above_floor: 0 }, 'WARMING', false); return L.meter; }, ms);
+  const f600 = await fall(600), f200 = await fall(200);
+  check(f600 > f200 && f200 > 0, `fall speed 600 / 200 ms: level after 5 quiet frames ${f600.toFixed(2)} / ${f200.toFixed(2)}`);
+  await page.click(`${g} button[data-preview="fullbar"]`);
+  check(await page.evaluate(() => window.sim.brainLeds.pv?.kind === 'fullbar'), '▶ Full bar moment plays the full-bar preview');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '375 px: no horizontal scroll with the Shout meter open');
+  await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_scale'); r.value = '0.4'; r.dispatchEvent(new Event('input')); });
+  await (await page.$(g)).screenshot({ path: `${OUT}/controls-375-shout-meter.png` });
+  await ctx.close();
+}
 { // phone width
   const { ctx, page } = await open(390, 844);
   const box = await (await page.$('#controlsPanel')).boundingBox();

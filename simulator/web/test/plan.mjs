@@ -4,7 +4,10 @@
 //    music steps start the music;
 //  - a toggle, a strength and a tunable changed in Plan are the same state as in All controls, and back;
 //  - "Stay in this state" keeps a fight alive past the inactivity timeout;
-//  - Restore everything turns every layer back on; Copy my changes lists only non-default values;
+//  - Restore everything turns every layer back on; Copy my changes lists only non-default values, brain
+//    tunables under their brain-rs/config.yaml names (arena.*, audio.*, led.*);
+//  - step 2b's Shout meter: Start turns the points bar and the voice level on, the prominence slider
+//    reaches the wasm renderer live (the voice level's light scales with it), ▶ Full bar moment flashes white;
 //  - live mode (?live=1): Weak / Strong punch go through the bridge's POST /live/punch and land as punches;
 //  - 375 px phone: no sideways scroll, the steps come before the arena, touch targets >= 44 px;
 //  - screenshots at 1440 and 375 px (SHOTS dir).
@@ -106,10 +109,11 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.click('.planStep[data-step="idle"] .planItem[data-id="sound.wind"] .planToggle');
   await page.evaluate(() => { const r = document.getElementById('plan_t_energy_decay_per_sec'); r.value = '20'; r.dispatchEvent(new Event('input')); });
+  await page.evaluate(() => { for (const [k, v] of [['shout_meter_shout_scale', '0.6'], ['shout_meter_shout_lo_db', '20']]) { const r = document.getElementById(`plan_t_${k}`); r.value = v; r.dispatchEvent(new Event('input')); } });
   await page.click('#planCopy'); await sleep(200);
   const txt = await page.evaluate(() => document.getElementById('planCopyOut').value);
   let got = null; try { got = JSON.parse(txt); } catch { /* reported below */ }
-  const want = { off: ['sound.wind'], strength: { 'light.beat': 0.6 }, tunables: { beat_dance: 2, energy_decay_per_sec: 20 } };
+  const want = { off: ['sound.wind'], strength: { 'light.beat': 0.6 }, tunables: { beat_dance: 2, 'arena.energy_decay_per_sec': 20, 'led.shout_meter_shout_scale': 0.6, 'audio.shout_meter_shout_lo_db': 20 } };
   const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
   check(canon(got) === canon(want), `Copy my changes lists only the changes (${txt})`);
   const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
@@ -117,6 +121,53 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   check(await page.evaluate(() => document.getElementById('planDrain').textContent).then((t) => /empties in 50 s/.test(t)), 'shout step: drain readout follows the tunable');
 
   await page.screenshot({ path: `${OUT}/plan-1440.png` });
+
+  // ---- step 2b: the Shout meter
+  const card = '.planStep[data-step="shout"]';
+  // both layers off first: Start must turn them on
+  await page.evaluate(() => window.sim.plan.restore());
+  for (const id of ['light.background', 'light.meter']) await page.click(`${card} .planItem[data-id="${id}"] .planToggle`);
+  await page.click(`.planStart[data-unit="shout"]`); await sleep(400);
+  const sm = await page.evaluate((c) => {
+    const q = (s) => document.querySelector(`${c} ${s}`);
+    const st = JSON.parse(localStorage.getItem('sw-sim-controls-v1'));
+    return {
+      on: st['light.background'] && st['light.meter'], gates: window.sim.brainLeds.gate.background && window.sim.brainLeds.gate.meter,
+      bright: q('.planItem[data-id="light.background"] .planSLabel')?.textContent, height: q('.planItem[data-id="light.meter"] .planSLabel')?.textContent,
+      tuns: [...document.querySelectorAll(`${c} .planItem[data-id="light.meter"] .planTun`)].map((r) => r.dataset.tkey),
+      prom: q('#plan_t_shout_meter_shout_scale')?.value, promName: q('label[for="plan_t_shout_meter_shout_scale"]')?.textContent,
+      full: !!q('.planItem[data-id="light.background"] button[data-preview="fullbar"]'),
+    };
+  }, card);
+  check(sm.on && sm.gates, `2b Start turns the points bar and the voice level on (${JSON.stringify(sm)})`);
+  check(sm.bright === 'Brightness' && sm.height === 'Height', `2b: points bar Brightness, voice level Height (${sm.bright}, ${sm.height})`);
+  check(JSON.stringify(sm.tuns) === JSON.stringify(['shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']), `2b: prominence, sensitivity start/full, fall speed under the voice level (${sm.tuns})`);
+  check(sm.prom === '0.6' && /Prominence over the points bar/.test(sm.promName) && sm.full, `2b: prominence slider (${sm.prom}, ${sm.promName}) and ▶ Full bar moment (${sm.full})`);
+  // prominence reaches the wasm renderer live: the voice level's light at the top of an empty bar scales with it
+  const topBlue = (v) => page.evaluate((v) => {
+    const r = document.getElementById('plan_t_shout_meter_shout_scale'); r.value = String(v); r.dispatchEvent(new Event('input'));
+    const L = window.sim.brainLeds, R = L.r; R.energy(0, 1);
+    let f = null;
+    for (let i = 0; i < 6; i++) { R.shout_level(1); f = R.render(0.033); }
+    const n = f.length / 3 / L.columns;
+    return { scale: L.meterScale, blue: f[(n - 1) * 3 + 2] };
+  }, v);
+  const p1 = await topBlue(1), p0 = await topBlue(0), p04 = await topBlue(0.4);
+  check(p1.scale === 1 && p1.blue > 200 && Math.abs(p04.blue / p1.blue - 0.4) < 0.06 && p0.blue === 0, `2b: prominence 1 / 0.4 / 0 = voice level blue ${p1.blue} / ${p04.blue} / ${p0.blue}`);
+  // ▶ Full bar moment: the SHOUT renderer at a full bar, flashing white for about 3 s
+  await page.evaluate(() => window.sim.brainLeds.setPin('classic')); // the classic bar flashes white; presets have their own full look
+  await page.click(`${card} button[data-preview="fullbar"]`);
+  const pv = await page.evaluate(() => { const p = window.sim.brainLeds.pv; return p && { kind: p.kind, dur: Math.round((p.until - p.t0) * 10) / 10, mode: p.mode }; });
+  // white-ish LEDs (the frame cap may dim them): every channel high and close together; the most seen over 2 s
+  let white = 0;
+  for (let i = 0; i < 16; i++) {
+    await sleep(120);
+    white = Math.max(white, await page.evaluate(() => window.sim.rig.cols.reduce((n, c) => { let k = 0; for (let j = 0; j < c.length; j += 3) { const lo = Math.min(c[j], c[j + 1], c[j + 2]), hi = Math.max(c[j], c[j + 1], c[j + 2]); if (lo > 0.5 && hi - lo < 0.2) k++; } return n + k; }, 0)));
+  }
+  check(white > 300 && pv?.kind === 'fullbar' && pv.mode === 'shout' && pv.dur === 3, `2b: Full bar moment = SHOUT full bar flashing white (${white} white LEDs, ${JSON.stringify(pv)})`);
+  await sleep(1400);
+  check(await page.evaluate(() => !window.sim.brainLeds.hasPreview()), '2b: the Full bar moment ends by itself');
+  await page.evaluate(() => window.sim.brainLeds.setPin('random'));
   // put the defaults back so the next context starts clean (contexts do not share storage anyway)
   await ctx.close();
 }
@@ -150,6 +201,7 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   check(await page.evaluate(() => window.sim.state) === 'WARMING', '375 px: Start works');
   await page.screenshot({ path: `${OUT}/plan-375.png` });
   await page.screenshot({ path: `${OUT}/plan-375-full.png`, fullPage: true });
+  await page.locator('.planStep[data-step="shout"]').screenshot({ path: `${OUT}/plan-375-shout-meter.png` });
   await ctx.close();
 }
 

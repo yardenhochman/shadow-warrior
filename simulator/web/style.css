@@ -130,6 +130,10 @@ a.btn { text-decoration: none; display: inline-block; }
 .live { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .live[hidden] { display: none; }
 .liveRow { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.liveLayout { display: inline-flex; align-items: center; gap: 6px; }
+.liveLayout select { min-height: 32px; max-width: 100%; }
+.liveLayoutNote { margin: 0; }
+.liveRow .unavail { opacity: .45; }
 .liveStat { display: flex; align-items: baseline; gap: 8px; }
 .liveStat > span:nth-child(2) { flex: 1; min-width: 0; }
 .liveStat .btn { align-self: center; }
@@ -224,6 +228,11 @@ span.ctlChip { cursor: default; }
 .ctlExtra .mixTest { padding: 4px 0; width: 30px; font-size: 11px; }
 .ctlExtra select { grid-column: 1 / -1; width: 100%; }
 .ctlItem > .ctlTun { grid-column: 2; padding: 4px 0 0; border-top: 0; }
+.ctlItem > .ctlTunNamed { grid-column: 2; padding: 8px 0 0; border-top: 1px dashed var(--line); }
+.ctlTunNamed .nm { font-size: 13px; }
+.ctlTunNamed .help { font-size: 12px; }
+.ctlTunNamed .val { flex-wrap: wrap; justify-content: flex-end; max-width: 9.5em; }
+.ctlTunNamed .unit { white-space: normal; text-align: right; }
 .ctlTun .tunName, .ctlTun .help { display: none; } /* the item's own name and description say it */
 .ctlTun { grid-template-columns: minmax(0, 1fr); }
 .ctlTun .val { grid-column: 1; justify-self: start; flex-wrap: wrap; }

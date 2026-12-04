@@ -33,33 +33,58 @@ export function resampleColumn(src, n, m, out, off, reverse = false) {
   }
 }
 
+/** Strip layouts (the Live panel's "Strip layout"): `one` = the whole strip is one column (home tuning:
+ *  one 180-LED strip = one venue column), `four` = the bridge's four columns end to end. */
+export const STRIP_LAYOUTS = { one: 'One column (whole strip)', four: '4 columns' };
+export const DEFAULT_STRIP_LAYOUT = 'one';
+export const stripLayout = (v) => (v in STRIP_LAYOUTS ? v : DEFAULT_STRIP_LAYOUT);
+
+let maxBuf = new Float32Array(0);
+/** Per-LED, per-channel maximum over the rig's columns (Float32Array RGB, rig.n LEDs). */
+export function maxColumn(rig) {
+  const len = rig.n * 3;
+  if (maxBuf.length !== len) maxBuf = new Float32Array(len);
+  maxBuf.fill(0);
+  for (const col of rig.cols) for (let i = 0; i < len; i++) if (col[i] > maxBuf[i]) maxBuf[i] = col[i];
+  return maxBuf;
+}
+
 /**
- * Lay the first four columns (the bridge's layout; a 5-column brain rig drops its 5th) end to end
- * on a strip of `count` LEDs: column 1 first, each column base-first (`serpentine`: every other column runs
- * top-down). Leftover LEDs stay dark.
+ * The rig as a strip frame of `count` LEDs (RGB bytes into `out`).
+ * `layout` one (default): one column over the whole strip, base first: every LED is the brightest
+ * of that height across the rig's columns (so a punch on any column still shows; the SHOUT bar is the
+ * same on every column), resampled to `count`. `serpentine` does not apply.
+ * `layout` four: the first four columns (the bridge's layout; a 5-column brain rig drops its 5th) end
+ * to end, column 1 first, each base-first (`serpentine`: every other column runs top-down); leftover
+ * LEDs stay dark.
  */
-export function stripFrame(rig, count, serpentine, out) {
+export function stripFrame(rig, count, serpentine, out, layout = DEFAULT_STRIP_LAYOUT) {
+  out.fill(0);
+  if (stripLayout(layout) === 'one') {
+    resampleColumn(maxColumn(rig), rig.n, count, out, 0);
+    return out;
+  }
   // The bridge's strip layout is COLUMNS (4) wide (simulator/live/layout.py PAGE_COLUMNS); a 5-column
   // brain rig mirrors its first four columns rather than squeezing five into four columns' LEDs.
   const cols = Math.min(rig.cols.length, COLUMNS), per = Math.floor(count / COLUMNS);
-  out.fill(0);
   for (let c = 0; c < cols; c++) resampleColumn(rig.cols[c], rig.n, per, out, c * per * 3, serpentine && c % 2 === 1);
   return out;
 }
 
 /**
- * Inverse of stripFrame: split a strip frame (`count` x RGB bytes) back into the four
- * columns of `rig` (count / 4 LEDs each, column 1 first, base first; `serpentine`: odd
- * columns run top-down). Resizes the rig to that many LEDs per column.
+ * Inverse of stripFrame: a strip frame (`count` x RGB bytes) back onto the four columns of `rig`.
+ * `layout` four: count / 4 LEDs per column, column 1 first, base first (`serpentine`: odd columns run
+ * top-down). `layout` one: the strip is one column, shown on every column (`count` LEDs each), as the
+ * real strip shows it. Resizes the rig to that many LEDs per column.
  */
-export function unstripFrame(rgb, count, serpentine, rig) {
-  const per = Math.floor(count / COLUMNS);
+export function unstripFrame(rgb, count, serpentine, rig, layout = 'four') {
+  const one = stripLayout(layout) === 'one', per = one ? count : Math.floor(count / COLUMNS);
   rig.setColumns(COLUMNS); // the bridge's canonical frame has four columns
   if (rig.n !== per) rig.resize(per);
   for (let c = 0; c < COLUMNS; c++) {
-    const col = rig.cols[c], rev = serpentine && c % 2 === 1;
+    const col = rig.cols[c], rev = !one && serpentine && c % 2 === 1, base = one ? 0 : c * per;
     for (let j = 0; j < per; j++) {
-      const k = (c * per + (rev ? per - 1 - j : j)) * 3;
+      const k = (base + (rev ? per - 1 - j : j)) * 3;
       col[j * 3] = rgb[k] / 255; col[j * 3 + 1] = rgb[k + 1] / 255; col[j * 3 + 2] = rgb[k + 2] / 255;
     }
   }
@@ -73,7 +98,7 @@ export class LiveLink {
   constructor({ onPunch, onStatus, onFrame, onMessage, log }) {
     this.onPunch = onPunch; this.onStatus = onStatus; this.onFrame = onFrame; this.onMessage = onMessage; this.log = log;
     this.ws = null; this.status = null; this.connected = false;
-    this.enabled = true; this.serpentine = false;
+    this.enabled = true; this.serpentine = false; this.layout = DEFAULT_STRIP_LAYOUT;
     this.count = 180; this.buf = new Uint8Array(this.count * 3);
     this.lastSent = 0; this.minInterval = 1000 / 35; this.sent = 0;
     this.connect();
@@ -131,7 +156,7 @@ export class LiveLink {
     if (!this.enabled || !this.connected || this.status?.owner === false || tms - this.lastSent < this.minInterval) return;
     if (this.ws.bufferedAmount > 4 * this.buf.length) return; // socket backed up: drop, don't queue
     this.lastSent = tms;
-    this.ws.send(stripFrame(rig, this.count, this.serpentine, this.buf));
+    this.ws.send(stripFrame(rig, this.count, this.serpentine, this.buf, this.layout));
     this.sent++;
   }
 }

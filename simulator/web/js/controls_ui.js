@@ -117,7 +117,7 @@ export function initControls(opts) {
       const rng = document.createElement('input'); rng.type = 'range'; rng.min = 0; rng.max = STRENGTH_MAX; rng.step = 0.05; rng.setAttribute('aria-label', `${it.name} strength`);
       rng.style.cssText = 'width:100%;accent-color:var(--accent)';
       const val = el('span', 'mixVal');
-      const lab = el('span', '', it.id === 'sound.heart' ? 'Beat strength' : 'Strength'); lab.style.cssText = 'font-size:11.5px;color:var(--dim)';
+      const lab = el('span', '', it.id === 'sound.heart' ? 'Beat strength' : it.strengthLabel || 'Strength'); lab.style.cssText = 'font-size:11.5px;color:var(--dim)';
       lab.title = it.id === 'sound.heart' ? 'How hard the heartbeat thumps (volume is above). 100% = as approved' : 'How strong this light layer is. 100% = today\'s output, 0% = absent';
       const show = () => { const v = opts.strengths[it.id]; rng.value = v; val.textContent = `${Math.round(v * 100)}%`; val.classList.toggle('changed', Math.abs(v - 1) > 1e-6); };
       rng.oninput = () => { opts.onStrength(it.id, Number(rng.value)); show(); };
@@ -135,7 +135,15 @@ export function initControls(opts) {
     if (it.select) { const s = $(it.select); if (s) { s.classList.add('ctlSelect'); extra.append(s); } }
     if (extra.childNodes.length) row.append(extra);
     if (strRow) row.append(strRow);
+    if (it.preview2) { // a second one-off preview (the points bar's "Full bar moment")
+      const pr = el('div', 'ctlPv2'); pr.style.cssText = 'grid-column:2;margin-top:4px';
+      const bt = el('button', 'btn small ghost', `▶ ${it.preview2.name}`); bt.type = 'button'; bt.title = it.preview2.title; bt.dataset.preview = it.preview2.id;
+      bt.onclick = () => opts.previews[it.preview2.id]?.();
+      if (brain) bt.disabled = true;
+      pr.append(bt); row.append(pr);
+    }
     if (it.slider) { const tr = opts.tunRow(it.slider); tr.classList.add('ctlTun'); row.append(tr); }
+    for (const sl of it.sliders || []) { const tr = opts.tunRow(sl.key, { name: sl.name, help: sl.help }); tr.classList.add('ctlTunNamed'); row.append(tr); } // own name and help: several per item
     itemEls[it.id] = { row, cb, lightBrain };
     if (lightBrain) { cb.disabled = true; row.classList.add('unavail'); }
     groupEls[it.group].body.append(row);

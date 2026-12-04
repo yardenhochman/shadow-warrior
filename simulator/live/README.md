@@ -44,7 +44,7 @@ is connected).
   the engine:
   - the Music view (song list, play/pause, next/previous, seek bar and waveform, stop, Music only, Start
     here / End here, which also make the engine reload the sections) and the header mini player;
-  - tunables, Controls toggles and strengths, mixer volumes, and the Mirror and Serpentine switches;
+  - tunables, Controls toggles and strengths, mixer volumes, and the Mirror, Serpentine and Strip layout settings;
   - punches, the SHOUT button, the presence switch and the state chips.
 
   The Music view, Controls and arena panels show the engine's state. The arena and the LED columns draw
@@ -61,9 +61,9 @@ is connected).
 | --- | --- |
 | engine → bridge | connects with `/live/ws?role=engine`. From then on it is the strip owner; a second engine replaces the first. |
 | engine → bridge | binary strip frame (`count` x RGB, as before) → WLED, and relayed to each remote as `[3, seq u32 BE, RGB...]`. A remote still receiving the previous frame skips one (no queue). |
-| engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated, view}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror}}` about 4 times per second. `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. |
+| engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated, view}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror, layout}}` about 4 times per second. `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. |
 | engine → bridge | `{"type": "engine_log", "level": "info"|"warn"|"error", "msg"}` → bridge log (autoplay failures, failed commands). |
-| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `shout {ms}`, `segments`, `strip {serpentine?, mirror?}`. |
+| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`. |
 | bridge → remote | `{"type": "cmd_result", "ok": false, "cmd", "error"}` when no engine is connected, the relay failed, or a remote sent `take` while the engine owns the strip. |
 | bridge → all | `status` (as before) plus `engine: {connected, for_s, owns_strip, remotes, cmds, cmd_errors}` and, per page, `you_engine`. |
 

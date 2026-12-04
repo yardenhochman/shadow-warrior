@@ -2,6 +2,7 @@
 // persistence fallback, reaction mask, drain readout.   node simulator/web/test/controls.mjs
 import assert from 'assert';
 import * as C from '../js/controls.js';
+import { TUNABLES } from '../js/config.js';
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok   ${name}`); };
@@ -111,5 +112,19 @@ t('strengths persistence: clamp to 0..2, unknown dropped, broken storage = all 1
   const st = store(); assert(C.saveStrengths({ ...C.defaultStrengths(), 'light.idle': 0.5, 'sound.heart': 7, 'light.beat': -1 }, st));
   const l = C.loadStrengths(st); assert.strictEqual(l['light.idle'], 0.5); assert.strictEqual(l['sound.heart'], 2); assert.strictEqual(l['light.beat'], 0);
   assert.deepStrictEqual(C.loadStrengths(broken), C.defaultStrengths()); assert.strictEqual(C.saveStrengths({}, broken), false);
+});
+t('Shout meter group: points bar (brightness, Full bar moment) and voice level (prominence, sensitivity, fall speed)', () => {
+  const items = C.groupItems('shoutmeter').map((i) => i.id);
+  assert.deepStrictEqual(items, ['light.background', 'light.meter']);
+  assert.strictEqual(C.ITEM_BY_ID['light.background'].strengthLabel, 'Brightness');
+  assert.strictEqual(C.ITEM_BY_ID['light.background'].preview2.id, 'fullbar');
+  assert.deepStrictEqual(C.SHOUT_METER_TUNABLES, ['shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']);
+  for (const sl of C.ITEM_BY_ID['light.meter'].sliders) assert(sl.name && sl.help, sl.key);
+  // every preset still has both layers in the state, and 'Everything' keeps them on
+  assert(C.allOn()['light.background'] && C.allOn()['light.meter']);
+});
+t('Shout meter tunables exist in config.js with brain sections', () => {
+  const sec = Object.fromEntries(TUNABLES.map((x) => [x.key, x.section]));
+  assert.deepStrictEqual(C.SHOUT_METER_TUNABLES.map((k) => sec[k]), ['led', 'audio', 'audio', 'audio']);
 });
 console.log(`${n} controls checks passed`);

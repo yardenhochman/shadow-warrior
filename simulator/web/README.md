@@ -43,7 +43,12 @@ simulator/live/live.py start --wled <WLED IP>   # from the repo root; open http:
 Stop the brain first: BLE allows one central, and two writers fight over the strip.
 
 - **Strip**: each rendered frame (the same colours as the LED columns panel) goes over a
-  WebSocket at ~30 fps. The columns (the brain's 5, or 4 in the design sandbox) are laid end to end on the strip (column 1 first,
+  WebSocket at ~30 fps. **Strip layout** (Live panel, saved per browser; the engine's setting when a PC engine runs,
+  `strip {layout}` from a remote): **One column (whole strip)**, the default, is the home setup (one 180-LED strip =
+  one venue column): every strip LED is the brightest of that height across all the columns (`live.js stripFrame`),
+  so the SHOUT bar fills the strip once and a punch on any column still shows; Serpentine does not apply. Remotes show
+  that one column on each of their four columns. **4 columns**: the columns (the brain's 5 minus the 5th, or 4 in the
+  design sandbox) are laid end to end on the strip (column 1 first,
   each base first; the sim draws 180 LEDs per column by default, like a real column: one 3 m strip at
   60 LEDs/m. A resampler area-averages when the strip length differs; the LED count comes from WLED
   at startup). The real installation is one WLED controller per column (4-5 columns), or controllers
@@ -240,7 +245,14 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   punch sounds and lights), *Music dance only* (fight music, beat dance, drum hits), *Silent lights*,
   *Sound only* (lights keep only idle glow, cooldown fire, SHOUT bar and FIGHT look). *Custom* shows
   after a manual change; **Reset to everything** goes back. **Reset volumes** restores the 100 % levels.
-- **Groups** (collapsible): Reactions, Music, Ambience, Game flow, Base LED looks, Input, Game tuning.
+- **Groups** (collapsible): Reactions, Shout meter, Music, Ambience, Game flow, Base LED looks, Input, Game tuning.
+- **Shout meter** (the SHOUT LEDs; Plan step 2b shows the same controls): *Points bar (and FIGHT look)*, the
+  `light.background` switch with *Brightness* (its strength) and **▶ Full bar moment** (the SHOUT renderer at a full
+  bar for 3 s: the white flash); *Voice level on the LEDs*, the `light.meter` switch with *Height* (its strength),
+  *Prominence over the points bar* (brain `led.shout_meter_shout_scale`, 0.4, set live in the wasm renderer),
+  *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
+  (`audio.shout_meter_release_ms`). These are brain tunables: **Copy my changes** (Plan) names them as in
+  config.yaml (`led.…`, `audio.…`, `arena.…`; simulator-only keys stay bare).
   Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).
   Every item has its own switch, a one-line description, tag chips and its existing slider (volume,
   punch strength, beat style).

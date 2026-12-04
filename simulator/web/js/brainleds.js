@@ -8,6 +8,8 @@
 //   PunchScored   -> punch(intensity) (services/scoring.rs via js/scoring.js, live tunables)
 //   FightBarFull  -> the next preset (PresetPicker: random, never the same twice in a row)
 //   config led.heavy_signatures -> set_heavy_signatures (tunable heavy_signatures, off by default)
+//   config led.shout_meter_shout_scale -> set_shout_meter_shout_scale (tunable, 0.4: the voice level's strength over the points bar)
+//   config audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms -> the meter port below (live tunables)
 // The SHOUT and FIGHT bars and all scoring live in the sim's arena (js/arena_manager.js +
 // js/scoring.js, tunables from config.js); render() gets the active bar from it.
 // BRAIN_DEFAULTS mirrors the brain's config defaults the LED inputs depend on. A brain test
@@ -40,8 +42,11 @@ export const BRAIN_DEFAULTS = {
   'audio.shout_meter_shout_attack_ms': 30,
   'audio.shout_meter_release_ms': 200,
   'audio.shout_playback_margin_db': 8,
+  'led.shout_meter_shout_scale': 0.4,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
+/** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
+const live = (cfg, k) => { const v = cfg?.[k.slice(k.indexOf('.') + 1)]; return Number.isFinite(v) ? v : D(k); };
 /** The brain's test and filmstrip layout: 5 columns of one 180-LED strip (docs/LEDS.md: 4-5 columns). */
 export const BRAIN_COLUMNS = 5;
 
@@ -97,10 +102,28 @@ export class BrainLeds {
     if (!this.mode || !this.picker) return;
     let p = this.picker.change(this.mode);
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
-    this.r = new LedRenderer(this.columns, leds, this.mode, p);
-    if (this.signatures) this.r.set_heavy_signatures(true);
+    this.r = this.renderer(leds, this.mode, p);
     this.meter = 0;
     this.log(this.pin ? 'pinned' : 'random pick on entry');
+  }
+
+  /** A renderer with the sim's live look settings (heavy signatures, the voice level's prominence). */
+  renderer(leds, mode, preset) {
+    const r = new LedRenderer(this.columns, leds, mode, preset);
+    if (this.signatures) r.set_heavy_signatures(true);
+    this.meterScale = this.meterScaleNow();
+    if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
+    return r;
+  }
+
+  meterScaleNow() { return clamp(live(this.cfg, 'led.shout_meter_shout_scale'), 0, 1); }
+
+  /** `led.shout_meter_shout_scale` changed (the "Prominence over the points bar" slider): SHOUT cuts to it now. */
+  updateMeterScale() {
+    const v = this.meterScaleNow();
+    if (v === this.meterScale) return;
+    this.meterScale = v;
+    this.r?.set_shout_meter_shout_scale(v); this.pv?.r.set_shout_meter_shout_scale(v);
   }
 
   /** `led.heavy_signatures`: heavy punches draw the brain's six signatures (cuts in now in FIGHT). */
@@ -144,7 +167,7 @@ export class BrainLeds {
   meterFrame(f, state, playbackActive) {
     const mode = MODE[state];
     const [lo0, hi, att] = mode === 'shout'
-      ? [D('audio.shout_meter_shout_lo_db'), D('audio.shout_meter_shout_hi_db'), D('audio.shout_meter_shout_attack_ms')]
+      ? [live(this.cfg, 'audio.shout_meter_shout_lo_db'), live(this.cfg, 'audio.shout_meter_shout_hi_db'), D('audio.shout_meter_shout_attack_ms')]
       : [D('audio.shout_meter_lo_db'), D('audio.shout_meter_hi_db'), D('audio.shout_meter_attack_ms')];
     const frames = this.meterIndex != null && f.index > this.meterIndex ? Math.min(f.index - this.meterIndex, 8) : 1;
     this.meterIndex = f.index;
@@ -152,7 +175,7 @@ export class BrainLeds {
     const raw = mode ? clamp((f.db_above_floor - lo) / Math.max(1, hi - lo0), 0, 1) || 0 : 0;
     if (!mode) this.meter = 0;
     else if (raw >= this.meter) this.meter = att / 1000 <= FRAME_SECS * 0.5 ? raw : this.meter + (raw - this.meter) * (1 - Math.exp(-frames * FRAME_SECS / (att / 1000)));
-    else this.meter = Math.max(this.meter * Math.exp(-frames * FRAME_SECS / Math.max(D('audio.shout_meter_release_ms') / 1000, FRAME_SECS)), raw);
+    else this.meter = Math.max(this.meter * Math.exp(-frames * FRAME_SECS / Math.max(live(this.cfg, 'audio.shout_meter_release_ms') / 1000, FRAME_SECS)), raw);
     if (this.meter < 0.005) this.meter = 0;
     if (this.gate.meter && this.meter > 0.05) this.mask.poke(performance.now() / 1000);
     if (this.r && ++this.meterFrames % 2 === 0) this.r.shout_level(this.gate.meter ? clamp(this.meter * this.strength.meter, 0, 1) : 0);
@@ -178,7 +201,7 @@ export class BrainLeds {
     }
     const cols = rig.cols.slice(0, k);
     if (!pv && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
-    scaleColumns(cols, pv ? (pv.kind === 'background' ? this.strength.background : 1) : this.strength.background);
+    scaleColumns(cols, pv ? (pv.kind === 'background' || pv.kind === 'fullbar' ? this.strength.background : 1) : this.strength.background);
     this.lastLevel = sum / (255 * k * n * 3);
     // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
     const song = pv ? null : this.music();
@@ -230,7 +253,7 @@ export class BrainLeds {
 
   /**
    * Play one layer on a scratch renderer for a few seconds, whatever the arena does, ignoring the on/off switch
-   * but not the strength: kind = shout | meter | punch | background | beat | drums. Returns false when it cannot.
+   * but not the strength: kind = shout | meter | punch | background | fullbar | beat | drums. Returns false when it cannot.
    */
   preview(kind, leds) {
     const spec = PREVIEWS[kind];
@@ -239,8 +262,7 @@ export class BrainLeds {
     let p = this.picker.change(spec.mode);
     if (this.pin) p = this.pin;
     const t0 = performance.now() / 1000;
-    const pv = { kind, mode: spec.mode, r: new LedRenderer(this.columns, leds, spec.mode, p), t0, until: t0 + spec.dur, fired: false, energy: spec.energy, beat: null, frames: 0 };
-    if (this.signatures) pv.r.set_heavy_signatures(true);
+    const pv = { kind, mode: spec.mode, r: this.renderer(leds, spec.mode, p), t0, until: t0 + spec.dur, fired: false, energy: spec.energy, beat: null, frames: 0 };
     if (kind === 'beat' || kind === 'drums') {
       const beats = [], kick = { t: [], a: [] }, snare = { t: [], a: [] };
       for (let i = 1; i < 14; i++) {
@@ -272,6 +294,8 @@ const PREVIEWS = {
   meter: { mode: 'shout', dur: 2.6, energy: () => 0.4 },
   punch: { mode: 'fight', dur: 1.8, energy: () => 0 },
   background: { mode: 'shout', dur: 3.5, energy: (a) => Math.min(1, a / 3) },
+  // the moment the points bar is full: the whole bar flashing white (in the game FIGHT starts right then)
+  fullbar: { mode: 'shout', dur: 3, energy: () => 1 },
   beat: { mode: 'fight', dur: 6, energy: () => 0 },
   drums: { mode: 'fight', dur: 6, energy: () => 0 },
 };

@@ -50,6 +50,21 @@ t('scoring tunables = BRAIN_DEFAULTS in brainleds.js (checked against config.rs 
   }
   assert.equal(seen, 8, 'all BRAIN_DEFAULTS arena keys');
 });
+t('shout meter tunables = BRAIN_DEFAULTS (the brain test checks those against config.rs); export under audio: / led:', () => {
+  const js = readFileSync(join(here, '../js/brainleds.js'), 'utf8');
+  const block = js.split('export const BRAIN_DEFAULTS = {')[1].split('};')[0];
+  for (const [sec, k] of [['audio', 'shout_meter_shout_lo_db'], ['audio', 'shout_meter_shout_hi_db'], ['audio', 'shout_meter_release_ms'], ['led', 'shout_meter_shout_scale']]) {
+    const tun = TUNABLES.find((x) => x.key === k);
+    assert.ok(tun && tun.section === sec, `${k} is a ${sec} tunable`);
+    const m = block.match(new RegExp(`'${sec}\\.${k}':\\s*([-0-9.]+)`));
+    assert.ok(m, `${sec}.${k} in BRAIN_DEFAULTS`);
+    assert.equal(tun.def, Number(m[1]), k);
+  }
+  const c = cfg(); c.shout_meter_shout_scale = 0.6; c.shout_meter_release_ms = 300;
+  const y = exportYaml(c);
+  assert.match(y, /^audio:\n {2}shout_meter_release_ms: 300  # default 200$/m);
+  assert.match(y, /^led:\n {2}shout_meter_shout_scale: 0\.6  # default 0\.4$/m);
+});
 t('export YAML emits the brain keys under arena:', () => {
   const c = cfg(); c.energy_decay_per_sec = 8; c.shout_points_per_sec = 120;
   const y = exportYaml(c);

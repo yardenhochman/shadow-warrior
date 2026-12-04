@@ -5,7 +5,8 @@
 // Layers and what gates them (wired in main.js / brainleds.js / sfx.js):
 //   sound.*           the Mixer channel's on flag (sfx.mix[id].on, gain 0 and no playback_active when music is off)
 //   light.shout       BrainLeds.shout -> LedRenderer.shout (and rig.shout in the design sandbox)
-//   light.meter       BrainLeds.meterFrame -> shout_level (the live voice meter), 0 when off
+//   light.meter       BrainLeds.meterFrame -> shout_level (the live voice meter), 0 when off; its sliders are the
+//                     brain's led.shout_meter_shout_scale and audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms
 //   light.punch       BrainLeds.punch -> LedRenderer.punch (and rig.punch in the design sandbox)
 //   light.beat/drums  BrainLeds.beatOn / beat.drums (together with the beat_dance / drum_hits tunables)
 //   light.background  masks the renderer frame (SHOUT bar / FIGHT look) except just after a shout or punch
@@ -19,24 +20,40 @@ export const TAGS = ['sound', 'lights', 'music', 'shout', 'punch', 'ambience', '
 
 export const GROUPS = [
   { id: 'reactions', name: 'Reactions', desc: 'What shouting and punching trigger: the sounds and the lights.' },
+  { id: 'shoutmeter', name: 'Shout meter', desc: 'SHOUT on the LEDs: the points bar that fills as people shout, and the live voice level over it.' },
   { id: 'music', name: 'Music', desc: 'The fight music and the lights that dance with it.' },
   { id: 'ambience', name: 'Ambience', desc: 'Background sound while nobody fights: night wind and the heartbeat.' },
   { id: 'flow', name: 'Game flow', desc: 'One-off moments: fight start, knock-out, victory and defeat.' },
-  { id: 'base', name: 'Base LED looks', desc: 'The LEDs when nothing is reacting: idle glow, cooldown fire, SHOUT bar and FIGHT look.' },
+  { id: 'base', name: 'Base LED looks', desc: 'The LEDs when nothing is reacting: idle glow and cooldown fire. The points bar and FIGHT look are under Shout meter.' },
   { id: 'input', name: 'Input', desc: 'How you give the game shouts and punches.', noMaster: true },
   { id: 'tuning', name: 'Game tuning', desc: 'How the game plays: timers, energy, health, shout detection.', noMaster: true },
 ];
 
 /**
  * Toggleable layers. `kind`: sound (a Mixer channel) or light. `sandbox`: only visible in the design sandbox.
- * `mixId`: the Mixer channel. `slider`: an existing tunable shown under the item.
+ * `mixId`: the Mixer channel. `slider`: an existing tunable shown under the item; `sliders`: several, each
+ * { key, name, help } (name / help relabel the tunable). `strengthLabel`: the strength slider's label.
+ * `preview2`: a second ▶ preview button { id, name, title } (main.js LIGHT_PREVIEWS[id]).
  */
 export const ITEMS = [
   { id: 'sound.shout', group: 'reactions', name: 'Shout chime', desc: 'The chime that plays on every detected shout.', tags: ['sound', 'shout'], mixId: 'shout' },
   { id: 'light.shout', group: 'reactions', name: 'Shout flash on the LEDs', desc: 'The burst the LED columns show when a shout is detected.', tags: ['lights', 'shout'] },
-  { id: 'light.meter', group: 'reactions', name: 'Voice level on the LEDs', desc: 'The LEDs swell with how loud the room is while people shout (the live shout meter).', tags: ['lights', 'shout'] },
   { id: 'sound.punch', group: 'reactions', name: 'Punch sound', desc: 'The thump or crack of every punch.', tags: ['sound', 'punch'], mixId: 'punch', select: 'impactSel' },
   { id: 'light.punch', group: 'reactions', name: 'Punch lights', desc: 'The effect the LED columns draw for each punch. Strength slider = how bright punch lights and screen flashes are.', tags: ['lights', 'punch'], slider: 'hit_fx_intensity' },
+
+  { id: 'light.background', group: 'shoutmeter', name: 'Points bar (and FIGHT look)', strengthLabel: 'Brightness',
+    desc: 'The red-to-amber bar that fills with the points people earn by shouting, and flashes white when full (then the fight starts). The same switch covers the FIGHT look. Off shows it only for a moment after a shout or punch. Brightness dims the whole SHOUT frame, voice level included.',
+    tags: ['lights', 'shout', 'flow'],
+    preview2: { id: 'fullbar', name: 'Full bar moment', title: 'Play the moment the points bar is full: the whole bar flashes white for 3 s (in the game the fight starts right then)' } },
+  { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs', strengthLabel: 'Height',
+    desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, over the points bar. Height stretches it (100% = the brain\'s).',
+    tags: ['lights', 'shout'],
+    sliders: [
+      { key: 'shout_meter_shout_scale', name: 'Prominence over the points bar', help: 'How strongly the cyan voice level shows over the points bar. 0.4 (default) lets the points bar lead; 1 = full brightness; 0 = hidden.' },
+      { key: 'shout_meter_shout_lo_db', name: 'Sensitivity: starts at', help: 'Loudness above the room noise where the voice level starts to rise. Lower = quieter voices show.' },
+      { key: 'shout_meter_shout_hi_db', name: 'Sensitivity: full at', help: 'Loudness above the room noise where it reaches the top of the column. Lower = it fills more easily.' },
+      { key: 'shout_meter_release_ms', name: 'Fall speed', help: 'How quickly the level drops once the shouting stops, in ms. Lower = falls faster.' },
+    ] },
 
   { id: 'sound.music', group: 'music', name: 'Fight music', desc: 'The playlist (or synth loop) that plays during a fight. Off keeps it running silently so the lights can still dance.', tags: ['sound', 'music'], mixId: 'music' },
   { id: 'light.beat', group: 'music', name: 'Lights dance to the beat', desc: 'Lower lights pump with the music beat during a fight (card 930). Needs music playing, even muted.', tags: ['lights', 'music'], slider: 'beat_dance' },
@@ -55,10 +72,11 @@ export const ITEMS = [
 
   { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while the arena is idle.', tags: ['lights', 'flow'] },
   { id: 'light.cooldown', group: 'base', name: 'Cooldown fire', desc: 'The embers on the LEDs after a fight.', tags: ['lights', 'flow'] },
-  { id: 'light.background', group: 'base', name: 'SHOUT bar and FIGHT look', desc: 'The LED look between reactions: the filling SHOUT bar and the FIGHT preset. Off shows it only for a moment after a shout or punch.', tags: ['lights', 'shout', 'flow'] },
 ];
 
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
+/** The SHOUT meter's tunables (inside the Voice level item): brain config names for "Copy my changes". */
+export const SHOUT_METER_TUNABLES = ITEM_BY_ID['light.meter'].sliders.map((x) => x.key);
 export const ITEM_IDS = ITEMS.map((i) => i.id);
 
 /** Everything on, except the items that are off by default: today's behaviour. */

@@ -18,7 +18,7 @@ import { initMusicView } from './focus_music.js';
 import { initViews } from './views.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
-import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame } from './live.js';
+import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
 import { RemoteMode } from './remote.js';
 import { initEngine } from './engine.js';
 import { BrainClient } from './brain.js';
@@ -40,7 +40,7 @@ let brain = null;
 const cfg = loadTunables();
 const PREFS_KEY = 'sw-sim-prefs-v1';
 // ledSandbox: the design sandbox (sim-only JS looks, not in the brain); off = the brain's own LED renderer.
-const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false },
+const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false, liveLayout: DEFAULT_STRIP_LAYOUT },
   (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
 let mixForSave = null; // set by the Music view: the mixer without its temporary "Music only" mutes
 // Remote mode (remote.js) shows the PC engine's settings: this page's own are restored afterwards, never overwritten.
@@ -599,6 +599,8 @@ function updateBrainNowPlaying(st) {
 // Served by simulator/live/bridge.py with ?live=1: frames go to the real WLED strip and
 // real bag punches enter through punch(), the same path as a click on the arena.
 let live = null;
+/** The Serpentine switch applies to the 4-column layout only. */
+function showLayout() { const four = $('liveLayout').value === 'four'; $('liveSerp').disabled = !four; $('serpToggle').classList.toggle('unavail', !four); }
 // Brain mode: the newest frame from the bridge (brain UDP realtime or WLED's live view).
 const brainFrame = { seq: 0, source: null, at: -1e9, count: 0 };
 if (LIVE_REQUESTED) {
@@ -628,7 +630,7 @@ if (LIVE_REQUESTED) {
     if (st?.owner === false && st?.engine?.connected) { dot('wledDot', w?.streaming ? 'ok' : 'warn'); $('wledStatus').textContent = `Strip: driven by the PC engine${w?.streaming ? `, ${w.fps} fps to WLED ${w.host}` : ' (no frames yet)'}`; }
     else if (st?.owner === false) { dot('wledDot', 'warn'); $('wledStatus').textContent = 'Strip: another tab is driving it'; }
     else if (!l.enabled) { dot('wledDot', 'warn'); $('wledStatus').textContent = `Strip: mirroring off (WLED ${w?.host ?? ''} back on its own effect)`; }
-    else if (w?.streaming) { dot('wledDot', 'ok'); $('wledStatus').textContent = `Strip: live, ${w.fps} fps to WLED ${w.host} (${w.leds} LEDs, ${l.count / 4 | 0} per column)`; }
+    else if (w?.streaming) { dot('wledDot', 'ok'); $('wledStatus').textContent = `Strip: live, ${w.fps} fps to WLED ${w.host} (${w.leds} LEDs, ${l.layout === 'one' ? 'one column' : `${l.count / 4 | 0} per column`})`; }
     else { dot('wledDot', 'warn'); $('wledStatus').textContent = `Strip: waiting for frames (WLED ${w?.host ?? '?'})`; }
     if (!b) return;
     const ok = b.state === 'connected';
@@ -646,11 +648,15 @@ if (LIVE_REQUESTED) {
     onMessage: (m) => { remote?.onMessage(m); engine?.onMessage(m); },
     onPunch: (m) => { if (live.status?.owner === false) return; log(`Bag punch: ${m.accel} m/s^2 -> power ${m.power.toFixed(0)}`, 'punch'); punch(m.power); },
   });
-  const mirror = $('liveMirror'), serp = $('liveSerp');
+  const mirror = $('liveMirror'), serp = $('liveSerp'), lay = $('liveLayout');
   mirror.checked = live.enabled = prefs.liveMirror; serp.checked = live.serpentine = prefs.liveSerp;
+  lay.value = live.layout = stripLayout(prefs.liveLayout); showLayout();
+  // Strip layout (one column over the whole strip, or 4 columns): the engine writes the strip, so a remote sends it there.
+  lay.onchange = () => { const v = stripLayout(lay.value); if (remote?.active) { remote.cmd({ cmd: 'strip', layout: v }); return; } live.layout = prefs.liveLayout = v; savePrefs(); showLayout(); renderLive(live); };
   mirror.onchange = () => { if (remote?.active) { remote.cmd({ cmd: 'strip', mirror: mirror.checked }); return; } live.enabled = prefs.liveMirror = mirror.checked; savePrefs(); renderLive(live); };
   $('liveTake').onclick = () => live.take();
   serp.onchange = () => { if (remote?.active) { remote.cmd({ cmd: 'strip', serpentine: serp.checked }); return; } live.serpentine = prefs.liveSerp = serp.checked; savePrefs(); };
+  if (BRAIN) $('liveLayoutWrap').hidden = $('liveLayoutNote').hidden = true; // the brain's frames are laid out by the bridge
   if (ENGINE_REQUESTED) live.enabled = mirror.checked = true; // the engine always drives the strip
   else if (!BRAIN) remote = new RemoteMode({ live, log, playlist, sfx, rig, ...remoteHooks() });
 }
@@ -741,7 +747,7 @@ function tunRow(t, over = {}) {
   return row;
 }
 // Tunables shown inside a Controls item instead of the Game tuning list.
-const TUN_EMBEDDED = new Set(['energy_decay_per_sec', 'beat_dance', 'drum_hits', 'hit_fx_intensity']);
+const TUN_EMBEDDED = new Set(['energy_decay_per_sec', 'beat_dance', 'drum_hits', 'hit_fx_intensity', ...CTL_ITEMS.flatMap((i) => (i.sliders || []).map((x) => x.key))]);
 function buildTunables() {
   const root = $('tunables'); root.textContent = '';
   for (const [sec, title] of Object.entries(SECTIONS)) {
@@ -756,6 +762,7 @@ function onTunable(key) {
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
+  if (key === 'shout_meter_shout_scale') brainLeds.updateMeterScale();
   if (key === 'beat_dance' || key === 'drum_hits') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); scene.intensity = cfg.hit_fx_intensity; }
@@ -794,6 +801,7 @@ const LIGHT_PREVIEWS = {
   'light.meter': () => brainPreview('meter'),
   'light.punch': () => brainPreview('punch'),
   'light.background': () => brainPreview('background'),
+  fullbar: () => brainPreview('fullbar'),
   'light.beat': () => brainPreview('beat'),
   'light.drums': () => brainPreview('drums'),
   'light.idle': () => { lightPreviewState(S.Idle, 4); },
@@ -991,18 +999,19 @@ function remoteHooks() {
   const setStr = (o, save) => { Object.assign(ctlStr, o); if (save) saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi?.refresh(); };
   const setMix = (o, save) => { for (const [id, m] of Object.entries(o)) if (sfx.mix[id] && Number.isFinite(m?.vol)) sfx.setMix(id, { vol: m.vol }); if (save) saveMix(); ctlUi?.refresh(); };
   return {
-    snapshot: () => ({ cfg: { ...cfg }, ctl: { ...ctlState }, str: { ...ctlStr }, mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m }])), serp: live.serpentine, mirror: live.enabled }),
+    snapshot: () => ({ cfg: { ...cfg }, ctl: { ...ctlState }, str: { ...ctlStr }, mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m }])), serp: live.serpentine, mirror: live.enabled, layout: live.layout }),
     restore: (s) => {
       for (const [k, v] of Object.entries(s.cfg)) setTun(k, v);
       setCtl(s.ctl, true); setStr(s.str, true); setMix(s.mix, true);
       live.serpentine = $('liveSerp').checked = s.serp; live.enabled = $('liveMirror').checked = s.mirror;
+      live.layout = $('liveLayout').value = stripLayout(s.layout); showLayout();
     },
     apply: (kind, v) => {
       if (kind === 'cfg') for (const [k, x] of Object.entries(v)) setTun(k, x);
       else if (kind === 'ctl') setCtl({ ...ctlState, ...v }, false);
       else if (kind === 'str') setStr(v, false);
       else if (kind === 'mix') setMix(v, false);
-      else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; }
+      else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; $('liveLayout').value = v.layout ? stripLayout(v.layout) : 'four'; showLayout(); }
     },
     onEngage: () => { clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
     onDisengage: () => { rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
@@ -1148,6 +1157,7 @@ if (ENGINE_REQUESTED && live) {
     setStrip: (m) => {
       if ('serpentine' in m) { live.serpentine = prefs.liveSerp = $('liveSerp').checked = !!m.serpentine; savePrefs(); }
       if ('mirror' in m) { live.enabled = prefs.liveMirror = $('liveMirror').checked = m.mirror !== false; savePrefs(); }
+      if ('layout' in m) { live.layout = prefs.liveLayout = $('liveLayout').value = stripLayout(m.layout); savePrefs(); showLayout(); }
     },
   });
   window.sim.engine = engine;

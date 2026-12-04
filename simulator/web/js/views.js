@@ -24,7 +24,7 @@ const FILTERS = {
   punch: (r) => r.tags.includes('punch'),
   shout: (r) => r.tags.includes('shout') || r.section === 'audio',
   ambience: (r) => r.group === 'ambience',
-  flow: (r) => r.group === 'flow' || r.group === 'base' || (r.group === 'tuning' && r.section !== 'audio' && !r.tags.includes('shout')),
+  flow: (r) => r.group === 'flow' || r.group === 'base' || (r.group === 'shoutmeter' && r.tags.includes('flow')) || (r.group === 'tuning' && r.section !== 'audio' && !r.tags.includes('shout')),
 };
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };

@@ -15,7 +15,8 @@ export const isolate = (ids) => Object.fromEntries(ITEM_IDS.map((id) => [id, ids
 
 /**
  * Everything that differs from the defaults, compact: { off: [ids], on: [ids], strength: {id: x},
- * volume: {channel: x}, tunables: {key: v} } with empty parts left out.
+ * volume: {channel: x}, tunables: {key: v} } with empty parts left out. Brain tunables are named as in
+ * brain-rs/config.yaml (`audio.shout_meter_shout_lo_db`, `led.shout_meter_shout_scale`); simulator-only ones by key.
  */
 export function changesFrom({ state, strengths, mix, cfg }) {
   const out = {};
@@ -29,7 +30,7 @@ export function changesFrom({ state, strengths, mix, cfg }) {
   for (const [id, m] of Object.entries(mix || {})) if (Math.abs((m?.vol ?? 1) - 1) > 1e-6) vol[id] = Math.round(m.vol * 100) / 100;
   if (Object.keys(vol).length) out.volume = vol;
   const d = defaults(), tun = {};
-  for (const t of TUNABLES) if (cfg[t.key] != null && formatValue(t, cfg[t.key]) !== formatValue(t, d[t.key])) tun[t.key] = cfg[t.key];
+  for (const t of TUNABLES) if (cfg[t.key] != null && formatValue(t, cfg[t.key]) !== formatValue(t, d[t.key])) tun[t.section === 'sim' ? t.key : `${t.section}.${t.key}`] = cfg[t.key];
   if (Object.keys(tun).length) out.tunables = tun;
   return out;
 }
@@ -38,6 +39,7 @@ const SHOUT_TUN = ['energy_decay_per_sec', 'shout_points_per_sec', 'energy_bar_s
 
 /**
  * The steps. `items`: turned on by Start (everything else off). `extra`: also shown, left off.
+ * `meter`: the items' own sliders and extra previews (the Shout meter: prominence, sensitivity, fall speed, Full bar moment).
  * `state`: the game state Start forces. `music`: Start plays the fight music. `modes`: sub-cards (step 4).
  */
 export const STEPS = [
@@ -61,10 +63,11 @@ export const STEPS = [
   },
   {
     id: 'shout', n: '2ב', title: 'צעקה לבד', state: 'WARMING',
-    items: ['light.meter', 'light.shout', 'light.background', 'sound.shout'], tunables: SHOUT_TUN, pad: true,
+    items: ['light.background', 'light.meter', 'light.shout', 'sound.shout'], tunables: SHOUT_TUN, pad: true, meter: true,
     goal: 'לבדוק איך הלדים מגיבים לצעקה, ואיך פס ה-SHOUT מתמלא ומתרוקן.',
     todo: ['לחיצה על Start this step מעבירה ל-WARMING. החזק את משטח הצעקה למטה (או את SHOUT ליד הזירה).',
       'הסתכל: הלדים מתנפחים עם עוצמת הקול, הבזק על כל צעקה שנספרת, והפס מתמלא.',
+      'Shout meter: פס הנקודות (אדום-ענבר) מוביל ועוצמת הקול (טורקיז) מעליו. Prominence קובע כמה הקול בולט מעל הפס, Sensitivity מאיזו עוצמה הוא עולה ומתי הוא מלא, Fall speed כמה מהר הוא יורד. ▶ Full bar moment מראה את ההבזק הלבן של פס מלא.',
       'תפסיק לצעוק ותראה כמה מהר הפס מתרוקן. פס מלא עובר לקרב, ו-Stay in this state מחזיר ל-WARMING אחריו.'],
     tell: 'האם ההבזק מורגש, האם הפס מתמלא מהר או לאט מדי, מתרוקן מהר מדי, צעקות שלא נספרו.',
   },
@@ -142,7 +145,7 @@ export function initPlan(api) {
   root.append(bar);
 
   // ---- controls (each registers a refresher)
-  function itemRow(id) {
+  function itemRow(id, unit = {}) {
     const it = ITEM_BY_ID[id];
     const row = el('div', 'planItem'); row.dataset.id = id;
     const lab = el('label', 'toggle planToggle'); lab.title = it.desc;
@@ -154,10 +157,17 @@ export function initPlan(api) {
     row.append(lab);
     if (it.mixId) row.append(slider({ label: 'Volume', max: api.MIX_MAX, aria: `${it.name} volume`, get: () => api.sfx.mix[it.mixId].vol, set: (v) => api.setVolume(it.mixId, v), play: api.tests[it.mixId] && (() => { api.sfx.ensure(); api.tests[it.mixId](); }), playTitle: `Play ${it.name}` }));
     if (STRENGTH_IDS.includes(id)) {
-      row.append(slider({ label: id === 'sound.heart' ? 'Beat strength' : 'Strength', max: STRENGTH_MAX, aria: `${it.name} strength`, disabled: lightBrain,
+      row.append(slider({ label: id === 'sound.heart' ? 'Beat strength' : it.strengthLabel || 'Strength', max: STRENGTH_MAX, aria: `${it.name} strength`, disabled: lightBrain,
         get: () => api.strength(id), set: (v) => api.setStrength(id, v),
         play: id.startsWith('light.') && api.previews[id] && !lightBrain ? () => api.previews[id]() : null, playTitle: `Play ${it.name} once on the LEDs`, preview: id }));
     }
+    if (unit.meter && it.preview2) {
+      const pv = el('div', 'planPv2');
+      const b = el('button', 'btn ghost planPv2Btn', `▶ ${it.preview2.name}`); b.type = 'button'; b.title = it.preview2.title; b.dataset.preview = it.preview2.id;
+      b.disabled = !!lightBrain; b.onclick = () => api.previews[it.preview2.id]?.();
+      pv.append(b); row.append(pv);
+    }
+    if (unit.meter) for (const sl of it.sliders || []) row.append(tunRow(sl.key, sl));
     refreshers.push(() => { const on = !!api.getState()[id]; cb.checked = on; row.classList.toggle('off', !on); });
     return row;
   }
@@ -174,11 +184,11 @@ export function initPlan(api) {
     return r;
   }
 
-  function tunRow(key) {
+  function tunRow(key, over = {}) {
     const t = TUN[key]; if (!t) return el('span');
     const r = el('div', 'planTun'); r.dataset.tkey = key;
     const head = el('div', 'planTunHead');
-    const nm = el('label', 'planTunName', t.name); nm.htmlFor = `plan_t_${key}`;
+    const nm = el('label', 'planTunName', over.name || t.name); nm.htmlFor = `plan_t_${key}`;
     const val = el('span', 'planVal');
     head.append(nm, val);
     const rng = document.createElement('input'); rng.type = 'range'; rng.id = `plan_t_${key}`; rng.min = t.min; rng.max = t.max; rng.step = t.step;
@@ -186,7 +196,7 @@ export function initPlan(api) {
     rng.oninput = () => { api.setTunable(key, Number(rng.value)); show(); render(); };
     r.append(head, rng);
     if (t.unit && /\//.test(t.unit)) r.append(el('small', 'planUnit', t.unit));
-    else r.append(el('small', 'planUnit', t.help));
+    else r.append(el('small', 'planUnit', over.help || t.help));
     refreshers.push(show);
     return r;
   }
@@ -270,7 +280,7 @@ export function initPlan(api) {
 
   function controlsFor(unit, box) {
     const items = el('div', 'planItems');
-    for (const id of [...unit.items, ...(unit.extra || [])]) items.append(itemRow(id));
+    for (const id of [...unit.items, ...(unit.extra || [])]) items.append(itemRow(id, unit));
     box.append(items);
     extras(unit, box);
     if (unit.tunables?.length) {

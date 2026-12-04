@@ -14,7 +14,7 @@ const ALWAYS = new Set(['music', 'arena']);
 /**
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
- *        punch(p), jump(state), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror}) }
+ *        punch(p), jump(state), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}) }
  */
 export function initEngine(api) {
   const { live, musicView: mv, playlist, sfx } = api;
@@ -86,7 +86,7 @@ export function initEngine(api) {
       tracks: playlist.tracks.map((x) => ({ title: x.title, file: x.file, url: x.url, candidate: !!x.candidate })),
       cfg: { ...api.cfg }, ctl: api.controls(), str: { ...api.strengths },
       mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, x]) => [id, { on: x.on, vol: x.vol }])),
-      strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled },
+      strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },
     };
   }
   let sent = {}, wasUp = false, wasReplaced = false;

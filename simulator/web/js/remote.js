@@ -115,7 +115,7 @@ export class RemoteMode {
   /** Engine strip frames: shown on the arena and the LED columns instead of the local render. */
   onFrame(f) {
     if (!this.on || f.source !== 'engine') return;
-    unstripFrame(f.rgb, f.rgb.length / 3, !!this.state.strip?.serpentine, this.rig);
+    unstripFrame(f.rgb, f.rgb.length / 3, !!this.state.strip?.serpentine, this.rig, this.state.strip?.layout || 'four'); // an engine without layout = 4 columns
     this.frameAt = performance.now(); this.frames++;
   }
 

@@ -103,6 +103,17 @@ export const TUNABLES = [
     help: 'How much of the shout score survives each quiet frame. Lower fades faster; 1 never fades.',
     more: 'On every non-qualifying frame the score is multiplied by this. At 0.9 about half is gone after 6 frames (0.1 s). Values near 1 let on-and-off noise add up to a shout, while lower values need a continuous shout. Scores below 0.1 are reset to zero.' },
 
+  // the live voice meter in SHOUT (brain-rs services/shout_meter.rs; the sim port is BrainLeds.meterFrame)
+  { section: 'audio', key: 'shout_meter_shout_lo_db', def: 13.0, min: 0, max: 60, step: 1, name: 'Voice level starts at', unit: 'dB over background',
+    help: 'How loud above the room noise a voice must be before the voice level (cyan) starts to rise on the LEDs in SHOUT.',
+    more: 'The voice level on the LEDs is 0 at this loudness and reaches the top of the column at "Voice level full at". The default 13 dB is low on purpose: ordinary talking already shows a little, so people see that the column listens. Raise it so only real shouting lights the column; lower it to show even quiet voices. While music plays the start moves up by the music margin, like shout detection. SHOUT only; the fight uses its own range.' },
+  { section: 'audio', key: 'shout_meter_shout_hi_db', def: 50.0, min: 10, max: 90, step: 1, name: 'Voice level full at', unit: 'dB over background',
+    help: 'How loud above the room noise a voice must be for the voice level to reach the top of the column in SHOUT.',
+    more: 'Between "Voice level starts at" and this, the cyan level grows in a straight line with loudness. At the default 50 dB a real shout (about 70 dB on the station mic) fills the column. Raise it so only the loudest shouts reach the top; lower it so the column fills easily.' },
+  { section: 'audio', key: 'shout_meter_release_ms', def: 200, min: 20, max: 1000, step: 10, int: true, name: 'Voice level fall speed', unit: 'ms',
+    help: 'How quickly the voice level drops back once the shouting stops. Lower falls faster.',
+    more: 'The time constant of the fall: after this long about two thirds of the height is gone. The rise is always quick. At the default 200 ms the column follows each word; longer values make it hang in the air like a VU meter. The fight\'s small voice glow uses the same fall speed.' },
+
   // presence (brain-rs/src/config.rs PresenceConfig, used by presence.rs)
   { section: 'presence', key: 'mic_margin_db', def: 10.0, min: 0, max: 40, step: 0.5, name: 'Loudness above background to notice someone', unit: 'dB',
     help: 'How much louder than the room a voice must be for the microphone to count as evidence that someone is there.',
@@ -134,6 +145,9 @@ export const TUNABLES = [
     help: 'Every heavy punch draws one of six big signatures on the LEDs, drawn by the brain\'s own renderer. Off (the default) = the preset\'s own heavy effect.',
     more: 'The brain config key led.heavy_signatures (off until after the 9 Dec 2026 event; brain-rs/docs/LEDS.md "Heavy signatures"). On: a heavy punch (power 75 or more) is THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT or SUPERNOVA in every preset and in the classic look, never the same one twice in a row, the big ones more often deep in a combo. Jabs and hooks do not change. This drives the brain renderer (wasm) the simulator shows; the design sandbox has its own JS signatures.' },
 
+  { section: 'led', key: 'shout_meter_shout_scale', def: 0.4, min: 0, max: 1, step: 0.05, name: 'Voice level prominence over the points bar', unit: '0-1',
+    help: 'How strongly the cyan voice level shows over the red-to-amber points bar in SHOUT. 0.4 (the default) lets the points bar lead; 1 = the voice level at full brightness.',
+    more: 'The brain config key led.shout_meter_shout_scale (Yarden 4.12: 40% so the points bar leads). It is the strength of the live voice layer the brain draws over the points bar: lower values leave a light cyan wash over the bar, 1 covers it with bright cyan while someone shouts. 0 hides the voice level in SHOUT. It does not change how fast the bar fills. The fight has its own setting (led.shout_meter_fight_scale).' },
   // simulator-only (not in config.yaml)
   { section: 'sim', key: 'beat_dance', def: 1, min: 0, max: 3, step: 1, int: true, name: 'Lights dance to the beat', unit: '0 off / 1 as is / 2 stronger / 3 subtler',
     help: 'Prototype (card 930): in FIGHT, and in every state while a song plays from the Music view, the lower lights pump with the music\'s beat, inner and outer columns taking turns; a punch makes the dance brighter and taller for a moment. 1, 2 and 3 are options A, B and C on the card. It only adds light, so punch effects stay as they are.',
