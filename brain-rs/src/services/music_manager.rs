@@ -63,11 +63,19 @@ pub struct Segment {
     pub end: Option<f64>,
 }
 
-/// What to play of one file: skip `start`, then play `length` (None = to the end of the file).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What to play of one file: skip `start`, then play `length` (None = to the end of the file),
+/// scaled by `gain` (linear; the track's loudness gain from `loudness.json`, 1.0 = unchanged).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayWindow {
     pub start: Duration,
     pub length: Option<Duration>,
+    pub gain: f32,
+}
+
+impl Default for PlayWindow {
+    fn default() -> Self {
+        PlayWindow { start: Duration::ZERO, length: None, gain: 1.0 }
+    }
 }
 
 impl PlayWindow {
@@ -77,10 +85,11 @@ impl PlayWindow {
         let Some(seg) = seg else { return PlayWindow::default() };
         let start = if seg.start.is_finite() { seg.start.max(0.0) } else { return PlayWindow::default() };
         match seg.end {
-            None => PlayWindow { start: Duration::from_secs_f64(start), length: None },
+            None => PlayWindow { start: Duration::from_secs_f64(start), ..PlayWindow::default() },
             Some(end) if end.is_finite() && end - start >= MIN_SEGMENT_SECS => PlayWindow {
                 start: Duration::from_secs_f64(start),
                 length: Some(Duration::from_secs_f64(end - start)),
+                ..PlayWindow::default()
             },
             Some(_) => PlayWindow::default(),
         }
@@ -121,9 +130,49 @@ pub fn load_segments(dir: &Path) -> HashMap<String, Segment> {
     }
 }
 
-/// The window for a track file, looked up by file name.
-pub fn window_for(segments: &HashMap<String, Segment>, path: &Path) -> PlayWindow {
-    PlayWindow::from_segment(segments.get(&track_name(path)))
+/// The window for a track file, looked up by file name, with its loudness gain.
+pub fn window_for(segments: &HashMap<String, Segment>, gains: &HashMap<String, f32>, path: &Path) -> PlayWindow {
+    let name = track_name(path);
+    PlayWindow { gain: gains.get(&name).copied().unwrap_or(1.0), ..PlayWindow::from_segment(segments.get(&name)) }
+}
+
+/// Loudest boost / deepest cut a `loudness.json` entry may ask for (dB); anything else is a bad entry.
+const MAX_GAIN_DB: f64 = 12.0;
+const MIN_GAIN_DB: f64 = -30.0;
+
+/// Parse `loudness.json` text (`music/measure_loudness.py`): `{"file.mp3": {"gain_db": -4.2, ...}}`
+/// into linear gains by file name, so every track plays at the same loudness. Bad entries are
+/// skipped with a warning (that track plays unchanged); bad JSON gives an empty map.
+pub fn parse_loudness(json: &str) -> HashMap<String, f32> {
+    let raw: HashMap<String, serde_json::Value> = match serde_json::from_str(json) {
+        Ok(m) => m,
+        Err(e) => {
+            warn!("loudness.json is not a JSON object, tracks play at their own level: {}", e);
+            return HashMap::new();
+        }
+    };
+    raw.into_iter()
+        .filter_map(|(name, v)| match v.get("gain_db").and_then(|g| g.as_f64()) {
+            Some(db) if db.is_finite() && (MIN_GAIN_DB..=MAX_GAIN_DB).contains(&db) => {
+                Some((name, 10f64.powf(db / 20.0) as f32))
+            }
+            _ => {
+                warn!("loudness.json: skipping {}: no usable gain_db", name);
+                None
+            }
+        })
+        .collect()
+}
+
+/// `loudness.json` in the playlist directory; missing file = every track plays unchanged.
+pub fn load_loudness(dir: &Path) -> HashMap<String, f32> {
+    match fs::read_to_string(dir.join("loudness.json")) {
+        Ok(text) => parse_loudness(&text),
+        Err(_) => {
+            warn!("no loudness.json in {:?}: tracks play at their own level", dir);
+            HashMap::new()
+        }
+    }
 }
 
 /// Parse `schedule.json` text: `{"file.mp3": "YYYY-MM-DD"}`, the first day (local time) a track may
@@ -347,6 +396,9 @@ fn windowed_source(path: &Path, window: PlayWindow) -> Result<Box<dyn Source + S
     if let Some(length) = window.length {
         source = Box::new(source.take_duration(length));
     }
+    if (window.gain - 1.0).abs() > f32::EPSILON {
+        source = Box::new(source.amplify(window.gain));
+    }
     Ok(source)
 }
 
@@ -404,6 +456,8 @@ pub struct MusicManager {
     playing: Arc<RwLock<bool>>,
     /// Sections from `<playlist_dir>/segments.json`, by file name (tracks without one play whole).
     segments: Arc<RwLock<HashMap<String, Segment>>>,
+    /// Linear loudness gain per file name from `<playlist_dir>/loudness.json` (missing = 1.0).
+    loudness: Arc<RwLock<HashMap<String, f32>>>,
     cursor: Arc<RwLock<PlaylistCursor>>,
     /// Ducking factor 0..1 from the sound manager, times `config.volume` (1.0 = not ducked).
     duck: Arc<RwLock<f32>>,
@@ -457,6 +511,7 @@ impl MusicManager {
             clock: Arc::default(),
             playing: Arc::new(RwLock::new(false)),
             segments: Arc::new(RwLock::new(HashMap::new())),
+            loudness: Arc::new(RwLock::new(HashMap::new())),
             cursor: Arc::new(RwLock::new(PlaylistCursor::default())),
             duck: Arc::new(RwLock::new(1.0)),
             last_first: Arc::new(RwLock::new(None)),
@@ -523,14 +578,17 @@ impl MusicManager {
 
         let segments = load_segments(&self.config.playlist_dir);
         let schedule = load_schedule(&self.config.playlist_dir);
+        let loudness = load_loudness(&self.config.playlist_dir);
         info!(
-            "Loaded {} tracks to playlist, {} with a section, {} held back until a date ({:?})",
+            "Loaded {} tracks to playlist, {} with a section, {} with a loudness gain, {} held back until a date ({:?})",
             count,
             segments.len(),
+            loudness.len(),
             schedule.len(),
             schedule
         );
         *self.segments.write().await = segments;
+        *self.loudness.write().await = loudness;
         *self.schedule.write().await = schedule;
         Ok(())
     }
@@ -589,7 +647,7 @@ impl MusicManager {
         let player: Arc<dyn AudioPlayer> = Arc::new(RodioPlayer(player, SegmentStarts::default()));
 
         // Load and play track
-        let window = window_for(&*self.segments.read().await, &track_path);
+        let window = window_for(&*self.segments.read().await, &*self.loudness.read().await, &track_path);
         match player.enqueue(&track_path, window) {
             Ok(()) => {
                 info!("Playing: {}", track_name);
@@ -660,6 +718,7 @@ impl MusicManager {
 
         let playlist = self.playlist.read().await.clone();
         let segments = self.segments.read().await.clone();
+        let loudness = self.loudness.read().await.clone();
         let len = playlist.len();
         // Try each track at most once per tick so a run of broken files cannot spin forever.
         let mut attempts = 0;
@@ -670,7 +729,7 @@ impl MusicManager {
             };
             let path = &playlist[idx];
             let name = track_name(path);
-            let window = window_for(&segments, path);
+            let window = window_for(&segments, &loudness, path);
             match player.enqueue(path, window) {
                 Ok(()) => {
                     names.push_back((name.clone(), window.start));
@@ -1047,10 +1106,61 @@ mod tests {
     }
 
     #[test]
+    fn loudness_gain_parses_applies_and_the_repo_file_is_level() {
+        let g = parse_loudness(r#"{"a.mp3": {"gain_db": -6.0206, "lufs": -8}, "b.mp3": {"gain_db": null}, "c.mp3": {"gain_db": 99}, "d.mp3": {}}"#);
+        assert!((g["a.mp3"] - 0.5).abs() < 1e-3, "-6.02 dB is half amplitude: {}", g["a.mp3"]);
+        assert_eq!(g.len(), 1, "bad entries are skipped: {g:?}");
+        assert!(parse_loudness("nope").is_empty());
+        let w = window_for(&HashMap::new(), &g, Path::new("/x/a.mp3"));
+        assert!((w.gain - 0.5).abs() < 1e-3);
+        assert_eq!(window_for(&HashMap::new(), &g, Path::new("/x/zzz.mp3")).gain, 1.0);
+        // The shipped file: every entry parses and, after gain, is within 1 LU of -14 or at its peak cap.
+        let raw = include_str!("../../../music/loudness.json");
+        let all: HashMap<String, serde_json::Value> = serde_json::from_str(raw).unwrap();
+        assert_eq!(parse_loudness(raw).len(), all.len());
+        for (name, e) in &all {
+            let (lufs, peak, gain) = (e["lufs"].as_f64().unwrap(), e["peak_dbtp"].as_f64().unwrap(), e["gain_db"].as_f64().unwrap());
+            let at_cap = (peak + gain + 1.0).abs() < 0.05;
+            assert!((lufs + gain + 14.0).abs() <= 1.0 || at_cap, "{name} not level: {}", lufs + gain);
+            assert!(peak + gain <= -0.95, "{name} peaks over -1 dBTP after gain");
+        }
+    }
+
+    #[test]
+    fn gain_scales_the_decoded_samples() {
+        let rate = 8000u32;
+        let samples: Vec<i16> = (0..rate).map(|i| ((i % 100) as i16 - 50) * 100).collect();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + samples.len() as u32 * 2).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(samples.len() as u32 * 2).to_le_bytes());
+        for s in &samples {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        let path = std::env::temp_dir().join(format!("sw-gain-{}.wav", std::process::id()));
+        fs::write(&path, &wav).unwrap();
+        let plain: Vec<f32> = windowed_source(&path, PlayWindow::default()).unwrap().collect();
+        let half: Vec<f32> = windowed_source(&path, PlayWindow { gain: 0.5, ..PlayWindow::default() }).unwrap().collect();
+        assert_eq!(plain.len(), half.len());
+        let (a, b): (f32, f32) = (plain.iter().map(|x| x.abs()).fold(0.0, f32::max), half.iter().map(|x| x.abs()).fold(0.0, f32::max));
+        assert!(a > 0.1 && (b / a - 0.5).abs() < 0.01, "peak {a} -> {b}");
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
     fn window_lookup_is_by_file_name_and_the_repo_file_parses() {
         let m = parse_segments(r#"{"a.mp3": {"start": 5, "end": 20}}"#);
-        assert_eq!(window_for(&m, Path::new("/some/dir/a.mp3")).length, Some(Duration::from_secs(15)));
-        assert!(window_for(&m, Path::new("/some/dir/z.mp3")).is_whole());
+        assert_eq!(window_for(&m, &HashMap::new(), Path::new("/some/dir/a.mp3")).length, Some(Duration::from_secs(15)));
+        assert!(window_for(&m, &HashMap::new(), Path::new("/some/dir/z.mp3")).is_whole());
         // Every entry of the shipped file parses (a track without an entry plays whole, e.g.
         // Naruto Heavy Violence since Yarden's listening pass 5da125c).
         let raw = include_str!("../../../music/segments.json");
@@ -1193,15 +1303,15 @@ mod tests {
 
         let whole = windowed_source(&path, PlayWindow::default()).unwrap().count();
         assert_eq!(whole, rate as usize * 4);
-        let w = PlayWindow { start: Duration::from_secs(1), length: Some(Duration::from_secs(2)) };
+        let w = PlayWindow { start: Duration::from_secs(1), length: Some(Duration::from_secs(2)), ..PlayWindow::default() };
         let n = windowed_source(&path, w).unwrap().count();
         assert!((n as i64 - rate as i64 * 2).abs() <= 8, "section is 2 s long, got {n} samples");
-        let open_end = PlayWindow { start: Duration::from_secs(3), length: None };
+        let open_end = PlayWindow { start: Duration::from_secs(3), ..PlayWindow::default() };
         let n = windowed_source(&path, open_end).unwrap().count();
         assert!((n as i64 - rate as i64).abs() <= 8, "from 3 s to the end of 4 s, got {n}");
         // A lead-in trim (start <= 2 s) is at full level 0.1 s in; a later start is still fading in.
         let level_at = |start: u64| {
-            let w = PlayWindow { start: Duration::from_secs(start), length: None };
+            let w = PlayWindow { start: Duration::from_secs(start), ..PlayWindow::default() };
             let s: Vec<f32> = windowed_source(&path, w).unwrap().take(rate as usize / 10 + 1).collect();
             let full: Vec<f32> = windowed_source(&path, PlayWindow::default()).unwrap()
                 .skip((start * rate as u64) as usize + rate as usize / 10).take(1).collect();
