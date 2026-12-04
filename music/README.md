@@ -89,7 +89,7 @@ The MP3s must be in `music/` of the served checkout.
 
 `music/beats.json` holds the beat times and drum hits of every track (`{"file.mp3": {"bpm",
 "shift", "beats": [s, ...], "accent": [0..1, ...], "kick": {"t": [s, ...], "a": [0..1, ...]},
-"snare", "hat", "mel": {"t", "a"}}}`, seconds from the start of the file). `music/beats.py` makes it offline with
+"snare", "hat", "mel": {"t", "a"}, "energy": [0..1, ...], "bar": 0..3, "sections": [s, ...]}}`, seconds from the start of the file). `music/beats.py` makes it offline with
 librosa (`uv run music/beats.py`, or name files to add only those). Run it again after adding a
 track. Like `segments.json` it is tracked: beat times are not copyrighted.
 
@@ -111,7 +111,12 @@ separate drum layer. In mode 1 a kick flashes every column up from the floor and
 streak up an outer column, alternating sides. In mode 2 (Yarden 4.12, "each column a different
 instrument") every column is one instrument with its own colour: kick ember, snare ice blue, melody
 violet, hi-hat gold shimmer; a strong kick on an accented beat (at most every 1.5 s) flashes all
-columns together. Both only add light on top of the punch effects, and cost well under a millisecond per frame
+columns together. In mode 3 (dance, the default; Yarden 4.12 "more like dancing lights") whole
+columns turn on and off in a pattern (swap, chase, bounce, mirror, build, scatter, pulse) that changes
+at each song section and every 4 bars; quiet parts swap slowly, loud parts chase on eighths, and a
+section that starts much louder (a drop) hits every column and strobes for a bar. Snares light the
+dark columns, hi-hats sparkle on the lit ones. It reads `energy` (per-beat loudness, 0..1),
+`bar` (downbeat phase) and `sections` (section starts) from beats.json. Both only add light on top of the punch effects, and cost well under a millisecond per frame
 even at 6x CPU throttling. Not in brain-rs yet.
 `node simulator/web/test/beatlayer.mjs` checks the layer's timing (kicks and snares on the frame,
 latency, no burst on a seek, never darker); `node simulator/web/test/beat_video.mjs out.mp4`

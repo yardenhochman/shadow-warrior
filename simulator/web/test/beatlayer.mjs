@@ -12,6 +12,9 @@
 //   what 'all' draws (mode 1 within rounding; mode 2 at most 0.15 brighter where the beat pump and
 //   an instrument glow overlap, since one pass takes the max of the two, and at most 0.08 darker); switching from 'beat' back to 'all' mid-song
 //   bursts no backlog of drum hits.
+// - dance mode (drums = 3): every column both turns on and goes dark, the columns differ from
+//   each other, the pattern changes at a section start, a drop (quiet -> loud section) hits every
+//   column, a seek fires no drop, and it only adds light.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
 
 const FPS = 60, dt = 1 / FPS, COLS = 5, N = 180;
@@ -133,6 +136,38 @@ for (const mode of [1, 2]) {
   for (; t < 4; t += dt) P.apply(cols(), N, t, dt);
   P.part = 'all'; P.apply(cols(), N, t, dt);
   if (P.thump > 0.02 || P.streaks.length) problems.push(`parts: back to 'all' fired ${P.streaks.length} streaks, thump ${P.thump.toFixed(2)}`);
+}
+
+// 7. dance mode
+{
+  const db = Array.from({ length: 64 }, (_, i) => 1 + i * 0.5); // 33 s, 120 bpm
+  const dgrid = { beats: db, accent: db.map((_, i) => (i % 4 ? 0.5 : 1)), bar: 0, sections: [1, 17],
+    energy: db.map((x) => (x < 17 ? 0.25 : 0.95)), kick: { t: db.filter((_, i) => i % 2 === 0), a: db.map(() => 0.9) },
+    snare: { t: db.filter((_, i) => i % 2 === 1).map((x) => x + 0.01), a: db.map(() => 0.9) }, hat: { t: db.map((x) => x + 0.25), a: db.map(() => 0.8) }, mel: { t: [], a: [] } };
+  const D3 = new BeatLayer(beatStyle('')); D3.setTrack(dgrid); D3.drums = 3;
+  const K = 4, on = Array(K).fill(0), off = Array(K).fill(0), flips = Array(K).fill(0), prev = Array(K).fill(false);
+  const pats = new Set(); let same = 0, frames = 0, dropAll = false, ddark = 0;
+  for (let t = 1; t < 32; t += dt) {
+    const c = Array.from({ length: K }, () => new Float32Array(N * 3).fill(0.05));
+    D3.apply(c, N, t, dt);
+    const lv = c.map((a) => lum(a, Math.floor(N * 0.3)));
+    for (let x = 0; x < K; x++) { const l = lv[x] > 0.6; if (l) on[x]++; else off[x]++; if (l !== prev[x]) flips[x]++; prev[x] = l; }
+    for (const a of c) for (let j = 0; j < a.length; j++) if (a[j] < 0.05 - 1e-6) ddark++;
+    if (lv.every((v) => Math.abs(v - lv[0]) < 0.05)) same++;
+    frames++;
+    if (D3.danceInfo) pats.add(`${D3.danceInfo.sec}:${D3.danceInfo.pat}`);
+    if (t >= 17 && t < 17.3 && D3.danceInfo?.pat === 'drop' && lv.every((v) => v > 0.6)) dropAll = true;
+  }
+  for (let x = 0; x < K; x++) if (!on[x] || !off[x] || flips[x] < 6) problems.push(`dance: column ${x} on ${on[x]} off ${off[x]} flips ${flips[x]} (want both, >= 6 flips)`);
+  if (same > frames * 0.5) problems.push(`dance: all columns alike in ${same} of ${frames} frames`);
+  if (![...pats].some((p) => p.startsWith('0:')) || ![...pats].some((p) => p.startsWith('1:'))) problems.push(`dance: patterns ${[...pats]}`);
+  if (!dropAll) problems.push('dance: the quiet -> loud section start did not hit every column');
+  if (ddark) problems.push(`dance: ${ddark} channel values got darker`);
+  const S3 = new BeatLayer(beatStyle('')); S3.setTrack(dgrid); S3.drums = 3;
+  for (let t = 10; t < 12; t += dt) S3.apply(cols(), N, t, dt);
+  S3.apply(cols(), N, 17.05, dt); // seek into the loud section
+  if (S3.danceInfo?.pat === 'drop') problems.push('dance: a seek fired the drop');
+  console.log(`dance: flips ${flips}, alike ${same}/${frames}, patterns ${[...pats]}`);
 }
 
 console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);

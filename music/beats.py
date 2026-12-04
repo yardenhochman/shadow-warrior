@@ -27,6 +27,13 @@ Instruments (Yarden 4.12: each light zone its own instrument, not all doing the 
     "hat": hi-hats and cymbals, 6-11 kHz, percussive, at most two per beat;
     "mel": melody and chord changes, 200-1500 Hz, strength from the harmonic part, at most one per beat.
 Same format as kick and snare; they don't move the grid.
+
+Song shape (Yarden 4.12: "more like dancing lights", the dance changes its pattern with the song):
+    "energy": 0..1 per beat, loudness (RMS) smoothed over a bar, 5th..95th percentile of the track
+        mapped to 0..1, so quiet intros and breakdowns read low and choruses high;
+    "bar": 0..3, the beat in each group of four with the strongest mean accent (the downbeat);
+    "sections": [s, ...], section starts (librosa agglomerative segmentation of beat-synced
+        chroma + MFCC, about one per 20 s), snapped to a downbeat.
 """
 
 import json
@@ -140,6 +147,32 @@ def grid_shift(beats: np.ndarray, hits: np.ndarray) -> float:
     return float(np.mean(around))
 
 
+def shape(y: np.ndarray, sr: int, frames: np.ndarray, accent: np.ndarray):
+    """Per-beat energy (0..1), downbeat phase (0..3) and section starts (beat indices)."""
+    if len(frames) < 8:
+        return [0.5] * len(frames), 0, [0] if len(frames) else []
+    rms = librosa.feature.rms(y=y, hop_length=HOP)[0]
+    per = np.array([rms[a:max(b, a + 1)].mean() for a, b in zip(frames, list(frames[1:]) + [len(rms)])])
+    db = librosa.amplitude_to_db(per + 1e-9)
+    db = np.convolve(np.pad(db, 2, mode="edge"), np.ones(5) / 5, mode="valid")  # about a bar
+    lo, hi = np.percentile(db, 5), np.percentile(db, 95)
+    energy = [round(float(e), 2) for e in np.clip((db - lo) / max(hi - lo, 1e-6), 0, 1)]
+    bar = int(np.argmax([accent[p::4].mean() for p in range(4)]))
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=HOP)
+    mfcc = librosa.feature.mfcc(y=y, sr=sr, hop_length=HOP, n_mfcc=13)
+    feat = np.vstack([librosa.util.normalize(librosa.util.sync(chroma, frames), axis=1),
+                      librosa.util.normalize(librosa.util.sync(mfcc, frames), axis=1)])
+    dur = librosa.frames_to_time(frames[-1], sr=sr, hop_length=HOP)
+    k = int(np.clip(round(dur / 20), 2, 14))
+    bounds = librosa.segment.agglomerative(feat, k)
+    snapped = sorted({max(0, int(round((b - bar) / 4)) * 4 + bar) for b in bounds} | {0})
+    sections = []
+    for b in snapped:  # at least four bars apart
+        if b < len(frames) and (not sections or b - sections[-1] >= 16):
+            sections.append(b)
+    return energy, bar, sections
+
+
 def grid(path: Path) -> dict:
     y, sr = librosa.load(path, sr=SR, mono=True)
     env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP, aggregate=np.median)
@@ -152,11 +185,15 @@ def grid(path: Path) -> dict:
     peak = np.array([env[max(0, f - 2):f + 3].max() for f in frames]) if len(frames) else np.array([])
     ref = np.percentile(peak, 95) if len(peak) else 1.0
     accent = np.clip(peak / max(ref, 1e-6), 0, 1)
+    energy, bar, sections = shape(y, sr, frames, accent)
     return {
         "bpm": round(float(np.atleast_1d(tempo)[0]), 1),
         "shift": round(shift, 3),
         "beats": [round(float(t + shift), 3) for t in times],
         "accent": [round(float(a), 2) for a in accent],
+        "energy": energy,
+        "bar": bar,
+        "sections": [round(float(times[i] + shift), 3) for i in sections],
         **dr,
     }
 
@@ -169,7 +206,8 @@ def main() -> None:
         data[f.name] = g
         mins = max(g["beats"][-1] if g["beats"] else 1, 1) / 60
         print(f"{f.name}: {g['bpm']} bpm, {len(g['beats'])} beats, kick {len(g['kick']['t']) / mins:.0f}/min, "
-              f"snare {len(g['snare']['t']) / mins:.0f}/min, hat {len(g['hat']['t']) / mins:.0f}/min, mel {len(g['mel']['t']) / mins:.0f}/min, grid shifted {g['shift'] * 1000:+.0f} ms", flush=True)
+              f"snare {len(g['snare']['t']) / mins:.0f}/min, hat {len(g['hat']['t']) / mins:.0f}/min, mel {len(g['mel']['t']) / mins:.0f}/min, grid shifted {g['shift'] * 1000:+.0f} ms, "
+              f"{len(g['sections'])} sections, downbeat {g['bar']}", flush=True)
     OUT.write_text(json.dumps(dict(sorted(data.items())), separators=(",", ":")) + "\n")
     print(f"wrote {OUT} ({len(data)} tracks)")
 

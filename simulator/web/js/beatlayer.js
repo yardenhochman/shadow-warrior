@@ -21,6 +21,15 @@
 //   in its own colour: kick (ember flash), snare (ice streak), melody (violet band that rises),
 //   hi-hats (gold shimmer). The shared beat pump drops to a faint pulse. Only a strong kick on an
 //   accented beat (at most every ~1.5 s) lights every column together.
+// - Dance (Yarden 4.12, "too analytical; I want something that looks like dancing lights: by the
+//   instruments' rhythm and different between the lines, but mainly a play of lines turning on and
+//   off"; drums = 3): whole columns switch on and off in a pattern that stays for a phrase, the way
+//   a stage operator runs chases (program on phrases, not on every kick). The pattern changes at
+//   each song section (music/beats.py "sections") and every 4 bars inside one; its kind and speed
+//   follow the song's loudness ("energy"): calm = slow swaps per bar, loud = chases on eighths.
+//   A jump from quiet to loud (a drop) hits every column at once and strobes for a bar. On top:
+//   a snare lights the columns that are off for a moment, hi-hats sparkle on the lit ones, a kick
+//   makes the lit ones brighter. Two colours per section, alternating along the columns.
 
 export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
@@ -53,7 +62,41 @@ export const BEAT_STYLE = {
   unisonGap: 1.5,     // seconds, at most one all-together moment per this
   unisonAccent: 0.4,  // ... on a beat with at least this accent (0..1)
   hat: 0.75, hatTau: 0.06, mel: 0.7, melTau: 0.22, zoneKickTau: 0.11, zoneSnareTau: 0.14,
+  // dance mode (drums = 3)
+  danceLevel: 0.85,   // brightness of a lit column
+  danceDecay: 0.45,   // a column fades over this share of a step after it turns off
+  danceCalm: 0.35, danceLoud: 0.7, // energy below = calm patterns, above = loud ones
+  dancePhrase: 16,    // beats: the pattern also changes every 4 bars inside a section
+  danceDrop: 0.35,    // energy rise over two bars that counts as a drop
+  danceSnare: 0.45,   // a snare lights the dark columns this much
+  danceHat: 0.5,      // hi-hat sparkle on lit columns
+  danceKick: 0.25,    // a kick adds this to the lit columns
+  danceLow: 0.55,     // column height at zero energy (share), full height at energy 1
 };
+/** Dance mode (drums = 3): column patterns. f(step, k, c) -> 0..1 for column c of k. */
+const tri = (s, k) => { const m = Math.max(1, 2 * (k - 1)), x = ((s % m) + m) % m; return x < k ? x : m - x; };
+const hash = (x) => { x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+export const DANCE_PATTERNS = {
+  swap: (s, k, c) => (c % 2 === ((s % 2) + 2) % 2 ? 1 : 0),           // odd and even columns take turns
+  chase: (s, k, c) => (c === ((s % k) + k) % k ? 1 : 0),              // one column at a time, left to right
+  bounce: (s, k, c) => (c === tri(s, k) ? 1 : 0),                     // there and back
+  mirror: (s, k, c) => ((Math.min(c, k - 1 - c) === 0) === (((s % 2) + 2) % 2 === 0) ? 1 : 0), // outer pair, inner pair
+  build: (s, k, c) => { const j = ((s % 4) + 4) % 4; return j === 0 ? 1 : c < Math.ceil(k * j / 4) ? 1 : 0; }, // fill up over a bar, all on the downbeat
+  scatter: (s, k, c) => { const a = Math.floor(hash(s * 7 + 1) * k), b = Math.floor(hash(s * 13 + 5) * k); return c === a || (s % 2 && c === b) ? 1 : 0; },
+  pulse: (s, k, c) => (((s % 2) + 2) % 2 === 0 ? 1 : 0.25),          // everything, hard on the beat
+};
+// [pattern, steps per beat]; picked by energy, then by a per-section hash
+const DANCE_CALM = [['swap', 0.5], ['bounce', 0.5], ['mirror', 0.5]];
+const DANCE_MID = [['swap', 1], ['chase', 1], ['bounce', 1], ['mirror', 1], ['build', 1]];
+const DANCE_LOUD = [['chase', 2], ['scatter', 2], ['swap', 2], ['bounce', 2], ['build', 1], ['pulse', 1]];
+export const DANCE_PALETTES = [
+  [[1, 0.25, 0.04], [1, 0.75, 0.2]],   // ember, gold
+  [[0.7, 0.25, 1], [0.3, 0.8, 1]],     // violet, ice
+  [[1, 0.1, 0.12], [1, 0.85, 0.75]],   // red, warm white
+  [[0.15, 0.9, 0.8], [1, 0.2, 0.7]],   // teal, magenta
+  [[1, 0.45, 0.05], [0.45, 0.2, 1]],   // orange, purple
+];
+
 /** Instrument per column (instruments mode), repeating; colours are RGB 0..1. */
 export const ZONES = ['kick', 'snare', 'mel', 'hat'];
 export const ZONE_COLOR = { kick: [1, 0.3, 0.05], snare: [0.35, 0.8, 1], mel: [0.75, 0.3, 1], hat: [1, 0.82, 0.3] };
@@ -82,7 +125,7 @@ export class BeatLayer {
   setTrack(grid) {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
-    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null;
+    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null;
   }
 
   /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
@@ -111,7 +154,7 @@ export class BeatLayer {
     // own clock: a frame without drum hits (part 'beat') must not burst them all on return
     const jump = this.hitT == null || t < this.hitT || t - this.hitT > 0.5;
     this.hitT = t;
-    for (const kind of this.drums === 2 ? ZONES : ['kick', 'snare']) {
+    for (const kind of this.drums >= 2 ? ZONES : ['kick', 'snare']) {
       const d = g[kind]; if (!d?.t?.length) continue;
       if (jump) { this.cur[kind] = this.seek(t, d.t); this.lastUnison = -1e9; continue; }
       for (; this.cur[kind] < d.t.length && d.t[this.cur[kind]] <= t; this.cur[kind]++) {
@@ -145,6 +188,7 @@ export class BeatLayer {
     if (t != null) t -= s.latency;
     const part = this.part, hits = this.drums && part !== 'beat' ? this.drumHits(t) : [];
     if (part === 'beat') this.hitT = null;
+    if (this.drums === 3) { this.advance(t); if (part !== 'beat') this.dance(cols, n, t, dt, hits); return; }
     const beats = this.advance(t);
     const zones = this.drums === 2;
     if (this.ze.length !== k) this.ze = new Array(k).fill(0);
@@ -254,5 +298,67 @@ export class BeatLayer {
         for (let i = lo; i <= up; i++) { const y = i / n; add(i, sv * Math.max(0, y > y0 ? 1 - (y - y0) / 0.02 : 1 - (y0 - y) / tail)); }
       }
     }
+  }
+
+  /** Dance mode (drums = 3): whole columns on and off in phrase-long patterns. Only adds light. */
+  dance(cols, n, t, dt, hits) {
+    const s = this.s, k = cols.length, g = this.grid;
+    const d = this.dz || (this.dz = { lvl: [], snare: [], hat: [], key: null, pat: null, rate: 1, pal: 0, drop: -1 });
+    if (d.lvl.length !== k) { d.lvl = new Array(k).fill(0); d.snare = new Array(k).fill(0); d.hat = new Array(k).fill(0); }
+    if (!g || t == null) { d.lvl.fill(0); return; }
+    const b = g.beats, i = Math.max(0, this.seek(t) - 1);
+    const b0 = b[i], b1 = b[i + 1] ?? b0 + 0.5, period = Math.max(0.15, b1 - b0);
+    const pos = i + Math.min(1, Math.max(0, (t - b0) / period)); // fractional beat index
+    const E = (j) => (g.energy?.length ? g.energy[Math.min(g.energy.length - 1, Math.max(0, j))] : 0.6);
+    const e = E(i), bar = g.bar ?? 0;
+    // phrase: the section this beat is in, and which 8-bar block inside it
+    const secs = (g.sections?.length ? g.sections : [b[0]]).map((x) => Math.max(0, this.seek(x + 0.01) - 1));
+    let sec = 0; for (let j = 0; j < secs.length; j++) if (secs[j] <= i) sec = j;
+    const block = Math.floor((i - secs[sec]) / s.dancePhrase);
+    const key = `${sec}:${block}`;
+    const jumped = d.t == null || t < d.t || t - d.t > 0.5; // start or seek: no drop flash
+    d.t = t;
+    if (key !== d.key) {
+      d.key = key;
+      const pe = E(i + 4), list = pe < s.danceCalm ? DANCE_CALM : pe > s.danceLoud ? DANCE_LOUD : DANCE_MID;
+      let pick = list[Math.floor(hash(sec * 101 + block * 17 + b.length) * list.length)];
+      if (pick[0] === d.pat && list.length > 1) pick = list[(list.indexOf(pick) + 1) % list.length]; // never the same twice in a row
+      [d.pat, d.rate] = pick;
+      if (block === 0 || jumped) d.pal = Math.floor(hash(sec * 31 + b.length * 7) * DANCE_PALETTES.length);
+      // a drop: a section that starts much louder than two bars before -> every column hits, strobe for a bar
+      d.drop = !jumped && block === 0 && sec > 0 && e - E(i - 8) >= s.danceDrop ? i : -1;
+    }
+    const dropOn = d.drop >= 0 && i - d.drop < 4;
+    const rate = dropOn ? 2 : d.rate;
+    const step = Math.floor((pos - bar) * rate);
+    const stepLen = period / rate;
+    const fn = DANCE_PATTERNS[dropOn ? 'pulse' : d.pat] || DANCE_PATTERNS.swap;
+    const fall = Math.exp(-dt / Math.max(0.03, s.danceDecay * stepLen));
+    let kick = 0;
+    for (const h of hits) {
+      if (h.kind === 'kick') kick = Math.max(kick, h.a);
+      else if (h.kind === 'snare') { for (let c = 0; c < k; c++) if (fn(step, k, c) < 0.5) d.snare[c] = Math.max(d.snare[c], h.a); }
+      else if (h.kind === 'hat') for (let c = 0; c < k; c++) d.hat[c] = Math.max(d.hat[c], h.a);
+    }
+    const pal = DANCE_PALETTES[d.pal], frameNo = this.frameNo++;
+    const height = s.danceLow + (1 - s.danceLow) * e;
+    const top = Math.max(1, Math.round(n * height));
+    for (let c = 0; c < k; c++) {
+      const want = fn(step, k, c) * (dropOn ? 1 : 0.55 + 0.45 * Math.max(e, 0.3));
+      d.lvl[c] = want >= d.lvl[c] ? want : Math.max(want, d.lvl[c] * fall);
+      d.snare[c] *= Math.exp(-dt / 0.09); d.hat[c] *= Math.exp(-dt / 0.07);
+      const lit = d.lvl[c] > 0.3;
+      const v = s.danceLevel * (d.lvl[c] + (lit ? s.danceKick * kick : 0)) * (dropOn ? 1.15 : 1);
+      const col = pal[c % 2], other = pal[(c + 1) % 2], w = dropOn ? 0.45 : 0.1, a = cols[c];
+      const sv = s.danceSnare * d.snare[c];
+      for (let j = 0; j < top; j++) {
+        const y = j / top, shade = 1 - 0.35 * y;
+        let r = (col[0] * (1 - w) + w) * v * shade, gg = (col[1] * (1 - w) + w) * v * shade, bb = (col[2] * (1 - w) + w) * v * shade;
+        if (sv > 0.02) { r += (other[0] * 0.5 + 0.5) * sv * (1 - y); gg += (other[1] * 0.5 + 0.5) * sv * (1 - y); bb += (other[2] * 0.5 + 0.5) * sv * (1 - y); }
+        if (lit && d.hat[c] > 0.05) { const q = ((j * 2654435761 + frameNo * 40503 + c * 977) >>> 0) % 1000 / 1000; if (q > 0.86) { const hv = s.danceHat * d.hat[c] * (q - 0.86) / 0.14; r += hv; gg += hv; bb += hv; } }
+        a[j * 3] = Math.min(1, a[j * 3] + r); a[j * 3 + 1] = Math.min(1, a[j * 3 + 1] + gg); a[j * 3 + 2] = Math.min(1, a[j * 3 + 2] + bb);
+      }
+    }
+    this.danceInfo = { pat: dropOn ? 'drop' : d.pat, rate, sec, block, energy: e, pal: d.pal };
   }
 }
