@@ -19,8 +19,9 @@ export const isolate = (ids) => Object.fromEntries(ITEM_IDS.map((id) => [id, ids
  */
 export function changesFrom({ state, strengths, mix, cfg }) {
   const out = {};
-  const off = ITEM_IDS.filter((id) => state[id] === false);
+  const dflt = allOn(), off = ITEM_IDS.filter((id) => state[id] === false && dflt[id]), on = ITEM_IDS.filter((id) => state[id] === true && !dflt[id]);
   if (off.length) out.off = off;
+  if (on.length) out.on = on;
   const str = {};
   for (const id of STRENGTH_IDS) { const v = strengths[id] ?? 1; if (Math.abs(v - 1) > 1e-6) str[id] = Math.round(v * 100) / 100; }
   if (Object.keys(str).length) out.strength = str;
@@ -69,11 +70,12 @@ export const STEPS = [
   },
   {
     id: 'punch', n: '3', title: 'אגרוף לבד', state: 'FIGHT',
-    items: ['light.punch', 'sound.punch'], tunables: ['hit_fx_intensity', 'hit_fx_variety'], punch: true,
+    items: ['light.punch', 'sound.punch', 'sound.heart'], tunables: ['hit_fx_intensity', 'hit_fx_variety', 'fight_inactivity_warn_sec'], punch: true,
     goal: 'לבדוק את האור והצליל של האגרוף, בלי מוזיקה.',
     todo: ['לחיצה על Start this step מעבירה ל-FIGHT בלי מוזיקה; רק האגרוף דולק.',
       'הכה בשק, או לחץ על Weak punch או Strong punch.',
-      'השווה חלש מול חזק: ההבדל צריך להיות ברור גם מרחוק.'],
+      'השווה חלש מול חזק: ההבדל צריך להיות ברור גם מרחוק.',
+      'תפסיק להכות: כשהקרב קרוב לסיום בגלל חוסר פעילות נשמע דופק שמתחיל ב-50% ודועך עד הסוף. אגרוף עוצר אותו.'],
     tell: 'האם רואים כל מכה, האם חלש וחזק שונים מספיק, האם הצליל מתאים.',
   },
   {
@@ -84,18 +86,18 @@ export const STEPS = [
     tell: 'מה מתנגש, מה עמוס מדי, מה חסר, ובאיזה מצב.',
     modes: [
       { id: 'mode-idle', title: 'מנוחה', state: 'IDLE', items: ['light.idle', 'sound.wind'], look: 'נשימה ורוח, אף אחד בזירה.' },
-      { id: 'mode-warming', title: 'חימום', state: 'WARMING', items: ['light.background', 'light.meter', 'light.shout', 'sound.shout', 'sound.heart'], pad: true, look: 'פס SHOUT, עוצמת הקול, הבזק, צליל וגם דופק. צעק כדי למלא.' },
-      { id: 'mode-fight', title: 'קרב', state: 'FIGHT', music: true, items: ['sound.music', 'light.beat', 'light.drums', 'light.punch', 'sound.punch', 'light.background'], punch: true, look: 'מוזיקה, ריקוד ותופים, אגרופים ומראה הקרב.' },
+      { id: 'mode-warming', title: 'חימום', state: 'WARMING', items: ['light.background', 'light.meter', 'light.shout', 'sound.shout'], pad: true, look: 'פס SHOUT, עוצמת הקול, הבזק וצליל. צעק כדי למלא.' },
+      { id: 'mode-fight', title: 'קרב', state: 'FIGHT', music: true, items: ['sound.music', 'light.beat', 'light.drums', 'light.punch', 'sound.punch', 'light.background', 'sound.heart'], punch: true, look: 'מוזיקה, ריקוד ותופים, אגרופים ומראה הקרב. אחרי כמה שניות בלי אגרופים נשמע דופק שדועך עד סוף הקרב.' },
       { id: 'mode-cooldown', title: 'צינון', state: 'COOLDOWN', items: ['light.cooldown'], look: 'גחלים אחרי הקרב.' },
     ],
   },
   {
     id: 'heart', n: '5', title: 'דופק (בונוס)', state: 'WARMING',
-    items: ['sound.heart'],
-    goal: 'לשמוע את הדופק בזמן החימום. זה צליל בלבד: בלדים אין דופק.',
-    todo: ['לחיצה על Start this step מעבירה ל-WARMING; רק הדופק פועל.',
+    items: ['sound.heartwarm'],
+    goal: 'לשמוע את הדופק בזמן החימום (כבוי כברירת מחדל). זה צליל בלבד: בלדים אין דופק. הדופק של סוף הקרב נמצא בשלב 3 ובמצב קרב.',
+    todo: ['לחיצה על Start this step מעבירה ל-WARMING; רק דופק החימום פועל.',
       'צעק כדי למלא את הפס: הדופק מאיץ ומתחזק ככל שהפס מתמלא.',
-      'Beat strength קובע כמה חזק כל פעימה; Volume את העוצמה הכללית.'],
+      'Beat strength קובע כמה חזק כל פעימה (גם בדופק של סוף הקרב).'],
     tell: 'חזק או חלש מדי, מהיר או איטי מדי, מתי הוא מפריע.',
   },
 ];

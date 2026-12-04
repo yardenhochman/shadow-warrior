@@ -43,7 +43,8 @@ export const ITEMS = [
   { id: 'light.drums', group: 'music', name: 'Lights hit with the drums', desc: 'Kicks flash the lower lights and snares shoot a streak up the outer columns. Needs the beat dance on.', tags: ['lights', 'music'], slider: 'drum_hits' },
 
   { id: 'sound.wind', group: 'ambience', name: 'Night wind', desc: 'Soft wind and crickets while the arena is idle and nobody is here.', tags: ['sound', 'ambience'], mixId: 'wind' },
-  { id: 'sound.heart', group: 'ambience', name: 'Heartbeat', desc: 'A heartbeat while the shadow warms up; it speeds up and grows louder as the shout bar fills.', tags: ['sound', 'ambience', 'shout'], mixId: 'heart' },
+  { id: 'sound.heart', group: 'ambience', name: 'Heartbeat before the fight times out', desc: 'A slow heartbeat when nobody has punched for a while and the fight is about to end. It starts at half volume and fades away by the moment the fight ends; a punch stops it.', tags: ['sound', 'ambience', 'punch'], mixId: 'heart' },
+  { id: 'sound.heartwarm', group: 'ambience', name: 'Heartbeat while warming up', desc: 'A heartbeat while the shadow warms up; it speeds up and grows louder as the shout bar fills. Off by default.', tags: ['sound', 'ambience', 'shout'], defaultOff: true },
 
   { id: 'sound.open', group: 'flow', name: 'Fight start sound', desc: 'The opening sound when the shout bar fills and the fight begins.', tags: ['sound', 'flow'], mixId: 'open', select: 'openSel' },
   { id: 'sound.ko', group: 'flow', name: 'Knock-out sound', desc: 'The sting when the shadow is knocked out.', tags: ['sound', 'flow'], mixId: 'ko' },
@@ -60,13 +61,13 @@ export const ITEMS = [
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const ITEM_IDS = ITEMS.map((i) => i.id);
 
-/** Everything on: today's behaviour. */
-export const allOn = () => Object.fromEntries(ITEM_IDS.map((id) => [id, true]));
+/** Everything on, except the items that are off by default: today's behaviour. */
+export const allOn = () => Object.fromEntries(ITEMS.map((i) => [i.id, !i.defaultOff]));
 const only = (ids) => { const s = Object.fromEntries(ITEM_IDS.map((id) => [id, false])); for (const id of ids) s[id] = true; return s; };
 const ofKind = (k) => ITEMS.filter((i) => i.id.startsWith(`${k}.`)).map((i) => i.id);
 
 export const PRESETS = [
-  { id: 'everything', name: 'Everything', desc: 'Today\'s behaviour: every sound and light layer on.', state: allOn() },
+  { id: 'everything', name: 'Everything', desc: 'Today\'s behaviour: every sound and light layer on (the warm-up heartbeat stays off by default).', state: allOn() },
   { id: 'reactions', name: 'Reactions only', desc: 'Only what shouts and punches trigger, as sound and lights. No music, beat dance, drums, ambience or base looks.',
     state: only(['sound.shout', 'sound.punch', 'light.shout', 'light.meter', 'light.punch']) },
   { id: 'musicdance', name: 'Music dance only', desc: 'Fight music with the lights dancing to its beat and drums. No reactions, ambience or base looks.',
@@ -133,7 +134,7 @@ export function matches(rec, query = '', tag = '') {
 }
 
 // ---------------------------------------------------------------- persistence
-/** Saved state (missing or broken storage -> everything on); unknown ids dropped, missing ids default on. */
+/** Saved state (missing or broken storage -> everything on); unknown ids dropped, missing ids take their default (on, except the default-off items). */
 export function loadState(storage) {
   const s = allOn();
   try {

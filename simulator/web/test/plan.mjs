@@ -99,8 +99,8 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   // Restore everything
   await page.click('#planRestore'); await sleep(100);
   const r = await ctlState(page);
-  check(Object.values(r).length >= 19 && Object.values(r).every(Boolean), 'Restore everything: every layer on');
-  check(await page.evaluate(() => document.querySelectorAll('.planItem input[type=checkbox]:not(:checked)').length) === 0, 'Restore everything: every Plan toggle on');
+  check(Object.values(r).length >= 19 && Object.entries(r).every(([k, v]) => v === (k !== 'sound.heartwarm')), 'Restore everything: every layer on (the warm-up heartbeat is off by default)');
+  check(await page.evaluate(() => document.querySelectorAll('.planItem:not([data-id="sound.heartwarm"]) input[type=checkbox]:not(:checked)').length) === 0, 'Restore everything: every Plan toggle on');
 
   // Copy my changes: only non-default values
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);

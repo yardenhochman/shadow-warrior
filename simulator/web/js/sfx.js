@@ -25,7 +25,7 @@ export const MIX_CHANNELS = [
   { id: 'victory', name: 'Victory fanfare', group: 'Fight' },
   { id: 'defeat', name: 'Defeat stinger', group: 'Fight', note: 'Game ends with no K.O.' },
   { id: 'wind', name: 'Night wind', group: 'Ambience', note: 'IDLE, nobody here' },
-  { id: 'heart', name: 'Heartbeat', group: 'Ambience', note: 'WARMING, grows with the shout meter' },
+  { id: 'heart', name: 'Heartbeat', group: 'Ambience', note: 'FIGHT about to time out (fading); WARMING if enabled' },
 ];
 export const MIX_DEFAULT = () => Object.fromEntries(MIX_CHANNELS.map((c) => [c.id, { on: true, vol: 1 }]));
 export const MIX_MAX = 1.5;

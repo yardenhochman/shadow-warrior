@@ -1,9 +1,20 @@
 // Live ambience under the game (Yarden 20.11):
 //  - IDLE: the sound lab's "Dojo night wind" as a long seamless loop (still night: soft wind, crickets).
+//  - Fight about to time out (FIGHT, nobody punching): a steady heartbeat that starts at 50 % when the remaining
+//    inactivity time drops below `warnSec` and fades to silence by the moment the fight ends (Yarden 4.12).
+//    Any punch resets the timer and so stops it. Sim only: the brain has no heartbeat cue.
 //  - Someone present (WARMING): a heartbeat that starts barely audible and slow, and grows louder
-//    and faster as the shout meter fills.
-// Everything fades in/out with the state; FIGHT and COOLDOWN are silent here (music takes over).
+//    and faster as the shout meter fills. Behind its own switch (`warmOn`, default off).
+// Everything fades in/out with the state; COOLDOWN is silent here (music takes over in FIGHT).
 import { dojoWind } from '../sound-lab/js/ambience.js';
+
+export const WARN_START_LEVEL = 0.5, WARN_BPM = 60;
+/** Heartbeat level before the fight times out: 0 while active (or no data), 0.5 when `left` first drops below
+ *  `window`, falling linearly to 0 at `left` = 0. */
+export function warnLevel(left, window) {
+  if (!(window > 0) || !Number.isFinite(left) || left >= window) return 0;
+  return WARN_START_LEVEL * Math.max(0, left) / window;
+}
 
 const LOOP_SEC = 60, XFADE_SEC = 4, WIND_LEVEL = 0.55, FADE = 1.5;
 
@@ -21,7 +32,8 @@ async function renderWindLoop(sampleRate) {
 }
 
 export class LiveAmbience {
-  constructor(sfx) { this.sfx = sfx; this.wind = null; this.windGain = null; this.loading = false; this.beatBus = null; this.nextBeat = 0; this.strength = 1; this.windUntil = 0; }
+  constructor(sfx) { this.sfx = sfx; this.wind = null; this.windGain = null; this.loading = false; this.beatBus = null; this.nextBeat = 0; this.strength = 1; this.windUntil = 0;
+    this.warmOn = false; this.warnOn = true; this.warnSec = 5; } // warmOn / warnOn: the two heartbeat switches (Controls)
 
   setup() {
     const c = this.sfx.ctx;
@@ -39,7 +51,7 @@ export class LiveAmbience {
   }
 
   /** Called every frame with the arena state and the shout meter (0..1). */
-  update(state, energyPct) {
+  update(state, energyPct, inactivityLeft = null) {
     const c = this.sfx.ctx;
     if (!c || c.state !== 'running') return;
     this.setup();
@@ -48,11 +60,12 @@ export class LiveAmbience {
     const wantWind = on && (state === 'IDLE' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
     if (this.windTarget !== wantWind) { this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t); g.exponentialRampToValueAtTime(wantWind, t + FADE); }
     // heartbeat: someone is here and the meter is filling
-    if (!on || state !== 'WARMING' || !this.sfx.isOn('heart')) { this.nextBeat = 0; return; }
+    const warming = state === 'WARMING' && this.warmOn, warn = state === 'FIGHT' && this.warnOn ? warnLevel(inactivityLeft, this.warnSec) : 0;
+    if (!on || !(warming || warn > 0) || !this.sfx.isOn('heart')) { this.nextBeat = 0; return; }
     const e = Math.max(0, Math.min(1, energyPct || 0));
     if (this.nextBeat < t) this.nextBeat = t + 0.05;
-    if (this.nextBeat - t > 0.12) return; // schedule just ahead, so speed/volume follow the meter
-    const bpm = 58 + 92 * e, gap = 60 / bpm, level = 0.14 + 0.86 * e ** 1.3;
+    if (this.nextBeat - t > 0.12) return; // schedule just ahead, so speed/volume follow the meter / the countdown
+    const bpm = warming ? 58 + 92 * e : WARN_BPM, gap = 60 / bpm, level = warming ? 0.14 + 0.86 * e ** 1.3 : warn;
     this.beat(this.nextBeat, level, gap);
     this.nextBeat += gap;
   }

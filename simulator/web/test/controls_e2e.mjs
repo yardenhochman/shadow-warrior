@@ -80,13 +80,13 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   // search
   await page.fill('#ctlSearch', 'heart'); await sleep(100);
   const visItems = await page.$$eval('.ctlItem:not([hidden])', (els) => els.filter((e) => e.offsetParent).map((e) => e.dataset.id));
-  check(visItems.length === 1 && visItems[0] === 'sound.heart', `search "heart" -> ${visItems}`);
+  check(visItems.sort().join() === 'sound.heart,sound.heartwarm', `search "heart" -> ${visItems}`);
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-search-heart.png` });
   await page.fill('#ctlSearch', 'drain'); await sleep(100);
   check((await page.$$eval('.ctlFeature', (e) => e.filter((x) => x.offsetParent).length)) === 1, 'search "drain" finds the SHOUT bar drain row');
   await page.fill('#ctlSearch', ''); await jsclick(page, '.ctlTagBar [data-tag="ambience"]'); await sleep(100);
   const amb = await page.$$eval('.ctlItem', (els) => els.filter((e) => e.offsetParent).map((e) => e.dataset.id).sort());
-  check(amb.join() === 'sound.heart,sound.wind', `tag chip ambience -> ${amb}`);
+  check(amb.join() === 'sound.heart,sound.heartwarm,sound.wind', `tag chip ambience -> ${amb}`);
   await page.fill('#ctlSearch', 'zzzz'); await sleep(100);
   check(await page.isVisible('.ctlNone'), 'no-match message shown');
   await jsclick(page, '.ctlSearchRow button'); await sleep(100);
@@ -102,7 +102,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   await preset(page, 'everything'); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
   const ids = await page.$$eval('.ctlStr input[type=range]', (e) => e.map((x) => x.closest('.ctlItem').dataset.id));
   check(ids.length === 11 && ids.includes('sound.heart') && ids.includes('light.beat'), `strength slider on every light + heartbeat (${ids.length})`);
-  check((await page.$$eval('.ctlItem', (els) => els.filter((e) => /^sound\./.test(e.dataset.id)).every((e) => e.querySelector('.mixTest') && e.querySelector('input[type=range]')))), 'every sound item has volume + ▶');
+  check((await page.$$eval('.ctlItem', (els) => els.filter((e) => /^sound\./.test(e.dataset.id) && e.dataset.id !== 'sound.heartwarm').every((e) => e.querySelector('.mixTest') && e.querySelector('input[type=range]')))), 'every sound item has volume + ▶ (the warm-up heartbeat shares the Heartbeat channel)');
   check((await page.$$eval('.ctlStr .mixTest', (b) => b.length)) === 10, 'every light item has a ▶ preview');
   const setStr = (id, v) => page.$eval(`[data-id="${id}"] .ctlStr input`, (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
   const frames2 = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

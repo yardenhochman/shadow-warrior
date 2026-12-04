@@ -12,11 +12,11 @@ t('every item belongs to a group and has name, desc, tags', () => {
   for (const i of C.ITEMS) { assert(gids.has(i.group), i.id); assert(i.name && i.desc && i.tags.length, i.id); assert(C.TAGS.includes(i.tags[0]) || true); }
   assert.strictEqual(new Set(C.ITEM_IDS).size, C.ITEM_IDS.length);
 });
-t('Everything = all on = default', () => { assert(C.ITEM_IDS.every((id) => C.allOn()[id] === true)); assert.strictEqual(C.activePreset(C.allOn()), 'everything'); });
+t('Everything = all on (except default-off items) = default', () => { assert(C.ITEM_IDS.every((id) => C.allOn()[id] === !C.ITEM_BY_ID[id].defaultOff)); assert.deepStrictEqual(C.ITEM_IDS.filter((id) => C.ITEM_BY_ID[id].defaultOff), ['sound.heartwarm']); assert.strictEqual(C.activePreset(C.allOn()), 'everything'); });
 t('Reactions only', () => {
   const s = C.presetState('reactions');
   assert.deepStrictEqual(on(s).sort(), ['light.meter', 'light.punch', 'light.shout', 'sound.punch', 'sound.shout']);
-  for (const id of ['sound.music', 'sound.wind', 'sound.heart', 'light.beat', 'light.drums', 'light.background', 'light.idle']) assert.strictEqual(s[id], false, id);
+  for (const id of ['sound.music', 'sound.wind', 'sound.heart', 'sound.heartwarm', 'light.beat', 'light.drums', 'light.background', 'light.idle']) assert.strictEqual(s[id], false, id);
 });
 t('Music dance only', () => assert.deepStrictEqual(on(C.presetState('musicdance')).sort(), ['light.beat', 'light.drums', 'sound.music']));
 t('Silent lights: all sound off, all light on', () => {
@@ -48,8 +48,9 @@ const rec = (id) => { const i = C.ITEM_BY_ID[id]; return { name: i.name, desc: i
 t('search by name, description, tag; all words must match', () => {
   assert(C.matches(rec('sound.heart'), 'heart'));
   assert(C.matches(rec('sound.heart'), 'HEARTBEAT'));
-  assert(C.matches(rec('sound.heart'), 'warms up speeds'));
-  assert(!C.matches(rec('sound.heart'), 'heart punch'));
+  assert(C.matches(rec('sound.heartwarm'), 'warms up speeds'));
+  assert(C.matches(rec('sound.heart'), 'fight times out'));
+  assert(!C.matches(rec('sound.heartwarm'), 'heart punch'));
   assert(C.matches(rec('sound.heart'), 'ambience'));
   assert(C.matches(rec('sound.heart'), ''));
   assert(!C.matches(rec('sound.wind'), 'heart'));
@@ -58,7 +59,7 @@ t('tag filter composes with the query', () => {
   assert(C.matches(rec('light.punch'), '', 'lights')); assert(!C.matches(rec('sound.punch'), '', 'lights'));
   assert(C.matches(rec('light.punch'), 'punch', 'lights')); assert(!C.matches(rec('light.punch'), 'wind', 'lights'));
   const hits = C.ITEMS.filter((i) => C.matches(i, '', 'ambience')).map((i) => i.id).sort();
-  assert.deepStrictEqual(hits, ['sound.heart', 'sound.wind']);
+  assert.deepStrictEqual(hits, ['sound.heart', 'sound.heartwarm', 'sound.wind']);
 });
 
 const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };

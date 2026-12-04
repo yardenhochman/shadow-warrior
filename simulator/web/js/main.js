@@ -13,7 +13,7 @@ import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, brainLedError } fr
 import { Scene } from './scene.js';
 import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
-import { LiveAmbience } from './ambience_live.js';
+import { LiveAmbience, warnLevel } from './ambience_live.js';
 import { initMusicView } from './focus_music.js';
 import { initViews } from './views.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
@@ -782,7 +782,7 @@ const MIX_TESTS = {
   defeat: () => sfx.defeat(),
   music: () => { if (sfx.music || playlist.playing) { sfx.stopMusic(); return; } sfx.ensure(); sfx.startMusic(); setTimeout(() => sfx.stopMusic(), 8000); },
   wind: () => { ambience.setup(); ambience.windUntil = sfx.ctx.currentTime + 5; },
-  heart: () => { ambience.setup(); const t = sfx.ctx.currentTime + 0.05; for (let i = 0; i < 4; i++) ambience.beat(t + i * 0.75, 0.6, 0.75); },
+  heart: () => { ambience.setup(); const t = sfx.ctx.currentTime + 0.05; for (let i = 0; i < 5; i++) ambience.beat(t + i, warnLevel(5 - i, 5), 1); }, // ▶: the 5 s fade of the pre-timeout heartbeat (50 % -> 0)
 };
 // ▶ on a light item: play that layer once on the LED columns (and so the real strip), whatever the arena is doing.
 // Layers the brain renderer draws play on a scratch renderer (brainleds.js preview); the idle glow, cooldown fire and
@@ -806,13 +806,16 @@ const saveMix = () => { prefs.mix = sfx.mix; savePrefs(); };
 /** Push the Controls state onto the layers. Sounds: the Mixer channel's on flag; lights: the gates. */
 function applyControls(st, init = false) {
   ctlState = st;
-  for (const it of CTL_ITEMS) if (it.mixId && sfx.mix[it.mixId].on !== !!st[it.id]) sfx.setMix(it.mixId, { on: !!st[it.id] });
+  for (const it of CTL_ITEMS) {
+    const want = it.id === 'sound.heart' ? !!(st['sound.heart'] || st['sound.heartwarm']) : !!st[it.id]; // the heart channel serves both heartbeats
+    if (it.mixId && sfx.mix[it.mixId].on !== want) sfx.setMix(it.mixId, { on: want });
+  }
   saveMix();
   brainLeds.gate.shout = !!st['light.shout']; brainLeds.gate.meter = !!st['light.meter']; brainLeds.gate.punch = !!st['light.punch']; brainLeds.gate.background = !!st['light.background'];
   applyBeatGates();
   const S2 = brainLeds.strength; S2.shout = strength('light.shout'); S2.meter = strength('light.meter'); S2.punch = strength('light.punch'); S2.background = strength('light.background');
   S2.beat = strength('light.beat'); S2.drums = strength('light.drums');
-  rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); ambience.strength = strength('sound.heart');
+  rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); ambience.strength = strength('sound.heart'); ambience.warnOn = !!st['sound.heart']; ambience.warmOn = !!st['sound.heartwarm'];
   // music muted: the speakers are not playing it, so the mic gets no extra margin for it
   if (!BRAIN && sm.currentState === S.Fight && prefs.musicPlayback) feats.setPlaybackActive(sfx.isOn('music'));
   if (!init) { const off = CTL_ITEMS.filter((i) => !st[i.id]).map((i) => i.name); log(off.length ? `Controls off: ${off.join(', ')}` : 'Controls: everything on', 'ignored'); }
@@ -1080,7 +1083,8 @@ function frame(tms) {
       fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, summary: G.summary, respawning: G.respawnAt != null,
       inactiveFor: info.timeSinceLastActivitySec ?? 0, inactivityTimeout: BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 30 : cfg.fight_inactivity_timeout_sec,
     }, dt);
-    ambience.update(st, info.energyPercentage);
+    ambience.warnSec = cfg.fight_inactivity_warn_sec;
+    ambience.update(st, info.energyPercentage, st === S.Fight && info.timeSinceLastActivitySec != null ? (info.inactivityRemainingSec ?? Math.max(0, (BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 30 : cfg.fight_inactivity_timeout_sec) - info.timeSinceLastActivitySec)) : null);
     drawStrips();
     if (!BRAIN && !R) live?.frame(rig, tms);
     if (tms - lastPanel > 66) { lastPanel = tms; updatePanels(info); }

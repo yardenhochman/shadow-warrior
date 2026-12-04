@@ -175,6 +175,7 @@ export class ArenaManager {
       info.fightElapsedSec = elapsed;
       info.fightRemainingSec = Math.max(this.config.fight_duration_sec - elapsed, 0);
       info.timeSinceLastActivitySec = now - this.lastActivityAt;
+      info.inactivityRemainingSec = Math.max(this.config.fight_inactivity_timeout_sec - info.timeSinceLastActivitySec, 0); // until the no-punch timeout ends the fight
     } else if (s === ArenaState.Cooldown) {
       const at = this.cooldownTimers.length ? Math.max(...this.cooldownTimers) : now;
       info.cooldownRemainingSec = Math.max(at - now, 0); // sim-only convenience
