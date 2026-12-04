@@ -224,3 +224,26 @@ a.btn { text-decoration: none; display: inline-block; }
 body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !important; }
 .sandboxToggle { margin: 2px 0 6px; font-size: 12px; }
 .strips .panelHead { flex-wrap: wrap; }
+
+/* Shout pad */
+.shoutPad { flex-basis: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.padHead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.padNote { color: var(--dim); font-size: 12px; }
+.padRow { display: flex; flex-wrap: wrap; gap: 12px; }
+.padArea { position: relative; flex: 0 0 min(100%, 300px); height: 170px; border-radius: 10px; border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair;
+  background: linear-gradient(to top, #14142a, #3a1530 70%, #5a1a20); }
+.padMark { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid var(--text); pointer-events: none; transition: box-shadow .1s, background .1s; }
+.padMark.on { background: var(--accent); box-shadow: 0 0 18px 4px var(--accent); }
+.padAx { position: absolute; font: 10px ui-monospace, monospace; color: var(--dim); pointer-events: none; }
+.padAx.x1 { left: 6px; bottom: 3px; } .padAx.x2 { right: 6px; bottom: 3px; } .padAx.y1 { display: none; } .padAx.y2 { left: 6px; top: 3px; }
+.padSide { flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.padVals { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); }
+.padVals em { font: 700 13px ui-monospace, monospace; color: var(--text); font-style: normal; }
+.padTones { display: flex; gap: 6px; flex-wrap: wrap; }
+.padTones .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.padSlider { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--dim); }
+.padSlider em { font-style: normal; color: var(--text); font-weight: 700; margin-left: 6px; }
+.padTable { border-collapse: collapse; font: 11px ui-monospace, monospace; width: 100%; }
+.padTable th, .padTable td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.padTable td.wide { white-space: normal; }
+.padTable tr.hit td { color: var(--ok); } .padTable tr.miss td { color: var(--dim); }

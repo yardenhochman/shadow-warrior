@@ -18,6 +18,7 @@ import { Playlist } from './music.js';
 import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, unstripFrame } from './live.js';
 import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
+import { initShoutPad } from './shout_pad_ui.js';
 import { beatStyle } from './beatlayer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -156,10 +157,12 @@ function onStateEnter(to) {
 }
 
 // ------------------------------------------------------------------ features / shouts
+let padUi = null; // shout pad (after the SHOUT button below)
 const feats = new FeatureSource((f) => {
   lastFeat = f;
   brainLeds.meterFrame(f, sm.currentState, feats.playbackActive);
   const d = detector.push(f, cfg);
+  padUi?.onFrame(f, detector, d);
   presence.onFrame(f);
   if (d) bus.publish({ type: 'ShoutDetected', ...d });
 });
@@ -207,6 +210,10 @@ shoutBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); shoutBtn.s
 shoutBtn.addEventListener('pointerup', shoutUp);
 shoutBtn.addEventListener('pointercancel', shoutUp);
 shoutBtn.addEventListener('lostpointercapture', shoutUp);
+
+// Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
+// (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).
+padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs });
 
 // ------------------------------------------------------------------ presence
 const presenceToggle = $('presenceToggle');
@@ -985,7 +992,7 @@ if (!LIVE_REQUESTED) initConnect({ log });
 window.sim = {
   playlist,
   get state() { return BRAIN ? brain.info().currentState : sm.currentState; }, get info() { return BRAIN ? brain.info() : arena.getStateInfo(); }, get game() { return game; },
-  get cfg() { return cfg; }, get errors() { return errors; }, get lastFeat() { return lastFeat; }, get detector() { return detector; },
+  get cfg() { return cfg; }, get errors() { return errors; }, get lastFeat() { return lastFeat; }, get detector() { return detector; }, get pad() { return padUi; },
   rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm,
 };
 

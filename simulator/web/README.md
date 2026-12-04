@@ -179,6 +179,7 @@ brain mode. Defaults: `shadow-warrior.local`, port 8090; the last address is rem
 | Shout | hold SHOUT (a tap = 0.45 s shout) | hold `S` |
 | Punch | tap/click the arena; hold to charge (30 to 100 power over 0.6 s) | `J` 25, `K` 55, `L` 90, hold `Space` to charge |
 | Real microphone | "Enable mic" | |
+| Shout with a synthetic voice | hold the mouse (or a finger) on the **Shout pad**; drag to change pitch and loudness | |
 
 Hits within 1 s chain into a combo (+10% damage per hit, up to x2). Knocking the
 shadow out plays the victory finale, then a tougher shadow rises for the next round (see
@@ -190,6 +191,41 @@ Panels: the LED columns with the effect preset, a **Now playing** readout and th
 floor, floor + margin, VAD, the four feature checks, score against threshold, sustained
 time); tunables with **Export YAML**; and an event log. `time_scale` fast-forwards
 the game clock so long fights and cooldowns go by quicker. The mic always runs in real time.
+
+## Shout pad
+
+A synthetic voice you play with the mouse. You hear it through the speakers, and the same signal goes
+through the real front-end (the path the mic uses) into the shout detector, so the meter, the game and
+the LEDs react as they would to a real shout. Use it to see what the detector measures; the plan is to
+map real shouts (dB and pitch) to the same pad values later.
+
+- **Pad**: hold to shout, release to stop. Left to right is pitch (f0), bottom to top is loudness.
+  Dragging while held changes both live. The shout lasts as long as you hold. Touch works too.
+  - f0 = 80 Hz * (700 / 80)^x, with x from 0 (left) to 1 (right): log scale, 80 to 700 Hz.
+  - level = -60 + 48 * y dBFS, with y from 0 (bottom) to 1 (top): -60 to -12 dBFS. This is the RMS of the
+    sustained voice, before the speaker volume and the detector offset.
+- **Tone**: AH, HA (breathy attack), EE (bright) or GROWL (rough, low).
+- **Speaker volume** only changes what you hear. **Detector level offset** (default 0 dB) only scales
+  the signal into the detector, to line it up with a real mic later. The detector also hears a quiet
+  room bed (-62 dBFS) and its noise floor starts there.
+- While the pad is in use it feeds the detector instead of the real mic (the mic is ignored, then
+  restored); the pad releases the detector a few seconds after the last shout.
+- **After each shout** the event log gets one line: pad f0, tone, level, held time and what the detector
+  reported (`ShoutDetected` count, intensity, duration, level, dB above floor), or "not detected" with the
+  reason. The last 10 shouts are in the table; **Copy as JSON** copies them as the calibration record
+  (also the peak dB above floor and the top score).
+- A very low pitch loses most of its energy below the front-end's 250 Hz high-pass, and the front-end's
+  pitch tracker stops at 500 Hz, so the detector may reject such shouts: that is a real result, not a bug.
+- **Brain mode** (`?brain=1`): the brain listens with its own mic, so the pad only plays the sound and
+  sends `POST /api/arena/shout` every 350 ms while held. The intensity is approximate, mirroring
+  `shout_detector.rs`: above = level - (-50 dB, an assumed background); strength = min((above - margin) / 10 + 1, 2);
+  intensity = clamp(strength / 2, 0.25, 1), with the margin from the brain's tunables (default 15 dB).
+  Nothing is sent if above < margin or f0 is outside 150 to 700 Hz. These shouts are labelled
+  approximate in the table.
+
+Code: `js/shout_voice.js` (the sample generator, pure, also used by `test/shout_pad.mjs`),
+`js/shout-voice-worklet.js` (AudioWorklet host), `js/shout_pad.js` (mappings and records, pure),
+`js/shout_pad_ui.js` (UI), `FeatureSource.startNode/stopNode`. Test: `node simulator/web/test/shout_pad.mjs`.
 
 ## LED columns: the brain's renderer
 

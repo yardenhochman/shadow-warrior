@@ -45,6 +45,25 @@
           <button id="musicNext" class="btn small" title="Next track">&#9197;</button>
           <label class="btn small" title="Pick audio files or a folder of tracks">Load music<input id="musicFiles" type="file" accept="audio/*" multiple hidden></label>
         </div>
+        <div class="shoutPad" id="shoutPad">
+          <div class="padHead"><b>Shout pad</b><span class="padNote">hold to shout: left-right = pitch, down-up = loudness</span></div>
+          <div class="padRow">
+            <div class="padArea" id="padArea" aria-label="Shout pad: hold the mouse to shout">
+              <i class="padMark" id="padMark"></i><span class="padAx x1">80 Hz</span><span class="padAx x2">700 Hz</span><span class="padAx y1">-60 dB</span><span class="padAx y2">-12 dB</span>
+            </div>
+            <div class="padSide">
+              <div class="padVals"><span>f0 <em id="padF0">-</em></span><span>level <em id="padDb">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
+              <div class="padTones" id="padTones" role="group" aria-label="Tone"></div>
+              <label class="padSlider">Speaker volume <em id="padSpeakerVal"></em><input type="range" id="padSpeaker" min="0" max="1" step="0.05"></label>
+              <label class="padSlider" title="Scales the signal into the detector only (to match a real mic later)">Detector level offset <em id="padOffsetVal"></em><input type="range" id="padOffset" min="-30" max="30" step="1"></label>
+            </div>
+          </div>
+          <table class="padTable" id="padTable" hidden>
+            <thead><tr><th>f0</th><th>tone</th><th>pad dB</th><th>held s</th><th>intensity</th><th>dur s</th><th>level dB / why not</th></tr></thead>
+            <tbody id="padRows"></tbody>
+          </table>
+          <div class="row"><button class="btn small" id="padCopy" type="button">Copy as JSON</button><button class="btn small ghost" id="padClear" type="button">Clear</button></div>
+        </div>
         <div class="hint">Tap/click the arena to punch; hold to charge (or hold <kbd>Space</kbd>).</div>
       </div>
       <div class="panel strips">
