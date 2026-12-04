@@ -269,6 +269,9 @@ Scenes:
     cyan). `shout_level` comes from `Event::ShoutLevel` (docs/SOUND.md), ~30 Hz, not from the
     delayed `ShoutDetected`. Each strip renders its own compositor, so a controller with several
     strips (different lengths, `reverse`) gets a meter per strip, flipped like the bar.
+    `led.shout_meter_shout_scale` (0.4) is the meter's intensity in SHOUT, so the points bar
+    leads and the voice meter reads as a lighter cyan wash over it (the sim's "Prominence over
+    the points bar" slider sets it live through the wasm `set_shout_meter_shout_scale`).
   - **Fight:** the same layer sits under the shout ripple and the punch pulses at
     `led.shout_meter_fight_scale` (0.5): subtle, base-only, cyan is the shout colour of the
     fight scene anyway. `0` turns it off in the fight.
@@ -305,6 +308,7 @@ Config (`config.yaml`, all optional):
 led:
   shout_meter_color: [0, 200, 255]   # RGB 0..255; keep it unlike the energy bar (red to amber)
   shout_meter_fight_scale: 0.5       # fight-scene intensity, 0 = no meter in the fight
+  shout_meter_shout_scale: 0.4       # SHOUT-scene intensity: below 1 the points bar shows through
 audio:                               # the signal itself: docs/SOUND.md
   shout_meter_shout_lo_db: 13    # SHOUT mode range (the meter is silent in STANDBY)
   shout_meter_shout_hi_db: 50
@@ -334,7 +338,7 @@ published as `Event::PresetChanged { mode, preset }` (SSE) and is in `GET /api/s
 
 All colours are display-space, the same as the sim; punch colours rotate through the preset's accents and stay out of
 the teal band (150 to 200 degrees), which belongs to shouts. The live **shout meter** (cyan) is still screened over
-every preset (SHOUT: full, FIGHT: `led.shout_meter_fight_scale`). A frame is limited to a mean channel level of 0.72
+every preset (SHOUT: `led.shout_meter_shout_scale`, FIGHT: `led.shout_meter_fight_scale`). A frame is limited to a mean channel level of 0.72
 like the sim.
 
 How the sim maps onto the brain:

@@ -133,6 +133,7 @@ audio:
 led:                               # brain-rendered scenes (shout, fight), docs/LEDS.md
   shout_meter_color: [0, 200, 255] # RGB; cyan, unlike the red/amber energy bar
   shout_meter_fight_scale: 0.5     # meter intensity in the fight scene (0 = off there)
+  shout_meter_shout_scale: 0.4     # meter intensity in SHOUT: 40% so the points bar leads (Yarden, 4 Dec 2026)
   heavy_signatures: false          # heavies draw THUNDER/GOLD RUSH/...; off until after the 9 Dec 2026 event (docs/LEDS.md)
   beat_layer: false                # FIGHT lights pump with the music beat (music/beats.json); off until after the event (docs/MUSIC.md)
   beat_latency: 0.0                # s the speaker lags the player; Bluetooth ~0.15-0.25, measure on the station

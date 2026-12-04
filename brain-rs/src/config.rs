@@ -34,6 +34,8 @@ pub struct LedConfig {
     pub shout_meter_color: [u8; 3],
     /// Meter intensity in the fight scene relative to shout (0 = no meter in the fight).
     pub shout_meter_fight_scale: f32,
+    /// Meter intensity in the SHOUT scene, 0..1 (below 1 the red/amber points bar shows through).
+    pub shout_meter_shout_scale: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
     /// energy-bar look.
@@ -59,6 +61,7 @@ impl Default for LedConfig {
         Self {
             shout_meter_color: [0, 200, 255],
             shout_meter_fight_scale: 0.5,
+            shout_meter_shout_scale: 0.4,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,

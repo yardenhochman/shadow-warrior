@@ -81,6 +81,12 @@ impl LedRenderer {
         self.scene.set_heavy_signatures(on);
     }
 
+    /// `led.shout_meter_shout_scale` (0..1, brain default 0.4): the voice meter's strength over
+    /// the points bar in SHOUT. A change rebuilds the shout strips (an instant cut).
+    pub fn set_shout_meter_shout_scale(&mut self, scale: f32) {
+        self.scene.set_shout_meter_shout_scale(scale);
+    }
+
     /// `EnergyChanged { energy, max_energy }`: the active bar (SHOUT bar in shout, FIGHT bar in fight).
     pub fn energy(&mut self, energy: f32, max_energy: f32) {
         self.scene.inputs().on_energy(energy, max_energy);

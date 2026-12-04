@@ -94,3 +94,35 @@ fn a_preset_cut_rebuilds_every_strip() {
         assert_eq!(scene.render(0, &strips, &inputs, 0.033).len(), 180, "classic look");
     }
 }
+
+/// Blue of the top LED of a 60-LED strip in SHOUT, loud voice, empty points bar.
+fn shout_top_blue(scene: &mut ArenaScene) -> u8 {
+    let strip = [ColumnLayout::new(0, 1, 60, false)];
+    scene.inputs().on_energy(0.0, 100.0);
+    let mut rgb = Vec::new();
+    for _ in 0..5 {
+        scene.inputs().on_shout_level(1.0);
+        let inputs = scene.begin_frame(0.033);
+        rgb = scene.render(0, &strip, &inputs, 0.033);
+    }
+    rgb[59 * 3 + 2]
+}
+
+#[test]
+fn the_shout_scale_scales_the_voice_meter_in_shout() {
+    let full = SceneStyle { shout_meter_shout_scale: 1.0, ..SceneStyle::default() };
+    let b_full = shout_top_blue(&mut ArenaScene::new(Mode::Shout, &full, None));
+    let b_def = shout_top_blue(&mut ArenaScene::new(Mode::Shout, &SceneStyle::default(), None));
+    assert!(b_full > 200, "full meter is bright cyan: {b_full}");
+    let ratio = f32::from(b_def) / f32::from(b_full);
+    assert!((ratio - 0.4).abs() < 0.05, "default 0.4 of full: {b_def} / {b_full}");
+
+    // the live setter (the sim's slider) rebuilds the strips with the new strength
+    let mut scene = ArenaScene::new(Mode::Shout, &full, None);
+    shout_top_blue(&mut scene);
+    scene.set_shout_meter_shout_scale(0.0);
+    assert_eq!(scene.strips_built(), 0, "a change is a cut");
+    assert_eq!(shout_top_blue(&mut scene), 0, "0 = no meter");
+    scene.set_shout_meter_shout_scale(1.0);
+    assert_eq!(shout_top_blue(&mut scene), b_full);
+}

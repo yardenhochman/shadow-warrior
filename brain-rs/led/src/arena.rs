@@ -20,13 +20,20 @@ pub struct SceneStyle {
     pub shout_meter_color: [u8; 3],
     /// Meter intensity in the fight scene relative to shout (0 = no meter in the fight).
     pub shout_meter_fight_scale: f32,
+    /// Meter intensity in the SHOUT scene, 0..1: below 1 the points bar shows through it.
+    pub shout_meter_shout_scale: f32,
     /// Heavy punches draw the six heavy signatures (`presets::signatures`); off by default.
     pub heavy_signatures: bool,
 }
 
 impl Default for SceneStyle {
     fn default() -> Self {
-        SceneStyle { shout_meter_color: [0, 200, 255], shout_meter_fight_scale: 0.5, heavy_signatures: false }
+        SceneStyle {
+            shout_meter_color: [0, 200, 255],
+            shout_meter_fight_scale: 0.5,
+            shout_meter_shout_scale: 0.4,
+            heavy_signatures: false,
+        }
     }
 }
 
@@ -52,7 +59,7 @@ impl ArenaScene {
         let strips = match mode {
             Mode::Shout => Strips::Shout {
                 comps: HashMap::new(),
-                meter: ShoutMeterStyle::new(style.shout_meter_color, 1.0),
+                meter: ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_shout_scale),
             },
             Mode::Fight => Strips::Fight {
                 scenes: HashMap::new(),
@@ -96,6 +103,18 @@ impl ArenaScene {
             if style.signatures != on {
                 style.signatures = on;
                 scenes.clear();
+            }
+        }
+    }
+
+    /// `led.shout_meter_shout_scale`: the voice meter's intensity in SHOUT. A change rebuilds
+    /// the shout strips (an instant cut); no effect in FIGHT.
+    pub fn set_shout_meter_shout_scale(&mut self, scale: f32) {
+        if let Strips::Shout { comps, meter } = &mut self.strips {
+            let scale = scale.clamp(0.0, 1.0);
+            if meter.intensity != scale {
+                meter.intensity = scale;
+                comps.clear();
             }
         }
     }
