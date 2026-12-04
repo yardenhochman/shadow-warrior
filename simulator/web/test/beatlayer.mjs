@@ -8,6 +8,10 @@
 // - instruments mode (drums = 2): a kick lights only the kick column, except a strong kick on an
 //   accented beat (at most every unisonGap) which lights every column; hats and melody light
 //   only their own columns.
+// - parts (brainleds' separate beat / drums strengths): 'beat' + 'drums' drawn on black add up to
+//   what 'all' draws (mode 1 within rounding; mode 2 at most 0.15 brighter where the beat pump and
+//   an instrument glow overlap, since one pass takes the max of the two, and at most 0.08 darker); switching from 'beat' back to 'all' mid-song
+//   bursts no backlog of drum hits.
 import { BeatLayer, beatStyle } from '../js/beatlayer.js';
 
 const FPS = 60, dt = 1 / FPS, COLS = 5, N = 180;
@@ -106,6 +110,30 @@ for (const [kind, et] of events) {
 const kicksIn = events.filter(([k]) => k === 'kick').length;
 if (unisons < 1 || unisons > Math.ceil(kicksIn / 2)) problems.push(`instruments: ${unisons} all-together kicks of ${kicksIn} (want 1..${Math.ceil(kicksIn / 2)})`);
 if (zdark) problems.push(`instruments: ${zdark} channel values got darker`);
+
+// 6. parts
+for (const mode of [1, 2]) {
+  const A = new BeatLayer(beatStyle('')), B = new BeatLayer(beatStyle('')), D = new BeatLayer(beatStyle(''));
+  for (const [x, part] of [[A, 'all'], [B, 'beat'], [D, 'drums']]) { x.setTrack(zgrid); x.drums = mode; x.part = part; }
+  let over = 0, under = 0, drumsLit = 0;
+  for (let t = 1; t < 5.6; t += dt) {
+    const a = cols(), b = cols(), d = cols();
+    A.apply(a, N, t, dt); B.apply(b, N, t, dt); D.apply(d, N, t, dt);
+    for (let x = 0; x < COLS; x++) for (let j = 0; j < N * 3; j++) {
+      const e = Math.min(1, b[x][j] + d[x][j]) - a[x][j]; over = Math.max(over, e); under = Math.max(under, -e);
+      if (d[x][j] > 0.05) drumsLit++;
+    }
+  }
+  if (over > (mode === 1 ? 0.02 : 0.15) || under > (mode === 1 ? 0.02 : 0.08)) problems.push(`parts, drums ${mode}: beat + drums vs all: ${over.toFixed(3)} brighter, ${under.toFixed(3)} darker`);
+  if (!drumsLit) problems.push(`parts, drums ${mode}: the drums part drew nothing`);
+}
+{
+  const P = new BeatLayer(beatStyle('')); P.setTrack(grid); P.drums = 1; P.part = 'beat';
+  let t = 1;
+  for (; t < 4; t += dt) P.apply(cols(), N, t, dt);
+  P.part = 'all'; P.apply(cols(), N, t, dt);
+  if (P.thump > 0.02 || P.streaks.length) problems.push(`parts: back to 'all' fired ${P.streaks.length} streaks, thump ${P.thump.toFixed(2)}`);
+}
 
 console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);
 console.log(`kicks ${base.kicks.length}/${expectK.length} on the frame, snares ${base.snares.length}/${expectS.length}, latency ok: ${near(late.kicks, expectLate, 0.2)}`);

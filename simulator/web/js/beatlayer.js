@@ -72,14 +72,17 @@ export class BeatLayer {
     this.grid = null; this.idx = 0; this.lastT = null; this.n = 0;
     this.kick = []; this.bands = []; this.boost = 0; this.tint = [];
     this.drums = 1; this.cur = { kick: 0, snare: 0, hat: 0, mel: 0 }; this.thump = 0; this.streaks = [];
-    this.ze = []; this.zthump = 0; this.lastUnison = -1e9; this.frameNo = 0;
+    this.ze = []; this.zthump = 0; this.lastUnison = -1e9; this.frameNo = 0; this.hitT = null;
+    // which part to draw: 'all', 'beat' (the dance, no drum hits) or 'drums' (the hits only, no
+    // glow or beat bands); the two halves let brainleds scale them with separate strengths
+    this.part = 'all';
   }
 
   /** The playing track's grid ({beats, accent}) or null. Resets the dance. */
   setTrack(grid) {
     this.grid = grid && grid.beats?.length ? grid : null;
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
-    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9;
+    this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null;
   }
 
   /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
@@ -104,8 +107,10 @@ export class BeatLayer {
   /** Drum hits ({kind, a}) crossed between the last call and `t`; call before advance(). */
   drumHits(t) {
     const out = [], g = this.grid;
-    if (!g || t == null) return out;
-    const jump = this.lastT == null || t < this.lastT || t - this.lastT > 0.5;
+    if (!g || t == null) { this.hitT = null; return out; }
+    // own clock: a frame without drum hits (part 'beat') must not burst them all on return
+    const jump = this.hitT == null || t < this.hitT || t - this.hitT > 0.5;
+    this.hitT = t;
     for (const kind of this.drums === 2 ? ZONES : ['kick', 'snare']) {
       const d = g[kind]; if (!d?.t?.length) continue;
       if (jump) { this.cur[kind] = this.seek(t, d.t); this.lastUnison = -1e9; continue; }
@@ -138,7 +143,8 @@ export class BeatLayer {
     if (this.kick.length !== k) { this.kick = new Array(k).fill(0); this.tint = cols.map(() => s.fallback.slice()); }
     this.boost *= Math.exp(-dt / s.boostTau);
     if (t != null) t -= s.latency;
-    const hits = this.drums ? this.drumHits(t) : [];
+    const part = this.part, hits = this.drums && part !== 'beat' ? this.drumHits(t) : [];
+    if (part === 'beat') this.hitT = null;
     const beats = this.advance(t);
     const zones = this.drums === 2;
     if (this.ze.length !== k) this.ze = new Array(k).fill(0);
@@ -163,7 +169,7 @@ export class BeatLayer {
       else if (h.kind === 'mel') this.bands.push({ age: 0, amp: h.a * s.mel, life: s.bandLife * 1.4, zone: 'mel' });
     }
     this.frameNo++;
-    for (const b of beats) {
+    for (const b of part === 'drums' ? [] : beats) {
       const amp = 0.45 + 0.55 * b.accent;
       const innerTurn = b.n % 2 === 0;
       for (let c = 0; c < k; c++) {
@@ -197,7 +203,7 @@ export class BeatLayer {
       const zr = zone === 'mel' ? 1.6 : zone === 'hat' ? 0.6 : 1;
       const kc = zone ? Math.max(s.zoneBeat * this.kick[c], this.ze[c] * (zone === 'hat' ? s.hat : zone === 'mel' ? s.mel : 0.85)) : this.kick[c];
       const h = s.floor + kc * (s.reach + s.boostReach * Math.min(1, boost)) * zr; // top of the glow, share of the column
-      const lvl = (s.rest + s.pump * kc) * gain;
+      const lvl = ((part === 'drums' ? 0 : s.rest) + s.pump * kc) * gain;
       const inner = Math.abs(c - (k - 1) / 2) <= k / 4;
       const hi = Math.min(n, Math.ceil((h + s.edge) * n) + 1);
       for (let i = 0; i < hi; i++) {

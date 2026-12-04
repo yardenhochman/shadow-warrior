@@ -66,9 +66,9 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
 
   // beat gates
   await preset(page, 'musicdance');
-  check(await page.evaluate(() => window.sim.brainLeds.beatOn === true && window.sim.brainLeds.beat.drums === true && window.sim.sfx.mix.music.on && !window.sim.sfx.mix.punch.on), 'Music dance only: beat + drums on, punch sound off');
+  check(await page.evaluate(() => window.sim.brainLeds.beatOn === true && window.sim.brainLeds.beat.drums >= 1 && window.sim.sfx.mix.music.on && !window.sim.sfx.mix.punch.on), 'Music dance only: beat + drums on, punch sound off');
   await preset(page, 'reactions');
-  check(await page.evaluate(() => window.sim.brainLeds.beatOn === false && window.sim.brainLeds.beat.drums === false), 'Reactions only: beat + drums off');
+  check(await page.evaluate(() => window.sim.brainLeds.beatOn === false && window.sim.brainLeds.beat.drums === 0), 'Reactions only: beat + drums off');
   // solo + master
   await jsclick(page, '.ctlGroup[data-group="ambience"] .ctlSolo');
   check(await page.evaluate(() => window.sim.sfx.mix.wind.on && window.sim.sfx.mix.heart.on && !window.sim.sfx.mix.punch.on), 'Solo Ambience: wind and heart only');

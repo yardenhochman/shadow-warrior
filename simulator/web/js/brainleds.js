@@ -204,15 +204,13 @@ export class BrainLeds {
 
   /** The beat layer: one pass as today when both strengths are 100 %; else beat and drums as two layers, each scaled. */
   drawBeat(cols, n, t, dt, beat, drumLayer, sb, sd) {
-    if (sb === 1 && sd === 1) { beat.apply(cols, n, t, dt); return; }
-    const drums = beat.drums;
-    beat.drums = false;
+    if (sb === 1 && sd === 1) { beat.part = 'all'; beat.apply(cols, n, t, dt); return; }
+    beat.part = 'beat';
     scaleLayer(cols, sb, () => beat.apply(cols, n, t, dt));
-    beat.drums = drums;
-    if (drums) {
-      drumLayer.s = { ...beat.s, rest: 0, pump: 0 }; // drum hits only: no glow, no bands (no beats in its grid)
-      if (drumLayer.grid) drumLayer.grid = { ...drumLayer.grid, beats: [] };
-      drumLayer.drums = true;
+    if (beat.drums) {
+      // the hits only, same style and mode (1 all together, 2 instruments); the full grid stays, the
+      // instruments mode needs the beats for its all-columns flash
+      drumLayer.s = beat.s; drumLayer.drums = beat.drums; drumLayer.part = 'drums';
       scaleLayer(cols, sd, () => drumLayer.apply(cols, n, t, dt));
     }
   }
@@ -245,9 +243,10 @@ export class BrainLeds {
         if (i % 2) { kick.t.push(i * 0.5); kick.a.push(0.9); } else { snare.t.push(i * 0.5); snare.a.push(0.9); }
       }
       pv.beat = new BeatLayer(this.beat.s);
-      pv.beat.drums = kind === 'drums';
-      pv.beat.setTrack({ beats: kind === 'beat' ? beats : [0], accent: beats.map((_, i) => (i % 4 ? 0.6 : 1)), kick, snare });
-      if (kind === 'drums') { pv.beat.s = { ...pv.beat.s, rest: 0, pump: 0 }; pv.beat.grid.beats = []; }
+      const hat = { t: beats.map((x) => x + 0.25), a: beats.map(() => 0.8) }, mel = { t: beats.filter((_, i) => i % 4 === 1), a: beats.filter((_, i) => i % 4 === 1).map(() => 0.9) };
+      pv.beat.drums = kind === 'drums' ? (this.beat.drums || 1) : 0; // the drum mode set now (1 all together, 2 instruments)
+      pv.beat.part = kind === 'drums' ? 'drums' : 'beat';
+      pv.beat.setTrack({ beats, accent: beats.map((_, i) => (i % 4 ? 0.6 : 1)), kick, snare, hat, mel });
     }
     this.pv = pv;
     return true;
