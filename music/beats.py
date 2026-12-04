@@ -11,9 +11,17 @@ nothing during a fight and the grid can be shifted by a fixed speaker-latency of
     uv run music/beats.py a.mp3 b.mp3     # only these (merged into the existing file)
 
 Output, per file name (seconds from the start of the file, not of the section):
-    {"bpm": 128.0, "beats": [0.52, 0.99, ...], "accent": [0.8, 0.3, ...]}
+    {"bpm": 128.0, "shift": -0.075, "beats": [0.52, 0.99, ...], "accent": [0.8, 0.3, ...], "kick": ..., "snare": ...}
+`shift` (s, already applied to `beats`) moves the tracked grid onto the strong drum hits.
 `accent` is 0..1 per beat: the onset strength at that beat, normalised per track (95th
 percentile = 1), so loud drum hits dance more than quiet bars.
+
+Drum hits (Yarden 4.12: a separate effect locked to the drums, on top of the beat dance):
+    "kick": {"t": [...], "a": [...]}, "snare": {"t": [...], "a": [...]}
+Onsets in the percussive part of the track (HPSS), in a low band (kick, 30-150 Hz) and a
+high band (snare and claps, 1.5-6 kHz); `a` is 0..1 (95th percentile = 1). Only the
+strongest stay: at most one kick per beat and one snare per two beats, so busy hi-hats and
+bass notes don't flicker the lights.
 """
 
 import json
@@ -27,6 +35,11 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "beats.json"
 SR = 22050
 HOP = 512
+DRUM_HOP = 256          # ~12 ms, so a hit lands within a frame at 30-60 fps
+DRUM_BANDS = {"kick": (30, 150), "snare": (1500, 6000)}
+DRUM_FFT = 1024        # 46 ms window; still ~5 bins in the kick band
+DRUM_MIN = 0.3
+DRUM_RATE = {"kick": (1.0, 0.45), "snare": (0.5, 0.9)}  # at most per beat, min spacing in beats
 
 
 def contrast(env: np.ndarray, frames: np.ndarray) -> float:
@@ -51,7 +64,72 @@ def pick_tempo(env: np.ndarray, sr: int):
         score = contrast(env, frames) if 80 <= bpm <= 185 else 0.0
         if best is None or score > best[0]:
             best = (score, tempo, frames)
-    return best[1], best[2]
+    tempo, frames = best[1], best[2]
+    if float(np.atleast_1d(tempo)[0]) < 80 and len(frames) > 1:  # half time: add the beats between
+        frames = np.sort(np.concatenate([frames, (frames[:-1] + frames[1:]) // 2]))
+        tempo = np.atleast_1d(tempo) * 2
+    return tempo, frames
+
+
+def drums(y: np.ndarray, sr: int, period: float) -> dict:
+    """Kick and snare hits: band-limited spectral flux, peak-picked, at most one kick per beat
+    and one snare per two beats (the strongest), so the lights hit with the drums, not with
+    every bass note.
+
+    Timing from the plain signal: HPSS's percussive part smears low frequencies by its 93 ms
+    window and put kicks ~60 ms early (music/test_beats.py). Strength from the percussive part
+    (max within -60..+12 ms of the hit, times the hit's own flux), so tonal bass, strings and pads score low."""
+    perc = librosa.effects.percussive(y, margin=3.0)
+    spec = np.abs(librosa.stft(y, n_fft=DRUM_FFT, hop_length=DRUM_HOP))
+    spec_p = np.abs(librosa.stft(perc, n_fft=DRUM_FFT, hop_length=DRUM_HOP))
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=DRUM_FFT)
+    secs = len(y) / sr
+    out = {}
+    for name, (lo, hi) in DRUM_BANDS.items():
+        sel = (freqs >= lo) & (freqs < hi)
+        flux = lambda S: np.concatenate([[0.0], np.maximum(0, np.diff(np.log1p(100 * S[sel]), axis=1)).mean(axis=0)])
+        env, env_p = flux(spec), flux(spec_p)
+        peaks = librosa.util.peak_pick(env, pre_max=3, post_max=3, pre_avg=12, post_avg=6,
+                                       delta=float(np.percentile(env, 70)) * 0.5, wait=6)
+        # percussive strength just before/at the hit (HPSS runs early) x the hit's own flux,
+        # so an echo of a nearby hit can't borrow its strength
+        raw = np.array([np.sqrt(env_p[max(0, p - 5):p + 2].max() * env[p]) for p in peaks]) if len(peaks) else np.array([])
+        ref = np.percentile(raw, 95) if len(raw) else 1.0
+        acc = np.clip(raw / max(ref, 1e-6), 0, 1)
+        per_beat, gap = DRUM_RATE[name]
+        cap = int(secs / period * per_beat)
+        times = librosa.frames_to_time(peaks, sr=sr, hop_length=DRUM_HOP)
+        kept: list[int] = []
+        for i in np.argsort(-acc):  # strongest first, spaced at least gap x beat apart
+            if acc[i] < DRUM_MIN or len(kept) >= cap:
+                break
+            if all(abs(times[i] - times[j]) >= gap * period for j in kept):
+                kept.append(int(i))
+        kept.sort()
+        out[name] = {"t": [round(float(times[i]), 3) for i in kept], "a": [round(float(acc[i]), 2) for i in kept]}
+    return out
+
+
+def grid_shift(beats: np.ndarray, hits: np.ndarray) -> float:
+    """Seconds to add to the beat grid so it sits on the strong drum hits.
+
+    The tracked grid can trail the drums (Dragula: ~75 ms late), which reads as the lights
+    lagging. Take the most common hit-to-nearest-beat distance (10 ms bins, +-150 ms) and
+    the mean of the hits around it; 0 when too few hits agree."""
+    if len(beats) < 8 or len(hits) < 16:
+        return 0.0
+    i = np.clip(np.searchsorted(beats, hits), 1, len(beats) - 1)
+    near = np.where(hits - beats[i - 1] < beats[i] - hits, beats[i - 1], beats[i])
+    d = hits - near
+    d = d[np.abs(d) <= 0.15]
+    if len(d) < 16:
+        return 0.0
+    h, edges = np.histogram(d, bins=30, range=(-0.15, 0.15))
+    peak = (edges[h.argmax()] + edges[h.argmax() + 1]) / 2
+    around = d[np.abs(d - peak) <= 0.02]
+    if len(around) < 0.15 * len(hits):  # no clear agreement: leave the grid alone
+        return 0.0
+    return float(np.mean(around))
 
 
 def grid(path: Path) -> dict:
@@ -59,14 +137,19 @@ def grid(path: Path) -> dict:
     env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP, aggregate=np.median)
     tempo, frames = pick_tempo(env, sr)
     times = librosa.frames_to_time(frames, sr=sr, hop_length=HOP)
+    dr = drums(y, sr, 60 / max(float(np.atleast_1d(tempo)[0]), 1))
+    strong = np.sort(np.array([t for k in dr.values() for t, a in zip(k["t"], k["a"]) if a >= 0.5]))
+    shift = grid_shift(times, strong)
     # Accent: the strongest onset within +-2 frames of each beat, scaled per track.
     peak = np.array([env[max(0, f - 2):f + 3].max() for f in frames]) if len(frames) else np.array([])
     ref = np.percentile(peak, 95) if len(peak) else 1.0
     accent = np.clip(peak / max(ref, 1e-6), 0, 1)
     return {
         "bpm": round(float(np.atleast_1d(tempo)[0]), 1),
-        "beats": [round(float(t), 3) for t in times],
+        "shift": round(shift, 3),
+        "beats": [round(float(t + shift), 3) for t in times],
         "accent": [round(float(a), 2) for a in accent],
+        **dr,
     }
 
 
@@ -76,7 +159,9 @@ def main() -> None:
     for f in files:
         g = grid(f)
         data[f.name] = g
-        print(f"{f.name}: {g['bpm']} bpm, {len(g['beats'])} beats", flush=True)
+        mins = max(g["beats"][-1] if g["beats"] else 1, 1) / 60
+        print(f"{f.name}: {g['bpm']} bpm, {len(g['beats'])} beats, kick {len(g['kick']['t']) / mins:.0f}/min, "
+              f"snare {len(g['snare']['t']) / mins:.0f}/min, grid shifted {g['shift'] * 1000:+.0f} ms", flush=True)
     OUT.write_text(json.dumps(dict(sorted(data.items())), separators=(",", ":")) + "\n")
     print(f"wrote {OUT} ({len(data)} tracks)")
 

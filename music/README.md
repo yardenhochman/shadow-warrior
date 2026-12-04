@@ -87,15 +87,30 @@ The MP3s must be in `music/` of the served checkout.
 
 ## Beat grid (lights dance to the beat)
 
-`music/beats.json` holds the beat times of every track (`{"file.mp3": {"bpm", "beats": [s, ...],
-"accent": [0..1, ...]}}`, seconds from the start of the file). `music/beats.py` makes it offline with
+`music/beats.json` holds the beat times and drum hits of every track (`{"file.mp3": {"bpm",
+"shift", "beats": [s, ...], "accent": [0..1, ...], "kick": {"t": [s, ...], "a": [0..1, ...]},
+"snare": {"t", "a"}}}`, seconds from the start of the file). `music/beats.py` makes it offline with
 librosa (`uv run music/beats.py`, or name files to add only those). Run it again after adding a
 track. Like `segments.json` it is tracked: beat times are not copyrighted.
 
+- **Drum hits**: spectral flux in the kick (30–150 Hz) and snare (1.5–6 kHz) bands gives the time;
+  the strength also needs the percussive part (HPSS), so bass notes and strings don't count. At most
+  one kick per beat and one snare per two beats are kept, strongest first.
+- **Grid shift**: librosa's beat grid trailed the drums by about 45 ms on most tracks. `shift` (s) is
+  already added to `beats`: the grid is moved onto the most common kick/snare offset.
+- Tempos under 80 bpm are doubled (half-time tracking).
+- `uv run music/test_beats.py` checks timing on a synthetic 120 bpm track with known kicks and
+  snares (recall ≥ 95 %, every hit and the grid within 20 ms).
+
 The simulator's **Lights dance to the beat** tunable (prototype, card 930, `js/beatlayer.js`)
-reads it: in FIGHT the lower lights pump on each beat and a punch makes the dance bigger. It only
-adds light on top of the punch effects. Not in brain-rs yet. `node simulator/web/test/beat_video.mjs
-out.mp4` renders a side-by-side demo with the music (and fails if the layer darkens a pixel).
+reads it: in FIGHT the lower lights pump on each beat and a punch makes the dance bigger (0 off,
+1 as is, 2 stronger, 3 subtler). **Drum hits** (on by default) adds a separate drum layer: a kick
+flashes every column up from the floor, a snare sends a streak up an outer column, alternating
+sides. Both only add light on top of the punch effects, and cost well under a millisecond per frame
+even at 6x CPU throttling. Not in brain-rs yet.
+`node simulator/web/test/beatlayer.mjs` checks the layer's timing (kicks and snares on the frame,
+latency, no burst on a seek, never darker); `node simulator/web/test/beat_video.mjs out.mp4`
+renders a side-by-side demo with the music (and fails if the layer darkens a pixel).
 
 ## Hold a track back until a date
 

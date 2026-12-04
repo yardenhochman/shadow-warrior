@@ -709,11 +709,12 @@ function onTunable(key) {
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
   if (key === 'beat_dance') { brainLeds.beatOn = cfg.beat_dance >= 1; brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler'][cfg.beat_dance] || ''); }
+  if (key === 'drum_hits') brainLeds.beat.drums = cfg.drum_hits >= 1;
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity; scene.intensity = cfg.hit_fx_intensity; }
 }
 buildTunables();
-onTunable('beat_dance'); // a saved strength (localStorage) applies from the start
+onTunable('beat_dance'); onTunable('drum_hits'); // saved values (localStorage) apply from the start
 
 // ---- Mixer (Yarden 21.11): one place for every effect: on/off, volume, a test button ----
 const MIX_TESTS = {
