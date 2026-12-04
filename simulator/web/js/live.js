@@ -75,6 +75,12 @@ export class LiveLink {
     this.count = 180; this.buf = new Uint8Array(this.count * 3);
     this.lastSent = 0; this.minInterval = 1000 / 35; this.sent = 0;
     this.connect();
+    // The tab in use drives the strip: a hidden tab renders no frames, so the newest-tab rule alone
+    // left the strip frozen while Yarden punched in an older tab (4.12).
+    const claim = (why) => { if (this.connected && this.status?.owner === false && document.visibilityState === 'visible') { this.log?.(`Live: this tab now drives the strip (${why})`, 'state'); this.take(); } };
+    document.addEventListener('visibilitychange', () => claim('tab shown'));
+    window.addEventListener('pointerdown', () => claim('input'), { capture: true });
+    window.addEventListener('keydown', () => claim('input'), { capture: true });
   }
 
   connect() {
