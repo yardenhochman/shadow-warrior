@@ -28,7 +28,7 @@ try {
   await page.goto(BASE); // bridge in brain mode redirects to index.html?brain=1
   if (!page.url().includes('brain=1')) problems.push(`not redirected to brain mode: ${page.url()}`);
   await page.waitForFunction(() => window.sim?.live?.connected && window.sim?.brain?.ok === true && window.sim.brain.tunables, null, { timeout: 10000 });
-  for (const id of ['#detectorPanel', '#tunablesPanel']) if (!(await page.isHidden(id))) problems.push(`${id} visible in brain mode`);
+  for (const id of ['#detectorPanel', '[data-group="tuning"]']) if (!(await page.isHidden(id))) problems.push(`${id} visible in brain mode`);
   if (await page.isHidden('#brainStates')) problems.push('state buttons hidden');
 
   // Start from IDLE with presence off (the brain may be mid-game from an earlier run).

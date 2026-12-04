@@ -106,6 +106,7 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   results.push(`[${tag}] after cooldown: ${await st()}`);
 
   await page.evaluate(() => { const el = document.getElementById('t_fight_duration_sec'); el.value = 120; el.dispatchEvent(new Event('input')); });
+  await page.click('[data-group="tuning"] .ctlFold'); // Game tuning starts folded
   await page.click('#exportBtn');
   const yaml = await page.inputValue('#yamlOut');
   if (!yaml.includes('arena:\n  fight_duration_sec: 120')) problems.push(`[${tag}] yaml export unexpected: ${yaml}`);

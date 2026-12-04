@@ -189,8 +189,33 @@ after the finale instead.
 Panels: the LED columns with the effect preset, a **Now playing** readout and the
 **Effects** section (below); arena state, timers and energy; the shout detector meter (band level, noise
 floor, floor + margin, VAD, the four feature checks, score against threshold, sustained
-time); tunables with **Export YAML**; and an event log. `time_scale` fast-forwards
+time); the **Controls** panel (below), whose Game tuning group has the tunables with **Export YAML**; and an event log. `time_scale` fast-forwards
 the game clock so long fights and cooldowns go by quicker. The mic always runs in real time.
+
+## Controls panel
+
+One panel for every audible or visible layer, to isolate effects one at a time (code gates in
+`js/controls.js`, wiring in `main.js`, `brainleds.js`, `sfx.js`):
+
+- **Presets** at the top: *Everything* (default, today's behaviour), *Reactions only* (shout and
+  punch sounds and lights), *Music dance only* (fight music, beat dance, drum hits), *Silent lights*,
+  *Sound only* (lights keep only idle glow, cooldown fire, SHOUT bar and FIGHT look). *Custom* shows
+  after a manual change; **Reset to everything** goes back. **Reset volumes** restores the 100 % levels.
+- **Groups** (collapsible): Reactions, Music, Ambience, Game flow, Base LED looks, Input, Game tuning.
+  Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).
+  Every item has its own switch, a one-line description, tag chips and its existing slider (volume,
+  punch strength, beat style).
+- **Search** filters by name, description and tag as you type; clicking a tag chip filters by it.
+- Switches are remembered in this browser (`localStorage`; the page works without it).
+- Lights off means off on the real strip too: the strip mirrors the LED columns after the gates.
+  "SHOUT bar and FIGHT look" off shows that look only for ~2.5 s after a shout or punch, because the
+  brain renderer draws it and the reactions in one frame. In brain mode (`?brain`) the brain draws the
+  LEDs, so light switches are disabled; sound switches still work and Game tuning is hidden.
+- **Game tuning** starts with *Energy drain while waiting* (`energy_decay_rate`: how fast the SHOUT
+  bar empties after you stop shouting) with a live "full bar empties in N s" readout.
+
+Tests: `node test/controls.mjs` (presets, search, persistence), `test/controls_e2e.mjs` (headless
+browser: gates reach the strip frame, screenshots).
 
 ## Shout pad
 

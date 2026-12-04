@@ -203,22 +203,68 @@ a.btn { text-decoration: none; display: inline-block; }
 .fxTune summary { cursor: pointer; color: var(--accent); font: 600 12.5px system-ui; padding: 6px 0 2px; }
 .fxTune summary.changed { color: var(--gold); }
 
-/* Mixer (one row per sound / light effect) */
-.mixer .panelHead { display: flex; justify-content: space-between; align-items: center; }
-.mixGroup { font: 700 11px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 10px 0 2px; border-top: 1px solid var(--line); padding-top: 8px; }
-.mixGroup:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
-.mixRow { display: grid; grid-template-columns: auto minmax(0, 1fr) 96px 42px 30px; align-items: center; gap: 4px 8px; padding: 5px 0; }
-.mixRow .mixName { min-width: 0; }
-.mixRow .mixName b { display: block; font: 600 13px system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mixRow .mixName small { display: block; color: var(--dim); font-size: 11px; line-height: 1.25; }
-.mixRow input[type=range] { width: 100%; accent-color: var(--accent); }
-.mixRow .mixVal { font: 600 12px ui-monospace, monospace; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
-.mixRow .mixVal.changed { color: var(--gold); }
-.mixRow .mixTest { padding: 4px 0; width: 30px; font-size: 11px; }
-.mixRow .mixExtra { grid-column: 2 / -1; }
-.mixRow .mixExtra select { width: 100%; }
-.mixRow.off .mixName b, .mixRow.off .mixVal { color: var(--dim); }
-.mixRow.off input[type=range] { opacity: .4; }
+/* Controls panel: presets, search + tags, collapsible groups of on/off layers */
+.controls2 .panelHead { display: flex; justify-content: space-between; align-items: center; }
+.ctlHead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ctlPresets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 100%; }
+.ctlPreset { padding: 6px 10px; font-size: 12px; }
+.ctlPreset.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ctlCustom { font: 700 12px system-ui; padding: 6px 10px; border-radius: 10px; border: 1px dashed var(--line); color: var(--dim); }
+.ctlCustom.on { border-style: solid; border-color: var(--gold); color: var(--gold); }
+.ctlPresetNote { color: var(--dim); font-size: 12px; margin: 6px 0 8px; min-height: 2.4em; }
+.ctlSearchRow { display: flex; gap: 6px; align-items: center; }
+.ctlSearch { flex: 1; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 14px system-ui; }
+.ctlTagBar { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.ctlChip { font: 600 11px system-ui; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); cursor: pointer; }
+span.ctlChip { cursor: default; }
+.ctlChip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ctlChip:hover:not(.on) { color: var(--text); border-color: var(--dim); }
+.ctlNone { color: var(--dim); font-size: 13px; padding: 10px 0; }
+.ctlGroup { border-top: 1px solid var(--line); padding: 6px 0; }
+.ctlGroup[hidden], .ctlItem[hidden], .ctlBody[hidden], .ctlFeature[hidden] { display: none; }
+.ctlBar { display: flex; align-items: center; gap: 8px; }
+.ctlFold { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; text-align: left; background: none; border: 0; color: var(--text); cursor: pointer; padding: 4px 0; font: inherit; }
+.ctlChev { display: inline-block; width: 12px; color: var(--dim); transition: transform .15s; }
+.ctlGroup:not(.collapsed) .ctlChev { transform: rotate(90deg); }
+.ctlTitleWrap { display: flex; flex-direction: column; min-width: 0; }
+.ctlTitle { font: 700 14px system-ui; }
+.ctlGroupDesc { color: var(--dim); font-size: 11.5px; line-height: 1.3; }
+.ctlCount { color: var(--dim); font: 11px ui-monospace, monospace; white-space: nowrap; }
+.ctlSolo { padding: 3px 8px; font-size: 11px; }
+.ctlSolo.on { background: var(--gold); border-color: var(--gold); color: #111; }
+.ctlGroup.allOff .ctlTitle { color: var(--dim); text-decoration: line-through; }
+.ctlBody { padding: 2px 0 4px 18px; }
+.ctlItem { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--line); }
+.ctlItem:first-child { border-top: 0; }
+.ctlTxt { min-width: 0; }
+.ctlName { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.ctlName b { font: 600 13.5px system-ui; }
+.ctlTags { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.ctlTags .ctlChip { font-size: 10px; padding: 0 6px; }
+.ctlItem small { display: block; color: var(--dim); font-size: 11.5px; line-height: 1.3; margin-top: 1px; }
+.ctlExtra { grid-column: 2; display: grid; grid-template-columns: minmax(0, 1fr) 42px 30px; gap: 4px 8px; align-items: center; }
+.ctlExtra input[type=range] { width: 100%; accent-color: var(--accent); }
+.ctlExtra .mixVal { font: 600 12px ui-monospace, monospace; text-align: right; font-variant-numeric: tabular-nums; }
+.ctlExtra .mixVal.changed { color: var(--gold); }
+.ctlExtra .mixTest { padding: 4px 0; width: 30px; font-size: 11px; }
+.ctlExtra select { grid-column: 1 / -1; width: 100%; }
+.ctlItem > .ctlTun { grid-column: 2; padding: 4px 0 0; border-top: 0; }
+.ctlTun .tunName, .ctlTun .help { display: none; } /* the item's own name and description say it */
+.ctlTun { grid-template-columns: minmax(0, 1fr); }
+.ctlTun .val { grid-column: 1; justify-self: start; flex-wrap: wrap; }
+.ctlTun input[type=range], .ctlTun .moreBtn, .ctlTun .more { grid-column: 1; }
+.ctlItem.off .ctlName b { color: var(--dim); text-decoration: line-through; text-decoration-color: #5b5b70; }
+.ctlItem.off small { color: var(--dim); }
+.ctlItem.off { opacity: .55; }
+.ctlItem.off .ctlTags .ctlChip { opacity: .6; }
+.ctlItem.unavail { opacity: .4; }
+.ctlFeature { margin: 6px 0 10px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel2); }
+.ctlFeature .tun { border-top: 0; padding: 4px 0 0; }
+.ctlFeatTitle { font: 700 11px system-ui; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.ctlDrain { font: 700 14px ui-monospace, monospace; color: var(--gold); padding-top: 4px; }
+.ctlTunTools { margin: 6px 0; }
+.ctlFid { margin: 6px 0; }
+@media (max-width: 520px) { .ctlBody { padding-left: 6px; } .ctlGroupDesc { display: none; } }
 
 /* LED panel: brain renderer (default) vs design sandbox */
 body:not(.ledSandbox) .sandboxOnly, body.ledSandbox .brainOnly { display: none !important; }

@@ -1,0 +1,185 @@
+// Controls panel model (pure: no DOM, no globals, so node can test it).
+// Every audible or visible layer of the simulator is one "item" with an on/off state; items are
+// grouped, tagged and searchable. Presets are just item->boolean maps ("which layers are on").
+//
+// Layers and what gates them (wired in main.js / brainleds.js / sfx.js):
+//   sound.*           the Mixer channel's on flag (sfx.mix[id].on, gain 0 and no playback_active when music is off)
+//   light.shout       BrainLeds.shout -> LedRenderer.shout (and rig.shout in the design sandbox)
+//   light.meter       BrainLeds.meterFrame -> shout_level (the live voice meter), 0 when off
+//   light.punch       BrainLeds.punch -> LedRenderer.punch (and rig.punch in the design sandbox)
+//   light.beat/drums  BrainLeds.beatOn / beat.drums (together with the beat_dance / drum_hits tunables)
+//   light.background  masks the renderer frame (SHOUT bar / FIGHT look) except just after a shout or punch
+//   light.idle/cooldown  the IDLE glow and COOLDOWN fire (renderBrainWled) are blanked
+//   light.fightstart/victory  the design sandbox's fight-start flash and victory finale
+
+export const STORAGE_KEY = 'sw-sim-controls-v1';
+
+/** Tag chips shown in the filter bar, in this order. */
+export const TAGS = ['sound', 'lights', 'music', 'shout', 'punch', 'ambience', 'flow', 'input', 'tuning'];
+
+export const GROUPS = [
+  { id: 'reactions', name: 'Reactions', desc: 'What shouting and punching trigger: the sounds and the lights.' },
+  { id: 'music', name: 'Music', desc: 'The fight music and the lights that dance with it.' },
+  { id: 'ambience', name: 'Ambience', desc: 'Background sound while nobody fights: night wind and the heartbeat.' },
+  { id: 'flow', name: 'Game flow', desc: 'One-off moments: fight start, knock-out, victory and defeat.' },
+  { id: 'base', name: 'Base LED looks', desc: 'The LEDs when nothing is reacting: idle glow, cooldown fire, SHOUT bar and FIGHT look.' },
+  { id: 'input', name: 'Input', desc: 'How you give the game shouts and punches.', noMaster: true },
+  { id: 'tuning', name: 'Game tuning', desc: 'How the game plays: timers, energy, health, shout detection.', noMaster: true },
+];
+
+/**
+ * Toggleable layers. `kind`: sound (a Mixer channel) or light. `sandbox`: only visible in the design sandbox.
+ * `mixId`: the Mixer channel. `slider`: an existing tunable shown under the item.
+ */
+export const ITEMS = [
+  { id: 'sound.shout', group: 'reactions', name: 'Shout chime', desc: 'The chime that plays on every detected shout.', tags: ['sound', 'shout'], mixId: 'shout' },
+  { id: 'light.shout', group: 'reactions', name: 'Shout flash on the LEDs', desc: 'The burst the LED columns show when a shout is detected.', tags: ['lights', 'shout'] },
+  { id: 'light.meter', group: 'reactions', name: 'Voice level on the LEDs', desc: 'The LEDs swell with how loud the room is while people shout (the live shout meter).', tags: ['lights', 'shout'] },
+  { id: 'sound.punch', group: 'reactions', name: 'Punch sound', desc: 'The thump or crack of every punch.', tags: ['sound', 'punch'], mixId: 'punch', select: 'impactSel' },
+  { id: 'light.punch', group: 'reactions', name: 'Punch lights', desc: 'The effect the LED columns draw for each punch. Strength slider = how bright punch lights and screen flashes are.', tags: ['lights', 'punch'], slider: 'hit_fx_intensity' },
+
+  { id: 'sound.music', group: 'music', name: 'Fight music', desc: 'The playlist (or synth loop) that plays during a fight. Off keeps it running silently so the lights can still dance.', tags: ['sound', 'music'], mixId: 'music' },
+  { id: 'light.beat', group: 'music', name: 'Lights dance to the beat', desc: 'Lower lights pump with the music beat during a fight (card 930). Needs music playing, even muted.', tags: ['lights', 'music'], slider: 'beat_dance' },
+  { id: 'light.drums', group: 'music', name: 'Lights hit with the drums', desc: 'Kicks flash the lower lights and snares shoot a streak up the outer columns. Needs the beat dance on.', tags: ['lights', 'music'], slider: 'drum_hits' },
+
+  { id: 'sound.wind', group: 'ambience', name: 'Night wind', desc: 'Soft wind and crickets while the arena is idle and nobody is here.', tags: ['sound', 'ambience'], mixId: 'wind' },
+  { id: 'sound.heart', group: 'ambience', name: 'Heartbeat', desc: 'A heartbeat while the shadow warms up; it speeds up and grows louder as the shout bar fills.', tags: ['sound', 'ambience', 'shout'], mixId: 'heart' },
+
+  { id: 'sound.open', group: 'flow', name: 'Fight start sound', desc: 'The opening sound when the shout bar fills and the fight begins.', tags: ['sound', 'flow'], mixId: 'open', select: 'openSel' },
+  { id: 'sound.ko', group: 'flow', name: 'Knock-out sound', desc: 'The sting when the shadow is knocked out.', tags: ['sound', 'flow'], mixId: 'ko' },
+  { id: 'sound.victory', group: 'flow', name: 'Victory fanfare', desc: 'The fanfare after a knock-out.', tags: ['sound', 'flow'], mixId: 'victory' },
+  { id: 'sound.defeat', group: 'flow', name: 'Defeat stinger', desc: 'Three sinking notes when a game ends with no knock-out.', tags: ['sound', 'flow'], mixId: 'defeat' },
+  { id: 'light.fightstart', group: 'flow', name: 'Fight start flash (sandbox)', desc: 'The sandbox look\'s burst at fight start. Only in the design sandbox; the brain renderer has none.', tags: ['lights', 'flow'], sandbox: true },
+  { id: 'light.victory', group: 'flow', name: 'Victory finale (sandbox)', desc: 'The sandbox look\'s LED finale after a knock-out. Only in the design sandbox.', tags: ['lights', 'flow'], sandbox: true },
+
+  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while the arena is idle.', tags: ['lights', 'flow'] },
+  { id: 'light.cooldown', group: 'base', name: 'Cooldown fire', desc: 'The embers on the LEDs after a fight.', tags: ['lights', 'flow'] },
+  { id: 'light.background', group: 'base', name: 'SHOUT bar and FIGHT look', desc: 'The LED look between reactions: the filling SHOUT bar and the FIGHT preset. Off shows it only for a moment after a shout or punch.', tags: ['lights', 'shout', 'flow'] },
+];
+
+export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
+export const ITEM_IDS = ITEMS.map((i) => i.id);
+
+/** Everything on: today's behaviour. */
+export const allOn = () => Object.fromEntries(ITEM_IDS.map((id) => [id, true]));
+const only = (ids) => { const s = Object.fromEntries(ITEM_IDS.map((id) => [id, false])); for (const id of ids) s[id] = true; return s; };
+const ofKind = (k) => ITEMS.filter((i) => i.id.startsWith(`${k}.`)).map((i) => i.id);
+
+export const PRESETS = [
+  { id: 'everything', name: 'Everything', desc: 'Today\'s behaviour: every sound and light layer on.', state: allOn() },
+  { id: 'reactions', name: 'Reactions only', desc: 'Only what shouts and punches trigger, as sound and lights. No music, beat dance, drums, ambience or base looks.',
+    state: only(['sound.shout', 'sound.punch', 'light.shout', 'light.meter', 'light.punch']) },
+  { id: 'musicdance', name: 'Music dance only', desc: 'Fight music with the lights dancing to its beat and drums. No reactions, ambience or base looks.',
+    state: only(['sound.music', 'light.beat', 'light.drums']) },
+  { id: 'silentlights', name: 'Silent lights', desc: 'All sound off, every light layer on.', state: only(ofKind('light')) },
+  { id: 'soundonly', name: 'Sound only', desc: 'All sound on; the LEDs keep only their base looks (idle glow, cooldown fire, SHOUT bar and FIGHT look).',
+    state: only([...ofKind('sound'), 'light.idle', 'light.cooldown', 'light.background']) },
+];
+
+/** A fresh copy of a preset's state. */
+export function presetState(id) {
+  const p = PRESETS.find((x) => x.id === id);
+  return p ? { ...p.state } : allOn();
+}
+
+/** The id of the preset a state equals, else 'custom'. */
+export function activePreset(state) {
+  for (const p of PRESETS) if (ITEM_IDS.every((id) => !!state[id] === p.state[id])) return p.id;
+  return 'custom';
+}
+
+export const groupItems = (gid) => ITEMS.filter((i) => i.group === gid);
+
+/** 'on' | 'off' | 'mixed' for a group's toggleable items. */
+export function groupStatus(state, gid) {
+  const its = groupItems(gid);
+  if (!its.length) return 'on';
+  const n = its.filter((i) => state[i.id]).length;
+  return n === its.length ? 'on' : n === 0 ? 'off' : 'mixed';
+}
+
+/** Master toggle: every item of the group on or off (new state). */
+export function setGroup(state, gid, on) {
+  const s = { ...state };
+  for (const i of groupItems(gid)) s[i.id] = !!on;
+  return s;
+}
+
+/** Solo: this group fully on, every other toggleable group fully off. */
+export function solo(state, gid) {
+  const s = { ...state };
+  for (const i of ITEMS) s[i.id] = i.group === gid;
+  return s;
+}
+
+/** True when `gid` is the solo group (it is on, all the rest off). */
+export function isSolo(state, gid) {
+  return ITEMS.every((i) => !!state[i.id] === (i.group === gid)) && groupItems(gid).length > 0;
+}
+
+// ---------------------------------------------------------------- search
+const norm = (s) => String(s ?? '').toLowerCase();
+
+/**
+ * Does a record { name, desc, tags[], extra } match the search `query` (all words, anywhere in name,
+ * description, tags or extra text) and, when set, carry the tag `tag`?
+ */
+export function matches(rec, query = '', tag = '') {
+  if (tag && !(rec.tags || []).map(norm).includes(norm(tag))) return false;
+  const words = norm(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = `${norm(rec.name)} ${norm(rec.desc)} ${(rec.tags || []).map(norm).join(' ')} ${norm(rec.extra)}`;
+  return words.every((w) => hay.includes(w));
+}
+
+// ---------------------------------------------------------------- persistence
+/** Saved state (missing or broken storage -> everything on); unknown ids dropped, missing ids default on. */
+export function loadState(storage) {
+  const s = allOn();
+  try {
+    const raw = (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY);
+    const o = raw ? JSON.parse(raw) : null;
+    if (o && typeof o === 'object') for (const id of ITEM_IDS) if (typeof o[id] === 'boolean') s[id] = o[id];
+  } catch { /* no storage, or bad JSON: everything on */ }
+  return s;
+}
+
+/** Save; returns false when storage is unavailable (the page still works, state just is not kept). */
+export function saveState(state, storage) {
+  try { (storage ?? globalThis.localStorage).setItem(STORAGE_KEY, JSON.stringify(state)); return true; } catch { return false; }
+}
+
+// ---------------------------------------------------------------- reaction mask
+/**
+ * "SHOUT bar and FIGHT look off": the LED frame is shown only while a reaction is fresh (full for
+ * `hold` s after a shout / punch, then a fade of `fade` s). The renderer keeps running underneath.
+ */
+export class ReactionMask {
+  constructor(hold = 2.0, fade = 0.8) { this.hold = hold; this.fade = fade; this.at = -1e9; }
+  poke(t) { this.at = t; }
+  factor(t) {
+    const age = t - this.at;
+    if (age <= this.hold) return 1;
+    if (age >= this.hold + this.fade) return 0;
+    return 1 - (age - this.hold) / this.fade;
+  }
+}
+
+/** Scale every column (Float32Array RGB) by f in place; f=1 leaves it untouched, f=0 blanks. */
+export function scaleColumns(cols, f) {
+  if (f >= 1) return;
+  for (const a of cols) { if (f <= 0) a.fill(0); else for (let i = 0; i < a.length; i++) a[i] *= f; }
+}
+
+// ---------------------------------------------------------------- shout bar drain readout
+/** Seconds a full SHOUT bar takes to empty with nobody shouting; null when it never drains. `speed` = time_scale. */
+export function drainSeconds(threshold, rate, speed = 1) {
+  if (!(rate > 0)) return null;
+  return threshold / rate / Math.max(1, speed);
+}
+
+export function drainText(threshold, rate, speed = 1) {
+  const s = drainSeconds(threshold, rate, speed);
+  if (s == null) return 'full bar never empties';
+  return `full bar empties in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s${speed > 1 ? ` (at ${speed}x game speed)` : ''}`;
+}

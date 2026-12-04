@@ -21,6 +21,8 @@ import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
 import { initShoutPad } from './shout_pad_ui.js';
 import { beatStyle } from './beatlayer.js';
+import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns } from './controls.js';
+import { initControls } from './controls_ui.js';
 
 const $ = (id) => document.getElementById(id);
 const S = ArenaState;
@@ -33,9 +35,11 @@ const cfg = loadTunables();
 const PREFS_KEY = 'sw-sim-prefs-v1';
 // ledSandbox: the design sandbox (sim-only JS looks, not in the brain); off = the brain's own LED renderer.
 const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false },
-  JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'));
-const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
+const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* not kept */ } };
 
+const lightOn = (id) => ctlState[id] !== false; // Controls panel: is this light layer on
+const reactMask = new ReactionMask(); // sandbox/idle frames when 'SHOUT bar and FIGHT look' is off
 let simNow = 0;
 const now = () => simNow;
 const fixes = { resetInactivityOnFight: prefs.fixInactivity, rearmPresence: prefs.fixRearm };
@@ -112,7 +116,8 @@ bus.subscribe((e) => {
       game.shouts++; game.lastShout = e;
       const st = sm.currentState;
       log(`ShoutDetected intensity=${e.intensity.toFixed(2)} dur=${e.duration_sec.toFixed(2)}s level=${e.level_db.toFixed(1)}dB${st === S.Warming ? ` (+${(arena.energyBar?.lastAdded ?? e.intensity * cfg.shout_energy_multiplier).toFixed(1)} energy)` : st === S.Fight ? ' (FIGHT, visual only)' : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
-      rig.shout(e.intensity, st); brainLeds.shout(e); sfx.shout(e.intensity);
+      if (lightOn('light.shout')) { rig.shout(e.intensity, st); reactMask.poke(performance.now() / 1000); }
+      brainLeds.shout(e); sfx.shout(e.intensity);
       if (st === S.Fight) scene.shoutWave(e.intensity);
       const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
       if (st === S.Warming) scene.floater(`+${(e.intensity * cfg.shout_energy_multiplier).toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
@@ -121,7 +126,7 @@ bus.subscribe((e) => {
     case 'EnergyFull': log('EnergyFull', 'state'); break;
     case 'FightEnded': log(`FightEnded { reason: ${e.reason} }`, 'state'); break;
     case 'FightStarted':
-      if (prefs.musicPlayback) { feats.setPlaybackActive(true); log('MusicStarted -> playback_active = true', 'ignored'); }
+      if (prefs.musicPlayback && sfx.isOn('music')) { feats.setPlaybackActive(true); log('MusicStarted -> playback_active = true', 'ignored'); }
       sfx.startMusic();
       break;
     case 'SessionEnded':
@@ -141,7 +146,8 @@ function onStateEnter(to) {
     scene.resetDamage();
     scene.showBanner('FIGHT!', 'punch the shadow');
     // Full bar -> FIGHT: one arena-opening moment (LED burst, screen ring, sound), synced on the impact.
-    rig.fightStart(); scene.fightOpen(); sfx.arenaOpen();
+    if (lightOn('light.fightstart')) rig.fightStart();
+    scene.fightOpen(); sfx.arenaOpen();
   } else if (to === S.Cooldown) {
     const endReason = BRAIN ? game.endReason : arena.lastEndReason;
     const punches = BRAIN ? game.punches : arena.currentSessionPunches, maxPower = BRAIN ? game.maxPower : arena.currentSessionMaxPower;
@@ -268,7 +274,7 @@ function landPunch(power, info, state) {
   const tier = tierOf(power);
   // Brain mode: the LEDs pick their own effect (the brain's preset), so the arena and the sound get no named signature.
   const sig = hitPicker.pick(power, { combo, rage: rig.rage, dir: info.dir, variety: sandbox() && cfg.hit_fx_variety >= 1, table: hitTable(rig.presetFor(tier)), hueShift: rig.P(tier).hue });
-  scene.hit(power, info, sig); rig.punch(power, sig); sfx.punch(power, sig);
+  scene.hit(power, info, sig); if (lightOn('light.punch')) { rig.punch(power, sig); reactMask.poke(performance.now() / 1000); } sfx.punch(power, sig);
   if (counted) brainLeds.punch(power);
   if (!counted) { log(`PunchDetected power=${power.toFixed(0)} (not counted: ${state})`, 'ignored'); return; }
   game.punches = (game.punches || 0) + 1; game.maxPower = Math.max(game.maxPower || 0, power);
@@ -289,7 +295,8 @@ function landPunch(power, info, state) {
     const st = { round: game.round, time: simNow - rs.t0, punches: rs.punches, maxCombo: rs.maxCombo, hardest: rs.maxPower };
     game.lastVictory = st;
     // Victory: LED finale, arena finale and fanfare on one clock (VICTORY in hitfx.js); the fight clock pauses.
-    rig.victory(); scene.victory(st); sfx.victory();
+    if (lightOn('light.victory')) rig.victory();
+    scene.victory(st); sfx.victory();
     log(`Shadow defeated, round ${st.round}: ${st.time.toFixed(1)} s, ${st.punches} punches, max combo ${st.maxCombo}, hardest hit ${st.hardest.toFixed(0)}`, 'ko');
     game.respawnAt = t + VICTORY.dur;
   }
@@ -352,7 +359,6 @@ for (const o of OPEN_CHOICES) { const op = document.createElement('option'); op.
 if (OPEN_CHOICES.some((o) => o.id === prefs.fightOpen)) sfx.openId = prefs.fightOpen;
 openSel.value = sfx.openId;
 openSel.onchange = () => { sfx.openId = openSel.value; prefs.fightOpen = sfx.openId; savePrefs(); sfx.ensure(); sfx.lastOpen = 0; sfx.arenaOpen(); };
-const mixLightEls = {}; // Mixer light rows, kept in sync with the Tunables panel
 const soundBtn = $('soundBtn');
 const renderSound = () => { soundBtn.textContent = sfx.enabled ? 'Sound on' : 'Sound off'; };
 soundBtn.onclick = () => { sfx.enabled = !sfx.enabled; prefs.sound = sfx.enabled; savePrefs(); renderSound(); if (!sfx.enabled) sfx.stopMusic(); else { sfx.ensure(); if (sm.currentState === S.Fight) sfx.startMusic(); } };
@@ -625,7 +631,7 @@ if (BRAIN) {
   // The brain owns the game, the mic, the music and the tunables: hide the JS engine's panels.
   document.body.classList.add('brainMode');
   $('liveTag').textContent = 'BRAIN'; $('liveTag').title = 'Real brain-rs via the bridge';
-  for (const id of ['detectorPanel', 'tunablesPanel', 'musicBar', 'ledMode', 'mirrorToggle', 'fxPanel', 'fxNowWrap']) $(id).hidden = true;
+  for (const id of ['detectorPanel', 'musicBar', 'ledMode', 'mirrorToggle', 'fxPanel', 'fxNowWrap']) $(id).hidden = true;
   $('brainStates').hidden = false; $('presRow').hidden = true;
   $('micBtn').disabled = true; $('micBtn').title = 'Brain mode: the brain uses its own microphone';
   document.querySelector('.brand small').textContent = 'live brain';
@@ -643,7 +649,7 @@ function onBrainEvent(type, d) {
     case 'ShoutDetected': {
       const st = brain.info().currentState, mult = brain.tunables?.shout_energy_multiplier ?? 10;
       log(`ShoutDetected intensity=${(d.intensity ?? 0).toFixed(2)}${st === S.Warming ? ` (+${(d.intensity * mult).toFixed(1)} energy)` : st === S.Fight ? ' (FIGHT, visual only)' : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
-      sfx.shout(d.intensity ?? 1); rig.shout(d.intensity ?? 1, st);
+      sfx.shout(d.intensity ?? 1); if (lightOn('light.shout')) rig.shout(d.intensity ?? 1, st);
       if (st === S.Fight) scene.shoutWave(d.intensity ?? 1);
       const fl = $('shoutFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
       if (st === S.Warming) scene.floater(`+${(d.intensity * mult).toFixed(0)}`, scene.W / 2 + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), scene.bagGeom().top + 30, '#d6a8ff');
@@ -672,57 +678,71 @@ bindPref('musicPlayback', 'musicPlayback', (v) => { if (!v) feats.setPlaybackAct
 
 // ------------------------------------------------------------------ tunables UI
 const tunEls = {};
+/** One tunable's row (label, number, slider, help, More...): registers tunEls[key]. `over` = { name, help } to relabel. */
+function tunRow(t, over = {}) {
+  if (typeof t === 'string') t = TUNABLES.find((x) => x.key === t);
+  const row = document.createElement('div'); row.className = 'tun'; row.dataset.tkey = t.key;
+  const lab = document.createElement('label'); lab.htmlFor = `t_${t.key}`; lab.className = 'tunName';
+  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = over.name || t.name;
+  const kc = document.createElement('code'); kc.className = 'key'; kc.textContent = t.key; lab.append(nm, kc);
+  const num = document.createElement('input'); num.type = 'number'; num.step = t.step; num.min = t.min; num.max = t.max; num.setAttribute('aria-label', t.name);
+  const unit = document.createElement('span'); unit.className = 'unit'; unit.textContent = t.unit || '';
+  const val = document.createElement('div'); val.className = 'val'; val.append(num, unit);
+  const rng = document.createElement('input'); rng.type = 'range'; rng.id = `t_${t.key}`; rng.min = t.min; rng.max = t.max; rng.step = t.step;
+  const help = document.createElement('div'); help.className = 'help'; help.textContent = over.help || t.help;
+  const more = document.createElement('button'); more.type = 'button'; more.className = 'moreBtn'; more.textContent = 'More…';
+  const moreBox = document.createElement('div'); moreBox.className = 'more'; moreBox.hidden = true; moreBox.id = `more_${t.key}`; moreBox.textContent = t.more;
+  more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', moreBox.id);
+  more.onclick = () => { moreBox.hidden = !moreBox.hidden; more.setAttribute('aria-expanded', String(!moreBox.hidden)); more.textContent = moreBox.hidden ? 'More…' : 'Less'; };
+  const set = (v, src) => {
+    v = Number(v); if (!Number.isFinite(v)) return;
+    if (t.int) v = Math.round(v);
+    cfg[t.key] = v;
+    if (src !== rng) rng.value = v;
+    if (src !== num) num.value = t.bool ? String(v) : formatValue(t, v);
+    lab.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def));
+    onTunable(t.key);
+    saveTunables(cfg);
+  };
+  rng.oninput = () => set(rng.value, rng);
+  num.onchange = () => set(num.value, num);
+  tunEls[t.key] = { set };
+  row.append(lab, val, rng, help, more, moreBox);
+  set(cfg[t.key]);
+  return row;
+}
+// Tunables shown inside a Controls item instead of the Game tuning list.
+const TUN_EMBEDDED = new Set(['energy_decay_rate', 'beat_dance', 'drum_hits', 'hit_fx_intensity']);
 function buildTunables() {
   const root = $('tunables'); root.textContent = '';
   for (const [sec, title] of Object.entries(SECTIONS)) {
     const det = document.createElement('details'); det.className = 'group'; det.open = sec === 'arena' || sec === 'sim';
     const sum = document.createElement('summary'); sum.textContent = title; det.append(sum);
-    for (const t of TUNABLES.filter((x) => x.section === sec)) {
-      const row = document.createElement('div'); row.className = 'tun';
-      const lab = document.createElement('label'); lab.htmlFor = `t_${t.key}`; lab.className = 'tunName';
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = t.name;
-      const kc = document.createElement('code'); kc.className = 'key'; kc.textContent = t.key; lab.append(nm, kc);
-      const num = document.createElement('input'); num.type = 'number'; num.step = t.step; num.min = t.min; num.max = t.max; num.setAttribute('aria-label', t.name);
-      const unit = document.createElement('span'); unit.className = 'unit'; unit.textContent = t.unit || '';
-      const val = document.createElement('div'); val.className = 'val'; val.append(num, unit);
-      const rng = document.createElement('input'); rng.type = 'range'; rng.id = `t_${t.key}`; rng.min = t.min; rng.max = t.max; rng.step = t.step;
-      const help = document.createElement('div'); help.className = 'help'; help.textContent = t.help;
-      const more = document.createElement('button'); more.type = 'button'; more.className = 'moreBtn'; more.textContent = 'More…';
-      const moreBox = document.createElement('div'); moreBox.className = 'more'; moreBox.hidden = true; moreBox.id = `more_${t.key}`; moreBox.textContent = t.more;
-      more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', moreBox.id);
-      more.onclick = () => { moreBox.hidden = !moreBox.hidden; more.setAttribute('aria-expanded', String(!moreBox.hidden)); more.textContent = moreBox.hidden ? 'More…' : 'Less'; };
-      const set = (v, src) => {
-        v = Number(v); if (!Number.isFinite(v)) return;
-        if (t.int) v = Math.round(v);
-        cfg[t.key] = v;
-        if (src !== rng) rng.value = v;
-        if (src !== num) num.value = formatValue(t, v);
-        lab.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def));
-        onTunable(t.key);
-        saveTunables(cfg);
-      };
-      rng.oninput = () => set(rng.value, rng);
-      num.onchange = () => set(num.value, num);
-      tunEls[t.key] = { set };
-      row.append(lab, val, rng, help, more, moreBox); det.append(row);
-      set(cfg[t.key]);
-    }
+    for (const t of TUNABLES.filter((x) => x.section === sec && !TUN_EMBEDDED.has(x.key))) det.append(tunRow(t));
     root.append(det);
   }
 }
 function onTunable(key) {
-  mixLightEls[key]?.(cfg[key]);
+  ctlUi?.onTunable(key);
   if (['warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate'].includes(key)) arena.onTunablesChanged();
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
-  if (key === 'beat_dance') { brainLeds.beatOn = cfg.beat_dance >= 1; brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler'][cfg.beat_dance] || ''); }
-  if (key === 'drum_hits') brainLeds.beat.drums = cfg.drum_hits >= 1;
+  if (key === 'beat_dance' || key === 'drum_hits') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity; scene.intensity = cfg.hit_fx_intensity; }
 }
+// Controls panel state (controls.js): every sound and light layer on/off. All on = today's behaviour.
+let ctlState = loadControls();
+try { if (localStorage.getItem(CTL_KEY) == null) for (const it of CTL_ITEMS) if (it.mixId) ctlState[it.id] = sfx.mix[it.mixId].on; } catch { /* no storage: defaults */ }
+let ctlUi = null;
+/** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
+function applyBeatGates() {
+  brainLeds.beatOn = !!ctlState['light.beat'] && cfg.beat_dance >= 1;
+  brainLeds.beat.s = beatStyle(['', '', 'stronger', 'subtler'][cfg.beat_dance] || '');
+  brainLeds.beat.drums = !!ctlState['light.drums'] && cfg.drum_hits >= 1;
+}
 buildTunables();
-onTunable('beat_dance'); onTunable('drum_hits'); // saved values (localStorage) apply from the start
 
 // ---- Mixer (Yarden 21.11): one place for every effect: on/off, volume, a test button ----
 const MIX_TESTS = {
@@ -734,66 +754,32 @@ const MIX_TESTS = {
   defeat: () => sfx.defeat(),
   heart: () => { ambience.setup(); const t = sfx.ctx.currentTime + 0.05; for (let i = 0; i < 4; i++) ambience.beat(t + i * 0.75, 0.6, 0.75); },
 };
-const MIX_EXTRA = { punch: 'impactSel', open: 'openSel' };
 const saveMix = () => { prefs.mix = sfx.mix; savePrefs(); };
-const mixRow = ({ name, note, on, onToggle, min, max, step, value, onValue, fmt, def, test, extra }) => {
-  const row = document.createElement('div'); row.className = 'mixRow';
-  const tg = document.createElement('label'); tg.className = 'toggle'; tg.title = `${name} on/off`;
-  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', `${name} on`);
-  const sw = document.createElement('span'); sw.className = 'sw'; tg.append(cb, sw);
-  const nm = document.createElement('div'); nm.className = 'mixName';
-  const b = document.createElement('b'); b.textContent = name; nm.append(b);
-  if (note) { const sm = document.createElement('small'); sm.textContent = note; nm.append(sm); }
-  const rng = document.createElement('input'); rng.type = 'range'; rng.min = min; rng.max = max; rng.step = step; rng.setAttribute('aria-label', `${name} level`);
-  const val = document.createElement('span'); val.className = 'mixVal';
-  row.append(tg, nm, rng, val);
-  if (test) { const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'btn small ghost mixTest'; bt.textContent = '▶'; bt.title = `Play ${name}`; bt.onclick = () => { sfx.ensure(); test(); }; row.append(bt); }
-  else row.append(document.createElement('span'));
-  if (extra) { const ex = document.createElement('div'); ex.className = 'mixExtra'; ex.append(extra); row.append(ex); }
-  const show = (v, o) => { rng.value = v; val.textContent = fmt(v); val.classList.toggle('changed', Math.abs(v - def) > 1e-6); cb.checked = o; row.classList.toggle('off', !o); };
-  cb.onchange = () => { onToggle(cb.checked); show(Number(rng.value), cb.checked); };
-  rng.oninput = () => { onValue(Number(rng.value)); show(Number(rng.value), cb.checked); };
-  show(value, on);
-  return { row, show };
-};
-const mixRefresh = {};
-function buildMixer() {
-  const root = $('mixRows'); root.textContent = '';
-  const group = (t) => { const h = document.createElement('div'); h.className = 'mixGroup'; h.textContent = t; root.append(h); };
-  let last = '';
-  for (const ch of MIX_CHANNELS) {
-    if (ch.group !== last) { group(ch.group); last = ch.group; }
-    const r = mixRow({
-      name: ch.name, note: ch.note, on: sfx.mix[ch.id].on, value: sfx.mix[ch.id].vol, def: 1, min: 0, max: MIX_MAX, step: 0.05,
-      fmt: (v) => `${Math.round(v * 100)}%`, test: MIX_TESTS[ch.id], extra: MIX_EXTRA[ch.id] && $(MIX_EXTRA[ch.id]),
-      onToggle: (o) => { sfx.setMix(ch.id, { on: o }); saveMix(); }, onValue: (v) => { sfx.setMix(ch.id, { vol: v }); saveMix(); },
-    });
-    mixRefresh[ch.id] = () => r.show(sfx.mix[ch.id].vol, sfx.mix[ch.id].on);
-    root.append(r.row);
-  }
-  // lights: the same controls as the Tunables panel (one source of truth: cfg + tunEls)
-  group('Lights');
-  const ti = TUNABLES.find((t) => t.key === 'hit_fx_intensity'), dflt = defaults();
-  const li = mixRow({
-    name: 'Punch lights', note: 'Strength of LED punch effects and screen flashes', on: true, value: cfg.hit_fx_intensity, def: dflt.hit_fx_intensity, min: ti.min, max: ti.max, step: ti.step,
-    fmt: (v) => `${Math.round(v * 100)}%`, onToggle: () => {}, onValue: (v) => tunEls.hit_fx_intensity.set(v),
-  });
-  li.row.querySelector('.toggle').style.visibility = 'hidden'; // strength only; LED punch feedback always stays on
-  mixLightEls.hit_fx_intensity = (v) => li.show(v, true);
-  root.append(li.row);
-  const lv = mixRow({
-    name: 'Varied effects', note: 'Off: one classic light effect for every punch', on: cfg.hit_fx_variety >= 1, value: 1, def: 1, min: 0, max: 1, step: 1,
-    fmt: () => '', onToggle: (o) => tunEls.hit_fx_variety.set(o ? 1 : 0), onValue: () => {},
-  });
-  lv.row.querySelector('input[type=range]').style.visibility = 'hidden';
-  mixLightEls.hit_fx_variety = (v) => lv.show(1, v >= 1);
-  root.append(lv.row);
+
+/** Push the Controls state onto the layers. Sounds: the Mixer channel's on flag; lights: the gates. */
+function applyControls(st, init = false) {
+  ctlState = st;
+  for (const it of CTL_ITEMS) if (it.mixId && sfx.mix[it.mixId].on !== !!st[it.id]) sfx.setMix(it.mixId, { on: !!st[it.id] });
+  saveMix();
+  brainLeds.gate.shout = !!st['light.shout']; brainLeds.gate.meter = !!st['light.meter']; brainLeds.gate.punch = !!st['light.punch']; brainLeds.gate.background = !!st['light.background'];
+  applyBeatGates();
+  // music muted: the speakers are not playing it, so the mic gets no extra margin for it
+  if (!BRAIN && sm.currentState === S.Fight && prefs.musicPlayback) feats.setPlaybackActive(sfx.isOn('music'));
+  if (!init) { const off = CTL_ITEMS.filter((i) => !st[i.id]).map((i) => i.name); log(off.length ? `Controls off: ${off.join(', ')}` : 'Controls: everything on', 'ignored'); }
 }
-buildMixer();
+// Saved Controls state wins over the Mixer's own saved on/off (one source of truth from here on).
+applyControls(ctlState, true);
+ctlUi = initControls({
+  $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: MIX_TESTS,
+  tunRow: (key, over) => tunRow(key, over),
+  apply: (st) => applyControls(st),
+  onVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); },
+  mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick() },
+});
 $('mixReset').onclick = () => {
-  for (const [id, m] of Object.entries(MIX_DEFAULT())) { sfx.setMix(id, m); mixRefresh[id]?.(); }
-  saveMix(); const d = defaults(); tunEls.hit_fx_intensity.set(d.hit_fx_intensity); tunEls.hit_fx_variety.set(d.hit_fx_variety);
-  log('Mixer reset to the approved levels', 'ignored');
+  for (const [id, m] of Object.entries(MIX_DEFAULT())) sfx.setMix(id, { vol: m.vol });
+  saveMix(); const d = defaults(); tunEls.hit_fx_intensity.set(d.hit_fx_intensity);
+  ctlUi.refresh(); log('Volumes reset to the approved levels', 'ignored');
 };
 $('exportBtn').onclick = () => { const box = $('yamlBox'); box.hidden = false; $('yamlOut').value = exportYaml(cfg); };
 $('copyYaml').onclick = async () => { try { await navigator.clipboard.writeText($('yamlOut').value); $('copyYaml').textContent = 'Copied'; } catch { $('yamlOut').select(); } setTimeout(() => { $('copyYaml').textContent = 'Copy'; }, 1200); };
@@ -963,8 +949,12 @@ function frame(tms) {
     scene.micLevel = level;
     const coolTotal = BRAIN ? brain.tunables?.cooldown_duration_sec ?? 60 : cfg.cooldown_duration_sec;
     const cooldownProgress = st === S.Cooldown && info.cooldownRemainingSec != null ? 1 - info.cooldownRemainingSec / Math.max(1, coolTotal) : 0;
-    if (!BRAIN && sandbox()) rig.render(st, { energyPct: info.energyPercentage, fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, level });
-    else if (!BRAIN) { if (!brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) rig.renderBrainWled(st, t, dt * 60); }
+    if (!BRAIN && sandbox()) {
+      rig.render(st, { energyPct: info.energyPercentage, fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, level });
+      if (!lightOn('light.background') && st !== S.Idle && st !== S.Cooldown) scaleColumns(rig.cols, reactMask.factor(t));
+    } else if (!BRAIN) { if (!brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) rig.renderBrainWled(st, t, dt * 60); }
+    // Controls: idle glow / cooldown fire blanked on request (the strip mirrors rig.cols, so it goes dark too)
+    if (!BRAIN && ((st === S.Idle && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown')))) scaleColumns(rig.cols, 0);
     // No frames for 1.5 s and WLED not holding a realtime frame: the strip shows nothing we can see.
     else if (tms - brainFrame.at > 1500 && brainFrame.at > -1e9 && !live?.status?.brain?.realtime) { rig.cols.forEach((c) => c.fill(0)); brainFrame.at = -1e9; brainFrame.source = null; }
     scene.draw({
@@ -994,7 +984,7 @@ window.sim = {
   playlist,
   get state() { return BRAIN ? brain.info().currentState : sm.currentState; }, get info() { return BRAIN ? brain.info() : arena.getStateInfo(); }, get game() { return game; },
   get cfg() { return cfg; }, get errors() { return errors; }, get lastFeat() { return lastFeat; }, get detector() { return detector; }, get pad() { return padUi; },
-  rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm,
+  rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm, jump: (s) => jumpTo(s), sfx,
 };
 
 if (musicFocusRequested() && !BRAIN) initMusicFocus({ brainLeds, rig, playlist, sfx, ambience, log }); // ?focus=music (card 930)

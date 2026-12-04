@@ -108,15 +108,13 @@
         </div>
       </div>
 
-      <div class="panel" id="tunablesPanel">
-        <div class="panelHead"><h2>Tunables</h2>
-          <div class="row tight"><button class="btn small" id="exportBtn">Export YAML</button><button class="btn small ghost" id="resetBtn">Reset</button></div>
-        </div>
+      <div id="tunHold" hidden>
+        <div class="row tight ctlTunTools"><button class="btn small" id="exportBtn">Export YAML</button><button class="btn small ghost" id="resetBtn">Reset tunables</button></div>
         <div id="yamlBox" class="yamlBox" hidden>
           <textarea id="yamlOut" readonly rows="8" aria-label="YAML export"></textarea>
           <button class="btn small" id="copyYaml">Copy</button>
         </div>
-        <details class="fid" open>
+        <details class="fid ctlFid">
           <summary>brain-rs fidelity</summary>
           <label class="toggle"><input type="checkbox" id="fixInactivity"><span class="sw"></span><span>Fix: reset inactivity timer when FIGHT starts</span></label>
           <label class="toggle"><input type="checkbox" id="fixRearm"><span class="sw"></span><span>Fix: re-arm WARMING when presence persists (IDLE)</span></label>
@@ -130,14 +128,14 @@
     </section>
 
     <aside class="side">
-      <div class="panel mixer" id="mixPanel">
-        <div class="panelHead"><h2>Mixer</h2><button class="btn small ghost" id="mixReset" type="button" title="Back to the approved levels (100 %)">Reset</button></div>
-        <div id="mixRows"></div>
+      <div class="panel controls2" id="controlsPanel">
+        <div class="panelHead"><h2>Controls</h2><button class="btn small ghost" id="mixReset" type="button" title="Back to the approved levels (100 %)">Reset volumes</button></div>
+        <div id="controlsRoot"></div>
         <div hidden id="mixHold">
           <select id="impactSel" aria-label="Punch sound" title="Sound of each punch (Sound lab, impact families)"></select>
           <select id="openSel" aria-label="Fight-start sound" title="Sound when the fight starts (Sound lab has them all)"></select>
         </div>
-        <p class="note">100 % is the approved level. Changes apply live and are remembered in this browser. ▶ plays the sound once.</p>
+        <p class="note">Switch layers on and off to test one at a time. 100 % volume is the approved level. Everything is remembered in this browser; ▶ plays a sound once.</p>
       </div>
       <div class="panel connect" id="connectPanel" hidden>
         <div class="panelHead"><h2>Connect to device</h2><button class="btn small ghost" id="connectClose" aria-label="Close">&times;</button></div>

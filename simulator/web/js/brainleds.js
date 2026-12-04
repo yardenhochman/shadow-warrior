@@ -15,6 +15,7 @@ import init, { LedRenderer, PresetPicker, preset_names, preset_label } from './l
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
+import { ReactionMask, scaleColumns } from './controls.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
@@ -69,6 +70,9 @@ export class BrainLeds {
     this.lastLevel = 0;
     // Beat dance prototype (card 930): drawn over the brain frame in FIGHT while music plays.
     this.beat = new BeatLayer(); this.beatOn = true; this.beatGrids = {}; this.beatFile = null;
+    // Controls panel layers (controls.js); all on = today's frames, byte for byte.
+    this.gate = { shout: true, meter: true, punch: true, background: true };
+    this.mask = new ReactionMask();
     this.music = () => null; // -> { file, t } of the playing track, or null (set by main.js)
     loadBeats().then((g) => { this.beatGrids = g; });
   }
@@ -117,7 +121,7 @@ export class BrainLeds {
   /** `ShoutDetected` (sim detector event). In FIGHT a shout also fills the FIGHT bar. */
   shout(d) {
     if (!this.r) return;
-    this.r.shout(d.intensity);
+    if (this.gate.shout) { this.r.shout(d.intensity); this.mask.poke(performance.now() / 1000); }
     if (this.mode === 'fight') this.addFight(shoutPoints(d.duration_sec ?? 0, d.db_above_floor ?? 30));
   }
 
@@ -125,7 +129,7 @@ export class BrainLeds {
   punch(power) {
     if (!this.r || this.mode !== 'fight') return;
     const pts = punchPoints(power);
-    this.r.punch(pulseIntensity(pts));
+    if (this.gate.punch) { this.r.punch(pulseIntensity(pts)); this.mask.poke(performance.now() / 1000); }
     this.beat.punch(power);
     this.addFight(pts);
   }
@@ -153,7 +157,8 @@ export class BrainLeds {
     else if (raw >= this.meter) this.meter = att / 1000 <= FRAME_SECS * 0.5 ? raw : this.meter + (raw - this.meter) * (1 - Math.exp(-frames * FRAME_SECS / (att / 1000)));
     else this.meter = Math.max(this.meter * Math.exp(-frames * FRAME_SECS / Math.max(D('audio.shout_meter_release_ms') / 1000, FRAME_SECS)), raw);
     if (this.meter < 0.005) this.meter = 0;
-    if (this.r && ++this.meterFrames % 2 === 0) this.r.shout_level(this.meter);
+    if (this.gate.meter && this.meter > 0.05) this.mask.poke(performance.now() / 1000);
+    if (this.r && ++this.meterFrames % 2 === 0) this.r.shout_level(this.gate.meter ? this.meter : 0);
   }
 
   /**
@@ -171,6 +176,7 @@ export class BrainLeds {
       const a = rig.cols[c], off = c * n * 3;
       for (let j = 0; j < n * 3; j++) { a[j] = frame[off + j] / 255; sum += frame[off + j]; }
     }
+    if (!this.gate.background) scaleColumns(rig.cols.slice(0, k), this.mask.factor(performance.now() / 1000));
     this.lastLevel = sum / (255 * k * n * 3);
     if (this.mode === 'fight' && this.beatOn) {
       const m = this.music();
