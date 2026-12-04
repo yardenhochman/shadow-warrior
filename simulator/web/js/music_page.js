@@ -8,7 +8,9 @@ const candidates = mode === 'candidates';   // new tracks not in the game yet: K
 const BASE = '../../music/', LIST = candidates ? 'candidates.tsv' : 'playlist.tsv';
 const AUDIO = candidates ? BASE + 'candidates/' : BASE;
 const FADE_IN = 0.8, FADE_OUT = 1.5;
-const NUDGES = [-2, -0.5, 0.5, 2];
+const NUDGES = [-1, -0.1, 0.1, 1];   // seconds, for the Start and End fields
+const RANGE_HELP = `<br><b>Start</b> and <b>End</b> hold the exact range: type a time like <b>1:23.5</b> or just seconds (<b>83.5</b>), then press
+  Enter or tap away to save. Leave End empty to play to the end of the track. The buttons nudge the time by 0.1 s or 1 s.`;
 const $ = (s, el = document) => el.querySelector(s);
 const status = $('#status');
 const audio = new Audio(); audio.preload = 'auto';
@@ -65,13 +67,15 @@ function makeCard(track, i) {
       <button data-a="reset">Whole track</button>
       <span class="time"></span>
     </div>
-    <div class="controls times">
-      <label>Start <input data-f="start" inputmode="decimal" autocomplete="off" placeholder="0:00.0" title="m:ss.s or seconds, Enter to save"></label>
-      <label>End <input data-f="end" inputmode="decimal" autocomplete="off" placeholder="end" title="m:ss.s or seconds; empty = to the end of the track"></label>
+    <div class="range">${['start', 'end'].map((w) => `
+      <div class="rg">
+        <label class="rl" for="f-${i}-${w}">${w === 'start' ? 'Start' : 'End'}</label>
+        <input id="f-${i}-${w}" data-f="${w}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${w === 'start' ? '0:00.0' : 'end'}"
+          title="${w === 'start' ? 'm:ss.s or seconds' : 'm:ss.s or seconds; empty = to the end of the track'}; Enter saves">
+        <span class="nb">${NUDGES.map((d) => `<button data-a="${w[0]}${d}" aria-label="${w} ${d > 0 ? 'later' : 'earlier'} by ${Math.abs(d)} s">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}</span>
+      </div>`).join('')}
     </div>${review ? `
-    <div class="controls nudge">
-      <span class="lbl">Start</span>${NUDGES.map((d) => `<button data-a="s${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
-      <span class="lbl">End</span>${NUDGES.map((d) => `<button data-a="e${d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
+    <div class="controls">
       <button data-a="segplay" class="primary">Play segment</button>
       <button data-a="done" class="save">Save</button>
     </div>` : ''}${candidates ? `
@@ -85,7 +89,11 @@ function makeCard(track, i) {
   el.addEventListener('click', (e) => { const a = e.target.dataset?.a; if (a) action(c, a); });
   el.querySelectorAll('input[data-f]').forEach((inp) => {
     inp.addEventListener('change', () => typed(c, inp));
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); else if (e.key === 'Escape') { inp.value = ''; inp.blur(); update(c); } });
+    inp.addEventListener('focus', () => { inp.dataset.orig = inp.value; inp.select(); });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') inp.blur();
+      else if (e.key === 'Escape') { inp.value = inp.dataset.orig ?? ''; inp.classList.remove('bad'); inp.blur(); update(c); }   // back to what it was
+    });
   });
   bindCanvas(c);
   return c;
@@ -98,8 +106,9 @@ const endOf = (c) => segOf(c)?.end ?? c.dur;
 function setSeg(c, start, end) {
   if (!start && end == null) delete segs[c.track.file];
   else segs[c.track.file] = { start: Math.max(0, +start.toFixed(2)), end: end == null ? null : +end.toFixed(2) };
-  update(c); save(); refreshSuggestions();
+  clearBad(c); update(c); save(); refreshSuggestions();
 }
+const clearBad = (c) => c.el.querySelectorAll('input.bad').forEach((i) => i.classList.remove('bad'));   // a red field resyncs once the range changes
 
 function load(c) {
   if (cur !== c) {
@@ -192,14 +201,14 @@ async function loadChoice() {
   try { return JSON.parse(localStorage.getItem('sw-music-candidates')) || {}; } catch { return {}; }
 }
 
-// Review page: move the start or end in place (the entry stays "suggested" until Save).
+// ± buttons. Review pages: the entry stays "suggested" until Save. Elsewhere it saves at once, like Start here.
 function nudge(c, which, d) {
-  const s = segOf(c); if (!s) return;
+  const had = segOf(c), s = had ? { ...had } : { start: 0, end: null };
   const dur = c.dur ?? Infinity;
   if (which === 's') s.start = Math.max(0, Math.min(+(s.start + d).toFixed(2), (s.end ?? dur) - 3));
   else s.end = Math.min(dur, Math.max(+((s.end ?? dur) + d).toFixed(2), s.start + 3));
   if (s.end != null && s.end >= dur - 0.05) s.end = null;
-  update(c);
+  if (review && had) { Object.assign(had, s); clearBad(c); update(c); } else setSeg(c, s.start, s.end);
   if (which === 's') playFrom(c, s.start, true);   // hear the new start; the end nudge just moves the edge
 }
 
@@ -228,7 +237,7 @@ function bindCanvas(c) {
     const t = tAt(e), s = segOf(c);
     if (c.drag === 'start') s.start = Math.max(0, Math.min(t, (s.end ?? c.dur) - 3));
     else s.end = Math.min(c.dur, Math.max(t, s.start + 3));
-    update(c);
+    clearBad(c); update(c);
   });
   const done = () => { if (c.drag) { c.drag = null; setSeg(c, segOf(c).start, segOf(c).end); } };
   c.canvas.addEventListener('pointerup', done);
@@ -430,13 +439,14 @@ window.addEventListener('resize', () => cards.forEach(draw));
       $('.help').innerHTML = `${cards.length} candidate tracks, not in the game yet. Each starts on a suggested section.
         <b>Play segment</b> plays it with the game's fades; the ± buttons move the start and end, or type the times.
         <b>Keep</b> / <b>Skip</b> says whether it goes in the game (<b>Save</b> or a typed time also counts as Keep).
-        <b>Play all</b> goes through them in order and leaves out the skipped ones.`;
+        <b>Play all</b> goes through them in order and leaves out the skipped ones.${RANGE_HELP}`;
     } else if (review) {   // only the automatic picks, fixed at load so a saved row stays visible
       cards = cards.filter((c) => segs[c.track.file]?.suggested);
       $('h1').textContent = 'Review the suggested sections';
       $('.help').innerHTML = `${cards.length} automatic picks to check. <b>Play segment</b> plays from the start with the game's fades;
-        the start nudges (±0.5 s, ±2 s) replay from the new start; the end nudges move the end. <b>Save</b> keeps the row and marks it reviewed.`;
+        the start nudges replay from the new start. <b>Save</b> keeps the row and marks it reviewed.${RANGE_HELP}`;
     }
+    if (!review) $('.help').insertAdjacentHTML('beforeend', RANGE_HELP);
     cards.forEach((c) => { list.append(c.el); update(c); });
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (!e.isIntersecting) return;

@@ -38,19 +38,20 @@
     button.on { border-color: var(--accent); color: var(--accent); }
     .time { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
     .missing { color: var(--muted); font-size: 13px; }
-    .nudge .lbl { color: var(--muted); font-size: 12px; margin-left: 6px; }
-    .nudge button { min-width: 44px; min-height: 36px; }
     button.save { border-color: var(--ok); color: var(--ok); margin-left: auto; }
     a { color: var(--accent); }
     header .player { margin-top: 8px; }
     .player button { min-width: 44px; min-height: 36px; font-size: 15px; }
     #pl-all.on { background: transparent; color: var(--accent); }
-    .times { margin: 8px 0; gap: 14px; }
-    .times label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
-    .times input { width: 88px; min-height: 36px; background: #0f121b; color: var(--text); border: 1px solid var(--line);
-      border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; }
-    .times input:focus { outline: none; border-color: var(--accent); }
-    .times input.bad { border-color: #ff5d5d; }
+    .range { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 10px 0; }
+    .rg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 300px; }
+    .rl { color: var(--text); font-weight: 600; font-size: 14px; width: 42px; }
+    .rg input { width: 100px; min-height: 44px; background: #0f121b; color: var(--text); border: 1px solid var(--line);
+      border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; }
+    .rg input:focus { outline: none; border-color: var(--accent); }
+    .rg input.bad { border-color: #ff5d5d; background: rgba(255, 93, 93, 0.1); }
+    .nb { display: flex; gap: 6px; }
+    .nb button { min-width: 44px; min-height: 44px; padding: 6px 4px; font-variant-numeric: tabular-nums; }
     .pick { margin-top: 8px; }
     .pick .lbl { color: var(--muted); font-size: 13px; }
     .pick button { min-width: 72px; min-height: 36px; }

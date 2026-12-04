@@ -37,7 +37,7 @@ console.log(files[0], 'suggested', JSON.stringify(s0));
 await (await cards[1].$('[data-a="skip"]')).click();
 await (await cards[2].$('[data-a="keep"]')).click();
 await (await cards[2].$('[data-a="keep"]')).click();
-await (await cards[0].$('[data-a="s0.5"]')).click();
+await (await cards[0].$('[data-a="s0.1"]')).click();
 await (await cards[0].$('[data-a="done"]')).click();
 await until(() => /keep/.test(document.querySelector('#status').textContent), 'no keep/skip status');
 await new Promise((r) => setTimeout(r, 800));   // the segments save is debounced by 300 ms
@@ -45,7 +45,7 @@ const ch = await choice(), after = await segs();
 console.log('choice', JSON.stringify(ch), '| status:', await page.$eval('#status', (e) => e.textContent));
 if (JSON.stringify(ch) !== JSON.stringify({ [files[0]]: 'keep', [files[1]]: 'skip' })) problems.push('wrong keep/skip saved: ' + JSON.stringify(ch));
 if (!after[files[0]] || after[files[0]].suggested) problems.push('Save left the flag on card 1');
-if (Math.abs(after[files[0]].start - (s0.start + 0.5)) > 0.01) problems.push('start nudge not saved');
+if (Math.abs(after[files[0]].start - (s0.start + 0.1)) > 0.01) problems.push('start nudge not saved');
 for (const k of handPicks) if (JSON.stringify(after[k]) !== JSON.stringify(before[k])) problems.push('game track pick changed: ' + k);
 if (!(await cards[1].evaluate((e) => e.classList.contains('skipped')))) problems.push('skipped card not dimmed');
 

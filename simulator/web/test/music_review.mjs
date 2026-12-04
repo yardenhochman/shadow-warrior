@@ -24,16 +24,16 @@ if (rows.length !== flagged.length || rows.length !== 10) problems.push(`expecte
 const card = (await page.$$('.card'))[0];
 const first = await card.$eval('.title', (e) => e.textContent);
 const file = flagged[0];
-await (await card.$('[data-a="e2"]')).click();
-await (await card.$('[data-a="s0.5"]')).click();
+await (await card.$('[data-a="e1"]')).click();
+await (await card.$('[data-a="s0.1"]')).click();
 await (await card.$('[data-a="done"]')).click();
 await page.waitForFunction(() => /Saved/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });
 const after = await get();
 const a = before[file], b = after[file];
 console.log(first, JSON.stringify(a), '->', JSON.stringify(b));
 if (b.suggested) problems.push('flag not cleared on save');
-if (Math.abs(b.start - (a.start + 0.5)) > 0.01) problems.push('start nudge not saved');
-if (a.end != null && b.end !== null && Math.abs(b.end - (a.end + 2)) > 0.01) problems.push('end nudge not saved');
+if (Math.abs(b.start - (a.start + 0.1)) > 0.01) problems.push('start nudge not saved');
+if (a.end != null && b.end !== null && Math.abs(b.end - (a.end + 1)) > 0.01) problems.push('end nudge not saved');
 for (const k of flagged.slice(1)) if (!after[k].suggested || after[k].start !== before[k].start) problems.push('untouched row changed: ' + k);
 for (const k of Object.keys(before)) if (!before[k].suggested && JSON.stringify(after[k]) !== JSON.stringify(before[k])) problems.push('hand pick changed: ' + k);
 
@@ -102,6 +102,68 @@ console.log('typed', f5, JSON.stringify(typed5));
 if (!typed5 || typed5.start !== 62.5 || typed5.end !== 95 || typed5.suggested) problems.push('typed times not saved: ' + JSON.stringify(typed5));
 const shown = await c5.$$eval('input[data-f]', (a) => a.map((e) => e.value).join(' '));
 if (shown !== '1:02.5 1:35.0') problems.push('inputs show ' + shown);
+
+// Range fields at phone width: typed + nudged + waveform edges stay in sync.
+{
+  const ph = await (await browser.newContext({ viewport: { width: 375, height: 800 } })).newPage();
+  ph.on('pageerror', (e) => problems.push('range pageerror: ' + e.message));
+  await ph.goto(BASE + '/simulator/web/music.html?review=suggested');
+  await ph.waitForSelector('.card');
+  const card = (await ph.$$('.card'))[2];
+  await card.scrollIntoViewIfNeeded();   // waveforms decode lazily, when a card comes near the screen
+  await ph.waitForFunction(() => window.__musicPage.cards[2].dur, null, { timeout: 20000 });
+  const file = await ph.evaluate(() => window.__musicPage.cards[2].track.file);
+  const seg = async () => (await get())[file];
+  const val = (w) => card.$eval(`input[data-f="${w}"]`, (e) => e.value);
+  const settle = () => ph.waitForTimeout(700);
+  const small = await card.$$eval('.range input, .range button', (els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 43.5 || r.height < 43.5; }).map((e) => e.outerHTML.slice(0, 60)));
+  if (small.length) problems.push('range controls under 44 px: ' + small.join(' '));
+  const nBtn = await card.$$eval('.range button', (b) => b.map((e) => e.textContent).join(' '));
+  if (nBtn !== '−1 −0.1 +0.1 +1 −1 −0.1 +0.1 +1') problems.push('nudge buttons: ' + nBtn);
+  if (await ph.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push('page scrolls sideways at 375 px');
+  // Typed: seconds and m:ss.s, saved on blur (not only Enter).
+  await (await card.$('input[data-f="start"]')).fill('10');
+  await (await card.$('input[data-f="end"]')).fill('1:40.5');
+  await (await card.$('input[data-f="end"]')).evaluate((e) => e.blur());
+  await settle();
+  let s = await seg();
+  if (!s || s.start !== 10 || s.end !== 100.5) problems.push('range: typed 10 / 1:40.5 saved as ' + JSON.stringify(s));
+  // Nudges move the saved range and the fields follow.
+  await (await card.$('[data-a="e1"]')).click();
+  await (await card.$('[data-a="e-0.1"]')).click();
+  await (await card.$('[data-a="s-1"]')).click();
+  await (await card.$('[data-a="s0.1"]')).click();
+  await ph.evaluate(() => window.__musicPage.audio.pause());
+  await settle();
+  const shown = [await val('start'), await val('end')].join(' ');
+  if (shown !== '0:09.1 1:41.4') problems.push('range: after nudges the fields show ' + shown);
+  // Escape puts the old text back and saves nothing; a bad value turns red and saves nothing.
+  const keep = JSON.stringify(await seg());
+  const st = await card.$('input[data-f="start"]');
+  await st.focus(); await st.fill('7'); await ph.keyboard.press('Escape');
+  if ((await val('start')) !== '0:09.1') problems.push('range: Escape did not restore ' + (await val('start')));
+  await (await card.$('input[data-f="end"]')).fill('abc'); await ph.keyboard.press('Enter');
+  await settle();
+  if (!(await card.$eval('input[data-f="end"]', (e) => e.classList.contains('bad')))) problems.push('range: bad end not marked');
+  if (JSON.stringify(await seg()) !== keep) problems.push('range: Escape / bad value changed the saved pick');
+  // Waveform edge -> field: drag the end edge; the red mark clears and the field follows.
+  await card.evaluate((e) => e.querySelector('canvas').scrollIntoView({ block: 'center' }));   // clear of the sticky header
+  const box = await (await card.$('canvas')).boundingBox();
+  const dur = await ph.evaluate(() => window.__musicPage.cards[2].dur);
+  const x = (t) => box.x + (t / dur) * box.width, y = box.y + box.height / 2;
+  await ph.mouse.move(x(101.4), y); await ph.mouse.down(); await ph.mouse.move(x(60), y, { steps: 8 }); await ph.mouse.up();
+  await settle();
+  s = await seg();
+  const endField = await val('end');
+  console.log('range: dragged end', JSON.stringify(s), 'field', endField);
+  if (!s || Math.abs(s.end - 60) > 3 || endField !== `${Math.floor(s.end / 60)}:${(s.end % 60).toFixed(1).padStart(4, '0')}`) problems.push('range: dragged end not in the field: ' + JSON.stringify(s) + ' ' + endField);
+  if (await card.$eval('input[data-f="end"]', (e) => e.classList.contains('bad'))) problems.push('range: red mark stayed after the range changed');
+  // Empty End = to the end of the track.
+  await (await card.$('input[data-f="end"]')).fill(''); await ph.keyboard.press('Enter');
+  await settle();
+  s = await seg();
+  if (!s || s.end !== null) problems.push('range: empty End did not mean "to the end": ' + JSON.stringify(s));
+}
 await browser.close();
 console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'OK');
 process.exit(problems.length ? 1 : 0);

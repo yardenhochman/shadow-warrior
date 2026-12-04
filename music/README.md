@@ -59,8 +59,8 @@ start-up only: restart it after changing the file.
 ## Review the automatic picks (listening pass)
 
 `simulator/web/music.html?review=suggested` lists only the tracks still flagged `suggested`:
-song, start - end, **Play segment** (with the game's fades), start and end nudges (-2, -0.5,
-+0.5, +2 s; a start nudge replays from the new start) and **Save** (writes
+song, start - end, **Play segment** (with the game's fades), the Start and End fields (type `1:23.5` or `83.5`; Enter or blur saves) with nudges (-1, -0.1,
++0.1, +1 s; a start nudge replays from the new start; every card on every music page has them) and **Save** (writes
 `music/segments.json` through the bridge and drops the flag). Serve it with saving on, from the
 repo root on the PC:
 
