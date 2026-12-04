@@ -67,3 +67,39 @@ On a build machine, not on the station; the files are not in git.
 
 At -14 LUFS the music is quieter than the raw tracks (most were -7 to -10), so raise
 `music.volume` and the speaker's own volume as needed.
+
+## Play position (design for the beat layer, card 930)
+
+Status: design only, not built. The sim's beat layer (`simulator/web/js/beatlayer.js`) needs the
+playing file and the position in it, in seconds from the start of the file (the unit of
+`music/beats.json`). Today the brain knows only the file: `MusicManager.current_track`
+(`src/services/music_manager.rs`). Nothing reads a position.
+
+Smallest way to get it:
+
+1. **Source of the clock.** rodio 0.22 `Player::get_pos()` already tracks the position of the
+   sound playing now (updated every 5 ms on the audio thread, reset to 0 when the queue moves to
+   the next sound). It counts from where the source was appended, so for a windowed track
+   (`segments.json` start) the file position is `window.start + get_pos()`; `fade_in` and
+   `take_duration` do not change it.
+2. **`AudioPlayer` seam.** Add `fn position(&self) -> Duration` (`RodioPlayer`: `self.0.get_pos()`;
+   test fakes return a set value), and keep the front track's `PlayWindow` next to its name in
+   `queued_names`.
+3. **A lock-free clock for the LED loop.** The LED render loop is synchronous per frame, so it
+   should not await the music manager's `RwLock`s. `MusicManager` publishes a small
+   `MusicClock { file: Arc<str>, start: Duration }` (an `ArcSwap` or `std::sync::Mutex`) when a
+   track starts and clears it on stop, plus a shared handle to the player's position. The LED
+   loop reads `Some((file, start + pos))` or `None` (no music = the layer draws nothing, as in
+   the sim).
+4. **Wiring.** `main.rs` hands that handle to the WLED manager; the beat layer runs in
+   `Scene::render` after the FIGHT frame, only when the config flag is on.
+
+Caveats to settle while building it:
+
+- `get_pos()` is where the decoder is, not what the speaker plays: the PipeWire buffer (and
+  Bluetooth, ~0.15-0.25 s) come after it. The sim already has `BEAT_STYLE.latency` for this; the
+  brain would need its own config value, measured on the station.
+- Gapless queueing: `get_pos()` resets when the next sound starts, but `queued_names` only pops on
+  the next 250 ms tick, so for up to 250 ms the new position would pair with the old file. The
+  brain runs `single_track` (one song per fight), so this does not happen today; if it ever
+  queues tracks, compare `player.queued()` with the name queue at read time.
