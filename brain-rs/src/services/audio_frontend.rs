@@ -295,7 +295,10 @@ pub fn spectral_features(frame: &[f32]) -> (f32, f32, f32) {
 }
 
 /// Upper edge of the pitch search. Above `shout_f0_max_hz` (default 700) so the detector's own
-/// range check decides; high screams (500-700 Hz) must not fall outside the search.
+/// range check decides; high screams (500-700 Hz) must not fall outside the search. It is also
+/// the top of the `shout_f0_max_hz` slider (`audio_tuning.rs`): a pitch above it is never found,
+/// so a higher setting would do nothing. Raising it shortens the shortest autocorrelation lag
+/// and changes which peak wins, so do that only with the detector's recorded replays at hand.
 pub const PITCH_MAX_HZ: u32 = 1000;
 /// Lower edge of the pitch search.
 pub const PITCH_MIN_HZ: u32 = 70;

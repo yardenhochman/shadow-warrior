@@ -7,6 +7,7 @@
 //! expose a new `audio.*` key in the API and the dashboard.
 
 use crate::config::{AudioConfig, Config};
+use crate::services::audio_frontend::PITCH_MAX_HZ;
 use crate::services::tuning::{param, Param, Tunable};
 
 /// All live-tunable keys, in UI order.
@@ -65,7 +66,7 @@ static PARAMS: &[Param<AudioConfig>] = &[
         "how many of the 4 checks (voiced, centroid, tilt, flatness) must pass"),
     param!(f32, shout_f0_min_hz, "detector", "Pitch min", 50.0, 600.0, 5.0, "Hz",
         "lowest voiced pitch that counts as a shout"),
-    param!(f32, shout_f0_max_hz, "detector", "Pitch max", 200.0, 1500.0, 5.0, "Hz",
+    param!(f32, shout_f0_max_hz, "detector", "Pitch max", 200.0, PITCH_MAX_HZ as f64, 5.0, "Hz",
         "highest voiced pitch that counts as a shout"),
     param!(f32, shout_pitch_conf_min, "detector", "Pitch confidence", 0.0, 1.0, 0.01, "",
         "minimum autocorrelation confidence to count a frame as voiced"),
@@ -235,5 +236,14 @@ mod tests {
         apply(&mut c2, &m).unwrap();
         assert_eq!(c2.shout_meter_shout_lo_db, 20.0, "saved values roundtrip");
         assert!(PARAMS.iter().any(|p| p.key == "shout_meter_shout_lo_db" && p.group == "meter" && p.label == "Meter start (SHOUT mode)"));
+    }
+
+    /// The "Pitch max" slider stops where the pitch search stops: above `PITCH_MAX_HZ` no pitch is
+    /// ever found, so a higher limit could not change the detector.
+    #[test]
+    fn pitch_max_slider_ends_at_the_pitch_search_limit() {
+        let p = PARAMS.iter().find(|p| p.key == "shout_f0_max_hz").unwrap();
+        assert_eq!(p.max, PITCH_MAX_HZ as f64);
+        assert!(AudioConfig::default().shout_f0_max_hz as f64 <= p.max);
     }
 }
