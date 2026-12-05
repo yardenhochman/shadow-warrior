@@ -65,12 +65,20 @@ try {
   check(hasTab, 'the Music days tab lists song 1');
   if (hasTab) {
     check(await phone.locator('.mdRow').count() === 28, 'the tab lists all 28 playlist songs');
-    const counts = await phone.locator('.mdDayHead').allTextContents();
-    check(counts.length === 2 && /18 songs/.test(counts[0]) && /28 songs/.test(counts[1]) && counts.every((c) => /\d+ min/.test(c)), `per-day counts and minutes: ${JSON.stringify(counts)}`);
-    if (process.env.SHOTS) { mkdirSync(process.env.SHOTS, { recursive: true }); await phone.screenshot({ path: join(process.env.SHOTS, 'days-390.png'), fullPage: false }); }
+    check(await phone.evaluate(() => { const d = document.getElementById('sec-days'); return !!d && d.open && !d.hidden && d.closest('#side') !== null; }), '#days opens the Music days section of the controls panel');
+    const counts = await phone.locator('.mdDayCount').allTextContents(), notes = await phone.locator('.mdDayNote').allTextContents();
+    check(JSON.stringify(counts) === JSON.stringify(['18 songs', '28 songs']) && notes.every((c) => /^\d+ min/.test(c)), `per-day counts and minutes: ${JSON.stringify(counts)} ${JSON.stringify(notes)}`);
+    if (process.env.SHOTS) { mkdirSync(process.env.SHOTS, { recursive: true }); await phone.screenshot({ path: join(process.env.SHOTS, 'days-390.png'), fullPage: false }); await phone.evaluate(() => { const side = document.getElementById('side'); side.scrollTop += document.querySelector('.mdDays').getBoundingClientRect().top - side.getBoundingClientRect().top - 120; }); await sleep(300); await phone.screenshot({ path: join(process.env.SHOTS, 'days-390-list.png') }); }
+    // Preview plays on this device, a second press stops it.
+    await row(SONG).locator('[data-a="preview"]').click();
+    check(await until(() => row(SONG).locator('.mdPlay.on').count(), 4000), 'preview starts (the button shows stop)');
+    await row(SONG).locator('[data-a="preview"]').click();
+    check(!(await row(SONG).locator('.mdPlay.on').count()), 'preview stops on a second press');
     // Song 1 to day 1 only: switch day 2 off.
     await row(SONG).locator(`[data-day="${D2}"]`).click();
     await until(() => JSON.stringify(sched().tracks[SONG]) === JSON.stringify([D1]), 5000);
+    check((await phone.locator('.mdDayCount').allTextContents())[1] === '27 songs', 'day 2 count drops to 27');
+    check(await row(SONG).locator('.mdOnly').textContent() === 'Wed only', 'song 1 is tagged Wed only');
   } else {
     const r = await post({ file: SONG, days: [D1], who: 'e2e' });   // no tab: still check the rest
     check(r.status === 200, `POST day-1-only answered ${r.status}`);

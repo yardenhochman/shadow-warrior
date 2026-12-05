@@ -193,7 +193,7 @@ track would play that day, all of them play. The rules are the same in brain-rs
 at each fight start), the simulator (`simulator/web/js/schedule.js`; the PC engine re-reads it every 15 s)
 and the bridge (`simulator/live/music_schedule.py`).
 
-Edit it on the simulator's **Music days** tab (`index.html#days`, made for a phone): one row per song
+Edit it in the simulator's **Music days** section of the controls panel (under Music; `index.html#days` opens it, made for a phone): one row per song
 with its length and a toggle per day. The bridge's `POST /live/music-schedule` (`{"file", "days", "who"}`)
 writes the file atomically, refuses unknown files, days that are not event days and a song with no day
 left, and logs each change in the bridge log. It does not commit: an edit there is a change to commit.

@@ -18,6 +18,7 @@ import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
 import { LiveAmbience, warnLevel } from './ambience_live.js';
 import { initMusicView } from './focus_music.js';
+import { mountMusicDays } from './music_days.js';
 import { initSide } from './side.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, COOLDOWN_MUSIC_FADE_SEC, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
@@ -1384,6 +1385,9 @@ window.sim = {
 // Layout (Yarden 5.12): one view, the arena on the left (on top on a phone) and every control in the panel on the right with
 // its own scroll (js/side.js). The Music section owns the shared player (card 930).
 const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true), remote: () => (remote?.active ? remote : null) });
+// Music days (index.html#days): which event day each song plays on (js/music_days.js), a panel section under Music; not on
+// the kiosk, the headless engine or a brain page (it needs the bridge).
+if (!KIOSK && !ENGINE_REQUESTED && !BRAIN) mountMusicDays($('sec-days'));
 if (remote) remote.musicView = musicView;
 if (musicView) mixForSave = () => musicView.mixForSave();
 let musicOpen = false; // the Music section is open: focus_music.js draws its waveform only while its "view" is open
@@ -1536,6 +1540,8 @@ ui = initSide({
   onMusicSection: (open) => musicSection(open),
 });
 window.sim.section = (id) => ui.openSection(id); // open a panel section (tests, the console)
+const hashSection = () => { if (location.hash === '#days' && !$('sec-days').hidden) ui.openSection('days'); };
+hashSection(); addEventListener('hashchange', hashSection);
 
 if (KIOSK && !BRAIN) {
   log('Kiosk mode: starting the mic; without one, punches in WARMING count as shouts', 'presence');

@@ -1,15 +1,15 @@
-// The Music tab (Yarden 5.12: "a music tab that shows the songs and on which day they'll be heard, and lets me move songs
-// between days, so a song can play on both or only on Friday"). A top-level tab next to Arena (index.html#days), made for a
-// 390 px phone. One row per playlist song: number, title and artist, the length that plays in a fight (its section, else the
-// whole track), a toggle per event day and a preview that plays on this device only. Each day shows its song count and minutes.
+// Music days (Yarden 5.12: "a music tab that shows the songs and on which day they'll be heard, and lets me move songs
+// between days, so a song can play on both or only on Friday"). Since the single Arena view (side.js) it is a section of the
+// controls panel, under Music: index.html#days opens it. Made for a 390 px phone. One row per playlist song: number, title and
+// artist, the length that plays in a fight (its section, else the whole track), a toggle per event day and a preview that
+// plays on this device only. Each day shows its song count and minutes.
 //
 // Data: GET /live/music-schedule (the bridge; music/schedule.json + playlist.tsv + lengths). A toggle saves at once
 // (optimistic) with POST {file, days, who}; a refused or failed save puts the toggle back and says why. A song keeps at
 // least one day. The engine re-reads the file every 15 s, so a change applies from the next fight; nothing restarts.
-// Without the bridge (a static copy of the page) the tab says it needs the live bridge.
+// Without the bridge (a static copy of the page) the section says it needs the live bridge.
 //
-// mountMusicDays() adds the tab row under the top bar and the tab's own section; everything else on the page is the Arena
-// and is hidden while the tab is open (the game, the music and the strip keep running).
+// mountMusicDays(details) fills the section's body; it loads and polls only while the section is open.
 const POLL_MS = 15000;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -25,30 +25,26 @@ export function playLength(t) {
 const splitTitle = (title) => { const i = title.indexOf(' - '); return i > 0 ? { artist: title.slice(0, i), song: title.slice(i + 3) } : { artist: '', song: title }; };
 const who = () => { const m = /(iPhone|iPad|Android|Macintosh|Windows|Linux)/.exec(navigator.userAgent); return `music tab (${m ? m[1] : 'browser'})`; };
 
-export function mountMusicDays({ after = document.querySelector('.topbar'), arena = () => [...document.body.children].filter((n) => n.matches('main, .layout, footer')) } = {}) {
+export function mountMusicDays(details) {
+  if (!details) return null;
   if (!document.querySelector('link[href$="music_days.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../music_days.css', import.meta.url).href; document.head.append(l); }
-  const tabs = el('nav', 'mdTabs'); tabs.setAttribute('aria-label', 'Page');
-  const tArena = el('button', 'mdTab', 'Arena'), tMusic = el('button', 'mdTab', 'Music');
-  for (const [b, id] of [[tArena, 'arena'], [tMusic, 'days']]) { b.type = 'button'; b.dataset.tab = id; b.setAttribute('role', 'tab'); tabs.append(b); }
-  tabs.setAttribute('role', 'tablist');
-  after.after(tabs);
-
-  const sec = el('section', 'mdPage'); sec.id = 'musicDays'; sec.hidden = true; sec.setAttribute('aria-label', 'Music: which day each song plays');
-  const head = el('div', 'mdHead');
-  head.append(el('h1', 'mdTitle', 'Music'), el('p', 'mdSub', 'Which event day each fight song plays on. Tap a day to add or remove the song. Changes reach the arena within 15 s and apply from the next fight.'));
+  details.hidden = false;
+  const sec = details.querySelector('.secBody'); sec.classList.add('mdPage');
+  const sub = el('p', 'mdSub', 'Tap a day to add or remove a song. Saved at once to music/schedule.json; the arena follows within 15 s, from the next fight.');
   const daysBox = el('div', 'mdDays');
   const status = el('div', 'mdStatus'); status.id = 'mdStatus'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const list = el('ol', 'mdList');
-  sec.append(head, daysBox, status, list);
-  tabs.after(sec);
+  sec.replaceChildren(sub, daysBox, status, list);
 
   let data = null, pending = 0, poll = 0, statusTimer = 0;
   const preview = new Audio(); preview.preload = 'none'; let previewing = null, previewStop = 0;
 
   const say = (msg, kind = '') => { status.textContent = msg; status.dataset.kind = kind; clearTimeout(statusTimer); if (kind !== 'error') statusTimer = setTimeout(() => { status.textContent = ''; }, 6000); };
 
+  const summary = details.querySelector('summary small');
   function renderDays() {
     const today = data.today_day;
+    if (summary) summary.textContent = `which day each song plays: ${data.days.map((d) => `${dayLabel(d)} ${data.tracks.filter((t) => t.days.includes(d)).length} songs`).join(' · ')}`;
     daysBox.replaceChildren(...data.days.map((d, i) => {
       const on = data.tracks.filter((t) => t.days.includes(d));
       const known = on.map(playLength).filter((x) => x != null), mins = Math.round(known.reduce((a, b) => a + b, 0) / 60);
@@ -145,20 +141,13 @@ export function mountMusicDays({ after = document.querySelector('.topbar'), aren
     else if (pv) togglePreview(li.dataset.file);
   });
 
-  const isOpen = () => location.hash === '#days';
+  const isOpen = () => details.open;
   function show() {
-    const open = isOpen();
-    sec.hidden = !open;
-    for (const n of arena()) n.hidden = open;
-    tArena.setAttribute('aria-selected', String(!open)); tMusic.setAttribute('aria-selected', String(open));
-    document.body.classList.toggle('mdOpen', open);
     clearInterval(poll);
-    if (open) { load(false); poll = setInterval(() => load(true), POLL_MS); }
-    else if (previewing) { preview.pause(); previewing = null; }
+    if (isOpen()) { load(false); poll = setInterval(() => load(true), POLL_MS); }
+    else if (previewing) { preview.pause(); previewing = null; render(); }
   }
-  tArena.addEventListener('click', () => { if (isOpen()) history.pushState(null, '', location.pathname + location.search + '#arena'); show(); });
-  tMusic.addEventListener('click', () => { if (!isOpen()) history.pushState(null, '', location.pathname + location.search + '#days'); show(); });
-  addEventListener('hashchange', show); addEventListener('popstate', show);
+  details.addEventListener('toggle', show);
   show();
   return { show, load, get data() { return data; } };
 }
