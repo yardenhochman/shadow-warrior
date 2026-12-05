@@ -133,7 +133,7 @@ async fn idle_posts_overlaid_segments_to_a_wled_16_controller() {
     assert_eq!(seg[0]["bm"], 0);
     assert_eq!(seg[1]["fx"], 12, "Fade by device index");
     assert_eq!(seg[1]["bm"], 6);
-    assert_eq!(seg[1]["sx"], 0);
+    assert_eq!(seg[1]["sx"], 45);
     assert_eq!((seg[1]["start"].as_u64(), seg[1]["stop"].as_u64()), (Some(0), Some(10)));
 }
 

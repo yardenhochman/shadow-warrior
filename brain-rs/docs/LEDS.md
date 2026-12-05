@@ -33,9 +33,9 @@ whole LED range (each strip of a multi-strip controller gets its own pair, ids `
 | Segment | Effect | Colours | `bri` | Blend (`bm`) |
 |---------|--------|---------|-------|--------------|
 | 0 | Solid (fx 0) | `[255,0,0]` red | 160 | normal (0) |
-| 1 | Fade (fx 12), speed 0, intensity 128 | `[255,255,255]`, `[90,90,90]` | 255 | **multiply (6)** |
+| 1 | Fade (fx 12), speed 45, intensity 128 | `[255,255,255]`, `[90,90,90]` | 255 | **multiply (6)** |
 
-Fade at speed 0 is a ~6 s triangle between white and a grey floor (90/255, 35 %); multiplied into
+Fade is a triangle between white and a grey floor (speed 0 was the slowest, ~6 s; Avishai set the breath to speed 45, 2026-12-05, so it is faster; the home sim engine's period was matched to speed 0 and is not retuned) (90/255, 35 %); multiplied into
 the red it breathes between full and 35 % and never reaches black (2026-12-05: the true-black
 breath looked dim and off). Verified on the strip. Config accepts a blend
 name (`normal`, `add`, `multiply`, `screen`, ..., see `BLEND_MODES` in `config.rs`) or the number.

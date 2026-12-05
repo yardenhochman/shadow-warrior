@@ -842,7 +842,7 @@ impl Default for WledConfig {
                         },
                         WledSegment {
                             effect: "Fade".to_string(),
-                            speed: Some(0),
+                            speed: Some(45), // the breath speed (0 = the slowest, ~6 s)
                             intensity: Some(128),
                             // Fade white -> grey: the multiply never reaches black (floor 90/255).
                             colors: Some(vec![[255, 255, 255], [90, 90, 90], [0, 0, 0]]),

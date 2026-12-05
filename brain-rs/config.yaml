@@ -227,7 +227,7 @@ wled:
     standby:
       # STANDBY, the minor ambient light: a slow red breath (Yarden 2026-12-05: was purple) while nobody is there (Yarden 2026-12-04, was ember orange; 2026-12-05: never dark, floor 35 % of the peak, peak ~2.5x brighter so the installation is visible). WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim red Solid
       # underneath, a white Fade on top blended by multiply: the red breathes to true black
-      # (~6 s at speed 0, the slowest Fade). `effect` is ignored while `segments` is set.
+      # (~6 s at speed 0, the slowest Fade; speed 45 is the breath now, Avishai 2026-12-05). `effect` is ignored while `segments` is set.
       # Needs gamma 1.8 on the controller (deploy/wled_set_gamma.py). Blend: a name (normal,
       # add, multiply, screen ... see config.rs BLEND_MODES) or the WLED `bm` number.
       # Traps: Sine (speed < 16 freezes, its step is speed/16), Breathe never reaches black.
@@ -238,7 +238,7 @@ wled:
           brightness: 160
           blend: normal
         - effect: "Fade"
-          speed: 0
+          speed: 45
           intensity: 128
           colors: [[255, 255, 255], [90, 90, 90], [0, 0, 0]]
           brightness: 255
