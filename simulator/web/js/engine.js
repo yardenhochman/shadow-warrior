@@ -18,6 +18,7 @@ const ALWAYS = new Set(['music', 'arena']);
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
  *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
+ *        picks: the picks manager (js/picks.js),
  *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
  */
 export function initEngine(api) {
@@ -73,6 +74,9 @@ export function initEngine(api) {
     sensor: (m) => api.sensor(!!m.on),
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),
+    // "My picks" (js/picks.js): save the live settings to picks.json through the bridge / put them back to the saved picks
+    picks_save: async () => { if (!api.picks) throw new Error('no picks on the engine'); await api.picks.save(); },
+    picks_revert: () => { if (!api.picks) throw new Error('no picks on the engine'); api.picks.revert(); },
     strip: (m) => api.setStrip(m),
     // the LED effect preset (js/preset_select.js): {pin: 'random' | 'classic' | <name>} cuts to it now and stays; {next: true}
     preset: (m) => api.preset(m),
@@ -100,6 +104,7 @@ export function initEngine(api) {
       cfg: { ...api.cfg }, ctl: api.controls(), str: { ...api.strengths },
       mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, x]) => [id, { on: x.on, vol: x.vol }])),
       leds: api.leds?.() ?? null,
+      picks: api.picks?.status() ?? null,
       strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },
     };
   }

@@ -62,6 +62,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layout import Layout, LayoutError, apply_packet  # noqa: E402
+import picks as picks_store  # noqa: E402
 
 import aiohttp
 from aiohttp import WSMsgType, web
@@ -893,6 +894,29 @@ def make_app(hub):
         except (OSError, ValueError):
             return web.json_response({})
 
+    picks_lock = asyncio.Lock()
+
+    async def picks(req):  # the page's "Save my picks": write simulator/web/picks.json (+ brain config.yaml values) and commit them locally
+        if req.method != "POST":
+            return web.json_response({"error": "POST only"}, status=405)
+        try:
+            payload = await req.json()
+            if not isinstance(payload, dict):
+                raise ValueError("body must be an object")
+        except ValueError as e:
+            log.warning("picks: bad request from %s: %s", req.remote, e)
+            return web.json_response({"ok": False, "error": f"bad request: {e}"}, status=400)
+        async with picks_lock:
+            try:
+                res = await asyncio.to_thread(picks_store.save, payload, REPO, getattr(hub, "picks_commit", True), str(payload.get("who", "?"))[:20])
+            except picks_store.PicksError as e:
+                log.warning("picks: refused a save from %s: %s; nothing written", req.remote, e)
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+            except Exception as e:  # noqa: BLE001
+                log.exception("picks: save failed (%s); the files may be half written, the page keeps its live values", e)
+                return web.json_response({"ok": False, "error": f"save failed: {e}"}, status=500)
+        return web.json_response(res)
+
     async def no_cache(request, handler):
         resp = await handler(request)
         if not resp.prepared:
@@ -908,6 +932,7 @@ def make_app(hub):
     app.router.add_route("*", "/live/threshold", threshold)
     app.router.add_route("*", "/live/music-segments", music_segments)
     app.router.add_route("*", "/live/music-candidates", music_candidates)
+    app.router.add_route("*", "/live/picks", picks)
     if hub.brain:
         app.router.add_route("*", "/json/{path:.*}", hub.brain.wled_json)
         app.router.add_route("*", "/json", hub.brain.wled_json)
@@ -939,6 +964,7 @@ async def main():
     ap.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 to open it from a phone)")
     ap.add_argument("--brightness", type=float, default=0.7, help="0..1 master scale (WLED ABL still applies)")
     ap.add_argument("--gamma", type=float, default=2.2, help="screen sRGB -> LED duty (1 = raw)")
+    ap.add_argument("--no-picks-commit", action="store_true", help="\"Save my picks\" writes picks.json but does not git commit it (tests)")
     ap.add_argument("--no-ble", action="store_true", help="do not connect to the punching bag")
     ap.add_argument("--threshold", type=float, default=2.0, help="bag punch threshold, m/s^2 (brain-rs config.yaml)")
     ap.add_argument("--alpha", type=float, default=0.8, help="bag EMA alpha (brain-rs config.yaml)")
@@ -965,6 +991,7 @@ async def main():
         for w in layout.warnings:
             log.warning("%s", w)
     hub = Hub(wled, None if (a.no_ble or brain_mode) else (a.threshold, a.alpha), a.brain, layout)
+    hub.picks_commit = not a.no_picks_commit
     loop = asyncio.get_running_loop()
     tasks = []
     if hub.brain:

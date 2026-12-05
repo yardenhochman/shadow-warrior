@@ -22,12 +22,15 @@ import { Playlist } from './music.js';
 import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
 import { RemoteMode } from './remote.js';
 import { initEngine } from './engine.js';
+import { PICKS } from './picks_load.js';
+import { createPicks, postPicks } from './picks.js';
+import { initPicksUi } from './picks_ui.js';
 import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
 import { initShoutPad } from './shout_pad_ui.js';
 import { initShoutDrag } from './shout_drag.js';
 import { beatStyle } from './beatlayer.js';
-import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls } from './controls.js';
+import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls, ITEM_IDS as CTL_IDS, allOn as ctlAllOn, STRENGTH_IDS, defaultStrengths } from './controls.js';
 import { loadSegments } from './segments.js';
 import { initControls } from './controls_ui.js';
 import { initPlan, keepState } from './plan.js';
@@ -43,6 +46,7 @@ const cfg = loadTunables();
 const PREFS_KEY = 'sw-sim-prefs-v1';
 // ledSandbox: the design sandbox (sim-only JS looks, not in the brain); off = the brain's own LED renderer.
 const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false, liveLayout: DEFAULT_STRIP_LAYOUT },
+  PICKS.prefs, // Yarden's saved picks (picks.json) over the defaults, this browser's own saved prefs over both
   (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
 let mixForSave = null; // set by the Music view: the mixer without its temporary "Music only" mutes
 // Remote mode (remote.js) shows the PC engine's settings: this page's own are restored afterwards, never overwritten.
@@ -64,6 +68,7 @@ const arena = new ArenaManager(cfg, sm, bus, now, fixes);
 const presence = new PresenceService(cfg, bus, now);
 const detector = new ShoutDetector();
 const sfx = new Sfx(); sfx.enabled = prefs.sound;
+for (const [id, v] of Object.entries(PICKS.vol)) if (sfx.mix[id]) sfx.mix[id].vol = v;
 for (const [id, m] of Object.entries(prefs.mix || {})) if (sfx.mix[id] && m) sfx.mix[id] = { on: m.on !== false, vol: Number.isFinite(m.vol) ? m.vol : 1 };
 const ambience = new LiveAmbience(sfx);
 const playlist = new Playlist(sfx); sfx.playlist = playlist;
@@ -777,6 +782,7 @@ function onTunable(key) {
 // Controls panel state (controls.js): every sound and light layer on/off. All on = today's behaviour.
 let ctlState = loadControls();
 try { if (localStorage.getItem(CTL_KEY) == null) for (const it of CTL_ITEMS) if (it.mixId) ctlState[it.id] = sfx.mix[it.mixId].on; } catch { /* no storage: defaults */ }
+for (const [id, v] of Object.entries(PICKS.ctl)) if (id in ctlState && typeof v === 'boolean') ctlState[id] = v; // a fresh profile starts from the picks
 let ctlUi = null;
 /** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
 function applyBeatGates() {
@@ -1165,9 +1171,55 @@ setInterval(() => {
   if (performance.now() > engineHold.until) { engineHold = null; return; }
   engineRejump = keepState(engineHold.target, { state: sm.currentState, arena, cfg, jump: jumpTo }, engineRejump);
 }, 500);
+
+// "My picks" (js/picks.js, Yarden 5.12): the tuned values saved to picks.json through the bridge. This page's own settings
+// are the picks' source when it is the engine or a local page; on a remote the bar shows the engine's state and sends commands.
+const PICK_PREF_DEFAULTS = { brainPreset: 'random', impact: 'current', fightOpen: 'blast' };
+const picksApi = {
+  who: ENGINE_REQUESTED ? 'engine' : 'page',
+  TUNABLES, fmt: formatValue,
+  current: () => ({
+    cfg: Object.fromEntries(TUNABLES.map((t) => [t.key, cfg[t.key]])),
+    ctl: Object.fromEntries(CTL_IDS.map((id) => [id, !!ctlState[id]])),
+    str: Object.fromEntries(STRENGTH_IDS.map((id) => [id, ctlStr[id] ?? 1])),
+    vol: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, m.vol])),
+    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId },
+  }),
+  defaults: () => ({
+    cfg: defaults(), ctl: ctlAllOn(), str: defaultStrengths(),
+    vol: Object.fromEntries(Object.entries(MIX_DEFAULT()).map(([id, m]) => [id, m.vol])), prefs: { ...PICK_PREF_DEFAULTS },
+  }),
+  apply: (t) => {
+    for (const tn of TUNABLES) if (t.cfg[tn.key] !== cfg[tn.key]) tunEls[tn.key].set(t.cfg[tn.key]);
+    for (const id of STRENGTH_IDS) ctlStr[id] = Math.max(0, Math.min(2, t.str[id]));
+    saveStrengths(ctlStr);
+    const st = { ...ctlState, ...t.ctl };
+    saveControls(st); applyControls(st); ctlUi.setState(st); musicView?.reapply();
+    for (const [id, v] of Object.entries(t.vol)) if (sfx.mix[id]) sfx.setMix(id, { vol: v });
+    saveMix(); applyControls(ctlState, true); ctlUi.refresh();
+    try { presetSel.engineCmd({ pin: t.prefs.brainPreset }); } catch (e) { log(`picks: preset ${t.prefs.brainPreset} not applied (${e.message})`, 'ignored'); }
+    if (IMPACT_CHOICES.some((o) => o.id === t.prefs.impact)) { sfx.impactId = prefs.impact = impactSel.value = t.prefs.impact; }
+    if (OPEN_CHOICES.some((o) => o.id === t.prefs.fightOpen)) { sfx.openId = prefs.fightOpen = openSel.value = t.prefs.fightOpen; }
+    savePrefs();
+  },
+  post: postPicks,
+  log: (level, msg) => (level === 'error' ? console.error : console.log)(`[picks] ${msg}`),
+};
+const picks = BRAIN ? null : createPicks(picksApi);
+if (picks) {
+  window.sim.picks = picks;
+  // The bar: Controls tab and Plan tab. A remote shows the engine's picks status and sends commands; a local page works directly.
+  const rem = () => (remote?.active ? remote : null);
+  initPicksUi({
+    roots: [$('controlsRoot'), $('planRoot')], tab: document.querySelector('.viewTab[data-view="controls"]'),
+    status: () => (rem() ? rem().state.picks ?? null : ENGINE_REQUESTED ? null : picks.status()),
+    save: () => { if (rem()) { rem().cmd({ cmd: 'picks_save' }); return null; } return picks.save(); },
+    revert: () => { if (rem()) rem().cmd({ cmd: 'picks_revert' }); else picks.revert(); },
+  });
+}
 if (ENGINE_REQUESTED && live) {
   engine = initEngine({
-    live, log, musicView, views, playlist, sfx, cfg, TUNABLES,
+    live, log, musicView, views, playlist, sfx, cfg, TUNABLES, picks,
     tunable: (k, v) => tunEls[k].set(v),
     controls: () => ({ ...ctlState }),
     setControls: (st) => { saveControls(st); applyControls(st); ctlUi.setState(st); musicView.reapply(); },

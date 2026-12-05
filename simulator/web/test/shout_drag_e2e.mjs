@@ -169,7 +169,7 @@ try {
   {
     const profile = mkdtempSync(join(tmpdir(), 'sw-drag-test-'));
     engine = spawn(process.execPath, [join(ROOT, 'simulator/live/engine.mjs'), '--url', BASE.replace(/\/$/, ''), '--mute', '--profile', profile],
-      { env: { ...env, PLAYWRIGHT_CORE: PW }, stdio: ['ignore', 'pipe', 'pipe'] });
+      { env: { ...env, PLAYWRIGHT_CORE: PW, SW_ENGINE_PICKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
     const elog = []; engine.stdout.on('data', (d) => elog.push(String(d))); engine.stderr.on('data', (d) => elog.push(String(d)));
     const es0 = await until(async () => { const s = await engineState(); return s?.tracks?.length ? s : null; }, 25000);
     if (!check(!!es0, 'engine up')) throw new Error(`engine did not start:\n${elog.join('')}`);

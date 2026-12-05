@@ -10,7 +10,8 @@
 // profile (tunables, Controls, Music only, view) is kept in --profile across restarts. The page's
 // console goes to stdout (the journal). Exits non-zero when the page crashes, closes or does not load,
 // so systemd restarts it.
-// Env: PLAYWRIGHT_CORE (path to playwright-core), CHROMIUM (default /usr/bin/chromium), SW_ENGINE_URL, SW_ENGINE_MUTE=1.
+// Env: PLAYWRIGHT_CORE (path to playwright-core), CHROMIUM (default /usr/bin/chromium), SW_ENGINE_URL, SW_ENGINE_MUTE=1,
+// SW_ENGINE_PICKS=0 (tests: start from the code defaults, ignore simulator/web/picks.json).
 import { createRequire } from 'module';
 import { mkdirSync } from 'fs';
 import { homedir } from 'os';
@@ -23,7 +24,7 @@ const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[
 const BASE = (opt('--url', process.env.SW_ENGINE_URL || 'http://127.0.0.1:8091')).replace(/\/$/, '');
 const MUTE = argv.includes('--mute') || process.env.SW_ENGINE_MUTE === '1';
 const PROFILE = opt('--profile', `${process.env.XDG_STATE_HOME || `${homedir()}/.local/state`}/sw-sim-engine/profile`);
-const URL = `${BASE}/simulator/web/index.html?live=1&engine=1&focus=music`;
+const URL = `${BASE}/simulator/web/index.html?live=1&engine=1&focus=music${process.env.SW_ENGINE_PICKS === '0' ? '&picks=0' : ''}`;
 const stamp = () => new Date().toISOString().slice(11, 23);
 const say = (...a) => console.log(stamp(), ...a);
 

@@ -14,6 +14,8 @@
 //   light.fightstart/victory  the design sandbox's fight-start flash and victory finale (and, with leds.moments, the preset's)
 //   leds.moments      BrainLeds.moments: the preset's idle look, fight start and victory (MomentRenderer); off by default
 
+import { PICKS } from './picks_load.js';
+
 export const STORAGE_KEY = 'sw-sim-controls-v1';
 
 /** Tag chips shown in the filter bar, in this order. */
@@ -162,6 +164,7 @@ export function matches(rec, query = '', tag = '') {
 /** Saved state (missing or broken storage -> everything on); unknown ids dropped, missing ids take their default (on, except the default-off items). */
 export function loadState(storage) {
   const s = allOn();
+  for (const id of ITEM_IDS) if (typeof PICKS.ctl[id] === 'boolean') s[id] = PICKS.ctl[id]; // Yarden's saved picks, then this browser's own
   try {
     const raw = (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY);
     const o = raw ? JSON.parse(raw) : null;
@@ -221,6 +224,7 @@ export const STRENGTH_IDS = STRENGTH_ITEMS.map((i) => i.id);
 export const defaultStrengths = () => Object.fromEntries(STRENGTH_IDS.map((id) => [id, 1]));
 export function loadStrengths(storage) {
   const s = defaultStrengths();
+  for (const id of STRENGTH_IDS) if (Number.isFinite(PICKS.str[id])) s[id] = Math.min(STRENGTH_MAX, Math.max(0, PICKS.str[id]));
   try {
     const o = JSON.parse((storage ?? globalThis.localStorage)?.getItem(STRENGTH_KEY) || 'null');
     if (o && typeof o === 'object') for (const id of STRENGTH_IDS) if (Number.isFinite(o[id])) s[id] = Math.min(STRENGTH_MAX, Math.max(0, o[id]));

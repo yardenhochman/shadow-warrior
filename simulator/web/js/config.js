@@ -2,6 +2,8 @@
 // `section` + `key` are the config.yaml location; `int` keys are integers in Rust.
 // Keys with section "sim" exist only in the simulator and are never exported.
 
+import { PICKS } from './picks_load.js';
+
 export const SECTIONS = {
   arena: 'Game flow',
   audio: 'Shout detection',
@@ -213,10 +215,17 @@ export function defaults() {
   return o;
 }
 
+/** Code defaults with Yarden's saved picks (picks.json) on top: what a browser with no saved values of its own starts from. */
+export function base() {
+  const o = defaults();
+  for (const [k, v] of Object.entries(PICKS.cfg)) if (k in o && typeof v === 'number') o[k] = v;
+  return o;
+}
+
 // Defaults that changed: a saved value equal to its old default is dropped so the new default applies.
 const OLD_DEFAULTS = { shadow_hp: [250] };
 export function loadTunables() {
-  const o = defaults();
+  const o = base();
   try {
     const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
     for (const [k, olds] of Object.entries(OLD_DEFAULTS)) if (olds.includes(saved[k])) delete saved[k];
@@ -226,8 +235,8 @@ export function loadTunables() {
 }
 
 export function saveTunables(cfg) {
-  // Only values changed from the defaults, so later default changes still reach this browser.
-  const d = defaults(), diff = {};
+  // Only values changed from the defaults + picks, so later default changes still reach this browser.
+  const d = base(), diff = {};
   for (const t of TUNABLES) if (cfg[t.key] !== d[t.key]) diff[t.key] = cfg[t.key];
   try { localStorage.setItem(LS_KEY, JSON.stringify(diff)); } catch { /* ignore */ }
 }

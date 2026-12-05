@@ -60,6 +60,31 @@ is connected).
   before.
 - **No engine:** nothing changes. The newest page, or the one you click in, drives the strip.
 
+## My picks (values that stick)
+
+The engine keeps its settings only in its Chromium profile (`~/.local/state/sw-sim-engine/profile`). To make
+Yarden's choices survive a wiped profile, a new machine or the station sim, they are also kept in git:
+
+- `simulator/web/picks.json`: tunables (`cfg`), Controls switches (`ctl`), strengths (`str`), volumes (`vol`) and a few
+  engine prefs (`prefs`: LED preset pin, impact and fight-open sound), only values that differ from the code defaults.
+  Load order everywhere: code defaults (config.js, controls.js, sfx.js) -> picks.json -> the browser's own saved values
+  (for the engine: its live overrides). `?picks=0` ignores the file (tests; the engine honours `SW_ENGINE_PICKS=0`).
+- **Save my picks** (Controls tab and Plan tab, works from a remote): the remote sends `picks_save`, the engine POSTs its
+  settings to `POST /live/picks`, and the bridge (`picks.py`) writes picks.json (pretty, sorted), edits the matching values
+  in `brain-rs/config.yaml`, and commits exactly those paths locally (never `-a`, never other files, never pushes). If git
+  is busy or config.yaml has other uncommitted changes, it says "saved, not yet committed" (config.yaml is then left out of the commit).
+  `--no-picks-commit` turns committing off (tests).
+- The Controls tab shows a dot while the live values differ from picks.json; the bar lists the unsaved changes and, after a
+  save, what changed against the previous picks. **Revert to saved** (`picks_revert`) puts every value back to the picks (else its default).
+- **Brain export:** config.yaml is edited in place, not an overlay file. The station only reads config.yaml through
+  `deploy.py --config` (`config import`, which replaces whole sections), so an overlay would have needed a brain loader and a merge
+  in the import; an in-place edit works with the existing deploy and the file stays readable. Each picked line ends with
+  `# my pick (default X)` (the original comment follows after `; `); a pick that goes back to its default is restored exactly
+  (lines the edit added are removed). Sim-only keys (`beat_dance`, `drum_hits`, ...) are not exported.
+- Seed or refresh from a running engine without sending it commands:
+  `node simulator/web/tools/picks_from_engine.mjs [--set cfg.key=value] [--dry]`.
+- Tests: `python3 simulator/live/test_picks.py` (YAML edit, commit safety) and `simulator/web/test/picks_e2e.mjs` (engine + remote + local page).
+
 ## Protocol (`/live/ws`)
 
 | Direction | Message |
@@ -72,7 +97,7 @@ is connected).
 | bridge → remote | `{"type": "cmd_result", "ok": false, "cmd", "error"}` when no engine is connected, the relay failed, or a remote sent `take` while the engine owns the strip. |
 | bridge → all | `status` (as before) plus `engine: {connected, for_s, owns_strip, remotes, cmds, cmd_errors}` and, per page, `you_engine`. |
 
-`GET /live/engine` returns the merged engine state, or 404 without an engine. `GET /live/status` has the
+`POST /live/picks` is the picks save (above); `engine_state.picks` carries `{n, dirtyN, dirty, saved}`. `GET /live/engine` returns the merged engine state, or 404 without an engine. `GET /live/status` has the
 `engine` block.
 
 ## Tests

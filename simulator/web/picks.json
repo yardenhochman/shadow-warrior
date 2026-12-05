@@ -1,0 +1,13 @@
+{
+  "cfg": {
+    "beat_dance": 2,
+    "drum_hits": 2,
+    "synth_shout_db": 70
+  },
+  "str": {
+    "sound.heart": 0.5
+  },
+  "vol": {
+    "wind": 1.5
+  }
+}

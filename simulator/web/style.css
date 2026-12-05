@@ -438,3 +438,13 @@ body[data-view="music"] #actionBar { display: none; }
 .presetNow.pending { color: var(--accent); }
 .presetCtl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .presetCtl .presetNow { flex-basis: 100%; margin: 0; }
+
+/* "My picks" bar (js/picks_ui.js): saved / unsaved line, Save, Revert, change list; a dot on the Controls tab when unsaved */
+.picksBar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 8px; }
+.picksLine { color: var(--dim); font-size: 12px; }
+.picksLine.dirty { color: var(--accent); }
+.picksLine.bad { color: #ff6b6b; }
+.picksMore { flex-basis: 100%; font-size: 12px; color: var(--dim); }
+.picksMore summary { cursor: pointer; }
+.picksList { margin: 4px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
+.picksDot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }

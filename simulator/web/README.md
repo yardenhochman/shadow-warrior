@@ -587,6 +587,10 @@ Move sliders (changed keys turn yellow; values persist in localStorage), play, t
 **Export YAML** and merge the printed keys into `brain-rs/config.yaml`. Keys under
 "simulator only" are never exported.
 
+To keep your values for good (profile wipe, new machine, the station), press **Save my picks** (Controls or Plan tab): it writes
+`simulator/web/picks.json` and the brain keys in `brain-rs/config.yaml` and commits them locally. See
+`simulator/live/README.md`, "My picks".
+
 ## Fight music
 
 The FIGHT state plays the installation's playlist (`music/playlist.tsv`: Doom,
