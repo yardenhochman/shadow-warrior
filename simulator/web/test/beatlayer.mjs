@@ -18,6 +18,9 @@
 // - flash mode (beat_dance = 4): the whole strip lights on the beat frame (every LED, every column),
 //   is gone well before the next beat, a downbeat flashes brighter than a weak beat, a punch makes
 //   it brighter, a seek fires nothing, drum hits draw nothing, and it only adds light.
+// - riff lead (Yarden 5.12, Pantera "Walk"): a track with lead 'riff' pumps on its guitar hits, not
+//   the beat grid, dims in the riff's stops, and in instruments mode the melody column follows the
+//   riff and the riff coming back after a stop lights every column; without lead nothing changes.
 // - smooth mode (beat_dance = 6): the lower lights never go dark, change without hard steps, still swell
 //   after each beat, shift colour with the bars; the smoothness slider calms it; a punch brightens it.
 // - mix mode (beat_dance = 5, Yarden 5.12): mixFlash 0 draws exactly the wave; 0.5 adds a whole-strip
@@ -300,6 +303,58 @@ for (const mode of [1, 2]) {
     if (!(d > 0.2)) problems.push(`smooth: the instrument drums are not drawn above the swell (${d.toFixed(3)})`);
   }
   console.log(`smooth: lowest/highest ${sm.ratio.toFixed(2)} (live wave ${live.ratio.toFixed(2)}), step ${sm.jump.toFixed(3)} (live ${live.jump.toFixed(3)}), beat pulse ${sm.pulse.toFixed(2)}, colour move ${sm.hueMove.toFixed(2)}, slider 0/1 step ${lively.jump.toFixed(3)}/${calm.jump.toFixed(3)}`);
+}
+
+// ---- riff lead (Yarden 5.12, Pantera "Walk": the lights should sit on the guitar riff, not the drum grid)
+{
+  // a riff off the beat grid: hits at 0.3 s and 0.8 s into every 2 s bar, a stop (silence) from 1.6 to 2.0 s
+  const rt = [], ra = [], gtr = [];
+  for (let bar = 0; bar < 10; bar++) { rt.push(1 + bar * 2, 1.3 + bar * 2, 1.8 + bar * 2); ra.push(1, 0.6, 0.6); }
+  for (let t = 0; t < 22; t += 0.04) { const u = ((t - 1) % 2 + 2) % 2; gtr.push(t < 1 ? 0 : u >= 1.6 ? 0 : 0.85); }
+  // the stop is 1.6..2.0 inside each bar; the bar's first hit (u = 0) is the riff coming back
+  rt.splice(0, rt.length, ...rt.filter((_, i) => i % 3 !== 2)); ra.splice(0, ra.length, ...ra.filter((_, i) => i % 3 !== 2));
+  // kicks 0.4 s off the riff, so all-columns moments from kicks cannot pass for the riff's
+  // (plus one kick right on the riff at 5.31, 10 ms after the hit at 5.3)
+  const offKick = [...grid.kick.t.map((t) => t + 0.4), 5.31].sort((a, b) => a - b);
+  const base = { ...grid, accent: beats.map(() => 0.8), kick: { t: offKick, a: offKick.map(() => 1) }, riff: { t: rt, a: ra }, gtr, mel: { t: [], a: [] }, hat: { t: [], a: [] } };
+  const lead = { ...base, lead: 'riff' };
+  const run = (g, style, drums, f) => {
+    const L = new BeatLayer(style); L.setTrack(g); L.drums = drums; const out = [];
+    for (let t = 0.9; t < 9; t += dt) { const c = cols(); L.apply(c, N, t, dt); out.push({ t, c, v: f(c) }); }
+    return out;
+  };
+  const floorAll = (c) => c.reduce((s, a) => s + lum(a, 2), 0);
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  // 1. without lead the riff data changes nothing (other tracks stay as they are)
+  const plain = run(base, beatStyle(''), 2, floorAll), none = run({ ...grid, accent: beats.map(() => 0.8), kick: base.kick, mel: { t: [], a: [] }, hat: { t: [], a: [] } }, beatStyle(''), 2, floorAll);
+  if (plain.some((x, i) => Math.abs(x.v - none[i].v) > 1e-9)) problems.push('riff: riff data without lead changed the lights');
+  // 2. lead: the pump rises right after riff hits, not after beats that have no riff hit
+  for (const [name, st] of [['wave', beatStyle('')], ['mix', { ...beatStyle('mix'), mixFlash: 0.5 }], ['smooth', beatStyle('smooth')]]) {
+    const w = run(lead, st, 0, floorAll);
+    const rise = (t0) => { const a = w.find((x) => x.t >= t0 - 0.03), b = w.find((x) => x.t >= t0 + 0.08); return a && b ? b.v - a.v : 0; };
+    const onRiff = rt.filter((t) => t > 1.5 && t < 8.5).map(rise);
+    const onBeatOnly = beats.filter((b) => b > 1.5 && b < 8.5 && rt.every((r) => Math.abs(r - b) > 0.2)).map(rise);
+    if (!(avg(onRiff) > 0.05 && avg(onRiff) > 3 * Math.max(0, avg(onBeatOnly)))) problems.push(`riff ${name}: the pump does not follow the riff (rise on riff hits ${avg(onRiff).toFixed(3)}, on beats without one ${avg(onBeatOnly).toFixed(3)})`);
+    // 3. the stops: the layer dims while the guitar is silent
+    const inStop = avg(w.filter((x) => { const u = ((x.t - 1) % 2 + 2) % 2; return u > 1.7 && u < 1.95 && x.t > 2; }).map((x) => x.v));
+    const playing = avg(w.filter((x) => { const u = ((x.t - 1) % 2 + 2) % 2; return u > 0.9 && u < 1.5 && x.t > 2; }).map((x) => x.v));
+    if (!(inStop < 0.5 * playing)) problems.push(`riff ${name}: the stops do not dim (${inStop.toFixed(3)} vs ${playing.toFixed(3)} while playing)`);
+    console.log(`riff ${name}: rise on riff ${avg(onRiff).toFixed(3)} vs beats without ${avg(onBeatOnly).toFixed(3)}, stop ${inStop.toFixed(3)} vs playing ${playing.toFixed(3)}`);
+  }
+  // 4. instruments (drums 2): the melody column's hits are the riff's; the riff coming back lights every column
+  {
+    const L = new BeatLayer(beatStyle('')); L.setTrack(lead); L.drums = 2;
+    const mel = [], all = [], other = []; const own = L.drumHits.bind(L);
+    L.drumHits = (t) => { const h = own(t); for (const x of h) (x.kind === 'mel' ? mel : other).push(+x.t.toFixed(3)); return h; };
+    let lu = L.lastUnison;
+    for (let t = 0.9; t < 9; t += dt) { L.apply(cols(), N, t, dt); if (L.lastUnison !== lu) { lu = L.lastUnison; all.push(+lu.toFixed(3)); } }
+    const want = rt.filter((t) => t >= 1 && t < 9), wantAll = want.filter((t) => ra[rt.indexOf(t)] === 1);
+    if (JSON.stringify(mel) !== JSON.stringify(want)) problems.push(`riff instruments: melody hits ${JSON.stringify(mel)} are not the riff ${JSON.stringify(want)}`);
+    if (JSON.stringify(all) !== JSON.stringify(wantAll)) problems.push(`riff instruments: all-columns moments ${JSON.stringify(all)}, want the riff coming back ${JSON.stringify(wantAll)}`);
+    // drum hits off the riff are dropped (on Walk the drum detection mostly misses the riff); on it they stay
+    if (JSON.stringify(other) !== JSON.stringify([5.31])) problems.push(`riff instruments: drum hits ${JSON.stringify(other)}, want only the one on the riff [5.31]`);
+    console.log(`riff instruments: drums kept ${JSON.stringify(other)}, melody ${mel.length}/${want.length} on the riff, all columns at ${JSON.stringify(all)}`);
+  }
 }
 
 console.log(`instruments: ${unisons}/${kicksIn} kicks all together, ${JSON.stringify(Object.fromEntries(Object.entries(lit).map(([k, v]) => [k, [...v]])))}`);

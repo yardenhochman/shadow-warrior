@@ -47,6 +47,14 @@
 //   bar, so the light changes with the music instead of blinking. A kick also pushes the swell up
 //   a little; the drum hits (drums 1 or 2) draw on top as in the wave modes. `smoothness`
 //   (0..1, the sim tunable beat_smooth) sets how slow the fall and how shallow the swell.
+// - Riff lead (Yarden 5.12, Pantera "Walk": "the effect doesn't sit on the sound; maybe on the
+//   guitar riff, the most important part of the song"): a track whose grid has lead 'riff'
+//   (music/beats.py RIFF_LEAD) pumps / swells / flashes on its guitar hits (grid.riff) instead of
+//   the beat grid, and everything this layer adds dims to `riffGate` while the guitar is silent
+//   (grid.gtr, the riff's stops). In instruments mode the melody column plays the riff, and the
+//   riff coming back after a stop (a hit of strength 1) lights every column instead of a kick.
+//   Kick, snare and hi-hat hits only draw when they land on a riff hit (within riffNear): on Walk
+//   the drum detection mostly misses the riff (20 % of kicks near a guitar hit).
 
 export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
@@ -110,6 +118,13 @@ export const BEAT_STYLE = {
   smoothFull: false,  // the whole strip (mix), fading to smoothTop at the top, instead of the lower lights
   smoothTop: 0.45,
   smoothMix: 0.55,    // the swell's level in mix at full share
+  // riff lead (grid.lead === 'riff')
+  riffGate: 0.2,      // share of the layer's light left while the guitar is silent
+  riffOn: 0.5,        // guitar loudness (0..1) at which the layer is at full light
+  riffAttack: 0.015, riffRelease: 0.05, // seconds
+  riffBack: 0.97,     // a riff hit at least this strong is the riff coming back: every column lights
+  riffBackGap: 0.8,   // s, at most one all-columns riff return per this (Walk's stops come ~1 s apart)
+  riffNear: 0.07,     // s: drum hits further than this from a riff hit are dropped (they miss the riff)
 };
 /** Dance mode (drums = 3): column patterns. f(step, k, c) -> 0..1 for column c of k. */
 const tri = (s, k) => { const m = Math.max(1, 2 * (k - 1)), x = ((s % m) + m) % m; return x < k ? x : m - x; };
@@ -168,6 +183,7 @@ export class BeatLayer {
     this.idx = 0; this.lastT = null; this.bands = []; this.kick.fill(0); this.thump = 0; this.streaks = [];
     this.ze.fill(0); this.zthump = 0; this.lastUnison = -1e9; this.hitT = null; this.dz = null; this.fl = 0; this.sz = null;
     this.fx?.setTrack(grid); this.dl?.setTrack(grid);
+    this.lead = this.grid?.lead === 'riff' && this.grid.riff?.t?.length ? this.grid.riff : null; this.gate = 1;
   }
 
   /** Is `t` within 70 ms of a beat with accent >= unisonAccent? */
@@ -181,6 +197,12 @@ export class BeatLayer {
     const p = Math.min(Math.max(power, 0), 100) / 100;
     this.boost = Math.min(this.s.boostMax, this.boost + 0.35 + 0.65 * p);
     this.fx?.punch(power); this.dl?.punch(power); // mix swell / smooth drums get stronger too
+  }
+
+  /** Riff lead: is there a guitar hit within riffNear of `t`? */
+  nearRiff(t) {
+    const r = this.lead.t, i = this.seek(t, r);
+    return (i < r.length && r[i] - t <= this.s.riffNear) || (i > 0 && t - r[i - 1] <= this.s.riffNear);
   }
 
   /** Index of the first time in `list` (default: the beats) after `t`. */
@@ -198,11 +220,12 @@ export class BeatLayer {
     const jump = this.hitT == null || t < this.hitT || t - this.hitT > 0.5;
     this.hitT = t;
     for (const kind of this.drums >= 2 ? ZONES : ['kick', 'snare']) {
-      const d = g[kind]; if (!d?.t?.length) continue;
+      const d = kind === 'mel' && this.lead ? this.lead : g[kind]; if (!d?.t?.length) continue;
       if (jump) { this.cur[kind] = this.seek(t, d.t); this.lastUnison = -1e9; continue; }
       for (; this.cur[kind] < d.t.length && d.t[this.cur[kind]] <= t; this.cur[kind]++) {
         const a = d.a[this.cur[kind]] ?? 0.6;
-        if (a >= this.s.drumMin) out.push({ kind, a: (a - this.s.drumMin) / (1 - this.s.drumMin) * 0.6 + 0.4, n: this.cur[kind], t: d.t[this.cur[kind]] });
+        if (this.lead && d !== this.lead && !this.nearRiff(d.t[this.cur[kind]])) continue; // riff lead: drums only on the riff
+        if (a >= this.s.drumMin) out.push({ kind, a: (a - this.s.drumMin) / (1 - this.s.drumMin) * 0.6 + 0.4, raw: a, n: this.cur[kind], t: d.t[this.cur[kind]] });
       }
     }
     return out;
@@ -212,9 +235,13 @@ export class BeatLayer {
   advance(t) {
     const out = [];
     if (!this.grid || t == null) { this.lastT = null; return out; }
-    if (this.lastT == null || t < this.lastT || t - this.lastT > 0.5) { this.idx = this.seek(t); this.lastT = t; return out; } // start or seek: no burst
-    const b = this.grid.beats, a = this.grid.accent || [];
-    for (; this.idx < b.length && b[this.idx] <= t; this.idx++) out.push({ n: this.idx, accent: a[this.idx] ?? 0.6, period: (b[this.idx + 1] ?? b[this.idx] + 0.5) - b[this.idx] });
+    // riff lead: the guitar hits are the pulse (period clamped, riffs are uneven)
+    const b = this.lead ? this.lead.t : this.grid.beats, a = this.lead ? this.lead.a : this.grid.accent || [];
+    if (this.lastT == null || t < this.lastT || t - this.lastT > 0.5) { this.idx = this.seek(t, b); this.lastT = t; return out; } // start or seek: no burst
+    for (; this.idx < b.length && b[this.idx] <= t; this.idx++) {
+      const p = (b[this.idx + 1] ?? b[this.idx] + 0.5) - b[this.idx];
+      out.push({ n: this.idx, accent: a[this.idx] ?? 0.6, period: this.lead ? Math.min(1, Math.max(0.2, p)) : p });
+    }
     this.lastT = t;
     return out;
   }
@@ -225,6 +252,18 @@ export class BeatLayer {
    * the middle one(s) nearest the bag.
    */
   apply(cols, n, t, dt) {
+    if (!this.lead || !this.grid?.gtr?.length || t == null) { this.mixApply(cols, n, t, dt); return; }
+    // riff lead: everything this layer adds dims while the guitar is silent (the riff's stops)
+    const s = this.s, gt = this.grid.gtr, x = Math.max(0, t - s.latency) / 0.04, i = Math.min(gt.length - 1, Math.floor(x));
+    const e = i + 1 < gt.length ? gt[i] + (gt[i + 1] - gt[i]) * (x - i) : gt[gt.length - 1];
+    const want = s.riffGate + (1 - s.riffGate) * Math.min(1, e / s.riffOn);
+    this.gate += (want - this.gate) * (1 - Math.exp(-dt / (want > this.gate ? s.riffAttack : s.riffRelease)));
+    const before = cols.map((a) => a.slice());
+    this.mixApply(cols, n, t, dt);
+    for (let c = 0; c < cols.length; c++) { const a = cols[c], b = before[c]; for (let j = 0; j < a.length; j++) a[j] = b[j] + (a[j] - b[j]) * this.gate; }
+  }
+
+  mixApply(cols, n, t, dt) {
     const s = this.s;
     if (!s.mix || s.flash || s.smooth) { this.applyWave(cols, n, t, dt); return; }
     // mix: the wave (with its drum hits) scaled by its share, then a whole-strip smooth swell on top
@@ -274,8 +313,12 @@ export class BeatLayer {
         continue;
       }
       for (let c = 0; c < k; c++) if (ZONES[c % ZONES.length] === h.kind) this.ze[c] = Math.max(this.ze[c], h.a);
-      if (h.kind === 'kick') {
-        if (h.a >= s.unison && h.t - this.lastUnison >= s.unisonGap && this.onAccent(h.t)) {
+      const back = this.lead && h.kind === 'mel' && h.raw >= s.riffBack && h.t - this.lastUnison >= s.riffBackGap;
+      if (back) { // riff lead: the riff coming back after a stop lights every column
+        this.lastUnison = h.t; this.thump = Math.max(this.thump, h.a);
+        this.bands.push({ age: 0, amp: h.a, life: s.bandLife * 1.3, all: true });
+      } else if (h.kind === 'kick') {
+        if (!this.lead && h.a >= s.unison && h.t - this.lastUnison >= s.unisonGap && this.onAccent(h.t)) {
           this.lastUnison = h.t; this.thump = Math.max(this.thump, h.a);
           this.bands.push({ age: 0, amp: h.a, life: s.bandLife * 1.3, all: true });
         } else this.zthump = Math.max(this.zthump, h.a);

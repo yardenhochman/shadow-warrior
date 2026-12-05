@@ -34,6 +34,17 @@ Song shape (Yarden 4.12: "more like dancing lights", the dance changes its patte
     "bar": 0..3, the beat in each group of four with the strongest mean accent (the downbeat);
     "sections": [s, ...], section starts (librosa agglomerative segmentation of beat-synced
         chroma + MFCC, about one per 20 s), snapped to a downbeat.
+
+Guitar riff (Yarden 5.12, Pantera "Walk": "the effect doesn't sit on the sound; maybe on the guitar
+riff, the most important part of the song"):
+    "riff": {"t": [...], "a": [...]}, attacks of the guitar (harmonic part, 150-2500 Hz): spectral
+        flux of a log mel spectrogram, peak-picked against the local average, at least 80 ms
+        apart, timed on the full track; `a` 0.3..1 (90th percentile and up = 1). Plus the riff
+        coming back after a stop (loudness from under 0.25 to over 0.55), always a = 1;
+    "gtr": [...], the loudness of that band every GTR_STEP s, 5th..95th percentile mapped to 0..1,
+        so a riff's stops (the guitar cuts out) read near 0;
+    "lead": "riff" for the tracks in RIFF_LEAD: the lights follow the riff instead of the beat grid
+        (js/beatlayer.js). Other tracks get riff and gtr too but keep following the beats.
 """
 
 import json
@@ -52,6 +63,11 @@ DRUM_HOP = 256          # ~12 ms, so a hit lands within a frame at 30-60 fps
 DRUM_BANDS = {"kick": (30, 150, "perc"), "snare": (1500, 6000, "perc"), "hat": (6000, 11000, "perc"), "mel": (200, 1500, "harm")}
 DRUM_FFT = 1024        # 46 ms window; still ~5 bins in the kick band
 DRUM_MIN = 0.3
+GTR_STEP = 0.04        # s per "gtr" loudness value (25/s)
+RIFF_BAND = (150, 2500)
+RIFF_STOP, RIFF_BACK = 0.25, 0.55   # guitar loudness (0..1) of a stop, and of the riff coming back
+# tracks whose lights follow the guitar riff, not the drums (Yarden 5.12)
+RIFF_LEAD = {"07-pantera-walk.mp3"}
 DRUM_RATE = {"kick": (1.0, 0.45), "snare": (0.5, 0.9), "hat": (2.0, 0.22), "mel": (1.0, 0.4)}  # at most per beat, min spacing in beats
 
 
@@ -173,6 +189,58 @@ def shape(y: np.ndarray, sr: int, frames: np.ndarray, accent: np.ndarray):
     return energy, bar, sections
 
 
+def _band_flux(y: np.ndarray, sr: int, n_fft: int, n_mels: int):
+    """Positive spectral flux (dB, log mel) and power in RIFF_BAND, per DRUM_HOP frame."""
+    S = librosa.feature.melspectrogram(y=y, sr=sr, hop_length=DRUM_HOP, n_fft=n_fft, n_mels=n_mels, fmin=60, fmax=8000)
+    mf = librosa.mel_frequencies(n_mels=n_mels, fmin=60, fmax=8000)
+    band = S[(mf >= RIFF_BAND[0]) & (mf < RIFF_BAND[1])]
+    L = librosa.power_to_db(band)
+    return np.maximum(0, np.diff(L, axis=1, prepend=L[:, :1])).mean(0), band.sum(0)
+
+
+def riff(y: np.ndarray, sr: int) -> dict:
+    """Guitar attacks and guitar loudness (see the module doc).
+
+    Found in the harmonic part (HPSS), so kicks and snares in the same band don't count; HPSS
+    smears the timing, so each hit then moves to the sharpest attack within 50 ms in a short
+    (23 ms) window of the full track. A long window would put a riff's return after a stop
+    ~35 ms early (in dB any energy entering the window is a jump)."""
+    harm, _ = librosa.effects.hpss(y, margin=1.0)
+    fh, _ = _band_flux(harm, sr, 2048, 96)
+    fs, power = _band_flux(y, sr, 512, 40)
+    pk = librosa.util.peak_pick(fh, pre_max=4, post_max=4, pre_avg=20, post_avg=8,
+                                delta=float(np.median(fh)) * 1.5, wait=int(0.08 * sr / DRUM_HOP))
+    w = int(0.05 * sr / DRUM_HOP)
+    loud = librosa.power_to_db(power + 1e-10)
+    lo, hi = np.percentile(loud, [5, 95])
+    env = np.clip((loud - lo) / max(hi - lo, 1e-6), 0, 1)
+    # the riff coming back after a stop (HPSS smooths over a short stop): the loudness was under
+    # RIFF_STOP within the last 150 ms and now climbs past RIFF_BACK; these are the strongest hits
+    back = int(0.15 * sr / DRUM_HOP)
+    # (a real stop: at least 45 ms quiet, and a steep return: quiet again within the last 60 ms)
+    quiet = env < RIFF_STOP
+    stop, steep = int(np.ceil(0.045 * sr / DRUM_HOP)), int(np.ceil(0.06 * sr / DRUM_HOP))
+    ret = [f for f in range(1, len(env)) if env[f] >= RIFF_BACK > env[f - 1]
+           and quiet[max(0, f - back):f].sum() >= stop and quiet[max(0, f - steep):f].any()]
+    hits = []  # (frame to refine around, strength)
+    if len(pk):
+        ref = max(float(np.percentile(fh[pk], 90)), 1e-6)
+        hits += [(int(p), 0.3 + 0.7 * min(1.0, float(fh[p]) / ref)) for p in pk]
+    hits += [(f, 1.0) for f in ret]
+    hits.sort()
+    t, a = [], []
+    for p, s in hits:
+        r = max(0, p - w) + int(np.argmax(fs[max(0, p - w):p + w + 1]))
+        x = float(librosa.frames_to_time(r, sr=sr, hop_length=DRUM_HOP))
+        if t and x - t[-1] <= 0.06:  # the same attack found twice: keep the stronger
+            a[-1] = max(a[-1], s); continue
+        t.append(x); a.append(s)
+    tm = librosa.frames_to_time(np.arange(len(env)), sr=sr, hop_length=DRUM_HOP)
+    g = np.interp(np.arange(0, tm[-1], GTR_STEP), tm, env) if len(tm) else np.array([])
+    return {"riff": {"t": [round(float(x), 3) for x in t], "a": [round(float(x), 2) for x in a]},
+            "gtr": [round(float(x), 2) for x in g]}
+
+
 def grid(path: Path) -> dict:
     y, sr = librosa.load(path, sr=SR, mono=True)
     env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP, aggregate=np.median)
@@ -195,6 +263,8 @@ def grid(path: Path) -> dict:
         "bar": bar,
         "sections": [round(float(times[i] + shift), 3) for i in sections],
         **dr,
+        **riff(y, sr),
+        **({"lead": "riff"} if path.name in RIFF_LEAD else {}),
     }
 
 
@@ -207,7 +277,7 @@ def main() -> None:
         mins = max(g["beats"][-1] if g["beats"] else 1, 1) / 60
         print(f"{f.name}: {g['bpm']} bpm, {len(g['beats'])} beats, kick {len(g['kick']['t']) / mins:.0f}/min, "
               f"snare {len(g['snare']['t']) / mins:.0f}/min, hat {len(g['hat']['t']) / mins:.0f}/min, mel {len(g['mel']['t']) / mins:.0f}/min, grid shifted {g['shift'] * 1000:+.0f} ms, "
-              f"{len(g['sections'])} sections, downbeat {g['bar']}", flush=True)
+              f"{len(g['sections'])} sections, downbeat {g['bar']}, riff {len(g['riff']['t']) / mins:.0f}/min{' (lead)' if g.get('lead') else ''}", flush=True)
     OUT.write_text(json.dumps(dict(sorted(data.items())), separators=(",", ":")) + "\n")
     print(f"wrote {OUT} ({len(data)} tracks)")
 
