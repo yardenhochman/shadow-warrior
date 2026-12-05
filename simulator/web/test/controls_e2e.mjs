@@ -65,7 +65,12 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   check((await page.textContent('.ctlCustom.on')) === 'Custom', 'manual change shows Custom');
   // Everything: FIGHT look back
   await preset(page, 'everything'); await sleep(400);
-  l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: FIGHT look on the strip');
+  // the FIGHT look between punches is the beat dance on the fight music: only when this checkout has the (untracked) music audio
+  const audible = await page.evaluate(() => { const p = window.sim.playlist, a = p.audio; return !!(p.playing && !a.paused && a.readyState >= 2); });
+  if (audible) { l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: FIGHT look (beat dance on the fight music) on the strip'); }
+  else results.push('skip Everything: FIGHT beat look (no fight-music audio here: music/*.mp3 are untracked; checked where they exist)');
+  await page.evaluate(() => window.sim.punch(90)); await sleep(250);
+  l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: punch lights back, a punch lights the LEDs and the strip frame');
   check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout' && k !== 'heartwarm'))), 'Everything: every sound channel on');
 
   // beat gates
