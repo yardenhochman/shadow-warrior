@@ -304,7 +304,7 @@ await block('filter', async () => {
   check(has('punch', ['sound.punch', 'light.punch']) && none('punch', ['sound.music', 'sound.shout', 'light.shout']), 'punch: its rows only');
   check(has('shout', ['sound.shout', 'light.shout', 'light.meter', 'input.mic', 'shout_margin_db']) && none('shout', ['sound.punch', 'sound.music', 'light.idle', 'fight_duration_sec']), 'shout: its rows only');
   check(has('ambience', ['sound.wind', 'sound.heart']) && none('ambience', ['sound.punch', 'light.background', 'light.idle']), 'ambience: wind and heartbeat only');
-  check(has('flow', ['sound.open', 'sound.ko', 'sound.victory', 'sound.defeat', 'light.fightstart', 'light.victory', 'light.idle', 'light.cooldown', 'fight_duration_sec']) && none('flow', ['sound.punch', 'sound.music', 'sound.heart', 'shout_margin_db']), 'flow: its rows only');
+  check(has('flow', ['sound.open', 'sound.victory', 'sound.defeat', 'light.fightstart', 'light.victory', 'light.idle', 'light.cooldown', 'fight_duration_sec']) && none('flow', ['sound.punch', 'sound.music', 'sound.heart', 'shout_margin_db']), 'flow: its rows only');
   // rows Meta added: strength sliders and previews sit with their rows
   check(R.music.strengthShown.includes('light.beat') && R.music.strengthShown.includes('light.drums') && R.music.previews.includes('light.beat') && R.music.previews.includes('light.drums'), `music: beat/drums strength and ▶ (${R.music.strengthShown} | ${R.music.previews})`);
   check(R.punch.strengthShown.includes('light.punch') && R.punch.previews.includes('light.punch'), 'punch: light strength and ▶');

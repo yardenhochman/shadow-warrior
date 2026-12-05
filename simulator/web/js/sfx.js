@@ -21,11 +21,11 @@ export const MIX_CHANNELS = [
   { id: 'punch', name: 'Punch', group: 'Fight' },
   { id: 'open', name: 'Fight start', group: 'Fight' },
   { id: 'shout', name: 'Shout chime', group: 'Fight' },
-  { id: 'ko', name: 'K.O.', group: 'Fight' },
   { id: 'victory', name: 'Victory fanfare', group: 'Fight' },
   { id: 'defeat', name: 'Defeat stinger', group: 'Fight', note: 'Game ends with no K.O.' },
   { id: 'wind', name: 'Night wind', group: 'Ambience', note: 'IDLE, nobody here' },
-  { id: 'heart', name: 'Heartbeat', group: 'Ambience', note: 'FIGHT about to time out (fading); WARMING if enabled' },
+  { id: 'heart', name: 'Heartbeat', group: 'Ambience', note: 'FIGHT about to time out (fading)' },
+  { id: 'heartwarm', name: 'Heartbeat (warming up)', group: 'Ambience', note: 'WARMING, when switched on' },
 ];
 export const MIX_DEFAULT = () => Object.fromEntries(MIX_CHANNELS.map((c) => [c.id, { on: true, vol: 1 }]));
 export const MIX_MAX = 1.5;
@@ -138,15 +138,6 @@ export class Sfx {
     }
   }
 
-  boom() {
-    if (!this.enabled || !this.ctx) return;
-    const c = this.ctx, t = c.currentTime;
-    const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth';
-    o.frequency.setValueAtTime(80, t); o.frequency.exponentialRampToValueAtTime(30, t + 1.2);
-    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 400;
-    this.env(g, t, 0.01, 0.8, 1.3); o.connect(f).connect(g).connect(this.bus('ko')); o.start(t); o.stop(t + 1.5);
-  }
-
   /** FIGHT starts: the arena opens (riser -> impact at ARENA_HIT s, synced with the LED burst). Once per fight start. */
   arenaOpen() {
     if (!this.enabled || !this.ctx) return;
@@ -180,17 +171,6 @@ export class Sfx {
   victory() {
     if (!this.enabled || !this.ctx) return;
     buildVictory(this.ctx, this.bus('victory'), this.ctx.currentTime + 0.01, this.noise);
-  }
-
-  ko() {
-    if (!this.enabled || !this.ctx) return;
-    this.boom();
-    const c = this.ctx, t = c.currentTime;
-    [523, 659, 784, 1046].forEach((fr, i) => {
-      const o = c.createOscillator(), g = c.createGain(); o.type = 'square';
-      o.frequency.value = fr; this.env(g, t + i * 0.08, 0.01, 0.08, 0.3);
-      o.connect(g).connect(this.bus('ko')); o.start(t + i * 0.08); o.stop(t + i * 0.08 + 0.4);
-    });
   }
 
   startMusic() {

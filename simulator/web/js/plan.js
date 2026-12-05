@@ -78,7 +78,7 @@ export const STEPS = [
     goal: 'לשמוע את הדופק בזמן החימום (כבוי כברירת מחדל). זה צליל בלבד: בלדים אין דופק. הדופק של סוף הקרב נמצא בשלב 3 ובמצב קרב.',
     todo: ['לחיצה על Start this step מעבירה ל-WARMING; רק דופק החימום פועל.',
       'צעק כדי למלא את הפס: הדופק מאיץ ומתחזק ככל שהפס מתמלא.',
-      'Beat strength קובע כמה חזק כל פעימה (גם בדופק של סוף הקרב).'],
+      'Beat strength קובע כמה חזק כל פעימה. לדופק החימום יש עוצמה וחוזק משלו, נפרדים מהדופק של סוף הקרב.'],
     tell: 'חזק או חלש מדי, מהיר או איטי מדי, מתי הוא מפריע.',
   },
 ];
@@ -169,7 +169,7 @@ export function initPlan(api) {
     row.append(lab);
     if (it.mixId) row.append(slider({ label: 'Volume', max: api.MIX_MAX, aria: `${it.name} volume`, get: () => api.sfx.mix[it.mixId].vol, set: (v) => api.setVolume(it.mixId, v), play: api.tests[it.mixId] && (() => { api.sfx.ensure(); api.tests[it.mixId](); }), playTitle: `Play ${it.name}` }));
     if (STRENGTH_IDS.includes(id)) {
-      row.append(slider({ label: id === 'sound.heart' ? 'Beat strength' : it.strengthLabel || 'Strength', max: STRENGTH_MAX, aria: `${it.name} strength`, disabled: lightBrain,
+      row.append(slider({ label: id.startsWith('sound.heart') ? 'Beat strength' : it.strengthLabel || 'Strength', max: STRENGTH_MAX, aria: `${it.name} strength`, disabled: lightBrain,
         get: () => api.strength(id), set: (v) => api.setStrength(id, v),
         play: id.startsWith('light.') && api.previews[id] && !lightBrain ? () => api.previews[id]() : null, playTitle: `Play ${it.name} once on the LEDs`, preview: id }));
     }

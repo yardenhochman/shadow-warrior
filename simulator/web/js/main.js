@@ -885,11 +885,11 @@ const MIX_TESTS = {
   punch: () => sfx.punch(60, null),
   open: () => { sfx.lastOpen = 0; sfx.arenaOpen(); },
   shout: () => sfx.shout(1),
-  ko: () => sfx.ko(),
   victory: () => sfx.victory(),
   defeat: () => sfx.defeat(),
   music: () => { if (sfx.music || playlist.playing) { sfx.stopMusic(); return; } sfx.ensure(); sfx.startMusic(); setTimeout(() => sfx.stopMusic(), 8000); },
   wind: () => { ambience.setup(); ambience.windUntil = sfx.ctx.currentTime + 5; },
+  heartwarm: () => { ambience.setup(); const t = sfx.ctx.currentTime + 0.05; for (let i = 0; i < 5; i++) ambience.beat(t + i * 0.6, 0.3 + 0.15 * i, 0.6, true); }, // ▶: a warm-up heartbeat speeding up as the bar fills
   heart: () => { ambience.setup(); const t = sfx.ctx.currentTime + 0.05; for (let i = 0; i < 5; i++) ambience.beat(t + i, warnLevel(5 - i, 5), 1); }, // ▶: the 5 s fade of the pre-timeout heartbeat (50 % -> 0)
 };
 // ▶ on a light item: play that layer once on the LED columns (and so the real strip), whatever the arena is doing.
@@ -941,7 +941,7 @@ function setStrengthUi(id, v) { ctlStr[id] = v; if (!remote?.active) saveStrengt
 function applyControls(st, init = false) {
   ctlState = st;
   for (const it of CTL_ITEMS) {
-    const want = it.id === 'sound.heart' ? !!(st['sound.heart'] || st['sound.heartwarm']) : !!st[it.id]; // the heart channel serves both heartbeats
+    const want = !!st[it.id];
     if (it.mixId && sfx.mix[it.mixId].on !== want) sfx.setMix(it.mixId, { on: want });
   }
   saveMix();
@@ -953,7 +953,7 @@ function applyControls(st, init = false) {
   const G2 = brainLeds.gate; G2.flash = !!st['light.punchflash']; G2.strong = !!st['light.strongpunch']; G2.timing = !!st['light.timing']; G2.barfull = !!st['light.barfull']; G2.fightstart = !!st['light.fightstart']; G2.fightlook = !!st['light.fightlook'];
   S2.flash = strength('light.punchflash'); S2.strong = strength('light.strongpunch'); S2.timing = strength('light.timing'); S2.barfull = strength('light.barfull'); S2.fightstart = strength('light.fightstart'); S2.fightlook = strength('light.fightlook');
   brainLeds.updateFx();
-  rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); ambience.strength = strength('sound.heart'); ambience.warnOn = !!st['sound.heart']; ambience.warmOn = !!st['sound.heartwarm'];
+  rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); ambience.strength = strength('sound.heart'); ambience.strengthWarm = strength('sound.heartwarm'); ambience.warnOn = !!st['sound.heart']; ambience.warmOn = !!st['sound.heartwarm'];
   // music muted: the speakers are not playing it, so the mic gets no extra margin for it
   if (!BRAIN && sm.currentState === S.Fight && prefs.musicPlayback) feats.setPlaybackActive(sfx.isOn('music'));
   if (!init) { const off = CTL_ITEMS.filter((i) => !st[i.id]).map((i) => i.name); log(off.length ? `Controls off: ${off.join(', ')}` : 'Controls: everything on', 'ignored'); }

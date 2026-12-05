@@ -33,7 +33,7 @@ async function renderWindLoop(sampleRate) {
 
 export class LiveAmbience {
   constructor(sfx) { this.sfx = sfx; this.wind = null; this.windGain = null; this.loading = false; this.beatBus = null; this.nextBeat = 0; this.strength = 1; this.windUntil = 0;
-    this.warmOn = false; this.warnOn = true; this.warnSec = 5; } // warmOn / warnOn: the two heartbeat switches (Controls)
+    this.warmOn = false; this.warnOn = true; this.warnSec = 5; this.strengthWarm = 1; this.warmBus = null; } // warmOn / warnOn: the two heartbeat switches (Controls), each with its own mixer channel and strength
 
   setup() {
     const c = this.sfx.ctx;
@@ -43,6 +43,9 @@ export class LiveAmbience {
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600;
     const sat = c.createWaveShaper(), n = 1024, cv = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; cv[i] = Math.tanh(2.5 * x) / Math.tanh(2.5); } sat.curve = cv;
     const out = c.createGain(); out.gain.value = 0.45; // balanced 20.11 (0.8 was too strong): full meter peaks ~0.5
+    // one tone chain, two mixer channels: 'heart' (timeout heartbeat) and 'heartwarm' (warm-up heartbeat), each with its own volume
+    const sat2 = c.createWaveShaper(); sat2.curve = cv; const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 600; const out2 = c.createGain(); out2.gain.value = 0.45;
+    this.warmBus = c.createGain(); this.warmBus.connect(sat2).connect(lp2).connect(out2).connect(this.sfx.bus('heartwarm', true));
     this.beatBus = c.createGain(); this.beatBus.connect(sat).connect(lp).connect(out).connect(this.sfx.bus('heart', true)); // mixer channel, past the master
     this.loading = true;
     renderWindLoop(c.sampleRate).then((buf) => {
@@ -60,31 +63,32 @@ export class LiveAmbience {
     const wantWind = on && (state === 'IDLE' || state === 'SUSPENDED' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
     if (this.windTarget !== wantWind) { this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t); g.exponentialRampToValueAtTime(wantWind, t + FADE); }
     // heartbeat: someone is here and the meter is filling
-    const warming = state === 'WARMING' && this.warmOn, warn = state === 'FIGHT' && this.warnOn ? warnLevel(inactivityLeft, this.warnSec) : 0;
-    if (!on || !(warming || warn > 0) || !this.sfx.isOn('heart')) { this.nextBeat = 0; return; }
+    const warming = state === 'WARMING' && this.warmOn && this.sfx.isOn('heartwarm'), warn = state === 'FIGHT' && this.warnOn && this.sfx.isOn('heart') ? warnLevel(inactivityLeft, this.warnSec) : 0;
+    if (!on || !(warming || warn > 0)) { this.nextBeat = 0; return; }
     const e = Math.max(0, Math.min(1, energyPct || 0));
     if (this.nextBeat < t) this.nextBeat = t + 0.05;
     if (this.nextBeat - t > 0.12) return; // schedule just ahead, so speed/volume follow the meter / the countdown
     const bpm = warming ? 58 + 92 * e : WARN_BPM, gap = 60 / bpm, level = warming ? 0.14 + 0.86 * e ** 1.3 : warn;
-    this.beat(this.nextBeat, level, gap);
+    this.beat(this.nextBeat, level, gap, warming);
     this.nextBeat += gap;
   }
 
-  beat(t, level, gap) {
-    const c = this.sfx.ctx;
+  /** One lub-dub at `t`; `warm`: the warm-up heartbeat (its own channel and strength), else the timeout one. */
+  beat(t, level, gap, warm = false) {
+    const c = this.sfx.ctx, bus = warm ? this.warmBus : this.beatBus;
     const thump = (at, f, f2, pk, dec) => {
       const o = c.createOscillator(), g = c.createGain();
       o.frequency.setValueAtTime(f, at); o.frequency.exponentialRampToValueAtTime(f2, at + 0.09);
       g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(pk, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + dec);
-      o.connect(g).connect(this.beatBus); o.start(at); o.stop(at + dec + 0.03);
+      o.connect(g).connect(bus); o.start(at); o.stop(at + dec + 0.03);
     };
     const knock = (at, pk) => { // the "skin" of the beat: a short muffled knock you hear even where the sub is lost
       const len = Math.ceil(0.05 * c.sampleRate), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
       const src = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(); src.buffer = b; bp.type = 'bandpass'; bp.frequency.value = 220; bp.Q.value = 1.2; g.gain.value = pk;
-      src.connect(bp).connect(g).connect(this.beatBus); src.start(at);
+      src.connect(bp).connect(g).connect(bus); src.start(at);
     };
-    level *= this.strength; // Controls: heartbeat strength (1 = as approved)
+    level *= warm ? this.strengthWarm : this.strength; // Controls: each heartbeat's strength (1 = as approved)
     if (!(level > 0)) return; // strength 0: no heartbeat (a gain ramp to 0 would throw)
     const dub = t + gap * 0.3;
     thump(t, 75, 42, 1.1 * level, 0.16); thump(t, 130, 70, 0.45 * level, 0.07); knock(t, 1.4 * level);       // lub

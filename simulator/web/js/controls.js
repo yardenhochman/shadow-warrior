@@ -98,10 +98,9 @@ export const ITEMS = [
 
   { id: 'sound.wind', group: 'ambience', name: 'Night wind', desc: 'Soft wind and crickets while the arena is idle and nobody is here.', tags: ['sound', 'ambience'], mixId: 'wind' },
   { id: 'sound.heart', group: 'ambience', name: 'Heartbeat before the fight times out', desc: 'A slow heartbeat when nobody has punched for a while and the fight is about to end. It starts at half volume and fades away by the moment the fight ends; a punch stops it.', tags: ['sound', 'ambience', 'punch'], mixId: 'heart' },
-  { id: 'sound.heartwarm', group: 'ambience', name: 'Heartbeat while warming up', desc: 'A heartbeat while the shadow warms up; it speeds up and grows louder as the shout bar fills. Off by default.', tags: ['sound', 'ambience', 'shout'], defaultOff: true },
+  { id: 'sound.heartwarm', group: 'ambience', name: 'Heartbeat while warming up', desc: 'A heartbeat while the shadow warms up; it speeds up and grows louder as the shout bar fills. Off by default. Its own volume and beat strength (the timeout heartbeat has its own).', tags: ['sound', 'ambience', 'shout'], mixId: 'heartwarm', defaultOff: true },
 
   { id: 'sound.open', group: 'flow', name: 'Fight start sound', desc: 'The opening sound when the shout bar fills and the fight begins.', tags: ['sound', 'flow'], mixId: 'open', select: 'openSel' },
-  { id: 'sound.ko', group: 'flow', name: 'Knock-out sound', desc: 'The sting when the shadow is knocked out.', tags: ['sound', 'flow'], mixId: 'ko' },
   { id: 'sound.victory', group: 'flow', name: 'Victory fanfare', desc: 'The fanfare after a knock-out.', tags: ['sound', 'flow'], mixId: 'victory' },
   { id: 'sound.defeat', group: 'flow', name: 'Defeat stinger', desc: 'Three sinking notes when a game ends with no knock-out.', tags: ['sound', 'flow'], mixId: 'defeat' },
   { id: 'light.fightstart', group: 'flow', name: 'Fight start explosion', desc: 'The peak explosion the strip plays when the fight starts (the same one the FIGHT bar plays when it fills). In the design sandbox it is the sandbox look\'s burst.', tags: ['lights', 'flow'] },
@@ -251,7 +250,7 @@ export function scaleLayer(cols, s, draw) {
 export const STRENGTH_KEY = 'sw-sim-strengths-v1';
 export const STRENGTH_MAX = 2;
 /** Items with a strength slider (0..200 %, default 100 % = today's output): every light layer and the heartbeat sound. */
-export const STRENGTH_ITEMS = ITEMS.filter((i) => i.id.startsWith('light.') || i.id === 'sound.heart');
+export const STRENGTH_ITEMS = ITEMS.filter((i) => i.id.startsWith('light.') || i.id === 'sound.heart' || i.id === 'sound.heartwarm');
 export const STRENGTH_IDS = STRENGTH_ITEMS.map((i) => i.id);
 export const defaultStrengths = () => Object.fromEntries(STRENGTH_IDS.map((id) => [id, 1]));
 export function loadStrengths(storage) {

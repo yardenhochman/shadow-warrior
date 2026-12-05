@@ -39,7 +39,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     punch: ['#controlsPanel', '.ctlItem[data-id="sound.punch"]', '#statusPanel'],
     shout: ['#shoutPad', '#detectorPanel', '.ctlItem[data-id="sound.shout"]'],
     ambience: ['.ctlItem[data-id="sound.heart"]', '#statusPanel'],
-    flow: ['#statusPanel', '.ctlItem[data-id="sound.ko"]', '#logPanel'],
+    flow: ['#statusPanel', '.ctlItem[data-id="sound.victory"]', '#logPanel'],
     controls: ['#ctlSearch', '.ctlItem[data-id="sound.punch"]'],
   };
   const hiddenIn = { punch: ['.ctlItem[data-id="sound.shout"]', '.ctlItem[data-id="sound.music"]'], shout: ['.ctlItem[data-id="sound.punch"]'], music: ['#actionBar', '.ctlItem[data-id="sound.punch"]', '#ctlSearch'], ambience: ['.ctlItem[data-id="sound.punch"]'] };

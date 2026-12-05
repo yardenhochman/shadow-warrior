@@ -117,8 +117,8 @@ export function initControls(opts) {
       const rng = document.createElement('input'); rng.type = 'range'; rng.min = 0; rng.max = STRENGTH_MAX; rng.step = 0.05; rng.setAttribute('aria-label', `${it.name} strength`);
       rng.style.cssText = 'width:100%;accent-color:var(--accent)';
       const val = el('span', 'mixVal');
-      const lab = el('span', '', it.id === 'sound.heart' ? 'Beat strength' : it.strengthLabel || 'Strength'); lab.style.cssText = 'font-size:11.5px;color:var(--dim)';
-      lab.title = it.id === 'sound.heart' ? 'How hard the heartbeat thumps (volume is above). 100% = as approved' : 'How strong this light layer is. 100% = today\'s output, 0% = absent';
+      const lab = el('span', '', (it.id === 'sound.heart' || it.id === 'sound.heartwarm') ? 'Beat strength' : it.strengthLabel || 'Strength'); lab.style.cssText = 'font-size:11.5px;color:var(--dim)';
+      lab.title = (it.id === 'sound.heart' || it.id === 'sound.heartwarm') ? 'How hard the heartbeat thumps (volume is above). 100% = as approved' : 'How strong this light layer is. 100% = today\'s output, 0% = absent';
       const show = () => { const v = opts.strengths[it.id]; rng.value = v; val.textContent = `${Math.round(v * 100)}%`; val.classList.toggle('changed', Math.abs(v - 1) > 1e-6); };
       rng.oninput = () => { opts.onStrength(it.id, Number(rng.value)); show(); };
       sr.append(lab, rng, val);

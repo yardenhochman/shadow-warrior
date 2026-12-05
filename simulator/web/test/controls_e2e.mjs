@@ -66,7 +66,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   // Everything: FIGHT look back
   await preset(page, 'everything'); await sleep(400);
   l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: FIGHT look on the strip');
-  check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout'))), 'Everything: every sound channel on');
+  check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout' && k !== 'heartwarm'))), 'Everything: every sound channel on');
 
   // beat gates
   // drum_hits defaults to 0 (Yarden 4.12: the first effect); pick a drum mode so the gate is visible
@@ -79,7 +79,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   await jsclick(page, '.ctlGroup[data-group="ambience"] .ctlSolo');
   check(await page.evaluate(() => window.sim.sfx.mix.wind.on && window.sim.sfx.mix.heart.on && !window.sim.sfx.mix.punch.on), 'Solo Ambience: wind and heart only');
   await jsclick(page, '.ctlGroup[data-group="ambience"] .ctlSolo');
-  check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout'))), 'Solo again returns to Everything');
+  check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout' && k !== 'heartwarm'))), 'Solo again returns to Everything');
 
   // search
   await page.fill('#ctlSearch', 'heart'); await sleep(100);
@@ -105,8 +105,8 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   // ---- strength sliders and ▶ previews (round 2)
   await preset(page, 'everything'); await page.reload(); await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
   const ids = await page.$$eval('.ctlStr input[type=range]', (e) => e.map((x) => x.closest('.ctlItem').dataset.id));
-  check(ids.length === 16 && ids.includes('sound.heart') && ids.includes('light.beat'), `strength slider on every light + heartbeat (${ids.length})`);
-  check((await page.$$eval('.ctlItem', (els) => els.filter((e) => /^sound\./.test(e.dataset.id) && e.dataset.id !== 'sound.heartwarm').every((e) => e.querySelector('.mixTest') && e.querySelector('input[type=range]')))), 'every sound item has volume + ▶ (the warm-up heartbeat shares the Heartbeat channel)');
+  check(ids.length === 17 && ids.includes('sound.heart') && ids.includes('sound.heartwarm') && ids.includes('light.beat'), `strength slider on every light + heartbeat (${ids.length})`);
+  check((await page.$$eval('.ctlItem', (els) => els.filter((e) => /^sound\./.test(e.dataset.id)).every((e) => e.querySelector('.mixTest') && e.querySelector('input[type=range]')))), 'every sound item has volume + ▶ (the warm-up heartbeat has its own channel)');
   check((await page.$$eval('.ctlStr .mixTest', (b) => b.length)) === 15, 'every light item has a ▶ preview');
   const setStr = (id, v) => page.$eval(`[data-id="${id}"] .ctlStr input`, (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
   const frames2 = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -154,7 +154,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   check(await page.evaluate(() => !window.sim.sfx.mix.punch.on && window.sim.brainLeds.gate.punch), 'Silent lights persists across reload');
   check((await page.$eval('.ctlPreset[data-preset="silentlights"]', (b) => b.classList.contains('on'))), 'active preset restored after reload');
   await jsclick(page, '#ctlReset'); await sleep(100);
-  check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout'))), 'Reset to everything');
+  check(await page.evaluate(() => Object.entries(window.sim.sfx.mix).every(([k, m]) => m.on === (k !== 'shout' && k !== 'heartwarm'))), 'Reset to everything');
   check((await page.evaluate(() => window.sim.errors)).length === 0, 'no loop errors');
   await ctx.close();
 }
