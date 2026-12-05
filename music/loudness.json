@@ -214,5 +214,41 @@
    "end": null,
    "start": 31.4
   }
+ },
+ "26-le-castle-vania-shots-fired.mp3": {
+  "gain_db": -0.13,
+  "lufs": -13.87,
+  "peak_dbtp": -4.77,
+  "section": {
+   "end": null,
+   "start": 12.09
+  }
+ },
+ "27-le-castle-vania-led-spirals.mp3": {
+  "gain_db": -0.23,
+  "lufs": -13.77,
+  "peak_dbtp": -3.23,
+  "section": {
+   "end": null,
+   "start": 12.0
+  }
+ },
+ "28-health-blue-monday.mp3": {
+  "gain_db": -0.17,
+  "lufs": -13.83,
+  "peak_dbtp": -1.57,
+  "section": {
+   "end": null,
+   "start": 14.9
+  }
+ },
+ "29-propellerheads-spybreak-matrix.mp3": {
+  "gain_db": -0.06,
+  "lufs": -13.94,
+  "peak_dbtp": -1.24,
+  "section": {
+   "end": null,
+   "start": 0.0
+  }
  }
 }
