@@ -137,7 +137,8 @@ try {
   check(b && !b.dot && /All saved/.test(b.line), `local bar: all saved (${b?.line})`);
   const tunSet = await l.evaluate(() => { const el = document.getElementById('t_shout_points_per_sec'); if (!el) return false; el.value = '150'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; });
   check(tunSet, 'found the shout_points_per_sec field');
-  b = await until(async () => { const x = await bar(l); return x.dot ? x : null; });
+  // the header chip follows each frame, the bar every 400 ms: wait for both
+  b = await until(async () => { const x = await bar(l); return x.dot && /unsaved/.test(x.line) ? x : null; });
   check(!!b && /1 unsaved/.test(b.line), `local: a change shows the dot (${(await bar(l)).line})`);
   await l.click('#controlsRoot .picksSave');
   check(!!(await until(async () => readPicks()?.cfg?.shout_points_per_sec === 150)), 'local save writes picks.json');

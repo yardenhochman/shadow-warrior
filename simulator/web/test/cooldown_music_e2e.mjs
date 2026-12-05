@@ -65,7 +65,8 @@ async function run(name, P) {
   await P.setup?.(page);
   let wasJukebox = false;
   if (P.pre) { // nobody there while the songs are reviewed (a present player's WARMING would take the music back at once)
-    await page.waitForFunction(() => window.sim.playlist.tracks.some((t) => t.candidate), null, { timeout: 10000 });
+    // a candidate if music/candidates.tsv lists one (none open since 5.12), else a playlist track (the pre's fallback)
+    await page.waitForFunction(() => window.sim.playlist.tracks.some((t) => t.candidate), null, { timeout: 5000 }).catch(() => {});
     await page.evaluate(() => window.sim.jump('IDLE')); await sleep(300);
     wasJukebox = await P.pre(page);
   }

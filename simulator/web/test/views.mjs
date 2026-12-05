@@ -140,6 +140,10 @@ const layout = (page) => page.evaluate(() => {
   await page.evaluate(() => window.sim.punch(90)); await sleep(150);
   const lit = await page.evaluate(() => { let s = 0; for (const c of window.sim.rig.cols) for (let i = 0; i < c.length; i++) s += c[i]; return s; });
   results.push(`music only: LED sum after a punch ${lit.toFixed(1)} (beat layer only)`);
+  // a punch may wake the arena (SHOUT takes the music back from the jukebox, 5.12): back to STANDBY and the song again
+  await page.evaluate(() => window.sim.jump('IDLE')); await sleep(200);
+  await page.click('#songList .songBtn >> nth=1');
+  await page.waitForFunction(() => { const a = window.sim.playlist.audio; return !a.paused && a.currentTime > 0.5; }, null, { timeout: 15000 });
   // it stays on with the Music section closed? closing stops the jukebox song, Music only itself stays
   // (checked below). First: seek past the section end keeps the song.
   const before = await page.evaluate(() => ({ idx: window.sim.playlist.idx, seg: window.sim.playlist.segments[window.sim.playlist.current.file] }));
@@ -170,17 +174,18 @@ const layout = (page) => page.evaluate(() => {
   await page.evaluate(() => window.sim.jump('COOLDOWN')); await sleep(2000);
   await page.evaluate(() => window.sim.jump('IDLE')); await sleep(300);
 
-  // a song keeps playing while the section is open and the game fights; the section stays; fight start / end leave the song alone
+  // a fight start takes the music back from a jukebox song (5.12: a jukebox song left on kept the next fight silent)
   await openSec(page, 'music');
   await page.waitForFunction(() => document.querySelectorAll('#songList .songBtn').length >= 20);
   await page.evaluate(() => document.querySelectorAll('#songList .songBtn')[1].scrollIntoView({ block: 'center' }));
   await page.click('#songList .songBtn >> nth=1');
   await page.waitForFunction(() => { const a = window.sim.playlist.audio; return !a.paused && a.currentTime > 0.5; }, null, { timeout: 15000 });
-  const idx1 = await page.evaluate(() => window.sim.playlist.idx);
-  await page.evaluate(() => window.sim.jump('FIGHT')); await sleep(300);
-  await page.evaluate(() => window.sim.jump('COOLDOWN')); await sleep(2000);
-  const kept = await page.evaluate(() => ({ idx: window.sim.playlist.idx, playing: !window.sim.playlist.audio.paused, vol: window.sim.playlist.audio.volume }));
-  check(kept.idx === idx1 && kept.playing && kept.vol > 0.5, `fight start and end leave the jukebox song alone (${JSON.stringify(kept)})`);
+  await page.evaluate(() => window.sim.jump('FIGHT')); await sleep(800);
+  const taken = await page.evaluate(() => ({ playing: window.sim.playlist.playing && !window.sim.playlist.audio.paused, cand: !!window.sim.playlist.current?.candidate, open: document.getElementById('sec-music').open }));
+  check(taken.playing && !taken.cand && taken.open, `a fight start plays the arena's own track over a jukebox song; the Music section stays open (${JSON.stringify(taken)})`);
+  await page.evaluate(() => window.sim.jump('COOLDOWN')); await sleep(6000);
+  const faded = await page.evaluate(() => ({ playing: window.sim.playlist.playing && !window.sim.playlist.audio.paused }));
+  check(!faded.playing, `the fight's music is gone 6 s into COOLDOWN (${JSON.stringify(faded)})`);
   await page.evaluate(() => window.sim.jump('IDLE')); await sleep(300);
 
   // Stop hands the music back; the game's next fight skips candidates
