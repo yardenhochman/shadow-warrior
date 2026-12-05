@@ -198,6 +198,9 @@ export function loadState(storage) {
     const raw = (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY);
     const o = raw ? JSON.parse(raw) : null;
     if (o && typeof o === 'object') for (const id of ITEM_IDS) if (typeof o[id] === 'boolean') s[id] = o[id];
+    // One-off (Yarden 5.12): the shout chime became default-off, but saved states hold the old default (on): reset it once per browser profile.
+    const store = storage ?? globalThis.localStorage;
+    if (o && store && !store.getItem('sw.migrate.shoutchime-off')) { s['sound.shout'] = false; store.setItem('sw.migrate.shoutchime-off', '1'); saveState(s, store); }
   } catch { /* no storage, or bad JSON: everything on */ }
   return s;
 }
