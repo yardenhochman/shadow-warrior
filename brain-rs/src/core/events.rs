@@ -376,6 +376,8 @@ pub enum Event {
     SpeakerDisconnected,
     /// Link check passed; refreshes health `last_seen`.
     SpeakerAlive,
+    /// Speaker battery charge (BlueZ Battery1, percent 0..=100); sent only when it changes.
+    SpeakerBattery { percent: u8 },
     SpeakerError { error: String },
     /// Reconnect attempts failed `attempts` times in a row; next try in about `retry_in_sec`.
     SpeakerBackoff { attempts: u32, retry_in_sec: u64 },
@@ -562,6 +564,7 @@ impl Event {
             Event::SpeakerConnected { .. } => "SpeakerConnected",
             Event::SpeakerDisconnected => "SpeakerDisconnected",
             Event::SpeakerAlive => "SpeakerAlive",
+            Event::SpeakerBattery { .. } => "SpeakerBattery",
             Event::SpeakerError { .. } => "SpeakerError",
             Event::SpeakerBackoff { .. } => "SpeakerBackoff",
             Event::MusicStarted { .. } => "MusicStarted",

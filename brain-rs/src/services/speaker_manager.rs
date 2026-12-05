@@ -14,7 +14,7 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::config::SpeakerConfig;
 use crate::core::{Event, SharedEventBus};
@@ -30,6 +30,10 @@ pub trait SpeakerLink: Send + Sync {
     /// Idempotently make sure the A2DP sink profile is connected (BlueZ answers success whether
     /// or not it was already up, so there is nothing to learn from the result).
     async fn ensure_audio(&self) -> Result<()>;
+    /// Battery charge from BlueZ's `Battery1` interface (AVRCP/HFP battery reporting), if the
+    /// speaker exposes one right now. `None` for "unknown", including read errors: a missing
+    /// battery is not a speaker failure.
+    async fn battery_percentage(&self) -> Option<u8>;
 }
 
 /// Link/profile supervision with exponential backoff and de-duplicated events.
@@ -41,6 +45,8 @@ pub struct SpeakerWatcher {
     healthy: bool,
     /// The last check found the link itself down (as opposed to audio failing on a live link).
     link_down: bool,
+    /// Last battery percentage published, so the bus only hears about changes.
+    last_battery: Option<u8>,
     fails: u32,
     /// Ticks still to skip before the next attempt.
     wait: u32,
@@ -66,6 +72,7 @@ impl SpeakerWatcher {
             max_backoff_ticks: max_backoff_ticks.max(1),
             healthy: false,
             link_down: false,
+            last_battery: None,
             fails: 0,
             wait: 0,
             last_error: None,
@@ -113,6 +120,7 @@ impl SpeakerWatcher {
                     self.bus.publish(Event::SpeakerConnected { name: self.name.clone() });
                 }
                 self.bus.publish(Event::SpeakerAlive);
+                self.publish_battery(link).await;
             }
             Err(e) => self.fail(format!("{e:#}")),
         }
@@ -143,11 +151,25 @@ impl SpeakerWatcher {
         Ok(true)
     }
 
+    /// Publish the battery level when it differs from the last one published.
+    async fn publish_battery(&mut self, link: &dyn SpeakerLink) {
+        match link.battery_percentage().await {
+            Some(percent) if self.last_battery != Some(percent) => {
+                self.last_battery = Some(percent);
+                self.bus.publish(Event::SpeakerBattery { percent });
+            }
+            Some(_) => {}
+            None => debug!("speaker {} reports no battery level", self.name),
+        }
+    }
+
     /// Announce a healthy -> unhealthy transition exactly once.
     fn mark_down(&mut self) {
         if self.healthy {
             self.healthy = false;
             warn!("Speaker {} lost", self.name);
+            // The registry drops the level on disconnect; republish after the next connect.
+            self.last_battery = None;
             self.bus.publish(Event::SpeakerDisconnected);
         }
     }
@@ -277,6 +299,10 @@ mod bluez_link {
                 Err(_) => anyhow::bail!("timed out after {}s", CALL_TIMEOUT.as_secs()),
             }
         }
+
+        async fn battery_percentage(&self) -> Option<u8> {
+            self.device.battery_percentage().await.ok().flatten()
+        }
     }
 }
 
@@ -294,6 +320,7 @@ mod tests {
         /// Error to return for the next N audio requests, then success.
         audio_fails: Mutex<(u32, String)>,
         calls: Mutex<Vec<&'static str>>,
+        battery: Mutex<Option<u8>>,
     }
 
     impl Fake {
@@ -303,6 +330,7 @@ mod tests {
                 connect: Mutex::new(Ok(())),
                 audio_fails: Mutex::new((0, String::new())),
                 calls: Mutex::new(vec![]),
+                battery: Mutex::new(None),
             }
         }
         fn count(&self, what: &str) -> usize {
@@ -332,6 +360,50 @@ mod tests {
             }
             Ok(())
         }
+        async fn battery_percentage(&self) -> Option<u8> {
+            *self.battery.lock().unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn battery_is_published_once_per_change_and_again_after_a_reconnect() {
+        let (mut w, mut rx) = setup(8);
+        let link = Fake::new(true);
+        let battery = |rx: &mut crate::core::Subscription| {
+            let mut v = vec![];
+            while let Some(e) = rx.try_recv() {
+                if let Event::SpeakerBattery { percent } = e {
+                    v.push(percent);
+                }
+            }
+            v
+        };
+        w.tick(&link).await; // no level exposed yet
+        assert!(battery(&mut rx).is_empty());
+        *link.battery.lock().unwrap() = Some(90);
+        for _ in 0..3 {
+            w.tick(&link).await;
+        }
+        assert_eq!(battery(&mut rx), [90], "unchanged level is not republished");
+        *link.battery.lock().unwrap() = Some(89);
+        w.tick(&link).await;
+        assert_eq!(battery(&mut rx), [89]);
+        // a read that fails or returns nothing is neither an event nor a failure
+        *link.battery.lock().unwrap() = None;
+        w.tick(&link).await;
+        assert!(battery(&mut rx).is_empty());
+        assert_eq!(w.fails, 0);
+        // power cycle: the registry clears the level on disconnect, so the same value is sent again
+        *link.battery.lock().unwrap() = Some(89);
+        w.tick(&link).await;
+        battery(&mut rx);
+        *link.connected.lock().unwrap() = false;
+        *link.connect.lock().unwrap() = Err("off".into());
+        w.tick(&link).await;
+        *link.connect.lock().unwrap() = Ok(());
+        *link.connected.lock().unwrap() = true;
+        w.tick(&link).await;
+        assert_eq!(battery(&mut rx), [89]);
     }
 
     #[tokio::test]

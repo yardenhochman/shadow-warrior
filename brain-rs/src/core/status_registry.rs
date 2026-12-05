@@ -302,9 +302,12 @@ impl StatusRegistry {
             }
             Event::SpeakerDisconnected => {
                 let reason = h.speaker.last_error.clone();
+                // BlueZ drops Battery1 with the link; a kept value would be stale.
+                h.speaker.battery_pct = None;
                 h.speaker.down(now, reason);
             }
             Event::SpeakerAlive => h.speaker.seen(now),
+            Event::SpeakerBattery { percent } => h.speaker.battery_pct = Some(*percent),
             Event::SpeakerError { error } => h.speaker.fail(now, error.clone()),
             Event::MusicStarted { track_name } => {
                 h.music.powered = Some(true);
@@ -476,6 +479,17 @@ mod tests {
         assert_eq!(r.snapshot_at(t).ble.battery_pct, Some(92));
         r.apply(&Event::BleDeviceDisconnected { reason: "gone".into() }, t);
         assert_eq!(r.snapshot_at(t).ble.battery_pct, None);
+    }
+
+    #[test]
+    fn speaker_battery_is_set_and_cleared_on_disconnect() {
+        let r = StatusRegistry::default();
+        let t = Utc::now();
+        r.apply(&Event::SpeakerConnected { name: "Boom".into() }, t);
+        r.apply(&Event::SpeakerBattery { percent: 90 }, t);
+        assert_eq!(r.snapshot_at(t).speaker.battery_pct, Some(90));
+        r.apply(&Event::SpeakerDisconnected, t);
+        assert_eq!(r.snapshot_at(t).speaker.battery_pct, None);
     }
 
     #[test]

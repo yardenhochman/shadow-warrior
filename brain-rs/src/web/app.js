@@ -827,6 +827,7 @@ function speakerCard(health) {
             const retry = o.speaker_retry_in_sec != null ? `, next try in about ${o.speaker_retry_in_sec}s` : '';
             facts.push(['Retries', `${o.speaker_attempts} failed${retry}`, 'warn']);
         }
+        if (sp.battery_pct != null) facts.push(['Battery', `${sp.battery_pct}%`, sp.battery_pct < 20 ? 'warn' : '']);
         if (sp.last_error) {
             const when = relativeTime(sp.last_error_at);
             facts.push(['Last error', when ? `${sp.last_error} (${when})` : sp.last_error, 'err']);
