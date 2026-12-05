@@ -39,8 +39,11 @@ const MAX_FILL_FRAMES: u32 = 5 * AUDIO_RATE;
 const RADAR_EVERY: Duration = Duration::from_millis(500);
 const LEVEL_EVERY: Duration = Duration::from_millis(500);
 const DIRECTION_EVERY: Duration = Duration::from_millis(200);
-/// Audio queue depth in chunks (10 ms each): 160 ms. Beyond that the newest chunks are dropped, not waited for.
-const AUDIO_QUEUE: usize = 16;
+/// Audio queue depth in chunks (10 ms each): 1.28 s. The consumer drains a chunk in well under a millisecond
+/// (measured on the Pi: oldest chunk age 35 ms), so the queue only fills when Wi-Fi delivers a stalled burst in
+/// one go (200-900 ms of audio at once). It must hold such a burst; 16 dropped 11-67 chunks per 30 s. Staleness
+/// is bounded by `MAX_CHUNK_AGE`, not by depth. Beyond the depth the newest chunks are dropped, not waited for.
+const AUDIO_QUEUE: usize = 128;
 const CONTROL_QUEUE: usize = 256;
 /// An audio chunk older than this when the consumer reaches it is not worth scoring: skipped, then silence-filled.
 const MAX_CHUNK_AGE: Duration = Duration::from_millis(150);
