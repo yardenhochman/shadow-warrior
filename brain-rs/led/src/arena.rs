@@ -45,6 +45,12 @@ pub struct SceneStyle {
     pub shout_sparks: f32,
     /// SHOUT: strength 0..1 of the charge-up near the top: arcs from 70 %, the pulse from 90 %, a strobe at full (`led.shout_charge`, 1).
     pub shout_charge: f32,
+    /// SHOUT: strength 0..1 of the fill flicker whose rate follows the fill (`led.shout_flicker`, 1).
+    pub shout_flicker: f32,
+    /// SHOUT: direction of that rate, 1 = slows as the bar fills (fast nervous -> heavy pulses), -1 = speeds up, 0 = steady (`led.shout_flicker_dir`, 1).
+    pub shout_flicker_dir: f32,
+    /// SHOUT: strength 0..1 of the electricity (arcs and crackle in the preset's accents) from 45 % of the fill (`led.shout_electric`, 1).
+    pub shout_electric: f32,
     /// FIGHT: brightness of the preset's ambient look between punches, 0 = dark (`led.fight_ambient`, default off: between
     /// punches the strip shows only music and beat), 1 = as the preset draws it.
     pub fight_ambient: f32,
@@ -72,6 +78,9 @@ impl Default for SceneStyle {
             shout_alive: 1.0,
             shout_sparks: 1.0,
             shout_charge: 1.0,
+            shout_flicker: 1.0,
+            shout_flicker_dir: 1.0,
+            shout_electric: 1.0,
             fight_ambient: 0.0,
             strong_echoes: 3,
             punch_flash_ms: 80.0,
@@ -91,6 +100,9 @@ fn shout_look_of(style: &SceneStyle) -> ShoutLook {
         alive: style.shout_alive.clamp(0.0, 1.0),
         sparks: style.shout_sparks.clamp(0.0, 1.0),
         charge: style.shout_charge.clamp(0.0, 1.0),
+        flicker: style.shout_flicker.clamp(0.0, 1.0),
+        flicker_dir: style.shout_flicker_dir.clamp(-1.0, 1.0),
+        electric: style.shout_electric.clamp(0.0, 1.0),
     }
 }
 
@@ -216,6 +228,18 @@ impl ArenaScene {
         }
     }
 
+    /// `led.shout_flicker` (0..1), `led.shout_flicker_dir` (-1..1) and `led.shout_electric` (0..1): the SHOUT build-up (a flicker
+    /// whose rate follows the fill, electricity from 45 %). A change rebuilds the shout strips (an instant cut); no effect in FIGHT.
+    pub fn set_shout_elec(&mut self, flicker: f32, flicker_dir: f32, electric: f32) {
+        if let Strips::Shout { comps, look, .. } = &mut self.strips {
+            let new = ShoutLook { flicker: flicker.clamp(0.0, 1.0), flicker_dir: flicker_dir.clamp(-1.0, 1.0), electric: electric.clamp(0.0, 1.0), ..*look };
+            if *look != new {
+                *look = new;
+                comps.clear();
+            }
+        }
+    }
+
     /// `led.shout_alive` / `led.shout_sparks` / `led.shout_charge` (0..1): the three SHOUT fill life layers. A change
     /// rebuilds the shout strips (an instant cut); no effect in FIGHT.
     pub fn set_shout_fx(&mut self, alive: f32, sparks: f32, charge: f32) {
@@ -233,7 +257,7 @@ impl ArenaScene {
     pub fn set_shout_fill(&mut self, hue: f32, seed: u32, white_point: f32, white_exp: f32) {
         if let Strips::Shout { comps, look, .. } = &mut self.strips {
             let style = SceneStyle { shout_fill_hue: hue, shout_fill_seed: seed, shout_white_point: white_point, shout_white_exp: white_exp, ..SceneStyle::default() };
-            let new = ShoutLook { fill_boost: look.fill_boost, low_flame: look.low_flame, alive: look.alive, sparks: look.sparks, charge: look.charge, ..shout_look_of(&style) };
+            let new = ShoutLook { fill_boost: look.fill_boost, low_flame: look.low_flame, alive: look.alive, sparks: look.sparks, charge: look.charge, flicker: look.flicker, flicker_dir: look.flicker_dir, electric: look.electric, ..shout_look_of(&style) };
             if *look != new {
                 *look = new;
                 comps.clear();

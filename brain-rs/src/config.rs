@@ -57,6 +57,13 @@ pub struct LedConfig {
     pub shout_sparks: f32,
     /// SHOUT: strength 0..1 of the charge-up near the top (arcs from 70 %, a faster pulse from 90 %, a strobe at full). 0 = off. Default 1.
     pub shout_charge: f32,
+    /// SHOUT: strength 0..1 of the fill flicker whose rate follows the fill. 0 = off. Default 1.
+    pub shout_flicker: f32,
+    /// SHOUT: direction of that rate: 1 = fast and nervous at first, slowing into heavy pulses near the top; -1 = the
+    /// opposite; 0 = a steady middle rate. Default 1.
+    pub shout_flicker_dir: f32,
+    /// SHOUT: strength 0..1 of the electricity from 45 % of the fill (arcs and crackle in the preset's accents). 0 = off. Default 1.
+    pub shout_electric: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
     /// energy-bar look.
@@ -118,6 +125,9 @@ impl Default for LedConfig {
             shout_alive: 1.0,
             shout_sparks: 1.0,
             shout_charge: 1.0,
+            shout_flicker: 1.0,
+            shout_flicker_dir: 1.0,
+            shout_electric: 1.0,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,

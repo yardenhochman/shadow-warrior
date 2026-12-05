@@ -157,6 +157,9 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   shout_alive: 1                   # SHOUT: alive fill, 0..1: the preset's own flicker shows through the emphasis + a flicker that grows from 35% to 100% (0 = off)
   shout_sparks: 1                  # SHOUT: sparks leave the fill line (from 25%) and the line crackles (from 50%), 0..1 (0 = off)
   shout_charge: 1                  # SHOUT: charge-up near the top, 0..1: arcs from 70%, faster pulse from 90%, brief strobe at full (0 = off)
+  shout_flicker: 1                 # SHOUT: the fill flickers at a rate that follows the fill, 0..1 (0 = off)
+  shout_flicker_dir: 1             # SHOUT: 1 = fast nervous flicker at first, slow heavy pulses near the top; -1 = the opposite; 0 = steady
+  shout_electric: 1                # SHOUT: electricity from 45%: arcs and crackle in the preset's colours, more as it fills, 0..1 (0 = off)
   shout_white_exp: 1               # SHOUT: exponent of that ramp (1 = linear, higher = later and steeper)
   fight_ambient: false             # FIGHT: draw the preset's own ambient look (fire, lava, rain...) between punches; off = dark between punches, only music/beat show (Yarden 5.12)
   strong_echoes: 3                 # FIGHT: echo flashes after a strong punch (0..6)

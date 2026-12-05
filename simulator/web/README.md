@@ -259,7 +259,7 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   `light.background` switch with *Brightness* (its strength) and **▶ Full bar moment** (the SHOUT renderer at a full
   bar for 3 s: the white flash); *Voice level on the LEDs*, the `light.meter` switch with *Height* (its strength),
   *Prominence over the points bar* (brain `led.shout_meter_shout_scale`, 0.4, set live in the wasm renderer),
-  *Points bar fill brightness* (`led.shout_fill_boost`) *Low flame above the bar* (`led.shout_low_flame`) and the three fill-life layers (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, 0-1), then *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
+  *Points bar fill brightness* (`led.shout_fill_boost`) *Low flame above the bar* (`led.shout_low_flame`) the three fill-life layers (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, 0-1) and the three build-up sliders (*Build-up flicker* `led.shout_flicker` 0-1, *Flicker direction* `led.shout_flicker_dir` 1 / -1 / 0, *Electricity* `led.shout_electric` 0-1; wasm `set_shout_elec`), then *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
   (`audio.shout_meter_release_ms`). These are brain tunables: the My picks change list names them as in
   config.yaml (`led.…`, `audio.…`, `arena.…`; simulator-only keys stay bare).
   Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).

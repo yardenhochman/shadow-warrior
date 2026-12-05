@@ -147,8 +147,9 @@ fn shout_region(scene: &mut ArenaScene, energy: f32, level: f32, shout: f32, lo:
 #[test]
 fn the_fill_emphasis_makes_the_filled_part_dominant_in_every_preset() {
     for p in PresetId::ALL {
-        let off = SceneStyle { shout_fill_boost: 0.0, shout_low_flame: 0.0, shout_meter_shout_scale: 0.0, ..SceneStyle::default() };
-        let on = SceneStyle { shout_meter_shout_scale: 0.0, shout_low_flame: 0.0, ..SceneStyle::default() };
+        // the build-up (flicker, electricity) off: this is about the emphasis alone (tests/shout_elec.rs has the build-up)
+        let off = SceneStyle { shout_fill_boost: 0.0, shout_low_flame: 0.0, shout_meter_shout_scale: 0.0, shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::default() };
+        let on = SceneStyle { shout_meter_shout_scale: 0.0, shout_low_flame: 0.0, shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::default() };
         let (m_off, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &off, Some(p)), 0.5, 0.0, 0.0, 10, 86);
         let (m_on, peak) = shout_region(&mut ArenaScene::new(Mode::Shout, &on, Some(p)), 0.5, 0.0, 0.0, 10, 86);
         assert!(m_on > m_off * 1.15, "{}: filled part {m_off} -> {m_on}", p.name());
@@ -213,5 +214,43 @@ fn a_loud_shout_in_shout_does_not_light_the_whole_strip() {
             assert!(top <= 6, "{:?} fill {fill}: everything 40% above the bar stays (nearly) dark ({top} lit)", p.map(PresetId::name));
             assert!(lit <= fill * 180.0 + 0.25 * 180.0, "{:?} fill {fill}: {lit} LEDs lit", p.map(PresetId::name));
         }
+    }
+}
+
+/// The SHOUT build-up (`led.shout_flicker`, `led.shout_electric`) off: every SHOUT frame is byte-identical to the frames before
+/// it existed (the shout hashes of golden.txt at ffe20e7).
+#[test]
+fn the_shout_build_up_off_draws_the_frames_from_before_it() {
+    let columns: Vec<Vec<ColumnLayout>> = (0..5).map(|c| vec![ColumnLayout::new(c, 5, 180, false)]).collect();
+    let mixed = vec![
+        vec![ColumnLayout::new(0, 4, 180, false), ColumnLayout::new(1, 4, 180, true)],
+        vec![ColumnLayout::new(2, 4, 120, false)],
+        vec![ColumnLayout::new(3, 4, 180, true)],
+    ];
+    let off = SceneStyle { shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::default() };
+    let before = [
+        (None, "f5fe0de4"),
+        (Some(PresetId::NeonDojo), "8212eef0"),
+        (Some(PresetId::Storm), "6144d717"),
+        (Some(PresetId::RetroArcade), "ea83af37"),
+        (Some(PresetId::IceGhost), "7148a1f0"),
+        (Some(PresetId::Inferno), "bff0a4a2"),
+    ];
+    for (p, hash) in before {
+        assert_eq!(run_script("script.json", &off, Mode::Shout, p, &columns), hash, "{p:?}");
+    }
+    assert_eq!(run_script("script.json", &off, Mode::Shout, Some(PresetId::Inferno), &mixed), "071c065d");
+    // and the same through the live setter (the simulator's sliders)
+    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(PresetId::Storm));
+    sc.set_shout_elec(0.0, 1.0, 0.0);
+    let mut sc_off = ArenaScene::new(Mode::Shout, &off, Some(PresetId::Storm));
+    let lay = ColumnLayout::new(0, 1, 180, false);
+    for f in 0..400 {
+        let level = (f as f32 / 300.0).min(1.0);
+        for s in [&mut sc, &mut sc_off] {
+            s.inputs().on_energy(level * 1000.0, 1000.0);
+        }
+        let (a, b) = (sc.begin_frame(0.033), sc_off.begin_frame(0.033));
+        assert_eq!(sc.render_strip(0, 0, &lay, &a, 0.033).to_vec(), sc_off.render_strip(0, 0, &lay, &b, 0.033).to_vec(), "frame {f}");
     }
 }

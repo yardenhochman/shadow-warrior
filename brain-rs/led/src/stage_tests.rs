@@ -323,6 +323,7 @@ fn a_timing_hit_shows_its_cue_at_the_far_end() {
 fn shout_scene(seed: u32, hue: f32) -> ArenaScene {
     let mut sc = scene(Mode::Shout, Some(PresetId::Inferno));
     sc.set_shout_fill(hue, seed, 0.65, 1.0);
+    sc.set_shout_elec(0.0, 1.0, 0.0); // the fill's colour and whitening alone (the build-up's arcs are in the preset's accents)
     sc
 }
 
@@ -594,6 +595,7 @@ fn life_scene(p: PresetId, alive: f32, sparks: f32, charge: f32) -> ArenaScene {
     sc.set_shout_look(1.0, 2.0);
     sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
     sc.set_shout_fx(alive, sparks, charge);
+    sc.set_shout_elec(0.0, 1.0, 0.0); // the build-up (flicker, electricity) has its own tests: tests/shout_elec.rs
     sc
 }
 
@@ -784,6 +786,7 @@ fn each_layer_has_its_own_switch() {
         sc.set_shout_look(1.0, 2.0);
         sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
         sc.set_shout_fx(0.0, 0.0, 0.0);
+        sc.set_shout_elec(0.0, 1.0, 0.0);
         hold(&mut sc, 0.8, 30)
     };
     assert!(all_off == plain);

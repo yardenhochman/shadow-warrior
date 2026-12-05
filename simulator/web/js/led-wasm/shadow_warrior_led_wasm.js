@@ -272,6 +272,16 @@ export class LedRenderer {
         }
     }
     /**
+     * `led.shout_flicker` (0..1, 1), `led.shout_flicker_dir` (-1..1, 1 = slows as the bar fills) and `led.shout_electric`
+     * (0..1, 1): the SHOUT build-up. A change rebuilds the shout strips (an instant cut).
+     * @param {number} flicker
+     * @param {number} flicker_dir
+     * @param {number} electric
+     */
+    set_shout_elec(flicker, flicker_dir, electric) {
+        wasm.ledrenderer_set_shout_elec(this.__wbg_ptr, flicker, flicker_dir, electric);
+    }
+    /**
      * `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
      * 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.65: the fill whitens from this bar level,
      * 1 = never) and `led.shout_white_exp` (1). A change rebuilds the shout strips (an instant cut).

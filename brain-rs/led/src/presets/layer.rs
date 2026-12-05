@@ -100,16 +100,23 @@ pub struct ShoutLook {
     pub sparks: f32,
     /// Strength 0..1 of the charge-up near the top: arcs, the faster pulse, the strobe at full (`led.shout_charge`).
     pub charge: f32,
+    /// Strength 0..1 of the fill flicker whose rate follows the fill (`led.shout_flicker`). See [`super::shoutelec`].
+    pub flicker: f32,
+    /// Direction of that rate: 1 = fast and nervous at first, slow heavy pulses near the top; -1 = the opposite; 0 = steady
+    /// (`led.shout_flicker_dir`).
+    pub flicker_dir: f32,
+    /// Strength 0..1 of the electricity from about half the fill: arcs and crackle in the preset's accents (`led.shout_electric`).
+    pub electric: f32,
 }
 
 impl ShoutLook {
     /// Neither: the preset exactly as it draws itself.
-    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0, fill_hue: None, white_point: 1.0, white_exp: 1.0, alive: 0.0, sparks: 0.0, charge: 0.0 };
+    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0, fill_hue: None, white_point: 1.0, white_exp: 1.0, alive: 0.0, sparks: 0.0, charge: 0.0, flicker: 0.0, flicker_dir: 1.0, electric: 0.0 };
 }
 
 impl Default for ShoutLook {
     fn default() -> Self {
-        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.65, white_exp: 1.0, alive: 1.0, sparks: 1.0, charge: 1.0 }
+        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.65, white_exp: 1.0, alive: 1.0, sparks: 1.0, charge: 1.0, flicker: 1.0, flicker_dir: 1.0, electric: 1.0 }
     }
 }
 
@@ -184,6 +191,8 @@ pub struct PresetLayer {
     flame_phase: f32,
     /// The SHOUT fill's alive / sparks / charge-up state.
     fx: super::shoutfx::ShoutFx,
+    /// The SHOUT build-up's flicker and electricity state.
+    elec: super::shoutelec::ShoutElec,
 }
 
 impl PresetLayer {
@@ -209,6 +218,7 @@ impl PresetLayer {
             flame: 0.0,
             flame_phase: 0.0,
             fx: super::shoutfx::ShoutFx::new(leds, column as u32 * 31 + id as u32),
+            elec: super::shoutelec::ShoutElec::new(column as u32 * 37 + id as u32 * 7 + 1),
         }
     }
 
@@ -225,7 +235,8 @@ impl PresetLayer {
         let look = self.shout_look;
         let whitening = look.white_point < 1.0;
         let fx_on = look.alive > 0.0 || look.sparks > 0.0 || look.charge > 0.0;
-        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0 && look.fill_hue.is_none() && !whitening && !fx_on) {
+        let elec_on = look.flicker > 0.0 || look.electric > 0.0;
+        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0 && look.fill_hue.is_none() && !whitening && !fx_on && !elec_on) {
             return;
         }
         let level = inp.energy.clamp(0.0, 1.0);
@@ -341,9 +352,17 @@ impl PresetLayer {
                 }
             }
         }
+        // ---- build-up: the fill flickers at a rate that follows the fill (before the sparks and arcs, which stay bright)
+        if look.flicker > 0.0 {
+            self.elec.flicker(&mut self.frame, level, dt, look.flicker, look.flicker_dir);
+        }
         // ---- life that grows with the bar: flicker, sparks and crackle, arcs, pulse and strobe
         if fx_on {
             self.fx.finish(&mut self.frame, level, dt, look.alive, look.sparks, look.charge);
+        }
+        // ---- build-up: electricity from about half the fill, on top of everything
+        if look.electric > 0.0 {
+            self.elec.electric(&mut self.frame, level, dt, look.electric, self.look.accents());
         }
     }
 

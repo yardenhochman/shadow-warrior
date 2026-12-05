@@ -56,11 +56,15 @@ export const BRAIN_DEFAULTS = {
   'led.shout_alive': 1,
   'led.shout_sparks': 1,
   'led.shout_charge': 1,
+  'led.shout_flicker': 1,
+  'led.shout_flicker_dir': 1,
+  'led.shout_electric': 1,
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
 const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
+const ELEC_KEYS = ['led.shout_flicker', 'led.shout_flicker_dir', 'led.shout_electric'];
 /** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
 const live = (cfg, k) => { const v = cfg?.[k.slice(k.indexOf('.') + 1)]; return Number.isFinite(v) ? v : D(k); };
 /** The brain's test and filmstrip layout: 5 columns of one 180-LED strip (docs/LEDS.md: 4-5 columns). */
@@ -155,6 +159,8 @@ export class BrainLeds {
     if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
     this.fxLife = this.lifeNow();
     if (this.fxLife.some((v, i) => v !== D(LIFE_KEYS[i]))) r.set_shout_fx(...this.fxLife);
+    this.elec = this.elecNow();
+    if (this.elec.some((v, i) => v !== D(ELEC_KEYS[i]))) r.set_shout_elec(...this.elec);
     // a new fill hue per WARMING session: the next entry of the palette (brain-rs FILL_HUES is ordered so that list neighbours
     // differ by 72 deg or more; the old step of 3 gave pairs only 17-40 deg apart, e.g. amber 48 -> orange 28; rehearsal_e2e.mjs 5.12)
     if (mode === 'shout') { this.fillSession = (this.fillSession + 1) >>> 0; this.pushFill(r); }
@@ -223,6 +229,17 @@ export class BrainLeds {
     if (this.fxLife && v.every((x, i) => x === this.fxLife[i])) return;
     this.fxLife = v;
     this.r?.set_shout_fx(...v); this.pv?.r.set_shout_fx(...v);
+  }
+
+  /** The SHOUT build-up (`led.shout_flicker` 0..1, `led.shout_flicker_dir` -1..1, `led.shout_electric` 0..1). */
+  elecNow() { return ELEC_KEYS.map((k, i) => clamp(live(this.cfg, k), i === 1 ? -1 : 0, 1)); }
+
+  /** Flicker, its direction or the electricity changed (Controls): SHOUT cuts to it now. */
+  updateElec() {
+    const v = this.elecNow();
+    if (this.elec && v.every((x, i) => x === this.elec[i])) return;
+    this.elec = v;
+    this.r?.set_shout_elec(...v); this.pv?.r.set_shout_elec(...v);
   }
 
   meterScaleNow() { return clamp(live(this.cfg, 'led.shout_meter_shout_scale'), 0, 1); }

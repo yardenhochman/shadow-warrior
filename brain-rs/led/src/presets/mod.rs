@@ -21,6 +21,7 @@ mod inferno;
 mod layer;
 mod neon;
 mod retro;
+pub mod shoutelec;
 mod shoutfx;
 pub mod rig;
 pub mod moments;

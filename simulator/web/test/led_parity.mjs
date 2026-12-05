@@ -55,5 +55,19 @@ console.log(`${scaleOk ? 'ok  ' : 'FAIL'} shout meter scale (wasm setter): defau
 const fightSame = topBlue('fight') === topBlue('fight', 1);
 if (!fightSame) bad++;
 console.log(`${fightSame ? 'ok  ' : 'FAIL'} FIGHT ignores the SHOUT meter scale`);
+// led.shout_flicker / _flicker_dir / _electric through the wasm setter: the SHOUT build-up changes a filling storm bar, and
+// switching it off again gives the frames of a renderer that never had it on
+const buildUp = (v) => {
+  const r = new wasm.LedRenderer(1, 180, 'shout', 'storm');
+  if (v) r.set_shout_elec(...v);
+  const out = [];
+  for (let i = 0; i < 240; i++) { r.energy(Math.min(1, i / 200) * 1000, 1000); out.push(...r.render(0.033)); }
+  r.free();
+  return out.join(',');
+};
+const [elecOn, elecOff, elecOff2] = [buildUp(null), buildUp([0, 1, 0]), buildUp([0, -1, 0])];
+const elecOk = elecOn !== elecOff && elecOff === elecOff2;
+if (!elecOk) bad++;
+console.log(`${elecOk ? 'ok  ' : 'FAIL'} SHOUT build-up (wasm set_shout_elec): on differs from off, off is off`);
 console.log(bad ? `${bad} problem(s)` : `${results.length} cases byte-identical to the brain; picker never repeats`);
 process.exit(bad ? 1 : 0);

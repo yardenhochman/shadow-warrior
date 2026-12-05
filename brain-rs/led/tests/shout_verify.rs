@@ -18,6 +18,7 @@ fn life(p: PresetId, alive: f32, sparks: f32, charge: f32) -> ArenaScene {
     sc.set_shout_look(1.0, 2.0);
     sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
     sc.set_shout_fx(alive, sparks, charge);
+    sc.set_shout_elec(0.0, 1.0, 0.0); // the build-up (flicker, electricity) has its own checks: tests/shout_elec.rs
     sc
 }
 

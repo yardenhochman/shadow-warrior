@@ -107,6 +107,10 @@ One energy bar, **1000 points**.
   (`led.shout_sparks`: sparks from 25 %, more and higher towards the top, the line crackles from 50 %) and *Charge-up near the top* (`led.shout_charge`: arcs
   through the top of the bar from 70 %, a faster pulse from 90 %, a brief strobe at full). They are in the Controls panel under the points bar. The fill speed and
   the fight start are unchanged. Detail: brain-rs/docs/LEDS.md "SHOUT fill life".
+- **SHOUT build-up (5.12):** three more picks under the points bar: *Build-up flicker* (`led.shout_flicker`, 0-1, default 1: the fill flickers at a rate that
+  follows the fill, fast and nervous at first, slowing into big heavy pulses near the top; never dark), *Flicker direction* (`led.shout_flicker_dir`, default 1;
+  -1 = faster as it fills, 0 = one steady rate) and *Electricity* (`led.shout_electric`, 0-1, default 1: from 45 % of the bar, jagged arcs and crackle in the
+  preset's colours, more and longer as it fills). 0 on both strengths = the frame is untouched. Detail: brain-rs/docs/LEDS.md "SHOUT build-up".
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
   and is filled by punches and shouts. Nothing is carried over.
@@ -280,6 +284,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Points bar, brightness | Points bar (SHOUT); Points bar fill brightness | `ctl/str.light.background`, `cfg.shout_fill_boost` | brainleds.js `lookNow` | on, 1 |
 | Low flame | Low flame above the bar | `cfg.shout_low_flame` | brainleds.js `lookNow` | 1 |
 | Fill life | Alive fill; Sparks off the fill line; Charge-up near the top | `cfg.shout_alive`, `cfg.shout_sparks`, `cfg.shout_charge` | brainleds.js `lifeNow` | 1, 1, 1 |
+| SHOUT build-up | Build-up flicker; Flicker direction; Electricity | `cfg.shout_flicker`, `cfg.shout_flicker_dir`, `cfg.shout_electric` | brainleds.js (wasm `set_shout_elec`) | 1, 1, 1 |
 | Fill colour | SHOUT fill colour (hue) | `cfg.shout_fill_hue` | brainleds.js `pushFill`; palette brain-rs `FILL_HUES` | -1 = next palette hue each session |
 | Whitening | Fill whitens from; its exponent | `cfg.shout_white_point`, `cfg.shout_white_exp` | brainleds.js `pushFill` | 0.65, 1 |
 | Fill speed and curve | SHOUT bar fill curve; shout points; loudness bonus | `cfg.energy_curve`, `cfg.shout_points_per_sec`, `cfg.shout_strong_*` | scoring.js | 0.35, 100/s, 30-65 dB x1-2 |
