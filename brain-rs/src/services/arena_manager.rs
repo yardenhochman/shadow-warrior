@@ -10,7 +10,7 @@ use crate::config::{ArenaConfig, Config};
 use crate::core::{
     ArenaState, Event, FaultKind, FightEndReason, SharedEventBus, StateMachine, StateHook,
 };
-use crate::models::{ArenaStateInfo, GameTunables, Statistics};
+use crate::models::{ArenaStateInfo, GameTunables, OffReason, Statistics};
 use crate::services::scoring::{self, Bars};
 use crate::services::tuning::{TuningBase, TuningState};
 use crate::services::{AudioManager, BleManager};
@@ -540,10 +540,10 @@ impl ArenaManager {
         if current_state == ArenaState::Off {
             let fault = self.fault.read().await.clone();
             info.off_reason = Some(match &fault {
-                Some((kind, _)) => kind.as_str(),
-                None if !self.schedule_gate.load(std::sync::atomic::Ordering::SeqCst) => "schedule",
-                None => "manual",
-            }.to_string());
+                Some((kind, _)) => OffReason::from(*kind),
+                None if !self.schedule_gate.load(std::sync::atomic::Ordering::SeqCst) => OffReason::Schedule,
+                None => OffReason::Manual,
+            });
             info.fault_reason = fault.map(|(_, reason)| reason);
         } else if current_state == ArenaState::Shout || current_state == ArenaState::Fight {
             // Both bars, and the active one (SHOUT bar in SHOUT, FIGHT bar in FIGHT) as `energy`.
@@ -1042,7 +1042,7 @@ mod tests {
         r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Network), reason: "no WLED".into() });
         assert!(wait_state(&r.sm, ArenaState::Off).await, "fault in SHOUT: OFF");
         let info = r.arena.get_state_info().await;
-        assert_eq!(info.off_reason.as_deref(), Some("network"));
+        assert_eq!(info.off_reason, Some(OffReason::Network));
         assert_eq!(info.fault_reason.as_deref(), Some("no WLED"));
 
         // Escalates to an error while OFF; presence does nothing while OFF.
@@ -1051,7 +1051,7 @@ mod tests {
         present(&r.bus, true);
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(r.sm.current_state().await, ArenaState::Off);
-        assert_eq!(r.arena.get_state_info().await.off_reason.as_deref(), Some("error"));
+        assert_eq!(r.arena.get_state_info().await.off_reason, Some(OffReason::Error));
 
         r.bus.publish(Event::FaultChanged { kind: None, reason: String::new() });
         assert!(wait_state(&r.sm, ArenaState::Shout).await, "recovered: STANDBY, and the waiting player on to SHOUT");
@@ -1066,11 +1066,11 @@ mod tests {
         r.sm.transition(ArenaState::Off).await.unwrap();
         r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Error), reason: "bag".into() });
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(r.arena.get_state_info().await.off_reason.as_deref(), Some("error"), "the fault is reported first");
+        assert_eq!(r.arena.get_state_info().await.off_reason, Some(OffReason::Error), "the fault is reported first");
         r.bus.publish(Event::FaultChanged { kind: None, reason: String::new() });
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(r.sm.current_state().await, ArenaState::Off, "schedule still closed");
-        assert_eq!(r.arena.get_state_info().await.off_reason.as_deref(), Some("schedule"));
+        assert_eq!(r.arena.get_state_info().await.off_reason, Some(OffReason::Schedule));
 
         // Schedule opens while a fault is active: the arena does not light up.
         r.bus.publish(Event::FaultChanged { kind: Some(FaultKind::Network), reason: "wled".into() });

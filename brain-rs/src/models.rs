@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AudioConfig, BleConfig};
-use crate::core::ArenaState;
+use crate::core::{ArenaState, FaultKind};
 
 /// Complete brain state snapshot for API responses
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,10 +63,34 @@ pub struct ArenaStateInfo {
     /// Why the arena is OFF: `error` | `network` (a fault, red / yellow light), `schedule`
     /// (scheduled off) or `manual` (API). Only set while OFF.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub off_reason: Option<String>,
+    pub off_reason: Option<OffReason>,
     /// Human readable fault description while `off_reason` is `error` or `network`.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub fault_reason: Option<String>,
+}
+
+/// Why the arena is OFF; the lower-case names are the wire strings the dashboard switches on
+/// (`web/app.js`, `updateArenaState`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OffReason {
+    /// A fault, red light ([`FaultKind::Error`]).
+    Error,
+    /// A fault, yellow light ([`FaultKind::Network`]).
+    Network,
+    /// Scheduled off.
+    Schedule,
+    /// Switched off through the API.
+    Manual,
+}
+
+impl From<FaultKind> for OffReason {
+    fn from(kind: FaultKind) -> Self {
+        match kind {
+            FaultKind::Error => OffReason::Error,
+            FaultKind::Network => OffReason::Network,
+        }
+    }
 }
 
 /// Hardware connection status
@@ -297,6 +321,28 @@ impl ApiResponse<()> {
             success: true,
             data: None,
             error: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The dashboard switches on these strings (`web/app.js`); `FaultKind::as_str` is the same
+    /// spelling for the two fault reasons.
+    #[test]
+    fn off_reason_wire_names() {
+        for (reason, wire) in [
+            (OffReason::Error, "error"),
+            (OffReason::Network, "network"),
+            (OffReason::Schedule, "schedule"),
+            (OffReason::Manual, "manual"),
+        ] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), wire);
+        }
+        for kind in [FaultKind::Error, FaultKind::Network] {
+            assert_eq!(serde_json::to_value(OffReason::from(kind)).unwrap(), kind.as_str());
         }
     }
 }
