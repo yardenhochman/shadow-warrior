@@ -147,6 +147,13 @@ pub struct AudioInputStats {
     /// Longest gap between two callbacks since the sampler last took it.
     max_gap_us: AtomicU64,
     last_error: Mutex<Option<String>>,
+    /// Sensor station ingest: datagrams dropped because the queue was full (the reader never waits).
+    ingest_queue_drops: AtomicU64,
+    /// Audio chunks discarded at the consumer because they were too old to be worth scoring.
+    ingest_stale_drops: AtomicU64,
+    /// Deepest the ingest queue got, and the oldest audio chunk age seen at the consumer (ms).
+    ingest_depth_max: AtomicU64,
+    ingest_age_max_ms: AtomicU64,
 }
 
 impl Default for AudioInputStats {
@@ -164,6 +171,10 @@ impl Default for AudioInputStats {
             frames_at_start: AtomicU64::new(0),
             max_gap_us: AtomicU64::new(0),
             last_error: Mutex::new(None),
+            ingest_queue_drops: AtomicU64::new(0),
+            ingest_stale_drops: AtomicU64::new(0),
+            ingest_depth_max: AtomicU64::new(0),
+            ingest_age_max_ms: AtomicU64::new(0),
         }
     }
 }
@@ -180,6 +191,8 @@ pub struct AudioTotals {
     pub busy_drops: u64,
     pub stream_errors: u64,
     pub xruns: u64,
+    pub ingest_queue_drops: u64,
+    pub ingest_stale_drops: u64,
 }
 
 impl AudioInputStats {
@@ -257,7 +270,37 @@ impl AudioInputStats {
             busy_drops: self.busy_drops.load(Ordering::Relaxed),
             stream_errors: self.stream_errors.load(Ordering::Relaxed),
             xruns: self.xruns.load(Ordering::Relaxed),
+            ingest_queue_drops: self.ingest_queue_drops.load(Ordering::Relaxed),
+            ingest_stale_drops: self.ingest_stale_drops.load(Ordering::Relaxed),
         }
+    }
+
+    /// A station datagram was dropped because the ingest queue was full.
+    pub fn ingest_queue_drop(&self) {
+        self.ingest_queue_drops.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A station audio chunk was discarded at the consumer for being too old.
+    pub fn ingest_stale_drop(&self) {
+        self.ingest_stale_drops.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The ingest queue held `depth` items right after a push.
+    pub fn ingest_depth(&self, depth: usize) {
+        self.ingest_depth_max.fetch_max(depth as u64, Ordering::Relaxed);
+    }
+
+    /// An audio chunk was `age` old when the consumer took it.
+    pub fn ingest_age(&self, age: Duration) {
+        self.ingest_age_max_ms.fetch_max(age.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    pub fn ingest_depth_max(&self) -> u64 {
+        self.ingest_depth_max.load(Ordering::Relaxed)
+    }
+
+    pub fn ingest_age_max_ms(&self) -> u64 {
+        self.ingest_age_max_ms.load(Ordering::Relaxed)
     }
 
     /// The longest callback gap since the previous call (the sampler keeps the history).
@@ -328,6 +371,23 @@ mod tests {
         a.callback_at(2_010_000, 160);
         a.callback_at(2_020_000, 160);
         assert_eq!(a.take_max_gap(), Duration::from_millis(10));
+    }
+
+    #[test]
+    fn ingest_counters_track_drops_depth_and_age() {
+        let a = AudioInputStats::default();
+        a.ingest_queue_drop();
+        a.ingest_stale_drop();
+        a.ingest_stale_drop();
+        a.ingest_depth(3);
+        a.ingest_depth(9);
+        a.ingest_depth(4);
+        a.ingest_age(Duration::from_millis(40));
+        a.ingest_age(Duration::from_millis(700));
+        a.ingest_age(Duration::from_millis(5));
+        let t = a.totals();
+        assert_eq!((t.ingest_queue_drops, t.ingest_stale_drops), (1, 2));
+        assert_eq!((a.ingest_depth_max(), a.ingest_age_max_ms()), (9, 700));
     }
 
     #[test]

@@ -210,6 +210,14 @@ pub struct AudioReport {
     pub last_error: Option<String>,
     pub music_output_errors_total: u64,
     pub music_output_errors_window: Option<u64>,
+    /// Sensor station ingest: datagrams dropped on a full queue, stale audio chunks discarded.
+    pub ingest_queue_drops_total: u64,
+    pub ingest_queue_drops_window: Option<u64>,
+    pub ingest_stale_drops_total: u64,
+    pub ingest_stale_drops_window: Option<u64>,
+    /// Deepest ingest queue and oldest audio chunk age at the consumer since start.
+    pub ingest_queue_depth_max: u64,
+    pub ingest_chunk_age_max_ms: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -523,6 +531,12 @@ impl Diagnostics {
             last_error: self.audio.last_error(),
             music_output_errors_total: live.music_errors,
             music_output_errors_window: delta(&|t| t.music_errors),
+            ingest_queue_drops_total: live.audio.ingest_queue_drops,
+            ingest_queue_drops_window: delta(&|t| t.audio.ingest_queue_drops),
+            ingest_stale_drops_total: live.audio.ingest_stale_drops,
+            ingest_stale_drops_window: delta(&|t| t.audio.ingest_stale_drops),
+            ingest_queue_depth_max: self.audio.ingest_depth_max(),
+            ingest_chunk_age_max_ms: self.audio.ingest_age_max_ms(),
         };
         let LagReport { lateness } = self.lag.report(WINDOW);
         let runtime = RuntimeReport { lateness, bus_skipped_total: live.bus_skipped, bus_skipped_window: delta(&|t| t.bus_skipped) };
@@ -742,6 +756,12 @@ pub fn assess(r: &Report) -> Vec<Issue> {
     }
     if let Some(gap) = a.max_gap_ms.filter(|g| *g > AUDIO_GAP_MS_WARN) {
         add(Level::Warn, Area::Audio, "audio.gap".into(), format!("audio callbacks stalled up to {gap:.0} ms"));
+    }
+    if let Some(n) = a.ingest_queue_drops_window.filter(|n| *n > 0) {
+        add(Level::Warn, Area::Audio, "audio.ingest_drops".into(), format!("{n} station datagrams dropped (ingest queue full, consumer stalled)"));
+    }
+    if let Some(n) = a.ingest_stale_drops_window.filter(|n| *n > 0) {
+        add(Level::Warn, Area::Audio, "audio.ingest_stale".into(), format!("{n} station audio chunks discarded as stale"));
     }
     if let Some(n) = a.music_output_errors_window.filter(|n| *n > 0) {
         add(Level::Warn, Area::Audio, "audio.music".into(), format!("{n} music output stream errors"));
