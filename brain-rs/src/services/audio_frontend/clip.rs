@@ -93,3 +93,101 @@ pub fn write_wav_16(path: &Path, samples: &[f32], rate: u32) -> std::io::Result<
     }
     f.flush()
 }
+
+/// Keep the clip directory bounded: delete the oldest clip files (`*.wav` / `*.json` directly in
+/// `dir`, oldest first by their timestamp-prefixed name) until at most `max_files` files and
+/// `max_bytes` bytes remain. A limit of 0 is unlimited. Sub-directories (long recording sessions)
+/// are never touched. Returns the number of files deleted.
+pub fn prune_clips(dir: &Path, max_files: usize, max_bytes: u64) -> std::io::Result<usize> {
+    if max_files == 0 && max_bytes == 0 {
+        return Ok(0);
+    }
+    let mut files: Vec<(String, PathBuf, u64)> = Vec::new();
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        let path = e.path();
+        let is_clip = matches!(path.extension().and_then(|x| x.to_str()), Some("wav" | "json"));
+        let md = match e.metadata() {
+            Ok(m) if m.is_file() && is_clip => m,
+            _ => continue,
+        };
+        files.push((e.file_name().to_string_lossy().into_owned(), path, md.len()));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut count = files.len();
+    let mut bytes: u64 = files.iter().map(|f| f.2).sum();
+    let mut deleted = 0;
+    for (_, path, len) in files {
+        if (max_files == 0 || count <= max_files) && (max_bytes == 0 || bytes <= max_bytes) {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            deleted += 1;
+        }
+        count -= 1;
+        bytes = bytes.saturating_sub(len);
+    }
+    Ok(deleted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sw_prune_{name}_{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put(d: &Path, name: &str, len: usize) {
+        std::fs::write(d.join(name), vec![0u8; len]).unwrap();
+    }
+
+    fn names(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> =
+            std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn prune_by_file_count_deletes_oldest_first() {
+        let d = tmp("count");
+        for i in 1..=5 {
+            put(&d, &format!("2026010{i}T000000.000_shout.wav"), 10);
+        }
+        assert_eq!(prune_clips(&d, 3, 0).unwrap(), 2);
+        let n = names(&d);
+        assert_eq!(n.len(), 3);
+        assert!(n[0].starts_with("20260103"), "{n:?}");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn prune_by_bytes_and_zero_is_unlimited() {
+        let d = tmp("bytes");
+        for i in 1..=4 {
+            put(&d, &format!("2026010{i}T000000.000_shout.json"), 100);
+        }
+        assert_eq!(prune_clips(&d, 0, 0).unwrap(), 0);
+        assert_eq!(prune_clips(&d, 0, 250).unwrap(), 2);
+        assert_eq!(names(&d).len(), 2);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn prune_leaves_sessions_and_foreign_files() {
+        let d = tmp("keep");
+        std::fs::create_dir_all(d.join("session_a")).unwrap();
+        put(&d.join("session_a"), "raw_0000.wav", 1000);
+        put(&d, "notes.txt", 1000);
+        put(&d, "20260101T000000.000_shout.wav", 10);
+        put(&d, "20260102T000000.000_shout.wav", 10);
+        assert_eq!(prune_clips(&d, 1, 0).unwrap(), 1);
+        assert!(d.join("session_a/raw_0000.wav").exists() && d.join("notes.txt").exists());
+        assert!(d.join("20260102T000000.000_shout.wav").exists());
+        std::fs::remove_dir_all(&d).ok();
+    }
+}

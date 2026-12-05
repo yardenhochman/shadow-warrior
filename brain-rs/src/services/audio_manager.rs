@@ -471,6 +471,15 @@ impl AudioManager {
         self.record_clip(&dir, reason, seconds, raw.unwrap_or(cfg_raw))
     }
 
+    /// Blocking: record a clip with the configured defaults, then prune old clips.
+    fn record_clip_blocking(&self, dir: &std::path::Path, reason: &str, seconds: f32, raw: bool, max_files: usize, max_bytes: u64) -> Result<ClipOutput> {
+        let out = self.record_clip(dir, reason, seconds, raw)?;
+        if let Err(e) = super::audio_frontend::prune_clips(dir, max_files, max_bytes) {
+            warn!("Clip prune failed: {}", e);
+        }
+        Ok(out)
+    }
+
     /// Start a long recording session (raw WAV chunks + per-frame feature log).
     pub async fn start_recording(&self, label: &str) -> Result<RecordStatus> {
         let c = self.config.read().await.clone();
@@ -524,21 +533,32 @@ impl AudioManager {
         let mut rx = self.event_bus.subscribe();
         tokio::spawn(async move {
             let mut last: Option<Instant> = None;
+            let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
             loop {
                 match rx.recv().await {
                     Some(Event::ShoutDetected { intensity, .. }) => {
-                        let (enabled, cooldown) = {
+                        let (enabled, cooldown, dir, seconds, raw, max_files, max_mb) = {
                             let c = self.config.read().await;
-                            (c.clip_on_shout, c.clip_cooldown_sec)
+                            (c.clip_on_shout, c.clip_cooldown_sec, c.clip_dir.clone(), c.clip_seconds, c.clip_raw, c.clip_max_files, c.clip_max_mb)
                         };
                         if !clip_due(enabled, last, Instant::now(), cooldown) {
                             continue;
                         }
-                        last = Some(Instant::now());
-                        match self.record_clip_default("shout", None).await {
-                            Ok(p) => info!("Shout clip saved ({:.2}): {}", intensity, p.wav.display()),
-                            Err(e) => warn!("Shout clip failed: {}", e),
+                        if !try_claim(&busy) {
+                            warn!("Shout clip dropped: previous clip still being written");
+                            continue;
                         }
+                        last = Some(Instant::now());
+                        let me = self.clone();
+                        let busy = busy.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let r = me.record_clip_blocking(&dir, "shout", seconds, raw, max_files, max_mb.saturating_mul(1_000_000));
+                            busy.store(false, std::sync::atomic::Ordering::Release);
+                            match r {
+                                Ok(p) => info!("Shout clip saved ({:.2}): {}", intensity, p.wav.display()),
+                                Err(e) => warn!("Shout clip failed: {}", e),
+                            }
+                        });
                     }
                     None => break,
                     _ => {}
@@ -593,6 +613,12 @@ impl AudioManager {
         self.config.clone()
     }
 
+}
+
+/// Claim the single clip-writer slot; false if a clip is still being written.
+fn try_claim(busy: &std::sync::atomic::AtomicBool) -> bool {
+    use std::sync::atomic::Ordering::*;
+    busy.compare_exchange(false, true, AcqRel, Acquire).is_ok()
 }
 
 /// Whether an automatic clip should be recorded now.
@@ -756,6 +782,15 @@ mod tests {
         assert_eq!(o.shout_min_features, None);
         assert_eq!(o.shout_min_duration_sec, None);
         assert_eq!(o.shout_score_threshold, None);
+    }
+
+    #[test]
+    fn clip_writer_drops_when_busy() {
+        let b = std::sync::atomic::AtomicBool::new(false);
+        assert!(try_claim(&b));
+        assert!(!try_claim(&b));
+        b.store(false, std::sync::atomic::Ordering::Release);
+        assert!(try_claim(&b));
     }
 
     #[test]

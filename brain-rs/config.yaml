@@ -136,6 +136,8 @@ audio:
   clip_on_shout: true        # record a clip whenever a shout is detected
   clip_cooldown_sec: 10.0    # min seconds between automatic shout clips
   clip_raw: true             # also write <clip>_raw.wav (pre band-pass, device rate, mono)
+  clip_max_files: 300        # prune oldest top-level clip files beyond this count (0 = unlimited)
+  clip_max_mb: 100           # ... or beyond this many MB (0 = unlimited); session_*/ dirs untouched
 
   # Long-session recorder (POST /api/audio/record/start|stop, GET .../status).
   # Writes <clip_dir>/session_<time>_<label>/ with rotating raw WAV chunks + features.jsonl.

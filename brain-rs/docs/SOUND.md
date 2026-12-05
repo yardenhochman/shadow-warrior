@@ -283,3 +283,7 @@ false positives per kind. `js_replay.mjs` writes the same CSV columns as `--feat
   within 1 s).
 - Round, KO and taunt cues: need the opponent/round logic from the simulator.
 - Assets: rendered sfx (shadow-warrior-40f) and voice lines (shadow-warrior-cmp).
+
+## Clip retention
+
+Shout clips are written off the async runtime (`spawn_blocking`); if the previous clip is still being written, the new one is dropped with a warning. After each automatic clip, the oldest top-level `*.wav`/`*.json` files in `clip_dir` are deleted until at most `clip_max_files` (default 300) files and `clip_max_mb` (default 100) MB remain; 0 means unlimited. `session_*` and `dual/` subdirectories are never touched.

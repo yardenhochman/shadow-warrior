@@ -336,7 +336,7 @@ pub fn pitch_autocorr(frame: &[f32]) -> (f32, f32) {
 
 mod clip;
 mod ring;
-pub use clip::{ClipOutput, ClipRecorder};
+pub use clip::{prune_clips, ClipOutput, ClipRecorder};
 pub use ring::RingBuffer;
 
 // ---------------------------------------------------------------- front-end
