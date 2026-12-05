@@ -4,14 +4,12 @@
 //  - Force COOLDOWN: the cooldown never ends;
 //  - a manual transition elsewhere is refused while forced; Force off lets the game run on (time-up ends the fight);
 //  - a lease that is not renewed runs out (6 s) and the game runs on; a renewal with the same token keeps it;
-//  - looksLikePlanIsolation: every old Plan step state is recognized, the defaults and the Controls presets never.
 //   node simulator/web/test/force_unit.mjs
 import { StateMachine, ArenaState as S } from '../js/state_machine.js';
 import { ArenaManager } from '../js/arena_manager.js';
 import { EventBus } from '../js/events.js';
 import { defaults } from '../js/config.js';
-import { createForce, looksLikePlanIsolation, FORCE_LEASE_MS } from '../js/force.js';
-import { ITEM_IDS, allOn, PRESETS, activePreset } from '../js/controls.js';
+import { createForce, FORCE_LEASE_MS } from '../js/force.js';
 
 const problems = [], results = [];
 const check = (ok, msg) => { (ok ? results : problems).push(msg); return ok; };
@@ -78,14 +76,6 @@ function game() {
   check(g.sm.currentState !== S.Fight, `after the lease the game runs on (${g.sm.currentState})`);
   let bad = false; try { g.force.set('NOPE'); } catch { bad = true; }
   check(bad, 'an unknown force state is refused');
-}
-{ // stale Plan isolation detector
-  const only = (ids) => Object.fromEntries(ITEM_IDS.map((id) => [id, ids.includes(id)]));
-  const steps = [['light.idle'], ['light.idle', 'sound.wind'], ['light.background', 'light.meter', 'light.shout'], ['light.punch', 'light.punchflash', 'light.strongpunch', 'light.timing', 'light.barfull', 'sound.punch', 'sound.heart'], ['light.cooldown'], ['sound.heartwarm']];
-  check(steps.every((s) => looksLikePlanIsolation(only(s), ITEM_IDS, activePreset)), 'every old Plan step isolation is recognized');
-  check(!looksLikePlanIsolation(allOn(), ITEM_IDS, activePreset), 'the defaults are not an isolation');
-  check(PRESETS.every((p) => !looksLikePlanIsolation(p.state, ITEM_IDS, activePreset)), 'no Controls preset counts as an isolation');
-  check(!looksLikePlanIsolation({ ...allOn(), 'sound.music': false }, ITEM_IDS, activePreset), 'one switch off by hand is not an isolation');
 }
 console.log(results.map((r) => `ok   ${r}`).join('\n'));
 if (problems.length) { console.log(`PROBLEMS (${problems.length}):\n${problems.join('\n')}`); process.exit(1); }

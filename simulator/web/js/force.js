@@ -82,25 +82,3 @@ export function createForce(api) {
     get target() { return force?.target ?? null; },
   };
 }
-
-// Plan steps' item sets (the Plan tab, removed 5.12): a Controls state with only one of these on is a leftover of a stale Plan
-// page (the music was silent for hours because one was saved in the engine profile).
-const PLAN_STEP_ITEMS = [
-  ['sound.music', 'light.beat', 'light.drums'],
-  ['light.idle', 'sound.wind'],
-  ['light.background', 'light.meter', 'light.shout', 'sound.shout'],
-  ['light.punch', 'light.punchflash', 'light.strongpunch', 'light.timing', 'light.barfull', 'sound.punch', 'sound.heart', 'light.fightlook'],
-  ['sound.music', 'light.beat', 'light.drums', 'light.punch', 'light.punchflash', 'light.strongpunch', 'light.timing', 'light.barfull', 'light.fightstart', 'sound.punch', 'sound.heart', 'light.fightlook'],
-  ['light.cooldown'],
-  ['sound.heartwarm'],
-];
-/**
- * Does this Controls state look like a Plan step's isolation? At least half the layers off, every layer that is on inside one
- * step's set, and not a Controls preset (Reactions only, Music dance only, ... are deliberate choices).
- */
-export function looksLikePlanIsolation(state, ids, presetOf) {
-  const on = ids.filter((id) => !!state[id]);
-  if (on.length > ids.length / 2) return false;
-  if (presetOf && presetOf(state) !== 'custom') return false;
-  return PLAN_STEP_ITEMS.some((set) => on.every((id) => set.includes(id)));
-}

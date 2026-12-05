@@ -17,7 +17,7 @@
 // Run (fake WLED on its own address, your own free port; the engine is started by this test, muted, picks off):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.47
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/remote_audit.mjs
-// Env: SHOTS (screenshot dir), ONLY (comma list of section names to run: plan, song, reset, presence, prefs, preview, misc, pad, force, b3). Exits 1 on any problem.
+// Env: SHOTS (screenshot dir), ONLY (comma list of section names to run: plan, song, reset, presence, prefs, fx, preview, misc, pad, force, b3). Exits 1 on any problem.
 import { createRequire } from 'module';
 import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { spawn } from 'child_process';
@@ -187,7 +187,7 @@ try {
     check(await until(async () => { const p = (await es()).prefs; return p.padSpeaker === 0.3 && p.padOffsetDb === 6; }, 3000), 'pad Speaker volume 30 % and Detector offset +6 dB -> engine');
     await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = true; el.dispatchEvent(new Event('change')); });
     check(await until(async () => (await es()).prefs.ledSandbox === true, 3000), 'design sandbox on -> engine');
-    check(await r.evaluate(() => !document.getElementById('fxRemoteNote').hidden), 'the Effects panel says its stage choices stay on this page');
+    check(await r.evaluate(() => !document.getElementById('fxRemoteNote').hidden), 'the Effects panel says its stage choices change the engine');
     await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = false; el.dispatchEvent(new Event('change')); });
     check(await until(async () => (await es()).prefs.ledSandbox === false, 3000), 'design sandbox off -> engine');
     check(await storage('sw-sim-prefs-v1') === prefs0, 'none of these went into the remote\'s own saved prefs');
@@ -204,6 +204,43 @@ try {
     await r.evaluate(() => { for (const id of ['fixRearm']) { const el = document.getElementById(id); el.checked = !el.checked; el.dispatchEvent(new Event('change')); } });
     await slide(r, '#padSpeaker', 0.6); await slide(r, '#padOffset', 0);
     await sleep(600);
+  }
+
+  // ---- the design sandbox's effect choices reach the engine (verifier 5.12: they changed only the remote's hidden rig)
+  if (section('fx')) {
+    await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = true; el.dispatchEvent(new Event('change')); });
+    check(await until(async () => (await es()).prefs.ledSandbox === true, 3000), 'fx: design sandbox on -> engine');
+    const fx0 = (await es()).prefs;
+    check(typeof fx0.ledMode === 'string' && fx0.fxOverrides && fx0.fxParams, `fx: engine_state.prefs has the sandbox look (${JSON.stringify({ m: fx0.ledMode, o: fx0.fxOverrides, p: fx0.fxParams })})`);
+    const mode = await r.evaluate((cur) => [...document.getElementById('ledMode').options].map((o) => o.value).find((v) => v !== cur), fx0.ledMode);
+    await pick(r, '#ledMode', mode);
+    check(await until(async () => (await es()).prefs.ledMode === mode, 3000), `fx: effect preset ${mode} -> engine`);
+    const stage = await r.evaluate(() => document.querySelector('#fxStages .fxStage').dataset.stage);
+    const other = await r.evaluate((st) => [...document.getElementById(`fxsel_${st}`).options].map((o) => o.value).find((v) => v && v !== document.getElementById('ledMode').value), stage);
+    await pick(r, `#fxsel_${stage}`, other);
+    check(await until(async () => (await es()).prefs.fxOverrides[stage] === other, 3000), `fx: ${stage} stage preset ${other} -> engine`);
+    const rng = await r.evaluate((st) => { const el = document.querySelector(`.fxStage[data-stage="${st}"] input[type=range]`); return { id: el.id, min: Number(el.min), max: Number(el.max), v: Number(el.value) }; }, stage);
+    const key = rng.id.slice(`fx_${stage}_`.length), want = rng.v === rng.max ? rng.min : rng.max;
+    await slide(r, `#${rng.id}`, want);
+    check(await until(async () => (await es()).prefs.fxParams[stage]?.[key] === want, 3000), `fx: fine-tune ${stage}.${key} = ${want} -> engine`);
+    check(await r.evaluate(([id, w]) => Number(document.getElementById(id).value) === w, [rng.id, want]), 'fx: the slider stays where it was put (the echo does not rebuild it)');
+    await r.evaluate(() => document.getElementById('fxReset').click()); // inside the closed Effects fold
+    check(await until(async () => { const p = (await es()).prefs; return !Object.keys(p.fxOverrides).length && !Object.keys(p.fxParams).length; }, 3000), 'fx: Reset effects -> the engine\'s stage presets and fine-tuning are cleared');
+    await pick(r, '#ledMode', fx0.ledMode);
+    await until(async () => (await es()).prefs.ledMode === fx0.ledMode, 3000);
+    await r.evaluate(() => { const rm = window.sim.remote, on = rm.onMessage.bind(rm); window.__fails = []; rm.onMessage = (m) => { if (m.type === 'cmd_result' && !m.ok) window.__fails.push(m); on(m); }; rm.cmd({ cmd: 'prefs', set: { fxOverrides: { nope: 'x' } } }); });
+    const bad = await until(() => r.evaluate(() => window.__fails.find((m) => m.cmd === 'prefs')), 3000);
+    check(!!bad && /unknown stage/.test(bad.error) && Object.keys((await es()).prefs.fxOverrides).length === 0, `fx: an unknown stage is refused by the engine (${bad?.error})`);
+    await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = false; el.dispatchEvent(new Event('change')); });
+    await until(async () => (await es()).prefs.ledSandbox === false, 3000);
+    check(await r.evaluate(() => { const b = document.getElementById('fxReset'); return !b.offsetParent; }), 'fx: Reset effects is hidden with the design sandbox off');
+    // the Fight music bar's next button steps the engine's playlist; Load music (local files) is not offered on a remote
+    const i0 = (await es()).music.idx;
+    await r.evaluate(() => document.getElementById('musicNext').click());
+    check(await until(async () => (await es()).music.idx !== i0, 3000), `fx: the music bar's next button steps the engine (${i0} -> ${(await es()).music.idx})`);
+    check(await r.evaluate(() => document.getElementById('musicFiles').closest('label').hidden), 'fx: Load music is hidden on a remote');
+    await r.evaluate(() => window.sim.remote.cmd({ cmd: 'stop' }));
+    await sleep(300);
   }
 
   // ---- previews play on the engine (audit 6)

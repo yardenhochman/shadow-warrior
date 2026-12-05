@@ -16,7 +16,10 @@ import { unstripFrame } from './live.js';
 // slider positions still in flight do not move the slider back, audit 5.12 item 13), or HOLD_MAX_MS passed (the engine
 // changed or refused it: then its value wins and the console says so).
 const HOLD_MAX_MS = 4000;
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a)) : a === b);
+/** Stable JSON (sorted keys) for comparing object settings (the sandbox's stage presets and fine-tuning). */
+const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+export const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a))
+  : a && b && typeof a === 'object' && typeof b === 'object' ? stable(a) === stable(b) : a === b);
 
 export class RemoteMode {
   /**

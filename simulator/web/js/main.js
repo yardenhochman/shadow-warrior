@@ -22,7 +22,7 @@ import { initSide } from './side.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, COOLDOWN_MUSIC_FADE_SEC, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
 import { LiveLink, REMOTE_PROTO, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
-import { RemoteMode } from './remote.js';
+import { RemoteMode, same as sameValue } from './remote.js';
 import { initEngine } from './engine.js';
 import { PICKS } from './picks_load.js';
 import { createPicks, postPicks } from './picks.js';
@@ -37,7 +37,7 @@ import { beatStyle } from './beatlayer.js';
 import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls, ITEM_IDS as CTL_IDS, allOn as ctlAllOn, STRENGTH_IDS, defaultStrengths, activePreset as ctlPresetOf, STRENGTH_MAX } from './controls.js';
 import { loadSegments } from './segments.js';
 import { initControls } from './controls_ui.js';
-import { createForce, looksLikePlanIsolation, FORCE_RENEW_MS } from './force.js';
+import { createForce, FORCE_RENEW_MS } from './force.js';
 
 const $ = (id) => document.getElementById(id);
 const S = ArenaState;
@@ -93,7 +93,8 @@ document.getElementById('musicFiles').addEventListener('change', (e) => {
   if (n) log(`Loaded ${n} music tracks`, 'state');
   if (n && sm.currentState === ArenaState.Fight && sfx.enabled) { if (sfx.music) { clearInterval(sfx.music); sfx.music = null; } playlist.play(); }
 });
-document.getElementById('musicNext').addEventListener('click', () => playlist.skip());
+// a remote's ⏭ steps the engine's playlist (playlist.skip is a no-op there, remote.js; verifier 5.12)
+document.getElementById('musicNext').addEventListener('click', () => { if (remote?.active) remote.cmd({ cmd: 'step', d: 1 }); else playlist.skip(); });
 const rig = new LedRig(cfg.leds_per_column); rig.mode = prefs.ledMode;
 // Default: SHOUT / FIGHT drawn by the brain's renderer (wasm), the rest as the brain asks WLED.
 const brainLeds = new BrainLeds(cfg);
@@ -473,7 +474,7 @@ renderSound();
 const ledMode = $('ledMode');
 for (const id of PRESET_IDS) if (!ledMode.querySelector(`option[value="${id}"]`)) ledMode.add(new Option(PRESETS[id].name, id));
 ledMode.value = rig.mode;
-ledMode.onchange = () => { rig.mode = ledMode.value; prefs.ledMode = rig.mode; savePrefs(); log(`LED effects: ${PRESETS[rig.mode].name}`, 'ignored'); buildFxStages(); };
+ledMode.onchange = () => { setPrefUi('ledMode', ledMode.value); log(`LED effects: ${PRESETS[rig.mode].name}`, 'ignored'); };
 // Brain mode (default): the preset rules of the brain, or one preset pinned (sim convenience, like the dashboard's
 // force). The LED panel and Controls pickers; on a remote they command the PC engine (js/preset_select.js).
 const presetSel = initPresetSelect({ $, brainLeds, PRESET_NAMES, presetLabel, momentName, prefs, savePrefs, log, remote: () => remote });
@@ -515,14 +516,40 @@ function saveFx() {
   }
   try { localStorage.setItem(FX_KEY, JSON.stringify({ overrides: rig.overrides, params })); } catch { /* ignore */ }
 }
+// The sandbox effect choices (preset, per-stage presets, fine-tuning) are settings like the others (PREF_KEYS): on a remote
+// they go to the PC engine, which draws the strip (verifier 5.12: before, they changed only the remote's hidden rig).
 function setOverride(stage, id) {
-  if (id && PRESETS[id]) rig.overrides[stage] = id; else delete rig.overrides[stage];
-  saveFx(); buildFxStages();
+  const o = { ...rig.overrides };
+  if (id && PRESETS[id]) o[stage] = id; else delete o[stage];
+  setPrefUi('fxOverrides', o);
   log(`Effects: ${STAGE_BY_ID[stage].name} from ${PRESETS[rig.presetFor(stage)].name}${id ? '' : ' (base preset)'}`, 'ignored');
 }
 function setFxParam(stage, key, v) {
   const P = FX_PARAMS.find((x) => x.key === key);
-  (rig.params[stage] ||= {})[key] = clampP(P, v); saveFx();
+  const p = JSON.parse(JSON.stringify(rig.params));
+  (p[stage] ||= {})[key] = clampP(P, v);
+  rig.params = p; if (!remote?.active) saveFx(); // set here first: no rebuild under a dragged slider
+  setPrefUi('fxParams', p);
+}
+/** A per-stage preset map from a command or the engine: {stage: presetId}, every name known. */
+function cleanOverrides(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`stage presets must be an object, got ${JSON.stringify(v)}`);
+  const o = {};
+  for (const [st, id] of Object.entries(v)) { if (!STAGE_BY_ID[st]) throw new Error(`unknown stage ${st}`); if (!PRESETS[id]) throw new Error(`unknown preset ${id}`); o[st] = id; }
+  return o;
+}
+/** Fine-tuning from a command or the engine: {stage: {param: number}}, clamped to each parameter's range. */
+function cleanParams(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`fine-tuning must be an object, got ${JSON.stringify(v)}`);
+  const o = {};
+  for (const [st, ps] of Object.entries(v)) {
+    if (!STAGE_BY_ID[st]) throw new Error(`unknown stage ${st}`);
+    if (!ps || typeof ps !== 'object') throw new Error(`bad fine-tuning for ${st}`);
+    const d = {};
+    for (const [k, x] of Object.entries(ps)) { const P = FX_PARAMS.find((q) => q.key === k); if (!P) throw new Error(`unknown parameter ${st}.${k}`); if (!Number.isFinite(x)) throw new Error(`${st}.${k} must be a number`); d[k] = clampP(P, x); }
+    o[st] = d;
+  }
+  return o;
 }
 
 const PREVIEW_ENERGY = [0.12, 0.37, 0.62, 0.9];
@@ -622,7 +649,7 @@ buildFxStages();
 const overlayMode = $('overlayMode');
 overlayMode.value = scene.overlays;
 overlayMode.onchange = () => { scene.overlays = prefs.overlays = overlayMode.value; savePrefs(); log(`Screen overlays: ${overlayMode.value}`, 'ignored'); };
-$('fxReset').onclick = () => { rig.overrides = {}; rig.params = {}; saveFx(); buildFxStages(); log('Effects: per-stage choices and fine-tuning reset', 'ignored'); };
+$('fxReset').onclick = () => { setPrefUi('fxOverrides', {}); setPrefUi('fxParams', {}); buildFxStages(); log('Effects: per-stage choices and fine-tuning reset', 'ignored'); };
 
 // Now playing: the ambient of the shown state and every live effect, plus the last 8 fired.
 const npEl = $('fxNow'), histEl = $('fxHistory');
@@ -787,9 +814,10 @@ for (const key of ['fixInactivity', 'fixRearm', 'koEnds', 'musicPlayback']) { co
 // The engine's own values of these go out in engine_state.prefs and a remote changes them with {cmd: 'prefs', set, play}
 // (audit 5.12: before, they changed only the remote page). setPref applies one here: on a local page or the engine for real,
 // on a remote for display only (the engine plays and runs it).
-const PREF_KEYS = ['sound', 'impact', 'open', 'fixInactivity', 'fixRearm', 'koEnds', 'musicPlayback', 'padSpeaker', 'padOffsetDb', 'ledSandbox'];
+const PREF_KEYS = ['sound', 'impact', 'open', 'fixInactivity', 'fixRearm', 'koEnds', 'musicPlayback', 'padSpeaker', 'padOffsetDb', 'ledSandbox', 'ledMode', 'fxOverrides', 'fxParams'];
 const prefValues = () => ({ sound: !!sfx.enabled, impact: sfx.impactId, open: sfx.openId, fixInactivity: !!prefs.fixInactivity, fixRearm: !!prefs.fixRearm, koEnds: !!prefs.koEnds,
-  musicPlayback: !!prefs.musicPlayback, padSpeaker: padUi.state.speaker, padOffsetDb: padUi.state.offsetDb, ledSandbox: !!prefs.ledSandbox });
+  musicPlayback: !!prefs.musicPlayback, padSpeaker: padUi.state.speaker, padOffsetDb: padUi.state.offsetDb, ledSandbox: !!prefs.ledSandbox,
+  ledMode: rig.mode, fxOverrides: { ...rig.overrides }, fxParams: JSON.parse(JSON.stringify(rig.params)) });
 function setPref(key, v, { play = false } = {}) {
   const R = !!remote?.active;
   const bool = () => { if (typeof v !== 'boolean') throw new Error(`${key} must be true or false, got ${JSON.stringify(v)}`); return v; };
@@ -819,6 +847,13 @@ function setPref(key, v, { play = false } = {}) {
     case 'padSpeaker': padUi.setCfg({ speaker: num() }); break;
     case 'padOffsetDb': padUi.setCfg({ offsetDb: num() }); break;
     case 'ledSandbox': setSandbox(bool()); break;
+    // the sandbox look (rebuilt only on a real change: an echo of this page's own slider must not rebuild under the drag)
+    case 'ledMode':
+      if (!PRESETS[v]) throw new Error(`unknown LED preset ${JSON.stringify(v)}`);
+      if (rig.mode !== v) { rig.mode = prefs.ledMode = ledMode.value = v; buildFxStages(); }
+      break;
+    case 'fxOverrides': { const o = cleanOverrides(v); if (!sameValue(o, rig.overrides)) { rig.overrides = o; if (!R) saveFx(); buildFxStages(); } break; }
+    case 'fxParams': { const p = cleanParams(v); if (!sameValue(p, rig.params)) { rig.params = p; if (!R) saveFx(); buildFxStages(); } break; }
     default: throw new Error(`unknown setting ${key}`);
   }
   savePrefs();
@@ -1226,14 +1261,14 @@ function remoteHooks() {
       else if (kind === 'leds') presetSel.apply(v);
       else if (kind === 'prefs') {
         for (const [k, x] of Object.entries(v)) {
-          if (!PREF_KEYS.includes(k) || prefValues()[k] === x) continue;
+          if (!PREF_KEYS.includes(k) || sameValue(prefValues()[k], x)) continue;
           try { setPref(k, x); } catch (e) { console.warn(`remote: engine setting ${k}=${JSON.stringify(x)} not shown: ${e.message}`); }
         }
       }
       else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; $('liveLayout').value = v.layout ? stripLayout(v.layout) : 'four'; showLayout(); }
     },
-    onEngage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = false; $('fxRemoteNote').hidden = false; clearInterval(remoteShoutTimer); remoteShoutTimer = null; },
-    onDisengage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = true; $('musicOnlyBanner').hidden = true; $('fxRemoteNote').hidden = true; presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
+    onEngage: () => { showMicAvail(); $('musicFiles').closest('label').hidden = true; renderSound(); $('engineStat').hidden = false; $('fxRemoteNote').hidden = false; clearInterval(remoteShoutTimer); remoteShoutTimer = null; },
+    onDisengage: () => { showMicAvail(); $('musicFiles').closest('label').hidden = false; renderSound(); $('engineStat').hidden = true; $('musicOnlyBanner').hidden = true; $('fxRemoteNote').hidden = true; presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
   };
 }
 
@@ -1403,18 +1438,6 @@ setInterval(() => {
 const forceStatus = () => (remote?.active ? remote.state.force ?? null : force?.status() ?? null);
 window.sim.force = { set: (t) => setForceUi(t), get status() { return forceStatus(); }, get mine() { return myForce; } };
 
-// A switch state the old Plan tab saved (only one step's layers on) is put back to the Arena defaults when the engine boots
-// and when its last remote leaves (5.12: a stale Plan page left the music muted for hours).
-function repairIsolation(why) {
-  if (!looksLikePlanIsolation(ctlState, CTL_IDS, ctlPresetOf)) return false;
-  const was = CTL_IDS.filter((id) => ctlState[id]), d = ctlAllOn();
-  for (const id of CTL_IDS) if (typeof PICKS.ctl[id] === 'boolean') d[id] = PICKS.ctl[id];
-  saveControls(d); applyControls(d); ctlUi.setState(d); musicView?.reapply();
-  console.warn(`[controls] ${why}: the switches looked like a leftover Plan step (only ${was.join(', ') || 'nothing'} on): back to the Arena defaults`);
-  log(`Switches back to the Arena defaults (${why}): they looked like a leftover Plan step`, 'state');
-  return true;
-}
-window.sim.repairIsolation = repairIsolation;
 window.sim.remote = remote;
 
 // "My picks" (js/picks.js, Yarden 5.12): the tuned values saved to picks.json through the bridge. This page's own settings
@@ -1490,9 +1513,6 @@ if (ENGINE_REQUESTED && live) {
     },
   });
   window.sim.engine = engine;
-  repairIsolation('engine boot');
-  let remotesWere = 0;
-  setInterval(() => { const n = live.connected ? live.status?.engine?.remotes ?? 0 : remotesWere; if (remotesWere > 0 && n === 0) repairIsolation('the last remote left'); remotesWere = n; }, 1000);
   document.querySelector('.brand small').textContent = 'PC engine';
 }
 ui = initSide({

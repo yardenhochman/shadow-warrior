@@ -9,8 +9,8 @@
 //  - closing the Music section while a song plays from it stops the jukebox on the engine;
 //  - a page of another protocol version (an old Plan page) gets its commands refused with "reload", the engine's switches
 //    stay; removed commands (hold, planpin, view) change nothing;
-//  - a saved Controls state that looks like an old Plan step's isolation goes back to the defaults when the last remote
-//    leaves, and at engine boot (a restart with the same profile);
+//  - a deliberate solo (only the Shout meter on) stays when the last remote leaves and across an engine restart with the
+//    same profile (no heuristic "leftover Plan isolation" repair: old Plan pages are refused by protocol);
 //  - a local page (no engine): Force from the panel and Stop forcing.
 // Run (own bridge, a free port; the engine is started by this test):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port N --host 127.0.0.1 --wled 127.0.0.3
@@ -97,7 +97,7 @@ try {
   await r.evaluate(() => window.sim.remote.cmd({ cmd: 'tunables', values: { fight_duration_sec: 20, fight_inactivity_timeout_sec: 8 } }));
   await r.click('.forceBtn[data-force="FIGHT"]');
   check(!!(await until(async () => { const s = await engineState(); return s.force?.target === 'FIGHT' && s.arena?.currentState === 'FIGHT'; }, 6000)), 'Force FIGHT from a remote: the engine is forced and in FIGHT');
-  check(await r.evaluate(() => !document.getElementById('forceBanner').hidden && document.querySelector('.forceBtn[data-force="FIGHT"]').getAttribute('aria-pressed') === 'true'), 'the remote shows the force banner and the pressed FIGHT button');
+  check(!!(await until(() => r.evaluate(() => !document.getElementById('forceBanner').hidden && document.querySelector('.forceBtn[data-force="FIGHT"]').getAttribute('aria-pressed') === 'true'), 3000)), 'the remote shows the force banner and the pressed FIGHT button');
   await sleep(26000);
   check((await stateOf()) === 'FIGHT', `forced FIGHT outlives a 20 s fight and an 8 s inactivity timeout (${await stateOf()})`);
   const p0 = (await engineState()).arena.punches;
@@ -154,21 +154,27 @@ try {
   check(!!(await until(async () => cur.results.some((m) => m.cmd === 'force' && !m.ok), 3000)), `a bad force is answered to the page that sent it (${JSON.stringify(cur.results.find((m) => m.cmd === 'force'))})`);
   old.ws.close();
 
-  // ---- a leftover Plan isolation: back to the defaults when the last remote leaves
+  // ---- a deliberate solo (only the Shout meter on) stays: when the last remote leaves and across an engine restart
+  // (verifier 5.12: a heuristic "leftover Plan isolation" repair undid it; old Plan pages are refused by protocol instead)
+  const solo = only(['light.background', 'light.meter', 'light.shout', 'sound.shout']);
+  const sameCtl = (c, want) => !!c && Object.keys(want).every((k) => c[k] === want[k]);
+  const isSolo = async () => sameCtl((await engineState()).ctl, { ...base, ...solo });
   const r4 = await remotePage('r4');
-  send(cur, { cmd: 'controls', state: only(['light.idle', 'sound.wind']) });
-  check(!!(await until(async () => offCount((await engineState()).ctl) > 10, 3000)), 'an isolated switch state reaches the engine (as an old Plan page left it)');
+  send(cur, { cmd: 'controls', state: solo });
+  check(!!(await until(isSolo, 3000)), 'a Shout meter solo reaches the engine');
   await r4.context().close(); cur.ws.close();
-  check(!!(await until(ctlSame, 6000)), 'the last remote left: the switches are back to the defaults');
-  // ...and at boot: save an isolation, restart with the same profile
-  const cur2 = await rawPage(2);
-  send(cur2, { cmd: 'controls', state: only(['light.punch', 'light.punchflash', 'sound.punch']) });
-  check(!!(await until(async () => offCount((await engineState()).ctl) > 10, 3000)), 'an isolated switch state saved on the engine');
-  await sleep(7000); // the engine profile commits its localStorage
-  await stopEngine(engine); cur2.ws.close();
+  await until(async () => (await (await fetch(`${BASE}live/status`)).json()).engine.remotes === 0, 5000);
+  await sleep(3000);
+  check(await isSolo(), 'the last remote left: the solo stays');
+  await sleep(5000); // the engine profile commits its localStorage
+  await stopEngine(engine);
   engine = startEngine(profile);
   const es2 = await engineUp();
-  check(!!es2 && JSON.stringify(es2.ctl) === JSON.stringify(base), `engine restart: a saved Plan-like isolation is back to the defaults (${es2 ? offCount(es2.ctl) : '?'} off)`);
+  check(!!es2 && sameCtl(es2.ctl, { ...base, ...solo }), `engine restart: the solo is kept (${es2 ? Object.keys({ ...base, ...solo }).filter((k) => es2.ctl[k] !== { ...base, ...solo }[k]).join(', ') || 'same' : '?'} differ)`);
+  const cur2 = await rawPage(2);
+  send(cur2, { cmd: 'controls', state: base });
+  check(!!(await until(async () => sameCtl((await engineState()).ctl, base), 3000)), 'the switches back on from a page');
+  cur2.ws.close();
   check(!!es2 && !es2.force && !es2.music.musicOnly, 'engine restart: not forced, Music only still off');
 
   // ---- local page (no engine)

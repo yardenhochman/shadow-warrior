@@ -114,7 +114,7 @@
         </div>
         <details class="fxPanel" id="fxPanel">
           <summary>Effects: overlays<span class="sandboxOnly">; mix stages, preview, fine-tune</span></summary>
-          <p class="note sandboxOnly" id="fxRemoteNote" hidden>Remote: the PC engine draws the strip with its own stage choices and fine-tuning. Changes here stay on this page; the Preview buttons play on the engine.</p>
+          <p class="note sandboxOnly" id="fxRemoteNote" hidden>Remote: the preset, stage choices and fine-tuning here change the PC engine, which draws the strip; the Preview buttons play there too.</p>
           <div class="fxTop">
             <label class="fxOverlay">Screen overlays
               <select id="overlayMode" aria-label="Screen overlays">
@@ -122,7 +122,7 @@
                 <option value="full">Full: rings, flashes, bolts</option>
               </select>
             </label>
-            <button class="btn small ghost" id="fxReset" type="button">Reset effects</button>
+            <button class="btn small ghost sandboxOnly" id="fxReset" type="button">Reset effects</button>
           </div>
           <p class="note sandboxOnly">Each stage uses the preset above unless you pick another one here. Preview fires a stage's effect on the LEDs right away.</p>
           <p class="note brainOnly">The LEDs are the brain's renderer: its presets, picked as the brain picks them. Mixing stages, previews and fine-tuning are design tools for looks the brain does not have yet: turn on <b>Design sandbox (not in brain)</b>.</p>

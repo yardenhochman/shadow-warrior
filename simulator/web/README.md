@@ -637,11 +637,11 @@ punch counted in FIGHT and, with `WLED_HOST` set, WLED in realtime mode. `test/b
 drives a running brain through the page in brain mode (presence and SHOUT to FIGHT, LED columns
 equal to the brain's UDP frames, a page punch counted by the brain, state buttons).
 `test/force_unit.mjs` (plain node) checks Force on the real state machine (each state held past its
-timers, punches and shouts still count, the lease) and the stale Plan isolation detector.
+timers, punches and shouts still count, the lease).
 `test/force_engine.mjs` checks Force on the PC engine from remotes (the banner on a second page, Stop
 forcing, the lease after a closed page), that opening Music never isolates, that closing it stops a
-jukebox song, that an old page is told to reload, and that a leftover Plan isolation goes back to the
-defaults when the last remote leaves and at engine boot. `test/views.mjs` checks the single view (the
+jukebox song, that an old page is told to reload, and that a deliberate switch solo stays when the last
+remote leaves and across an engine restart (no heuristic repair: old pages are refused by protocol). `test/views.mjs` checks the single view (the
 panel and its sections, the header, Force, the Music section: music across sections, Music only on
 and off, seeking past a section end, Start here through the bridge) and the phone width.
 `test/connect.mjs` checks the static build offline and the Connect to device navigation.
