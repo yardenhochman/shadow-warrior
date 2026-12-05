@@ -218,7 +218,8 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     let at = |led: &LedConfig, p: f32| Rig::fight(led).punch(p, 45);
     let d = led();
     let (p35, p52, p70, p90) = (at(&d, 35.0), at(&d, 52.0), at(&d, 70.0), at(&d, 90.0));
-    let e: Vec<usize> = [&p35, &p52, &p70, &p90].iter().map(|f| echo_peaks(&f[..20])).collect();
+    // frames 0-12: the timing piece reaching the bottom (~frame 14) would read as an echo
+    let e: Vec<usize> = [&p35, &p52, &p70, &p90].iter().map(|f| echo_peaks(&f[..13])).collect();
     assert_eq!(e[0], 0, "below 40: no echo {e:?}");
     assert!(e[1] >= 1 && e[2] >= e[1] && e[3] >= e[2], "echoes grow with power {e:?}");
     assert_eq!(sparks(&p35), 0, "below 40: no sparks");
@@ -230,7 +231,7 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     let mut r = Rig::fight(&d);
     let mut plain70 = vec![r.frame(&[punch_detected(70.0), scored_with(&cfg, 70.0)])];
     plain70.extend(r.run(44));
-    assert_eq!(echo_peaks(&plain70[..20]), 0, "no ramp: power 70 is plain");
+    assert_eq!(echo_peaks(&plain70[..13]), 0, "no ramp: power 70 is plain");
     assert_eq!(sparks(&plain70), 0);
 }
 
