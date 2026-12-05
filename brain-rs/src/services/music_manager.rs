@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use rand::seq::SliceRandom;
 use rand::{thread_rng, Rng};
-use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
+use rodio::{Decoder, Player, Source};
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::collections::{HashMap, VecDeque};
@@ -30,7 +30,7 @@ pub fn output_stream_errors() -> u64 {
 
 /// rodio's default callback eprintln!s every stream error; on a broken ALSA
 /// device that is thousands per second (1.8M lines in a minute on the PC).
-fn log_output_stream_error(err: rodio::cpal::StreamError) {
+pub(crate) fn log_output_stream_error(err: rodio::cpal::StreamError) {
     let n = OUTPUT_STREAM_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if should_log_stream_error(n) {
         error!("Music output stream error (#{}): {}", n + 1, err);
@@ -727,24 +727,25 @@ impl MusicManager {
 
         let track_name = track_name(&track_path);
 
-        // Initialize audio output and immediately leak it (before any await)
-        // Initialize audio output using build container's native drivers
-        let device_sink = DeviceSinkBuilder::from_default_device()
-            .and_then(|b| {
-                b.with_error_callback(log_output_stream_error as fn(rodio::cpal::StreamError))
-                    .open_sink_or_fallback()
-            })
-            .context("Failed to create audio output")?;
-        let player = Player::connect_new(device_sink.mixer());
+        // The process-wide output stream (opened once; the open can block for seconds while a
+        // Bluetooth sink reconnects, so it runs off the async workers).
+        let mixer = tokio::task::spawn_blocking(crate::services::shared_mixer::mixer)
+            .await
+            .context("audio output open task")??;
+        let player = Player::connect_new(&mixer);
         player.set_volume(self.config.volume * *self.duck.read().await);
-
-        // Leak the device_sink to keep the audio stream alive
-        Box::leak(Box::new(device_sink));
         let player: Arc<dyn AudioPlayer> = Arc::new(RodioPlayer(player, SegmentStarts::default()));
 
         // Load and play track
         let window = window_for(&*self.segments.read().await, &*self.loudness.read().await, &track_path);
-        match player.enqueue(&track_path, window) {
+        let enqueued = {
+            let (p, path) = (player.clone(), track_path.clone());
+            tokio::task::spawn_blocking(move || p.enqueue(&path, window))
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r)
+        };
+        match enqueued {
             Ok(()) => {
                 info!("Playing: {}", track_name);
 
@@ -826,7 +827,14 @@ impl MusicManager {
             let path = &playlist[idx];
             let name = track_name(path);
             let window = window_for(&segments, &loudness, path);
-            match player.enqueue(path, window) {
+            let enqueued = {
+                let (p, path) = (player.clone(), path.clone());
+                tokio::task::spawn_blocking(move || p.enqueue(&path, window))
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(|r| r)
+            };
+            match enqueued {
                 Ok(()) => {
                     names.push_back((name.clone(), window.start));
                     self.clock.publish(player.clone(), &names);
