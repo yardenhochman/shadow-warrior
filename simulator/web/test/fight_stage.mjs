@@ -83,7 +83,8 @@ t('punch: a flash first, then the light climbs from the bottom and falls back (e
   }
 });
 t('punch: a weak jab peaks lower and later than a strong one', 'the power curve being unpleasant in between (two points only)', () => {
-  const peak = (power) => { const tops = punchFrames('classic', power, false, 60).slice(4).map((f) => topRun(f)); const hi = Math.max(...tops); return [tops.indexOf(hi), hi]; };
+  // slice(7): after the 80 ms flash (frames 0-6 at 60 fps)
+  const peak = (power) => { const tops = punchFrames('classic', power, false, 60).slice(7).map((f) => topRun(f)); const hi = Math.max(...tops); return [tops.indexOf(hi), hi]; };
   const [wf, wh] = peak(25), [sf, sh] = peak(95);
   assert.ok(wh + 30 < sh && wf > sf, `weak ${wf}@${wh} vs strong ${sf}@${sh}`);
 });

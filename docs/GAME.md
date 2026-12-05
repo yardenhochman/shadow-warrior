@@ -142,10 +142,12 @@ One energy bar, **1000 points**.
   Code: js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); tests: test/beatlayer.mjs 7b, 7c and
   test/fight_beat_reach_e2e.mjs. brain-rs ports dance mode with this FIGHT pump (`led.drum_hits` 3; src/led/beat/layer/dance.rs,
   byte-exact against the sim in `led::beat::layer::tests`).
-- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms: full
-  strength for the first half, then a quick fall, so the 35 fps strip sampler always catches it; brightness 0.6-1.0 by power; over the
-  lower 30-60 % of the strip so the top stays free), then a light **rises** from the bottom (LED 0) and **falls** back; the rise
-  begins as the flash decays. Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
+- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms at
+  full strength, then a quick fall, so even one column at 30 fps shows it in 2-3 frames; brightness 0.6-1.0 by power; over the
+  lower 30-60 % of the strip so the top stays free; warm white, a strong punch's lifted 40 % from its colour toward white so it
+  stands out from the scene and the beat dance), then a light **rises** from the bottom (LED 0) and **falls** back; the rise
+  begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the
+  wave: "I'm still missing the flash before the upward wave"). Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
   beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.27 s;
   power 100: 95 % in 0.16 s). It is drawn in the preset's accent colour. A new punch **interrupts** the last one: its flash, rise and
   not-yet-started accents stop, the new punch shows its own flash, and the new rise **starts from the height already lit** so a fast

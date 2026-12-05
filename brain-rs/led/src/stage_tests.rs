@@ -110,13 +110,42 @@ fn every_punch_is_a_flash_then_a_rise_then_a_fall() {
         let low = fr[0][..54].iter().map(|p| p[0]).sum::<f32>() / 54.0;
         assert!(low > 0.25, "power {power}: flash in the first frame, got {low}");
         assert!(top_lit(&fr[0], 0.2) < 110, "power {power}: the flash stays in the lower part");
-        // then (flash gone after 3 frames) the lit region climbs, peaks, and comes back: no punch starts by going down
-        let tops: Vec<i32> = fr[3..].iter().map(|f| top_lit(f, 0.2)).collect();
+        // then (flash gone after 4 frames) the lit region climbs, peaks, and comes back: no punch starts by going down
+        let tops: Vec<i32> = fr[4..].iter().map(|f| top_lit(f, 0.2)).collect();
         let (pk, hi) = peak_of(&tops);
         assert!(pk >= 2 && hi > tops[0] + 3, "power {power}: climbs first {tops:?}");
         assert!(tops[..pk].windows(2).all(|w| w[1] >= w[0] - 1), "power {power}: only up before the peak {tops:?}");
         assert!(tops[pk..].windows(2).all(|w| w[1] <= w[0] + 1), "power {power}: only down after it {tops:?}");
         assert!(*tops.last().unwrap() < hi - 10, "power {power}: and back down {tops:?}");
+    }
+}
+
+/// Yarden 5.12 evening, on the real strip: "I'm still missing the flash you get when you land the punch, before the upward
+/// wave". The flash held full strength for only half of `led.punch_flash_ms` (40 ms) and the rise began at 60 % of it, inside
+/// the flash zone, so one column at 30 fps (the brain) showed one full flash frame and the strong flash was the scene's own
+/// magenta. Now, at every power: 3 frames (0, 33 and 67 ms) of a steady, bright, whitish flash over the lower part, nothing
+/// of the rise above it yet, and only then the climb.
+/// A bug this still misses: a flash that is right in the renderer but cut by the bridge, WLED or the power limiter.
+#[test]
+fn the_flash_holds_for_its_whole_length_before_the_rise() {
+    let l = layout();
+    for power in [30.0f32, 55.0, 80.0, 95.0] {
+        let mut sc = fight_rise();
+        let fr = after_punch(&mut sc, &l, power, power >= 75.0, 30);
+        let low = |f: &[[f32; 3]]| f[..54].iter().map(|p| p[0].max(p[1]).max(p[2])).sum::<f32>() / 54.0;
+        let white = |f: &[[f32; 3]]| f[..54].iter().map(|p| p[0].min(p[1]).min(p[2]) / p[0].max(p[1]).max(p[2]).max(1e-3)).sum::<f32>() / 54.0;
+        let lows: Vec<f32> = fr[..3].iter().map(|f| low(f)).collect();
+        for (k, f) in fr[..3].iter().enumerate() {
+            assert!(lows[k] > 0.55, "power {power}: frame {k} ({} ms) is the full flash, lower part at {:.2} ({lows:?})", k * 33, lows[k]);
+            assert!(lows[k] > 0.9 * lows[0], "power {power}: the flash holds steady for 67 ms, {lows:?}");
+            assert!(white(f) > 0.4, "power {power}: frame {k} flash is whitish (min/max channel {:.2})", white(f));
+            assert!(top_lit(f, 0.2) < 110, "power {power}: frame {k}: nothing of the rise above the flash yet (top {})", top_lit(f, 0.2));
+        }
+        // then the flash is gone and the rise climbs above where it was
+        let tops: Vec<i32> = fr[4..].iter().map(|f| top_lit(f, 0.2)).collect();
+        let (_, hi) = peak_of(&tops);
+        assert!(low(&fr[4]) < 0.7 * lows[0], "power {power}: the flash is over by 133 ms ({:.2} vs {:.2})", low(&fr[4]), lows[0]);
+        assert!(hi > tops[0] + 10, "power {power}: then the rise climbs {tops:?}");
     }
 }
 
@@ -181,7 +210,8 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
             .map(|k| frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_festive(power, fest(power), false, 1.0) }))
             .collect();
         let sparks = frames.iter().map(|f| isolated(f)).max().unwrap();
-        let low: Vec<f32> = frames.iter().map(|f| f[..54].iter().map(|p| p[0].max(p[1]).max(p[2])).sum::<f32>() / 54.0).collect();
+        // the dimmest of the lowest 30 LEDs: a flash lights them all, the rise (a comet that now starts after the flash) never does
+        let low: Vec<f32> = frames.iter().map(|f| f[..30].iter().map(|p| p[0].max(p[1]).max(p[2])).fold(f32::MAX, f32::min)).collect();
         let flashes = (1..low.len() - 1).filter(|&i| low[i] > low[i - 1] + 0.01 && low[i] >= low[i + 1] && low[i] > 0.1).count() + usize::from(low[0] > 0.1);
         (sparks, flashes, frames)
     };
@@ -241,7 +271,7 @@ fn the_segment_direction_flips_in_one_place_and_defaults_to_falling_to_led0() {
         let mut track = Vec::new();
         for k in 0..30 {
             let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(90.0, false, false, 1.0) });
-            if k < 14 { continue; } // the base punch (flash, rise, fall) plays first
+            if k < 15 { continue; } // the base punch (flash, rise, fall) plays first
             // the segment is blue-white: the brightest LED of the bluest ones
             let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
             track.push(i);
@@ -262,7 +292,7 @@ fn by_default_the_segment_starts_at_the_top_led_and_falls_to_led0() {
     let mut track = Vec::new();
     for k in 0..30 {
         let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(90.0, false, false, 1.0) });
-        if k < 14 { continue; }
+        if k < 15 { continue; }
         let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
         track.push(i);
     }

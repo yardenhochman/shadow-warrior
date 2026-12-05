@@ -344,7 +344,7 @@ export class BrainLeds {
       this.mask.poke(performance.now() / 1000);
       // the beat and drum lights duck while the punch (flash, rise, fall) plays: the punch must read clean (Yarden 5.12)
       const k = clamp(sc.intensity * this.strength.punch, 0, 100) / 100, tu = 0.30 - 0.14 * k;
-      this.punchUntil = performance.now() / 1000 + 0.6 * clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300) / 1000 + 2 * tu + 0.08;
+      this.punchUntil = performance.now() / 1000 + clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300) / 1000 + 2 * tu + 0.08; // fight_fx base_punch_sec
     }
     this.beat.punch(power); this.drumLayer.punch(power);
   }

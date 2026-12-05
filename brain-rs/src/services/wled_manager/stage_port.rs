@@ -126,6 +126,12 @@ fn lower(f: &[[f32; 3]]) -> f32 {
     mean(&f[..N * 3 / 10])
 }
 
+/// The dimmest of the lowest 30 LEDs: a flash (or echo) lights them all; the rise, a comet that starts once the impact
+/// flash is over, never does, so its passage through the lower part does not count as a re-flash.
+fn flash_level(f: &[[f32; 3]]) -> f32 {
+    f[..30].iter().map(|p| lum(*p)).fold(f32::MAX, f32::min)
+}
+
 /// Defaults: dark between punches, no rounds of the timing segment in the way.
 fn led() -> LedConfig {
     LedConfig::default()
@@ -141,13 +147,13 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         let mut r = Rig::fight(&led());
         assert!(r.run(3).iter().all(|f| mean(f) < 0.002), "dark between punches (led.fight_ambient off)");
         let fr = r.punch(power, 40);
-        // the 80 ms flash: full strength for its first half, so the first 35 fps sample has it
+        // the 80 ms flash: full strength for all of it, so the first 2-3 samples have it
         assert!(lower(&fr[0]) > 0.3, "power {power}: flash in the first frame ({})", lower(&fr[0]));
         assert!(fr[0][N - 30..].iter().all(|p| lum(*p) < 0.12), "power {power}: the top stays free during the flash");
-        // after the flash (frames 0-1: the flash covers the lower part) the rise starts from LED 0; the timing segment
-        // enters at the top only once the base punch is over (after frame ~25), so measure the rise before it
-        let tops: Vec<i32> = fr[3..26].iter().map(|f| top_lit(f, 0.2)).collect();
-        let first = fr[2..5].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
+        // after the flash (frames 0-2: the flash covers the lower part) the rise starts from LED 0; the timing segment
+        // enters at the top only once the base punch is over (after frame ~26), so measure the rise before it
+        let tops: Vec<i32> = fr[4..26].iter().map(|f| top_lit(f, 0.2)).collect();
+        let first = fr[3..6].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
         assert!(first < (N as i32) * 3 / 10, "power {power}: the head starts low, from LED 0 (the bottom): {first}");
         let (pk, hi) = (tops.iter().position(|t| t == tops.iter().max().unwrap()).unwrap(), *tops.iter().max().unwrap());
         assert!(pk >= 2, "power {power}: climbs over a few frames {tops:?}");
@@ -187,7 +193,7 @@ fn a_new_punch_interrupts_and_rises_from_the_lit_height() {
 #[test]
 fn a_strong_punch_has_its_colour_echoes_and_sparks() {
     let echo_peaks = |fr: &[Frame]| {
-        let m: Vec<f32> = fr.iter().map(|f| lower(f)).collect();
+        let m: Vec<f32> = fr.iter().map(|f| flash_level(f)).collect();
         (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
     };
     let strong = Rig::fight(&led()).punch(90.0, 45);
@@ -207,7 +213,7 @@ fn a_strong_punch_has_its_colour_echoes_and_sparks() {
 #[test]
 fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     let echo_peaks = |fr: &[Frame]| {
-        let m: Vec<f32> = fr.iter().map(|f| lower(f)).collect();
+        let m: Vec<f32> = fr.iter().map(|f| flash_level(f)).collect();
         (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
     };
     let sparks = |fr: &[Frame]| fr.iter().map(|f| isolated(f)).max().unwrap();
@@ -314,7 +320,7 @@ fn the_beat_ducks_under_a_punch() {
         let e: &[Event] = if k == 0 { &ev } else { &[] };
         during.push(beat(&with.frame(e), &without.frame(e)));
     }
-    // the punch (flash, rise, fall) of intensity ~33 lasts 0.6 x 80 ms + 2 x 0.25 s + 0.08 s = 0.63 s = 22 frames
+    // the punch (flash, rise, fall) of intensity ~33 lasts 80 ms + 2 x 0.25 s + 0.08 s = 0.66 s = 23 frames
     let ducked = during[3..18].iter().sum::<f32>() / 15.0;
     let back = during[32..].iter().sum::<f32>() / 8.0;
     assert!(ducked < calm * 0.25, "ducked to about 10 % while the punch plays: {ducked} vs {calm}");
@@ -564,7 +570,7 @@ fn filmstrip() {
 /// Re-flashes of the lower part in the first 13 frames (0.37 s: after that the falling timing piece reaches the bottom and
 /// would count as a peak).
 fn echo_peaks(fr: &[Frame]) -> usize {
-    let m: Vec<f32> = fr[..fr.len().min(13)].iter().map(|f| lower(f)).collect();
+    let m: Vec<f32> = fr[..fr.len().min(13)].iter().map(|f| flash_level(f)).collect();
     (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
 }
 
@@ -757,3 +763,4 @@ fn dance_mode_pumps_low_in_fight_and_ducks_under_a_punch() {
         assert_eq!(a.run(80), b.run(80), "{state}: no beat layer outside FIGHT");
     }
 }
+

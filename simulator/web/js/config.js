@@ -196,7 +196,7 @@ export const TUNABLES = [
     help: 'How many decaying echo flashes follow a strong punch (2-3 reads as a stutter). 0 = none.',
     more: 'The brain config key led.strong_echoes. A strong punch (see "Strong punch from power") flashes in its own colour, then this many weaker flashes 0.11 s apart, each 55% of the one before.' },
   { section: 'led', key: 'punch_flash_ms', def: 80, min: 20, max: 300, step: 5, int: true, name: 'Punch: flash length', unit: 'ms',
-    help: 'Every punch starts with a short flash at the hit, then the light rises from the bottom. How long the flash lasts; the rise begins as it fades.',
+    help: 'Every punch starts with a short flash at the hit, then the light rises from the bottom. How long the flash lasts at full strength; the rise begins when it is over.',
     more: 'The brain config key led.punch_flash_ms. The flash fills the lower part of the strip (full below 30 %, gone by 60 %) so the top stays free for the rise. Its brightness follows the punch power and the "Punch flash and rise" strength.' },
   { section: 'led', key: 'timing_fall_from_led0', def: 0, min: 0, max: 1, step: 1, int: true, name: 'Timing segment starts at LED 0', unit: '0 / 1',
     help: '0 (default) = the segment starts at the top (LED 179 of 180) and falls to LED 0, the bottom the SHOUT bar fills from. 1 = it starts at LED 0 and rises.',

@@ -70,15 +70,31 @@ pub fn punch_flash_sec(flash_ms: f32) -> f32 {
     flash_ms.clamp(20.0, 300.0) / 1000.0
 }
 
-/// Seconds from the hit until the base punch is over: the flash's lead (60 % of `flash_sec`), the rise of
+/// Seconds from the hit until the base punch is over: the flash (`flash_sec`, the rise waits for it), the rise of
 /// power `k` and the equally long fall. The brain's beat duck (services/wled_manager.rs) waits for it too.
 pub fn base_punch_sec(k: f32, flash_sec: f32) -> f32 {
-    0.6 * flash_sec + 2.0 * rise_up_sec(k)
+    flash_sec + 2.0 * rise_up_sec(k)
 }
 
 /// Seconds from the hit to the top of the base punch's rise (power `k` 0..1, flash length `flash_sec`): where accents start.
 pub fn peak_after_hit(k: f32, flash_sec: f32) -> f32 {
-    0.6 * flash_sec + rise_up_sec(k.clamp(0.0, 1.0))
+    flash_sec + rise_up_sec(k.clamp(0.0, 1.0))
+}
+
+/// How far the impact flash of a strong punch is lifted from the strong colour toward white (Yarden 5.12, "I'm still
+/// missing the flash before the upward wave"): in its own colour, the strong flash was the same magenta as the fight
+/// scene and the beat dance under it and read as the dance brightening. Its echoes keep the pure strong colour.
+pub const STRONG_IMPACT_WHITE: f32 = 0.4;
+
+/// When echo `e` (1..) of a punch that hit at `hit` starts: `echo_gap` apart, after the impact flash's extra hold (it holds its
+/// whole `flash_sec`, the echoes half of it), so the stutter keeps its dark gaps instead of merging into the flash.
+fn echo_t0(st: &FightFxStyle, hit: f32, e: u32) -> f32 {
+    hit + 0.5 * st.flash_sec + e as f32 * st.echo_gap
+}
+
+/// The colour of a strong punch's impact flash: `strong` lifted [`STRONG_IMPACT_WHITE`] toward white.
+pub fn strong_impact_color(strong: [f32; 3]) -> [f32; 3] {
+    mix3(strong, [1.0, 1.0, 1.0], STRONG_IMPACT_WHITE)
 }
 
 /// Echo flashes of a punch of festivity `f` (0..1; 1 = strong) with `echoes` for a strong punch: the count grows in steps,
@@ -234,6 +250,8 @@ struct Flash {
     t0: f32,
     amp: f32,
     color: [f32; 3],
+    /// Seconds at full strength before the quick fade: the impact flash holds its whole `flash_sec`, an echo half of it.
+    hold: f32,
 }
 
 pub struct FightFx {
@@ -310,18 +328,22 @@ impl Layer for FightFx {
                     self.dissolve = None;
                 }
                 let amp = (0.6 + 0.4 * k) * lv.flash;
-                self.push(Flash { t0: t, amp, color: if strong { st.strong_color } else { st.flash_color } });
+                // the impact flash holds full strength for its whole length (`led.punch_flash_ms`), so even one column at
+                // 30 fps shows it for 2-3 frames; the echoes are the short stutter after it
+                let (hold, echo_hold) = (st.flash_sec, 0.5 * st.flash_sec);
+                self.push(Flash { t0: t, amp, color: if strong { strong_impact_color(st.strong_color) } else { st.flash_color }, hold });
                 if strong {
                     for e in 1..=st.echoes.min(6) {
-                        self.push(Flash { t0: t + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color });
+                        self.push(Flash { t0: echo_t0(&st, t, e), amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color, hold: echo_hold });
                     }
                 } else if festive > 0.0 {
                     for e in 1..=festive_echoes(festive, st.echoes.min(6)) {
-                        self.push(Flash { t0: t + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32) * lv.strong.min(1.0), color: fcol });
+                        self.push(Flash { t0: echo_t0(&st, t, e), amp: amp * st.echo_decay.powi(e as i32) * lv.strong.min(1.0), color: fcol, hold: echo_hold });
                     }
                 }
-                // the rise begins as the flash decays; from the height already lit (a combo reads as one motion)
-                let start = t + 0.6 * st.flash_sec;
+                // the rise begins once the flash is over (Yarden 5.12: flash, then the upward wave; it began at 60 % of the
+                // flash and ate it); from the height already lit (a combo reads as one motion)
+                let start = t + st.flash_sec;
                 let hmax = (rise_height(k) * (n as f32 - 1.0)).max(lit);
                 self.rise = Some(Rise { t0: start, k, strong, festive, h0: lit, hmax });
                 if strong {
@@ -360,9 +382,9 @@ impl Layer for FightFx {
                     let hit = if after { self.last_hit } else { t };
                     let amp = (0.6 + 0.4 * k) * c.gain.min(2.0);
                     if after {
-                        // the punch's own flash and rise take the strong colour
+                        // the punch's own flash and rise take the strong colour (the flash its white-lifted impact colour)
                         for f in self.flashes.iter_mut().filter(|f| (f.t0 - hit).abs() < 1e-4) {
-                            f.color = st.strong_color;
+                            f.color = strong_impact_color(st.strong_color);
                         }
                         if let Some(r) = self.rise.as_mut() {
                             r.strong = true;
@@ -370,14 +392,14 @@ impl Layer for FightFx {
                         // the accent replaces a festive punch's own echoes (its fresh flash and rise just took the strong colour)
                         self.flashes.retain(|f| f.t0 <= hit + 1e-4);
                     } else {
-                        self.push(Flash { t0: t, amp, color: st.strong_color });
+                        self.push(Flash { t0: t, amp, color: strong_impact_color(st.strong_color), hold: st.flash_sec });
                     }
                     for e in 1..=st.echoes.min(6) {
-                        self.push(Flash { t0: hit + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color });
+                        self.push(Flash { t0: echo_t0(&st, hit, e), amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color, hold: 0.5 * st.flash_sec });
                     }
                     let (t0, hmax) = match &self.rise {
                         Some(r) if after => (self.last_peak, r.hmax),
-                        _ => (t + 0.6 * st.flash_sec, rise_height(k) * (n as f32 - 1.0)),
+                        _ => (t + st.flash_sec, rise_height(k) * (n as f32 - 1.0)),
                     };
                     self.dissolve = Some(Dissolve { t0, hmax, k, seed: (t0 * 1000.0) as u32 ^ c.id as u32, gain: c.gain.min(2.0), count: STRONG_SPARKS, spread: STRONG_SPREAD, color: st.strong_color });
                 }
@@ -388,7 +410,7 @@ impl Layer for FightFx {
                 _ => {}
             }
         }
-        self.flashes.retain(|f| t - f.t0 < st.flash_sec * 2.5);
+        self.flashes.retain(|f| t - f.t0 < f.hold + st.flash_sec * 1.5);
         if self.rise.as_ref().is_some_and(|r| t - r.t0 > rise_up_sec(r.k) + rise_down_sec(r.k) + 0.7) {
             self.rise = None;
         }
@@ -402,10 +424,9 @@ impl Layer for FightFx {
             if a < 0.0 {
                 continue;
             }
-            // full strength for the first half of the flash, then a quick fall: a frame sampler (the simulator sends the strip
-            // at ~35 fps, the bridge dithers) always catches at least one frame at full strength
-            let hold = st.flash_sec * 0.5;
-            let env = if a <= hold { 1.0 } else { (-(a - hold) / (st.flash_sec * 0.15)).exp_d() };
+            // full strength while it holds, then a quick fall: a frame sampler (the simulator sends the strip at ~35 fps, the
+            // brain at 30, the bridge dithers) catches the impact flash at full strength in 2-3 frames
+            let env = if a <= f.hold { 1.0 } else { (-(a - f.hold) / (st.flash_sec * 0.15)).exp_d() };
             for (i, px) in acc.iter_mut().enumerate() {
                 // the lower part of the strip: full below 30 %, gone by 60 %, so the top stays free for the rise
                 let x = i as f32 / nf;
