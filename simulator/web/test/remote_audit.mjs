@@ -3,6 +3,10 @@
 //  - Plan tab: strength / volume sliders and the song pick reach the engine; Plan writes nothing into the remote's own storage;
 //  - Controls: Reset volumes resets the engine's volumes; Reset tunables is one command, not one per tunable;
 //  - presence: the "Someone in arena" toggle follows the engine's sensor; Force present / absent act on the engine;
+//  - settings the engine kept invisible (engine_state.prefs): Sound on/off, punch and fight-start sound, the Game flow fixes,
+//    the pad's speaker / offset and the design sandbox go to the engine and follow it (another remote's change shows);
+//  - ▶ previews play on the engine (a light preview lights the engine's strip frames); the pad table fills from the engine;
+//  - a remote has no mic controls; an engine echo of an older value never moves a slider back; the engine status line;
 // Run (fake WLED on its own address, your own free port; the engine is started by this test, muted, picks off):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.47
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/remote_audit.mjs
@@ -42,6 +46,8 @@ const open = async (url, w = 390, h = 844, tag = 'page') => {
 };
 /** Set a range input and fire input + change. */
 const slide = (page, sel, v) => page.evaluate(([s, x]) => { const r = typeof s === 'string' ? document.querySelector(s) : s; r.value = String(x); r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }, [sel, v]);
+/** Pick a select option and fire change (the select may sit in a folded group). */
+const pick = (page, sel, v) => page.evaluate(([s, x]) => { const el = document.querySelector(s); el.value = x; el.dispatchEvent(new Event('change')); }, [sel, v]);
 let engine = null, profile = null;
 const cmdsSeen = []; // engine log lines
 
@@ -141,6 +147,107 @@ try {
     await r.evaluate(() => window.sim.jump('IDLE'));
   }
 
+  // ---- settings mirrored with the engine (audit 4, 5, 10, 11, 12, 20)
+  if (section('prefs')) {
+    await r.evaluate(() => window.sim.view('arena')); await sleep(200);
+    const prefs0 = await storage('sw-sim-prefs-v1');
+    const p0 = (await es()).prefs;
+    check(!!p0 && typeof p0.sound === 'boolean' && p0.impact && p0.open, `engine_state.prefs: ${JSON.stringify(p0)}`);
+    const other = await r.evaluate((cur) => [...document.getElementById('impactSel').options].map((o) => o.value).find((v) => v !== cur), p0.impact);
+    await pick(r, '#impactSel', other);
+    check(await until(async () => (await es()).prefs.impact === other, 3000), `punch sound pick ${other} -> engine`);
+    const openOther = await r.evaluate((cur) => [...document.getElementById('openSel').options].map((o) => o.value).find((v) => v !== cur), p0.open);
+    await pick(r, '#openSel', openOther);
+    check(await until(async () => (await es()).prefs.open === openOther, 3000), `fight start sound pick ${openOther} -> engine`);
+    await r.click('#soundBtn');
+    check(await until(async () => (await es()).prefs.sound === false, 3000), 'Sound off on the remote -> engine sound off');
+    check(await r.evaluate(() => document.getElementById('soundBtn').textContent) === 'Sound off', 'the button shows Sound off');
+    await r.click('#soundBtn');
+    check(await until(async () => (await es()).prefs.sound === true, 3000), 'Sound on -> engine sound on');
+    for (const k of ['koEnds', 'fixRearm']) {
+      const want = !p0[k];
+      await r.evaluate((id) => { const el = document.getElementById(id); el.checked = !el.checked; el.dispatchEvent(new Event('change')); }, k);
+      check(await until(async () => (await es()).prefs[k] === want, 3000), `Game flow ${k} -> engine ${want}`);
+    }
+    await slide(r, '#padSpeaker', 0.3);
+    await slide(r, '#padOffset', 6);
+    check(await until(async () => { const p = (await es()).prefs; return p.padSpeaker === 0.3 && p.padOffsetDb === 6; }, 3000), 'pad Speaker volume 30 % and Detector offset +6 dB -> engine');
+    await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = true; el.dispatchEvent(new Event('change')); });
+    check(await until(async () => (await es()).prefs.ledSandbox === true, 3000), 'design sandbox on -> engine');
+    check(await r.evaluate(() => !document.getElementById('fxRemoteNote').hidden), 'the Effects panel says its stage choices stay on this page');
+    await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = false; el.dispatchEvent(new Event('change')); });
+    check(await until(async () => (await es()).prefs.ledSandbox === false, 3000), 'design sandbox off -> engine');
+    check(await storage('sw-sim-prefs-v1') === prefs0, 'none of these went into the remote\'s own saved prefs');
+    // another remote's change shows here
+    const r2 = await open(PAGE, 1280, 860, 'r2');
+    await until(() => r2.evaluate(() => window.sim.remote?.active), 5000);
+    await pick(r2, '#impactSel', p0.impact);
+    await r2.evaluate(() => { const el = document.getElementById('koEnds'); el.checked = !el.checked; el.dispatchEvent(new Event('change')); });
+    check(await until(() => r.evaluate((v) => document.getElementById('impactSel').value === v, p0.impact), 3000), 'r2 picks a punch sound: r\'s select follows the engine');
+    check(await until(async () => (await r.evaluate(() => document.getElementById('koEnds').checked)) === p0.koEnds, 3000), 'r2 flips koEnds: r\'s toggle follows the engine');
+    await r2.context().close();
+    const line = await r.evaluate(() => document.getElementById('engineStatus').textContent);
+    check(/^PC engine: sound on · brain renderer/.test(line) && /preset /.test(line) && /tab /.test(line), `engine status line: "${line}"`);
+    await r.evaluate(() => { for (const id of ['fixRearm']) { const el = document.getElementById(id); el.checked = !el.checked; el.dispatchEvent(new Event('change')); } });
+    await slide(r, '#padSpeaker', 0.6); await slide(r, '#padOffset', 0);
+    await sleep(600);
+  }
+
+  // ---- previews play on the engine (audit 6)
+  if (section('preview')) {
+    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    await r.evaluate(() => window.sim.jump('IDLE'));
+    await until(async () => (await es()).arena.currentState === 'IDLE', 4000);
+    // idle glow off: the engine's strip is dark in IDLE
+    await r.evaluate(() => { const cb = document.querySelector('.ctlItem[data-id="light.idle"] input[type=checkbox]'); if (cb.checked) cb.click(); });
+    check(await until(async () => (await es()).ctl['light.idle'] === false, 3000), 'idle glow off -> engine');
+    const litR = () => r.evaluate(() => window.sim.rig.cols.reduce((n, c) => n + c.filter((x) => x > 0.05).length, 0));
+    check(await until(async () => (await litR()) === 0, 3000), 'engine strip dark in IDLE (frames on the remote)');
+    const st0 = (await status()).engine;
+    await r.evaluate(() => document.querySelector('.ctlItem[data-id="light.cooldown"] .ctlStr button[data-preview]').click());
+    check(await until(async () => (await litR()) > 20, 2500, 50), 'Cooldown fire ▶ on the remote lights the engine\'s strip');
+    await r.evaluate(() => document.querySelector('.ctlItem[data-id="sound.punch"] .mixTest').click());
+    await sleep(500);
+    const st1 = (await status()).engine;
+    check(st1.cmds >= st0.cmds + 2 && st1.cmd_errors === st0.cmd_errors, `▶ commands reach the engine without errors (cmds ${st0.cmds} -> ${st1.cmds}, errors ${st1.cmd_errors})`);
+    await r.evaluate(() => { const cb = document.querySelector('.ctlItem[data-id="light.idle"] input[type=checkbox]'); if (!cb.checked) cb.click(); });
+  }
+
+  // ---- mic (audit 9), echo hold (audit 13)
+  if (section('misc')) {
+    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    const mic = await r.evaluate(() => ({ btn: document.getElementById('micBtn').disabled, row: document.querySelector('.ctlItem[data-id="input.mic"] input').disabled, note: document.querySelector('.ctlItem[data-id="input.mic"] small').textContent }));
+    check(mic.btn && mic.row && /no microphone/.test(mic.note), `remote: the mic controls are off with a note (${mic.note.slice(0, 60)})`);
+    // a late engine echo of an older slider position (bridge/engine lag of 1-2 s) does not move the slider back:
+    // the engine's own echoes are held back here for a moment to make that lag, then an echo of the older value arrives
+    const k = 'energy_decay_per_sec';
+    await r.evaluate(() => { const rm = window.sim.remote, on = rm.onMessage.bind(rm); window.__lag = []; rm.onMessage = (m) => { if (window.__lag && m.type === 'engine_state' && !m.__test) { window.__lag.push(m); return; } on(m); }; window.__unlag = () => { const q = window.__lag; window.__lag = null; for (const m of q) on(m); }; });
+    await r.evaluate((key) => { window.sim.tunEls[key].set(41); window.sim.tunEls[key].set(42); }, k);
+    await sleep(1000);
+    await r.evaluate((key) => window.sim.remote.onMessage({ type: 'engine_state', __test: true, cfg: { ...window.sim.cfg, [key]: 41 } }), k);
+    check(await r.evaluate((key) => window.sim.cfg[key], k) === 42, `an echo of the older slider value (41) arriving 1 s late does not move it back (shows ${await r.evaluate((key) => window.sim.cfg[key], k)})`);
+    check(await until(async () => (await es()).cfg[k] === 42, 3000), 'the engine has the last value (42)');
+    await r.evaluate(() => window.__unlag()); // the delayed engine messages arrive, with the echo of 42
+    await sleep(800);
+    await r.evaluate((key) => window.sim.remote.onMessage({ type: 'engine_state', __test: true, cfg: { ...window.sim.cfg, [key]: 9 } }), k);
+    check(await r.evaluate((key) => window.sim.cfg[key], k) === 9, 'once the engine confirmed it, its later changes show again');
+    await r.evaluate(() => window.sim.tunEls.energy_decay_per_sec.set(window.sim.cfg.energy_decay_per_sec)); // back in line with the engine
+  }
+
+  // ---- the pad table on a remote fills from the engine's detector (audit 11)
+  if (section('pad')) {
+    await r.evaluate(() => window.sim.view('shout')); await sleep(400);
+    await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'planpin', on: true }); window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); window.sim.jump('WARMING'); });
+    await until(async () => (await es()).arena.currentState === 'WARMING', 4000);
+    const el = r.locator('#padArea'); await el.scrollIntoViewIfNeeded(); const b = await el.boundingBox();
+    await r.mouse.move(b.x + b.width * 0.55, b.y + b.height * 0.08); await r.mouse.down(); await sleep(1500); await r.mouse.up();
+    const row = await until(() => r.evaluate(() => { const tr = document.querySelector('#padRows tr'); return tr ? [...tr.cells].map((c) => c.textContent) : null; }), 3000);
+    check(!!row && /engine/.test(row.join(' ')), `the pad table gets a row from the engine's detector: ${JSON.stringify(row)}`);
+    await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: null }); window.sim.remote.cmd({ cmd: 'planpin', on: false }); });
+  }
+
+  const failed = elog.join('').split('\n').filter((l) => /command \w+ failed|unknown command/.test(l));
+  check(!failed.length, `no engine command failed${failed.length ? `: ${failed.slice(0, 3).join(' | ')}` : ''}`);
   await r.screenshot({ path: `${OUT}/remote-audit-last.png` });
 } catch (e) {
   problems.push(`exception: ${e?.stack || e}`);
