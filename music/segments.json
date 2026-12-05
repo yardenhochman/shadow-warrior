@@ -1,38 +1,22 @@
 {
- "01-doom-rip-and-tear.mp3": {
-  "end": 127.75,
-  "start": 0.67
- },
  "03-naruto-raising-fighting-spirit.mp3": {
-  "end": 92.0,
-  "start": 0.27
- },
- "04-need-to-be-strong.mp3": {
   "end": null,
-  "start": 4.54
- },
- "05-heilung-hamrer-hippyer.mp3": {
-  "end": 234.8,
-  "start": 93.18
+  "start": 0.27
  },
  "06-carpenter-brut-turbo-killer.mp3": {
   "end": null,
   "start": 38.74
- },
- "07-pantera-walk.mp3": {
-  "end": 181.25,
-  "start": 0.0
  },
  "08-limp-bizkit-break-stuff.mp3": {
   "end": null,
   "start": 0.03
  },
  "09-godsmack-i-stand-alone.mp3": {
-  "end": 157.78,
+  "end": null,
   "start": 36.61
  },
  "10-daft-punk-derezzed.mp3": {
-  "end": 177.16,
+  "end": null,
   "start": 39.71
  },
  "11-bjorth-drums-of-midgard.mp3": {
@@ -45,23 +29,15 @@
  },
  "13-rob-zombie-dragula.mp3": {
   "end": null,
-  "start": 53.12
+  "start": 51.93
  },
  "14-ratm-killing-in-the-name.mp3": {
-  "end": 181.5,
+  "end": null,
   "start": 89.28
  },
- "15-metallica-master-of-puppets.mp3": {
-  "end": 188.75,
-  "start": 0.0
- },
  "16-mortal-kombat-techno-syndrome.mp3": {
-  "end": 175.25,
+  "end": null,
   "start": 16.36
- },
- "17-tekken-massive-stunner.mp3": {
-  "end": 109.0,
-  "start": 0.0
  },
  "18-mick-gordon-flesh-and-metal.mp3": {
   "end": null,

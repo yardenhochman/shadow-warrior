@@ -1418,6 +1418,13 @@ mod tests {
         let shipped = parse_segments(raw);
         assert!(shipped.len() >= 15, "the repo file has its sections");
         assert_eq!(shipped.len(), entries, "every entry parses");
+        // Yarden 5.12: fight songs play to their real end; only a start he chose is trimmed.
+        for (name, seg) in &shipped {
+            assert_eq!(seg.end, None, "{name}: no end cuts");
+            assert!(seg.start > 0.0, "{name}: an entry without a start trim is not needed");
+            let w = PlayWindow::from_segment(Some(seg));
+            assert_eq!((w.start, w.length), (Duration::from_secs_f64(seg.start), None), "{name} plays from its start to the end");
+        }
     }
 
     #[tokio::test]

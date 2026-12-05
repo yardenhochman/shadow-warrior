@@ -1,11 +1,11 @@
 {
  "01-doom-rip-and-tear.mp3": {
-  "gain_db": -4.12,
-  "lufs": -9.88,
-  "peak_dbtp": 0.41,
+  "gain_db": -3.76,
+  "lufs": -10.24,
+  "peak_dbtp": 0.54,
   "section": {
-   "end": 127.75,
-   "start": 0.67
+   "end": null,
+   "start": 0.0
   }
  },
  "02-naruto-heavy-violence.mp3": {
@@ -18,21 +18,21 @@
   }
  },
  "03-naruto-raising-fighting-spirit.mp3": {
-  "gain_db": -3.48,
-  "lufs": -10.52,
+  "gain_db": -3.47,
+  "lufs": -10.53,
   "peak_dbtp": 0.78,
   "section": {
-   "end": 92.0,
+   "end": null,
    "start": 0.27
   }
  },
  "04-need-to-be-strong.mp3": {
-  "gain_db": -2.24,
-  "lufs": -11.76,
+  "gain_db": -2.25,
+  "lufs": -11.75,
   "peak_dbtp": -0.17,
   "section": {
    "end": null,
-   "start": 4.54
+   "start": 0.0
   }
  },
  "05-heilung-hamrer-hippyer.mp3": {
@@ -54,11 +54,11 @@
   }
  },
  "07-pantera-walk.mp3": {
-  "gain_db": -4.69,
-  "lufs": -9.31,
+  "gain_db": -4.71,
+  "lufs": -9.29,
   "peak_dbtp": 2.24,
   "section": {
-   "end": 181.25,
+   "end": null,
    "start": 0.0
   }
  },
@@ -72,20 +72,20 @@
   }
  },
  "09-godsmack-i-stand-alone.mp3": {
-  "gain_db": -7.03,
-  "lufs": -6.97,
-  "peak_dbtp": 1.89,
+  "gain_db": -6.88,
+  "lufs": -7.12,
+  "peak_dbtp": 2.01,
   "section": {
-   "end": 157.78,
+   "end": null,
    "start": 36.61
   }
  },
  "10-daft-punk-derezzed.mp3": {
-  "gain_db": -5.97,
-  "lufs": -8.03,
+  "gain_db": -6.02,
+  "lufs": -7.98,
   "peak_dbtp": 1.64,
   "section": {
-   "end": 177.16,
+   "end": null,
    "start": 39.71
   }
  },
@@ -108,47 +108,47 @@
   }
  },
  "13-rob-zombie-dragula.mp3": {
-  "gain_db": -6.86,
-  "lufs": -7.14,
+  "gain_db": -6.84,
+  "lufs": -7.16,
   "peak_dbtp": 2.26,
   "section": {
    "end": null,
-   "start": 53.12
+   "start": 51.93
   }
  },
  "14-ratm-killing-in-the-name.mp3": {
   "gain_db": -0.25,
-  "lufs": -15.12,
+  "lufs": -14.7,
   "peak_dbtp": -0.75,
   "section": {
-   "end": 181.5,
+   "end": null,
    "start": 89.28
   }
  },
  "15-metallica-master-of-puppets.mp3": {
-  "gain_db": -2.37,
-  "lufs": -11.63,
-  "peak_dbtp": 0.56,
+  "gain_db": -2.9,
+  "lufs": -11.1,
+  "peak_dbtp": 0.82,
   "section": {
-   "end": 188.75,
+   "end": null,
    "start": 0.0
   }
  },
  "16-mortal-kombat-techno-syndrome.mp3": {
-  "gain_db": -11.25,
-  "lufs": -2.75,
+  "gain_db": -10.75,
+  "lufs": -3.25,
   "peak_dbtp": 3.59,
   "section": {
-   "end": 175.25,
+   "end": null,
    "start": 16.36
   }
  },
  "17-tekken-massive-stunner.mp3": {
-  "gain_db": -6.84,
-  "lufs": -7.16,
+  "gain_db": -6.88,
+  "lufs": -7.12,
   "peak_dbtp": 2.5,
   "section": {
-   "end": 109.0,
+   "end": null,
    "start": 0.0
   }
  },
