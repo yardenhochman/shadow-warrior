@@ -53,7 +53,10 @@ Stop the brain first: BLE allows one central, and two writers fight over the str
   60 LEDs/m. A resampler area-averages when the strip length differs; the LED count comes from WLED
   at startup). The real installation is one WLED controller per column (4-5 columns), or controllers
   hosting several strips: see "Layout" below and brain-rs/docs/LEDS.md. Tick **Serpentine** when every other column runs top-down.
-  The bridge applies `--brightness 0.7` and `--gamma 2.2` (screen colours to LED duty) and
+  The bridge applies `--brightness 0.7` and `--gamma 2.2` (screen colours to LED duty), dithers at the strip's
+  real resolution (WLED's master brightness on the bus: the home WLED's bri 128 with "gamma correct brightness" on is 37,
+  so only ~26 duty levels remain) and keeps every LED lit on the page (brightest channel >= 24) at one level at least, so a
+  dim flame or a fading SHOUT bar has no black holes on the strip (5.12). It
   sends WLED UDP realtime DNRGB to port 21324 with a 2 s timeout. When the page closes,
   mirroring is switched off or the bridge stops, WLED goes back to its own effect.
   The newest tab drives the strip; other tabs show "another tab is driving it" and a

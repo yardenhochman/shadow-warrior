@@ -15,7 +15,8 @@ over a WebSocket (/live/ws, binary: <count> x RGB bytes, already laid out for th
 bridge applies brightness and gamma and sends it to WLED as UDP realtime DNRGB (port 21324)
 with a 2 s timeout, so WLED returns to its own effect when frames stop. Dim colours are
 temporally dithered at the strip's real resolution (WLED scales realtime data by its master
-brightness) and each frame is re-sent once, re-dithered, half a frame later (Wled.send). The bridge also
+brightness, gamma-corrected when "gamma correct brightness" is on: bri 128 -> 37), an LED lit on the page keeps at
+least one duty level (no black holes in a dim fade), and each frame is re-sent once, re-dithered, half a frame later (Wled.send). The bridge also
 connects to the punching bag over BLE (bleak), keeps its fight mode on while a page is
 connected, folds each burst of acceleration notifications into one punch (as brain-rs
 ble_manager.rs: power = min(100, 10 x m/s^2), 350 ms refractory) and pushes it to every page
@@ -84,6 +85,21 @@ DNRGB_MAX = 489
 log = logging.getLogger("bridge")
 
 
+# A screen LED at least this bright (brightest channel, 0..255, ~9 %) is lit on the page; on the strip it keeps at least one
+# duty level, so a dim flame or a fading bar has no black holes between lit LEDs (Yarden 5.12). Below it, dark stays dark
+# (neon_dojo's faint ruler ticks above the bar, 18, and retro's unfilled blocks, 8, stay off).
+LIT_FLOOR = 24
+
+
+def wled_bus_bri(bri: int, gc: dict) -> int:
+    """The brightness WLED puts on the bus for master brightness `bri`: with "gamma correct brightness" on (cfg
+    light.gc.bri, exponent light.gc.val, 2.8 by default) WS2812FX::setBrightness applies gamma8, so bri 128 is 37."""
+    if not gc.get("bri"):
+        return bri
+    g = float(gc.get("val", 2.8) or 2.8)
+    return int((bri / 255) ** g * 255 + 0.5)
+
+
 class Wled:
     """DNRGB realtime sender. Never polls the controller while streaming."""
 
@@ -127,8 +143,11 @@ class Wled:
             return
         try:  # "Force max brightness" for realtime (Sync settings): WLED then ignores bri for our frames
             with urllib.request.urlopen(f"http://{self.host}/json/cfg", timeout=3) as r:
-                if json.load(r).get("if", {}).get("live", {}).get("maxbri"):
-                    self.bri = 255
+                cfg = json.load(r)
+            if cfg.get("if", {}).get("live", {}).get("maxbri"):
+                self.bri = 255
+            self.bri = wled_bus_bri(self.bri, cfg.get("light", {}).get("gc", {}))
+            log.info("WLED realtime brightness on the bus: %d", self.bri)
         except Exception as e:  # noqa: BLE001
             log.warning("WLED cfg unavailable (%s); dithering for master brightness %d", e, self.bri)
 
@@ -146,20 +165,33 @@ class Wled:
         and plain rounding shows stairs of up to 50-100 %. Each channel keeps its rounding error and
         adds it to the next frame (first-order sigma-delta), so its average over a few frames is the
         exact duty; the accumulators start spread over the strip (golden ratio), so at any moment
-        the right fraction of LEDs is one level up. Below one duty level: plain rounding (dark stays dark)."""
+        the right fraction of LEDs is one level up. Below one duty level: plain rounding (dark stays dark),
+        except that an LED lit on the page (brightest channel >= LIT_FLOOR) keeps one level on its brightest
+        channel(s): at the home strip's bus brightness 37 everything under ~57/255 rounds to 0, which left black
+        holes in a fading bar or flame where the page shows a dim glow."""
         step = 256 / (self.bri + 1)  # output bytes per duty level
         if self.err is None or len(self.err) != len(rgb):
             self.err = [(i * 0.6180339887) % 1.0 for i in range(len(rgb))]
         err, duty, out = self.err, self.duty, bytearray(len(rgb))
-        for i, v in enumerate(rgb):
-            u = duty[v] / step
-            if u < 1:
-                n = round(u)
-            else:
-                a = err[i] + u
-                n = int(a)
-                err[i] = a - n
-            out[i] = min(255, math.ceil(n * step))  # smallest byte WLED shows at duty level n
+        one = min(255, math.ceil(step))
+        for p in range(0, len(rgb) - 2, 3):
+            lit = False
+            for i in range(p, p + 3):
+                u = duty[rgb[i]] / step
+                if u < 1:
+                    n = round(u)
+                else:
+                    a = err[i] + u
+                    n = int(a)
+                    err[i] = a - n
+                lit = lit or n > 0
+                out[i] = min(255, math.ceil(n * step))  # smallest byte WLED shows at duty level n
+            if not lit:
+                m = max(rgb[p], rgb[p + 1], rgb[p + 2])
+                if m >= LIT_FLOOR:
+                    for i in range(p, p + 3):
+                        if 2 * rgb[i] >= m:  # the brightest channel and those near it: olive stays olive
+                            out[i] = one
         return bytes(out)
 
     def send(self, rgb: bytes):

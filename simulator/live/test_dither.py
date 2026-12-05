@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bridge import Wled  # noqa: E402
+from bridge import LIT_FLOOR, Wled, wled_bus_bri  # noqa: E402
 
 LEDS = 180
 
@@ -78,6 +78,30 @@ class Dither(unittest.TestCase):
         for _ in range(10):
             self.assertEqual(w.dither(bytes(LEDS * 3)), bytes(LEDS * 3))
             self.assertEqual(set(w.dither(bytes([10]) * LEDS * 3)), {0})  # below one duty level: rounded, no sparkle
+
+    def test_bus_brightness_follows_gamma_corrected_bri(self):
+        """The home WLED (5.12): bri 128, light.gc {bri: 1, val: 2.8} -> 37 on the bus (WS2812FX::setBrightness gamma8)."""
+        self.assertEqual(wled_bus_bri(128, {"bri": 1, "col": 1, "val": 2.8}), 37)
+        self.assertEqual(wled_bus_bri(128, {"bri": 0, "val": 2.8}), 128)
+        self.assertEqual(wled_bus_bri(255, {"bri": 1, "val": 2.8}), 255)
+
+    def test_a_fading_bar_has_no_holes(self):
+        """Yarden 5.12: during the SHOUT fade the strip showed black LEDs between lit ones where the page shows a dim
+        glow. A dim flame texture (a wave over 0.6..1 of a fading peak) at the home bus brightness 37: every LED lit on the
+        page (>= LIT_FLOOR) stays lit on the strip in every frame, and the page's dark LEDs stay dark."""
+        w = strip(37)
+        for k in range(60):
+            peak = 120 * (1 - k / 60)  # the fade: 120 -> 2
+            px = [round(peak * (0.6 + 0.4 * math.sin(i * 0.55 + k))) for i in range(LEDS)]
+            frame = bytes(c for v in px for c in (v, v // 3, 0))  # a dim orange flame
+            for _ in range(2):  # the frame and its half-frame re-send
+                out = w.dither(frame)
+                for i, v in enumerate(px):
+                    d = max(wled_duty(out[i * 3 + c], 37) for c in range(3))
+                    if v >= LIT_FLOOR:
+                        self.assertGreaterEqual(d, 1, f"frame {k}: LED {i} (page {v}) is a hole on the strip")
+                    elif v < LIT_FLOOR and w.duty[v] * 38 / 256 < 0.5:
+                        self.assertEqual(d, 0, f"frame {k}: LED {i} (page {v}) must stay dark")
 
     def test_full_white(self):
         for bri in (128, 255):
