@@ -140,7 +140,7 @@ try {
   await keep('IDLE'); await cmd({ cmd: 'jump', state: 'IDLE' });
   const plain = await until(async () => { const l = await leds(); return l.state === 'IDLE' && l.moments === false ? l : null; }, 4000);
   check(plain && plain.moment === null && plain.preset === null, `moments off: IDLE is the idle glow (moment ${plain?.moment}, preset ${plain?.preset})`);
-  check(/idle glow\. Neon dojo shows in SHOUT \/ FIGHT/.test(await r.evaluate(() => document.getElementById('presetNowCtl').textContent)), 'phone says the pin applies in SHOUT / FIGHT while idle');
+  check(!!await until(async () => /idle glow\. Neon dojo shows in SHOUT \/ FIGHT/.test(await r.evaluate(() => document.getElementById('presetNowCtl').textContent)), 3000), 'phone says the pin applies in SHOUT / FIGHT while idle');
   await keep(null);
 
   // ---- the engine keeps the pin across a restart (its profile)
