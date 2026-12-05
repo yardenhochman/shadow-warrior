@@ -25,6 +25,71 @@ const FIGHT_MODE_UUID: Uuid = Uuid::from_u128(0x6E400006_B5A3_F393_E0A9_E50E24DC
 /// BlueZ adapter (two concurrent discovery sessions and connects confuse cheap controllers).
 pub(crate) static ADAPTER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Bound for one GATT read/write/subscribe. btleplug calls on a dead link can hang forever
+/// (BlueZ itself only gives up after ~30 s), and callers must never wait that long.
+const GATT_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const DISCOVER_TIMEOUT: Duration = Duration::from_secs(10);
+/// Bound for adapter calls that should answer at once (start/stop scan, list peripherals).
+const SCAN_CALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Run a btleplug call with a deadline; a hang becomes an error naming `what`.
+pub(crate) async fn bounded<T, E, F>(what: &str, dur: Duration, fut: F) -> Result<T>
+where
+    E: Into<anyhow::Error>,
+    F: std::future::Future<Output = std::result::Result<T, E>>,
+{
+    match tokio::time::timeout(dur, fut).await {
+        Ok(r) => r.map_err(|e| e.into().context(what.to_string())),
+        Err(_) => Err(anyhow::anyhow!("{what} timed out after {}s", dur.as_secs())),
+    }
+}
+
+/// Whether radio-hungry discovery (LE scans, speaker paging) may run now. The adapter is shared by
+/// the bag's LE link and A2DP music, so discovery is held off while a session is on: SHOUT, FIGHT
+/// and COOLDOWN. Fed from `StateChanged` by [`track_radio`].
+pub(crate) struct RadioGate {
+    quiet: AtomicBool,
+}
+
+impl RadioGate {
+    pub(crate) const fn new() -> Self {
+        Self { quiet: AtomicBool::new(false) }
+    }
+
+    /// True for the arena states during which discovery must not run.
+    pub(crate) fn state_is_quiet(state: ArenaState) -> bool {
+        matches!(state, ArenaState::Shout | ArenaState::Fight | ArenaState::Cooldown)
+    }
+
+    pub(crate) fn observe(&self, ev: &Event) {
+        if let Event::StateChanged { to, .. } = ev {
+            if let Ok(s) = ArenaState::from_str(to) {
+                self.quiet.store(Self::state_is_quiet(s), Ordering::SeqCst);
+            }
+        }
+    }
+
+    pub(crate) fn discovery_allowed(&self) -> bool {
+        !self.quiet.load(Ordering::SeqCst)
+    }
+}
+
+pub(crate) static RADIO: RadioGate = RadioGate::new();
+
+/// Keep [`RADIO`] current from the bus. Idempotent: the first caller's bus wins (one bus per process).
+pub(crate) fn track_radio(bus: &SharedEventBus) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut rx = bus.subscribe();
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                RADIO.observe(&ev);
+            }
+        });
+    });
+}
+
 /// Process-wide btleplug [`Manager`], created lazily and shared by the bag and the provisioner.
 ///
 /// `Manager::new()` opens a NEW system D-Bus connection (bluez-async 0.8 `BluetoothSession::new`:
@@ -129,6 +194,8 @@ pub struct BleManager {
     fight_wanted: Arc<AtomicBool>,
     /// Set by [`BleManager::shutdown`]; stops the auto-connect loop from reconnecting.
     shutting_down: Arc<AtomicBool>,
+    /// Wakes the fight-mode writer; the latest `fight_wanted` wins, so a hung write never queues up.
+    fight_notify: Arc<tokio::sync::Notify>,
 }
 
 impl BleManager {
@@ -142,6 +209,7 @@ impl BleManager {
             connected: Arc::new(RwLock::new(false)),
             fight_wanted: Arc::new(AtomicBool::new(false)),
             shutting_down: Arc::new(AtomicBool::new(false)),
+            fight_notify: Arc::new(tokio::sync::Notify::new()),
         }
     }
 
@@ -149,7 +217,18 @@ impl BleManager {
     pub async fn start(&self) -> Result<()> {
         info!("Starting BLE manager");
 
-        // Mirror arena FIGHT state onto the bag's fight-mode characteristic.
+        track_radio(&self.event_bus);
+
+        // Mirror arena FIGHT state onto the bag's fight-mode characteristic. The bus follower only
+        // records the wish; a separate writer task does the (bounded) GATT write, so a slow bag
+        // can never stall the follower or lag its bus subscription.
+        let manager = self.clone_for_task();
+        tokio::spawn(async move {
+            loop {
+                manager.fight_notify.notified().await;
+                manager.sync_fight_mode().await;
+            }
+        });
         let manager = self.clone_for_task();
         let mut rx = self.event_bus.subscribe();
         tokio::spawn(async move {
@@ -158,7 +237,7 @@ impl BleManager {
                     Some(Event::StateChanged { to, .. }) => {
                         let fight = ArenaState::from_str(&to) == Ok(ArenaState::Fight);
                         if manager.fight_wanted.swap(fight, Ordering::SeqCst) != fight {
-                            manager.sync_fight_mode().await;
+                            manager.fight_notify.notify_one();
                         }
                     }
                     None => break,
@@ -191,7 +270,9 @@ impl BleManager {
                     self.mark_disconnected("link lost").await;
                 }
             }
-            if !*self.connected.read().await {
+            if !*self.connected.read().await && !RADIO.discovery_allowed() {
+                debug!("ble: session in progress, not scanning for the bag");
+            } else if !*self.connected.read().await {
                 info!("Attempting to connect to punching bag...");
                 match self.connect().await {
                     Ok(()) => {
@@ -233,47 +314,45 @@ impl BleManager {
         Ok(adapters.into_iter().nth(idx).expect("index validated"))
     }
 
-    /// Connect to the punching bag
+    /// Connect to the punching bag. Every btleplug call is bounded; ADAPTER_LOCK covers only the
+    /// scan and the connect/discover phase, not the property reads and parameter writes after it.
     async fn connect(&self) -> Result<()> {
-        let _adapter_guard = ADAPTER_LOCK.lock().await;
-        let manager = shared_manager().await?;
-        let adapter = self.pick_adapter(&manager).await?;
+        let (manager, adapter, peripheral) = {
+            let _adapter_guard = ADAPTER_LOCK.lock().await;
+            let manager = shared_manager().await?;
+            let adapter = self.pick_adapter(&manager).await?;
 
-        info!("Starting BLE scan...");
-        adapter
-            .start_scan(ScanFilter::default())
-            .await
-            .context("Failed to start scan")?;
+            info!("Starting BLE scan...");
+            bounded("start scan", SCAN_CALL_TIMEOUT, adapter.start_scan(ScanFilter::default()))
+                .await
+                .context("Failed to start scan")?;
 
-        let scan_timeout = self.config.read().await.scan_timeout_sec;
-        sleep(Duration::from_secs(scan_timeout)).await;
-        let _ = adapter.stop_scan().await;
+            let scan_timeout = self.config.read().await.scan_timeout_sec;
+            sleep(Duration::from_secs(scan_timeout)).await;
+            let _ = bounded("stop scan", SCAN_CALL_TIMEOUT, adapter.stop_scan()).await;
 
-        let peripherals = adapter.peripherals().await?;
-        info!("Found {} peripherals", peripherals.len());
+            let peripherals = bounded("list peripherals", SCAN_CALL_TIMEOUT, adapter.peripherals()).await?;
+            info!("Found {} peripherals", peripherals.len());
 
-        // Find device matching name patterns
-        let peripheral = self.find_matching_peripheral(&peripherals).await?;
+            // Find device matching name patterns
+            let peripheral = self.find_matching_peripheral(&peripherals).await?;
 
-        // Connect to device
-        peripheral
-            .connect()
-            .await
-            .context("Failed to connect to device")?;
-        peripheral
-            .discover_services()
-            .await
-            .context("Failed to discover services")?;
+            bounded("connect", CONNECT_TIMEOUT, peripheral.connect())
+                .await
+                .context("Failed to connect to device")?;
+            bounded("discover services", DISCOVER_TIMEOUT, peripheral.discover_services())
+                .await
+                .context("Failed to discover services")?;
+            (manager, adapter, peripheral)
+        };
 
-        let device_name = peripheral
-            .properties()
-            .await?
-            .and_then(|p| p.local_name)
+        let props = bounded("read properties", GATT_TIMEOUT, peripheral.properties()).await?;
+        let device_name = props
+            .as_ref()
+            .and_then(|p| p.local_name.clone())
             .unwrap_or_else(|| "Unknown".to_string());
-
-        let address = peripheral
-            .properties()
-            .await?
+        let address = props
+            .as_ref()
             .map(|p| p.address.to_string())
             .unwrap_or_else(|| "Unknown".to_string());
 
@@ -286,10 +365,13 @@ impl BleManager {
             address,
         });
 
-        // Set initial parameters
-        let config = self.config.read().await;
-        self.set_alpha(config.alpha).await?;
-        self.set_threshold(config.threshold).await?;
+        // Set initial parameters; copy them out so the config lock is not held across the writes.
+        let (alpha, threshold) = {
+            let config = self.config.read().await;
+            (config.alpha, config.threshold)
+        };
+        self.set_alpha(alpha).await?;
+        self.set_threshold(threshold).await?;
 
         Ok(())
     }
@@ -297,7 +379,7 @@ impl BleManager {
     /// Find a peripheral matching the configured name patterns
     async fn find_matching_peripheral(&self, peripherals: &[Peripheral]) -> Result<Peripheral> {
         for peripheral in peripherals {
-            if let Ok(Some(properties)) = peripheral.properties().await {
+            if let Ok(Ok(Some(properties))) = tokio::time::timeout(GATT_TIMEOUT, peripheral.properties()).await {
                 if let Some(name) = properties.local_name {
                     let name_lower = name.to_lowercase();
                     let config = self.config.read().await;
@@ -323,15 +405,15 @@ impl BleManager {
         let manager = shared_manager().await?;
         let adapter = self.pick_adapter(&manager).await?;
 
-        adapter.start_scan(ScanFilter::default()).await?;
+        bounded("start scan", SCAN_CALL_TIMEOUT, adapter.start_scan(ScanFilter::default())).await?;
         sleep(Duration::from_secs(5)).await;
-        let _ = adapter.stop_scan().await;
-        
-        let peripherals = adapter.peripherals().await?;
+        let _ = bounded("stop scan", SCAN_CALL_TIMEOUT, adapter.stop_scan()).await;
+
+        let peripherals = bounded("list peripherals", SCAN_CALL_TIMEOUT, adapter.peripherals()).await?;
         let mut found = Vec::new();
         
         for peripheral in peripherals {
-            if let Ok(Some(properties)) = peripheral.properties().await {
+            if let Ok(Ok(Some(properties))) = tokio::time::timeout(GATT_TIMEOUT, peripheral.properties()).await {
                 if let Some(name) = properties.local_name {
                     let name_lower = name.to_lowercase();
                     let config = self.config.read().await;
@@ -350,20 +432,17 @@ impl BleManager {
 
     /// Start listening for acceleration notifications
     async fn start_notifications(&self) -> Result<()> {
-        let peripheral_guard = self.peripheral.read().await;
-        let peripheral = peripheral_guard
-            .as_ref()
-            .context("Not connected to device")?;
+        let peripheral = self.current_peripheral().await?;
 
         // Find acceleration characteristic
-        let chars = peripheral.characteristics();
-        let accel_char = chars
-            .iter()
+        let accel_char = peripheral
+            .characteristics()
+            .into_iter()
             .find(|c| c.uuid == ACCELERATION_UUID)
             .context("Acceleration characteristic not found")?;
 
         // Subscribe to notifications
-        peripheral.subscribe(accel_char).await?;
+        bounded("subscribe", GATT_TIMEOUT, peripheral.subscribe(&accel_char)).await?;
 
         // Spawn notification handler
         let event_bus = self.event_bus.clone();
@@ -430,40 +509,14 @@ impl BleManager {
 
     /// Set the alpha parameter (smoothing factor)
     pub async fn set_alpha(&self, alpha: f32) -> Result<()> {
-        let peripheral_guard = self.peripheral.read().await;
-        let peripheral = peripheral_guard
-            .as_ref()
-            .context("Not connected to device")?;
-
-        let chars = peripheral.characteristics();
-        let char = chars
-            .iter()
-            .find(|c| c.uuid == ALPHA_UUID)
-            .context("Alpha characteristic not found")?;
-
-        let bytes = alpha.to_le_bytes();
-        peripheral.write(char, &bytes, WriteType::WithResponse).await?;
-
+        self.write_char(ALPHA_UUID, "alpha", &alpha.to_le_bytes()).await?;
         info!("Set alpha to {}", alpha);
         Ok(())
     }
 
     /// Set the threshold parameter
     pub async fn set_threshold(&self, threshold: f32) -> Result<()> {
-        let peripheral_guard = self.peripheral.read().await;
-        let peripheral = peripheral_guard
-            .as_ref()
-            .context("Not connected to device")?;
-
-        let chars = peripheral.characteristics();
-        let char = chars
-            .iter()
-            .find(|c| c.uuid == THRESHOLD_UUID)
-            .context("Threshold characteristic not found")?;
-
-        let bytes = threshold.to_le_bytes();
-        peripheral.write(char, &bytes, WriteType::WithResponse).await?;
-
+        self.write_char(THRESHOLD_UUID, "threshold", &threshold.to_le_bytes()).await?;
         info!("Set threshold to {}", threshold);
         Ok(())
     }
@@ -559,22 +612,25 @@ impl BleManager {
 
     /// Set fight mode
     pub async fn set_fight_mode(&self, enabled: bool) -> Result<()> {
-        let peripheral_guard = self.peripheral.read().await;
-        let peripheral = peripheral_guard
-            .as_ref()
-            .context("Not connected to device")?;
-
-        let chars = peripheral.characteristics();
-        let char = chars
-            .iter()
-            .find(|c| c.uuid == FIGHT_MODE_UUID)
-            .context("Fight mode characteristic not found")?;
-
-        let bytes = [if enabled { 1u8 } else { 0u8 }];
-        peripheral.write(char, &bytes, WriteType::WithResponse).await?;
-
+        self.write_char(FIGHT_MODE_UUID, "fight mode", &[if enabled { 1u8 } else { 0u8 }]).await?;
         info!("Set fight mode to {}", enabled);
         Ok(())
+    }
+
+    /// The stored peripheral, cloned out so no lock is held while talking to it.
+    async fn current_peripheral(&self) -> Result<Peripheral> {
+        self.peripheral.read().await.clone().context("Not connected to device")
+    }
+
+    /// Bounded write-with-response to one of the bag's characteristics.
+    async fn write_char(&self, uuid: Uuid, what: &str, bytes: &[u8]) -> Result<()> {
+        let peripheral = self.current_peripheral().await?;
+        let ch = peripheral
+            .characteristics()
+            .into_iter()
+            .find(|c| c.uuid == uuid)
+            .with_context(|| format!("{what} characteristic not found"))?;
+        bounded(what, GATT_TIMEOUT, peripheral.write(&ch, bytes, WriteType::WithResponse)).await
     }
 
     /// Helper to clone for async tasks
@@ -588,6 +644,7 @@ impl BleManager {
             connected: self.connected.clone(),
             fight_wanted: self.fight_wanted.clone(),
             shutting_down: self.shutting_down.clone(),
+            fight_notify: self.fight_notify.clone(),
         }
     }
 }
@@ -793,6 +850,33 @@ impl PunchGate {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn bounded_turns_a_hang_into_an_error_naming_the_call() {
+        let r: Result<()> = bounded("write alpha", Duration::from_millis(20), async {
+            std::future::pending::<std::result::Result<(), std::io::Error>>().await
+        })
+        .await;
+        let msg = format!("{:#}", r.unwrap_err());
+        assert!(msg.contains("write alpha") && msg.contains("timed out"), "{msg}");
+        let ok = bounded("x", Duration::from_secs(1), async { Ok::<_, std::io::Error>(7) }).await.unwrap();
+        assert_eq!(ok, 7);
+        let e = bounded::<(), _, _>("y", Duration::from_secs(1), async { Err(std::io::Error::other("boom")) })
+            .await
+            .unwrap_err();
+        assert!(format!("{e:#}").contains("boom"));
+    }
+
+    #[test]
+    fn radio_gate_closes_for_shout_fight_and_cooldown_only() {
+        let g = RadioGate::new();
+        let go = |to: &str| g.observe(&Event::state_changed("X", to));
+        assert!(g.discovery_allowed());
+        for (to, open) in [("SHOUT", false), ("FIGHT", false), ("COOLDOWN", false), ("STANDBY", true), ("FIGHT", false), ("OFF", true)] {
+            go(to);
+            assert_eq!(g.discovery_allowed(), open, "after {to}");
+        }
+    }
+
     use super::*;
     use crate::core::EventBus;
 
