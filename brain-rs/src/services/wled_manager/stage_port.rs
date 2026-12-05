@@ -1,0 +1,523 @@
+//! The FIGHT stage as the brain drives it (the 5.12 port of the simulator's engine, docs/GAME.md "Fight"): bus events in,
+//! the realtime loop's [`Scene`] (event drain, roles, beat layer and duck), LED frames out, sampled at the 35 fps of the
+//! strip sampler. The renderer itself has its own checks (led/src/stage_tests.rs); these check what the brain adds and that
+//! the brain's path still shows the spec's moments: flash, rise, fall, interruption, strong accents, bar-full explosion,
+//! gallery roles, beat duck, a shout's ripple in FIGHT, the cooldown fade and the SHOUT fill.
+use super::*;
+use crate::core::events::AccelerationData;
+use crate::core::EventBus;
+use crate::led::beat::BeatGrid;
+use crate::led::presets::PresetSelector;
+
+const DT: f32 = 1.0 / 35.0;
+const N: usize = 180;
+
+type Frame = Vec<[f32; 3]>;
+
+struct Rig {
+    scene: Scene,
+    bus: Arc<EventBus>,
+    rx: Subscription,
+    strips: Vec<ColumnLayout>,
+    pos: Option<Arc<crate::services::music_manager::FixedPosition>>,
+    t: f64,
+}
+
+fn punch_detected(power: f32) -> Event {
+    Event::PunchDetected { power, acceleration: AccelerationData { x: 0.0, y: 0.0, z: 0.0, magnitude: 0.0, timestamp: chrono::Utc::now() } }
+}
+
+/// `PunchScored` as the arena publishes it for a punch of `power` (scoring.rs with the defaults, no timing bonus).
+fn scored(power: f32) -> Event {
+    let cfg = crate::config::ArenaConfig::default();
+    let s = crate::services::scoring::score_punch(&cfg, power, 1.0);
+    Event::PunchScored { points: s.points, intensity: s.intensity, strong: s.strong, timing: s.timing, fall_sec: cfg.timing_fall_sec }
+}
+
+impl Rig {
+    /// FIGHT (or `state`) with the classic look, one 180-LED column, roles from `led`, an optional beat on a 120 bpm grid.
+    fn new(state: ArenaState, led: &LedConfig, beat: bool) -> Rig {
+        let bus = Arc::new(EventBus::new(256));
+        let rx = bus.subscribe();
+        let mut scene = Scene::with_presets(state, led, Arc::new(PresetSelector::classic()));
+        scene.set_roles(PunchRoles::from_config(led));
+        let mut pos = None;
+        if beat {
+            let (clock, p) = crate::services::music_manager::MusicClock::fixed("song.mp3", 0.0);
+            let grid = BeatGrid { beats: (0..400).map(|i| i as f64 * 0.5).collect(), accent: vec![0.8; 400], ..Default::default() };
+            let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
+            scene.set_beat(BeatSource { clock, grids: Arc::new(grids) }, led);
+            pos = Some(p);
+        }
+        Rig { scene, bus, rx, strips: vec![ColumnLayout::new(0, 1, N, false)], pos, t: 1.0 }
+    }
+
+    fn fight(led: &LedConfig) -> Rig {
+        let mut r = Rig::new(ArenaState::Fight, led, false);
+        r.run(20); // past the scene's first frames
+        r
+    }
+
+    /// Publish `events`, then one frame.
+    fn frame(&mut self, events: &[Event]) -> Frame {
+        for e in events {
+            self.bus.publish(e.clone());
+        }
+        self.scene.drain_events(&mut self.rx);
+        if let Some(p) = &self.pos {
+            p.set(Some(self.t));
+        }
+        self.t += DT as f64;
+        let inputs = self.scene.begin_frame(DT);
+        self.scene.begin_beat(DT, || 1);
+        let rgb = self.scene.render(0, &self.strips, &inputs, DT);
+        rgb.chunks(3).map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect()
+    }
+
+    fn run(&mut self, n: usize) -> Vec<Frame> {
+        (0..n).map(|_| self.frame(&[])).collect()
+    }
+
+    /// One punch of `power` (detected + scored, as the arena publishes them), then `n` frames (the first has the punch).
+    fn punch(&mut self, power: f32, n: usize) -> Vec<Frame> {
+        let mut out = vec![self.frame(&[punch_detected(power), scored(power)])];
+        out.extend(self.run(n - 1));
+        out
+    }
+}
+
+fn mean(f: &[[f32; 3]]) -> f32 {
+    f.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>() / (3.0 * f.len() as f32)
+}
+
+fn lum(p: [f32; 3]) -> f32 {
+    p[0].max(p[1]).max(p[2])
+}
+
+/// Top of the longest lit run (the rise, not isolated sparks), or -1.
+fn top_lit(f: &[[f32; 3]], thr: f32) -> i32 {
+    let (mut best, mut best_top, mut start) = (0usize, -1i32, None::<usize>);
+    for i in 0..=f.len() {
+        match (i < f.len() && lum(f[i]) > thr, start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                if i - s > best {
+                    best = i - s;
+                    best_top = i as i32 - 1;
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    best_top
+}
+
+/// Lit LEDs whose neighbours are dark (sparks).
+fn isolated(f: &[[f32; 3]]) -> usize {
+    let on = |i: usize| lum(f[i]) > 0.3;
+    (1..f.len() - 1).filter(|&i| on(i) && !on(i - 1) && !on(i + 1)).count()
+}
+
+fn lower(f: &[[f32; 3]]) -> f32 {
+    mean(&f[..N * 3 / 10])
+}
+
+/// Defaults: dark between punches, no rounds of the timing segment in the way.
+fn led() -> LedConfig {
+    LedConfig::default()
+}
+
+/// Flash at the hit (in the first sampled frame, brightness by power, lower part only), then a rise from LED 0 whose top
+/// scales with power (weak 15-45 %, power 100 about 95 %), then the fall back to dark. Between punches: dark.
+#[test]
+fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
+    let mut peaks = Vec::new();
+    // 74 is the strongest punch that is not strong (no echoes over the shape); power 100 is checked for its height below
+    for power in [25.0, 55.0, 74.0] {
+        let mut r = Rig::fight(&led());
+        assert!(r.run(3).iter().all(|f| mean(f) < 0.002), "dark between punches (led.fight_ambient off)");
+        let fr = r.punch(power, 40);
+        // the 80 ms flash: full strength for its first half, so the first 35 fps sample has it
+        assert!(lower(&fr[0]) > 0.3, "power {power}: flash in the first frame ({})", lower(&fr[0]));
+        assert!(fr[0][N - 30..].iter().all(|p| lum(*p) < 0.12), "power {power}: the top stays free during the flash");
+        // after the flash (frames 0-1: the flash covers the lower part) the rise starts from LED 0; the timing segment
+        // enters at the top only once the base punch is over (after frame ~25), so measure the rise before it
+        let tops: Vec<i32> = fr[3..26].iter().map(|f| top_lit(f, 0.2)).collect();
+        let first = fr[2..5].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
+        assert!(first < (N as i32) * 3 / 10, "power {power}: the head starts low, from LED 0 (the bottom): {first}");
+        let (pk, hi) = (tops.iter().position(|t| t == tops.iter().max().unwrap()).unwrap(), *tops.iter().max().unwrap());
+        assert!(pk >= 2, "power {power}: climbs over a few frames {tops:?}");
+        assert!(tops[..pk].windows(2).all(|w| w[1] >= w[0] - 2), "power {power}: only rises before the peak {tops:?}");
+        assert!(tops[pk..].windows(2).all(|w| w[1] <= w[0] + 2), "power {power}: only falls after the peak {tops:?}");
+        assert!(*tops.last().unwrap() < hi / 3, "power {power}: back down {tops:?}");
+        peaks.push(hi);
+    }
+    let top100 = Rig::fight(&led()).punch(100.0, 26)[2..].iter().map(|f| top_lit(f, 0.2)).max().unwrap();
+    peaks.push(top100);
+    let share = |p: i32| p as f32 / (N - 1) as f32;
+    assert!((0.15..=0.5).contains(&share(peaks[0])), "weak jab: 15-45 % of the strip, got {:.2}", share(peaks[0]));
+    assert!(share(peaks[3]) >= 0.85, "power 100: about 95 %, got {:.2}", share(peaks[3]));
+    assert!(peaks.windows(2).all(|w| w[0] < w[1]), "harder rises higher {peaks:?}");
+    // brightness of the flash rises with power
+    // brightness 0.6-1.0 and reach 30-60 % of the strip by power: more light in all
+    let flash = |p: f32| mean(&Rig::fight(&led()).punch(p, 1)[0]);
+    // (74: the hardest non-strong punch; a strong one flashes in its own, less white colour)
+    assert!(flash(74.0) > flash(25.0) * 1.2, "{} vs {}", flash(74.0), flash(25.0));
+}
+
+/// A new punch interrupts the last: its own flash at once, and its rise starts from the height already lit.
+#[test]
+fn a_new_punch_interrupts_and_rises_from_the_lit_height() {
+    let mut r = Rig::fight(&led());
+    let first = r.punch(60.0, 7);
+    let lit = top_lit(first.last().unwrap(), 0.2);
+    assert!(lit > 20, "the first punch is rising: {lit}");
+    let second = r.punch(60.0, 6);
+    assert!(lower(&second[0]) > lower(first.last().unwrap()) + 0.1, "the new flash shows at once");
+    let low = second.iter().skip(2).map(|f| top_lit(f, 0.2)).min().unwrap();
+    assert!(low >= lit - 12, "the rise continues from the lit height {lit}, not from LED 0 (lowest {low})");
+}
+
+/// Strong punch (>= 75): its own colour, the flash echoes 3 times and sparks dissolve at the top; a weak one has none of it.
+#[test]
+fn a_strong_punch_has_its_colour_echoes_and_sparks() {
+    let echo_peaks = |fr: &[Frame]| {
+        let m: Vec<f32> = fr.iter().map(|f| lower(f)).collect();
+        (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
+    };
+    let strong = Rig::fight(&led()).punch(90.0, 45);
+    let weak = Rig::fight(&led()).punch(60.0, 45);
+    assert!(echo_peaks(&strong[..20]) >= 2, "echo flashes after the hit");
+    assert_eq!(echo_peaks(&weak[..20]), 0, "a weak punch does not echo");
+    assert!(strong.iter().map(|f| isolated(f)).max().unwrap() >= 3, "sparks at the top");
+    assert_eq!(weak.iter().map(|f| isolated(f)).max().unwrap(), 0, "no sparks after a weak punch");
+    // the rise colour: magenta-ish (red and blue over green) for the strong one
+    let rise = |fr: &[Frame]| fr[6][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
+    let (s, w) = (rise(&strong), rise(&weak));
+    assert!(s[2] > s[1] * 1.5 && s[2] / s[0].max(1e-3) > w[2] / w[0].max(1e-3), "strong rise is its own colour: {s:?} vs {w:?}");
+}
+
+/// A full FIGHT bar right after a punch: the explosion waits for the top of the rise (no preset cut).
+#[test]
+fn the_bar_full_explosion_waits_for_the_top_of_the_rise() {
+    let mut r = Rig::fight(&led());
+    let mut fr = vec![r.frame(&[punch_detected(80.0), scored(80.0), Event::FightBarFull { n: 1 }])];
+    fr.extend(r.run(40));
+    let means: Vec<f32> = fr.iter().map(|f| mean(f)).collect();
+    let big = means.iter().position(|&m| m > 0.45).expect("an explosion");
+    assert!(big >= 4, "the explosion starts after the flash and the climb, frame {big}: {means:?}");
+    assert!(means[big..].iter().copied().fold(0.0, f32::max) > 0.6, "and is a big white moment");
+}
+
+/// Gallery roles: a named strong accent plays instead of the default, a bar-full role without the explosion draws no
+/// explosion, an unknown id is skipped (frames as if it were not there), the base look changes the rise.
+#[test]
+fn the_brain_plays_the_gallery_roles() {
+    let frames = |led: &LedConfig, bar: bool| {
+        let mut r = Rig::fight(led);
+        let mut ev = vec![punch_detected(90.0), scored(90.0)];
+        if bar {
+            ev.push(Event::FightBarFull { n: 1 });
+        }
+        let mut out = vec![r.frame(&ev)];
+        out.extend(r.run(50));
+        out
+    };
+    let d = led();
+    let thunder = LedConfig { punch_strong: "sig:thunder".into(), ..d.clone() };
+    let none = LedConfig { punch_strong: "".into(), ..d.clone() };
+    let bogus = LedConfig { punch_strong: "no_such_effect".into(), ..d.clone() };
+    let (fd, ft, fnone, fb) = (frames(&d, false), frames(&thunder, false), frames(&none, false), frames(&bogus, false));
+    assert_ne!(ft, fd, "sig:thunder replaces the default strong accent");
+    assert_ne!(ft, fnone, "and draws something");
+    assert_eq!(fb, fnone, "an unknown id is skipped: same as an empty role, no crash");
+    assert!(fnone.iter().map(|f| isolated(f)).max().unwrap() == 0, "empty strong role: no sparks");
+    // bar full: the default explosion vs the pulse only vs none
+    let pulse = LedConfig { punch_barfull: "pulse".into(), ..d.clone() };
+    let nobar = LedConfig { punch_barfull: "".into(), ..d.clone() };
+    let peak = |fr: &[Frame]| fr.iter().map(|f| mean(f)).fold(0.0, f32::max);
+    let (pe, pp, pn) = (peak(&frames(&d, true)), peak(&frames(&pulse, true)), peak(&frames(&nobar, true)));
+    assert!(pe > pp + 0.1 && pe > pn + 0.2, "the explosion is the big one: {pe} vs pulse {pp} vs none {pn}");
+    assert_ne!(frames(&pulse, true), frames(&nobar, true), "the pulse plays on a full bar");
+    // the rotation: two strong accents alternate
+    let two = LedConfig { punch_strong: "sig:thunder,sig:gold_rush".into(), ..d.clone() };
+    let mut r = Rig::fight(&two);
+    let a = r.punch(90.0, 60);
+    let b = r.punch(90.0, 60);
+    let c = r.punch(90.0, 60);
+    assert_ne!(a[20..40], b[20..40], "the second strong punch plays the second accent");
+    let hue = |fr: &[Frame]| fr[10..40].iter().flatten().fold([0.0f32; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]);
+    let (ha, hb, hc) = (hue(&a), hue(&b), hue(&c));
+    let ratio = |h: [f32; 3]| h[2] / (h[0] + h[1]).max(1e-3);
+    assert!((ratio(ha) - ratio(hc)).abs() < (ratio(ha) - ratio(hb)).abs(), "the third is the first again: {ha:?} {hb:?} {hc:?}");
+    // base look: the white comet rises white
+    let white = LedConfig { punch_base: "base_white".into(), ..d.clone() };
+    let fr = Rig::fight(&white).punch(60.0, 12);
+    let p = fr[8].iter().copied().max_by(|a, b| lum(*a).total_cmp(&lum(*b))).unwrap();
+    assert!(p[0].min(p[1]).min(p[2]) > 0.6 * lum(p), "white rise: {p:?}");
+}
+
+/// The beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it.
+#[test]
+fn the_beat_ducks_under_a_punch() {
+    let d = led();
+    let mut with = Rig::new(ArenaState::Fight, &d, true);
+    let mut without = Rig::new(ArenaState::Fight, &d, false);
+    let beat = |a: &Frame, b: &Frame| a.iter().zip(b).map(|(x, y)| (x[0] - y[0]).max(0.0) + (x[1] - y[1]).max(0.0) + (x[2] - y[2]).max(0.0)).sum::<f32>();
+    let mut calm = Vec::new();
+    for _ in 0..70 {
+        calm.push(beat(&with.frame(&[]), &without.frame(&[])));
+    }
+    let calm = calm[35..].iter().sum::<f32>() / 35.0;
+    assert!(calm > 1.0, "the beat layer draws between punches: {calm}");
+    let ev = [punch_detected(50.0), scored(50.0)];
+    let mut during = Vec::new();
+    for k in 0..40 {
+        let e: &[Event] = if k == 0 { &ev } else { &[] };
+        during.push(beat(&with.frame(e), &without.frame(e)));
+    }
+    // the punch (flash, rise, fall) of intensity ~33 lasts 0.6 x 80 ms + 2 x 0.25 s + 0.08 s = 0.63 s = 22 frames
+    let ducked = during[3..18].iter().sum::<f32>() / 15.0;
+    let back = during[32..].iter().sum::<f32>() / 8.0;
+    assert!(ducked < calm * 0.25, "ducked to about 10 % while the punch plays: {ducked} vs {calm}");
+    assert!(back > calm * 0.6, "back after it: {back} vs {calm}");
+}
+
+/// FIGHT: a detected shout shows its short ripple (`light.shout`, Yarden: keep it); without one the strip stays dark.
+#[test]
+fn a_shout_in_fight_shows_its_ripple() {
+    let mut quiet = Rig::fight(&led());
+    let mut shout = Rig::fight(&led());
+    let q = quiet.run(20);
+    let mut s = vec![shout.frame(&[Event::shout_detected(0.8, 0.6, -20.0)])];
+    s.extend(shout.run(19));
+    assert!(q.iter().all(|f| mean(f) < 0.002), "dark without a shout");
+    let lit = s.iter().map(|f| mean(f)).fold(0.0, f32::max);
+    assert!(lit > 0.02, "the ripple lights the strip: {lit}");
+    assert!(mean(s.last().unwrap()) < lit * 0.5, "and it is short");
+}
+
+/// COOLDOWN: 30 s fade from the fight's colour to dark (the strip then goes to the WLED red breath of STANDBY).
+#[test]
+fn cooldown_fades_out_over_30_seconds() {
+    let mut r = Rig::new(ArenaState::Cooldown, &led(), false);
+    r.scene.set_cooldown_fade_sec(30.0);
+    let start = mean(&r.frame(&[]));
+    let mut mid = 0.0;
+    for k in 0..(30.0 / DT) as usize {
+        let m = mean(&r.frame(&[]));
+        if k == (15.0 / DT) as usize {
+            mid = m;
+        }
+    }
+    let end = mean(&r.frame(&[]));
+    assert!(start > 0.05, "starts lit: {start}");
+    assert!(mid < start && mid > 0.0, "fading: {start} -> {mid}");
+    assert!(end < 0.002, "dark at 30 s: {end}");
+}
+
+/// SHOUT: about 10 s of normal shouting fills the bar (scoring.rs with the 0.35 curve), and the strip at that fill is
+/// the whitened fill: lit bottom-up to the top, pale at full.
+#[test]
+fn shout_fill_after_10_seconds_is_full_and_white() {
+    let cfg = crate::config::ArenaConfig::default();
+    let mut bars = crate::services::scoring::Bars::default();
+    let (mut t, mut full_at) = (0.0f32, None);
+    while t < 12.0 {
+        let p = crate::services::scoring::shout_points(&cfg, 0.1, 30.0);
+        if bars.add_shout(&cfg, p).filled && full_at.is_none() {
+            full_at = Some(t + 0.1);
+        }
+        t += 0.1;
+    }
+    let full_at = full_at.expect("fills");
+    assert!((9.5..=11.0).contains(&full_at), "a whole bar of normal shouting takes about 10.4 s: {full_at}");
+    let mut r = Rig::new(ArenaState::Shout, &led(), false);
+    let f = r.frame(&[Event::EnergyChanged { energy: 1000.0, max_energy: 1000.0 }]);
+    let f = r.run(10).pop().unwrap_or(f);
+    let body = &f[20..N - 10];
+    let pale = body.iter().filter(|p| p[0].min(p[1]).min(p[2]) > 0.5).count();
+    assert!(pale as f32 > body.len() as f32 * 0.8, "full bar: bright white ({pale} of {})", body.len());
+}
+
+// ---------------------------------------------------------------- frame-level parity with the simulator
+/// The simulator's frames for one script (led/testdata/sim_parity.mjs: the wasm renderer fed the way BrainLeds feeds it).
+fn sim_parity() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../led/testdata/sim_parity.json")).unwrap()
+}
+
+fn rgb_frame(v: &serde_json::Value) -> Frame {
+    let b: Vec<f32> = v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as f32 / 255.0).collect();
+    b.chunks(3).map(|p| [p[0], p[1], p[2]]).collect()
+}
+
+fn max_byte_diff(a: &Frame, b: &Frame) -> f32 {
+    a.iter().zip(b).map(|(x, y)| (0..3).map(|j| (x[j] - y[j]).abs()).fold(0.0, f32::max)).fold(0.0, f32::max) * 255.0
+}
+
+/// Same script, both sides: the brain (bus events -> Scene with the default roles) and the simulator's engine path. Weak
+/// punches, the combo and the shout ripple are the same frames (within 1/255); the strong punch with its bar-full
+/// explosion matches in its key moments (the spark pattern is seeded differently: the brain draws the strong accent
+/// through the renderer's own strong punch). Cooldown colour and the SHOUT fill at 10 s match too.
+#[test]
+fn the_brain_matches_the_simulator_frame_by_frame() {
+    let g = sim_parity();
+    let sim: Vec<Frame> = (0..g["frames"].as_u64().unwrap()).map(|f| rgb_frame(&g["fight"][f.to_string()])).collect();
+    let mut r = Rig::new(ArenaState::Fight, &led(), false);
+    let mut brain = Vec::new();
+    for f in 0..sim.len() {
+        let mut ev = Vec::new();
+        if let Some(e) = g["script"].get(f.to_string()) {
+            if let Some(p) = e.get("punch").and_then(|v| v.as_f64()) {
+                ev.push(punch_detected(p as f32));
+                ev.push(scored(p as f32));
+            }
+            if e.get("barfull").is_some() {
+                ev.push(Event::FightBarFull { n: 1 });
+            }
+            if let Some(s) = e.get("shout").and_then(|v| v.as_f64()) {
+                ev.push(Event::shout_detected(s as f32, 0.5, -20.0));
+            }
+        }
+        brain.push(r.frame(&ev));
+    }
+    // weak punch, the interrupting combo, the shout ripple: frame for frame
+    let mut worst = 0.0f32;
+    for f in (0..140).chain(230..sim.len()) {
+        worst = worst.max(max_byte_diff(&brain[f], &sim[f]));
+    }
+    assert!(worst <= 1.0, "weak punch, combo and shout frames differ by {worst} / 255");
+    // the strong punch + bar full (frames 140-229): key moments
+    let flash = |fr: &[Frame]| lower(&fr[140]);
+    assert!((flash(&brain) - flash(&sim)).abs() < 0.01, "flash brightness {} vs {}", flash(&brain), flash(&sim));
+    let peak = |fr: &[Frame]| fr[142..170].iter().map(|f| top_lit(f, 0.2)).max().unwrap();
+    assert!((peak(&brain) - peak(&sim)).abs() <= 2, "rise peak {} vs {}", peak(&brain), peak(&sim));
+    let big = |fr: &[Frame]| fr[140..230].iter().position(|f| mean(f) > 0.45).unwrap();
+    assert_eq!(big(&brain), big(&sim), "the explosion starts on the same frame (at the top of the rise)");
+    let top = |fr: &[Frame]| fr[140..230].iter().map(|f| mean(f)).fold(0.0, f32::max);
+    assert!((top(&brain) - top(&sim)).abs() < 0.02, "explosion peak {} vs {}", top(&brain), top(&sim));
+    let low: Vec<(f32, f32)> = (140..160).map(|f| (lower(&brain[f]), lower(&sim[f]))).collect();
+    assert!(low.iter().all(|(a, b)| (a - b).abs() < 0.03), "flash and echoes, lower part per frame: {low:?}");
+    let sparks = |fr: &[Frame]| fr[140..230].iter().map(|f| isolated(f)).max().unwrap();
+    assert!(sparks(&brain) >= 3 && sparks(&sim) >= 3, "both dissolve into sparks ({} / {})", sparks(&brain), sparks(&sim));
+    println!(
+        "sim parity: weak/combo/shout max diff {worst}/255; flash {:.3} vs {:.3}; rise peak LED {} vs {}; explosion frame +{} vs +{}, peak {:.3} vs {:.3}; sparks {} vs {}",
+        flash(&brain), flash(&sim), peak(&brain), peak(&sim), big(&brain), big(&sim), top(&brain), top(&sim), sparks(&brain), sparks(&sim)
+    );
+    // after it all: the same dark strip again
+    assert!(max_byte_diff(&brain[229], &sim[229]) <= 1.0);
+
+    // COOLDOWN at 0, 15 and 30 s against CooldownRenderer at 0 / 50 / 100 %
+    let mut c = Rig::new(ArenaState::Cooldown, &led(), false);
+    c.scene.set_cooldown_fade_sec(30.0);
+    // the brain's first cooldown frame is drawn after one dt; compare the sim at the same progress
+    let mut cd = Vec::new();
+    let total = (30.0 / DT).round() as usize;
+    for k in 0..=total {
+        let f = c.frame(&[]);
+        if k == 0 || k == total / 2 || k == total {
+            cd.push(f);
+        }
+    }
+    for (i, want) in g["cooldown"].as_array().unwrap().iter().enumerate() {
+        let d = max_byte_diff(&cd[i], &rgb_frame(want));
+        assert!(d <= 3.0, "cooldown {}: {d} / 255 off", ["start", "half", "end"][i]);
+    }
+    assert!(mean(&cd[2]) < 0.002, "the cooldown ends dark");
+
+    // SHOUT: fill after 10 s of normal shouting, and the strip at that fill
+    let cfg = crate::config::ArenaConfig::default();
+    let mut bars = crate::services::scoring::Bars::default();
+    let (mut full_at, mut at10) = (None, 0.0);
+    for i in 1..=120 {
+        let u = bars.add_shout(&cfg, crate::services::scoring::shout_points(&cfg, 0.1, 30.0));
+        if u.filled && full_at.is_none() {
+            full_at = Some(i as f64 / 10.0);
+        }
+        if i == 100 {
+            at10 = u.value;
+        }
+    }
+    assert_eq!(full_at, g["shout"]["full_at"].as_f64(), "full after the same shouting time");
+    assert!((at10 as f64 - g["shout"]["at10"].as_f64().unwrap()).abs() < 0.5, "fill at 10 s: {at10} vs {}", g["shout"]["at10"]);
+    let mut s = Rig::new(ArenaState::Shout, &led(), false);
+    let mut f = s.frame(&[Event::EnergyChanged { energy: at10, max_energy: 1000.0 }]);
+    for _ in 0..9 {
+        f = s.frame(&[]);
+    }
+    let d = max_byte_diff(&f, &rgb_frame(&g["shout"]["frame"]));
+    println!("sim parity: cooldown max diff {:?}; SHOUT full at {full_at:?} s, {at10:.1} pts at 10 s (sim {}), strip diff {d}/255",
+        (0..3).map(|i| max_byte_diff(&cd[i], &rgb_frame(&g["cooldown"][i]))).collect::<Vec<_>>(), g["shout"]["at10"]);
+    assert!(d <= 1.0, "SHOUT strip at the 10 s fill: {d} / 255 off");
+}
+
+/// Filmstrips for eyeballing (not a check): `FILMSTRIP_DIR=/tmp/x cargo test filmstrip -- --ignored`. One PPM per scene,
+/// one row per 35 fps frame, LED 0 on the left, each LED 3 px wide; the sim's frames beside the brain's for the parity script.
+#[test]
+#[ignore]
+fn filmstrip() {
+    let dir = std::path::PathBuf::from(std::env::var("FILMSTRIP_DIR").expect("FILMSTRIP_DIR"));
+    let write = |name: &str, rows: &[Frame]| {
+        let w = N * 3;
+        let mut out = format!("P6\n{w} {}\n255\n", rows.len()).into_bytes();
+        for r in rows {
+            for p in r {
+                for _ in 0..3 {
+                    out.extend(p.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8));
+                }
+            }
+        }
+        std::fs::write(dir.join(format!("{name}.ppm")), out).unwrap();
+    };
+    let g = sim_parity();
+    let sim: Vec<Frame> = (0..300).map(|f| rgb_frame(&g["fight"][f.to_string()])).collect();
+    let mut r = Rig::new(ArenaState::Fight, &led(), false);
+    let mut brain = Vec::new();
+    for f in 0..300 {
+        let mut ev = Vec::new();
+        if let Some(e) = g["script"].get(f.to_string()) {
+            if let Some(p) = e.get("punch").and_then(|v| v.as_f64()) {
+                ev.extend([punch_detected(p as f32), scored(p as f32)]);
+            }
+            if e.get("barfull").is_some() {
+                ev.push(Event::FightBarFull { n: 1 });
+            }
+            if let Some(s) = e.get("shout").and_then(|v| v.as_f64()) {
+                ev.push(Event::shout_detected(s as f32, 0.5, -20.0));
+            }
+        }
+        brain.push(r.frame(&ev));
+    }
+    write("fight_brain", &brain);
+    write("fight_sim", &sim);
+    // the beat dance (mode 2, drums 2 on a plain grid) with punches ducking it
+    let mut b = Rig::new(ArenaState::Fight, &led(), true);
+    let rows: Vec<Frame> = (0..210).map(|k| if k % 70 == 35 { b.punch(60.0, 1).pop().unwrap() } else { b.frame(&[]) }).collect();
+    write("beat_duck", &rows);
+    // roles: thunder and gold rush rotating on strong punches
+    let two = LedConfig { punch_strong: "sig:thunder,sig:gold_rush".into(), ..led() };
+    let mut t = Rig::fight(&two);
+    let mut rows = t.punch(90.0, 70);
+    rows.extend(t.punch(90.0, 70));
+    write("roles_strong_rotation", &rows);
+    // cooldown, one row per 0.25 s
+    let mut c = Rig::new(ArenaState::Cooldown, &led(), false);
+    c.scene.set_cooldown_fade_sec(30.0);
+    let rows: Vec<Frame> = (0..(30.5 / DT) as usize).map(|_| c.frame(&[])).step_by(9).collect();
+    write("cooldown", &rows);
+    // SHOUT fill climbing to full over 10.5 s of shouting (the curve), one row per 0.1 s
+    let cfg = crate::config::ArenaConfig::default();
+    let mut bars = crate::services::scoring::Bars::default();
+    let mut s = Rig::new(ArenaState::Shout, &led(), false);
+    let mut rows = Vec::new();
+    for _ in 0..120 {
+        let u = bars.add_shout(&cfg, crate::services::scoring::shout_points(&cfg, 0.1, 30.0));
+        let mut f = s.frame(&[Event::EnergyChanged { energy: u.value, max_energy: 1000.0 }]);
+        for _ in 0..2 {
+            f = s.frame(&[]);
+        }
+        rows.push(f);
+    }
+    write("shout_fill", &rows);
+}

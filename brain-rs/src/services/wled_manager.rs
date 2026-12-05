@@ -1503,3 +1503,5 @@ fn encode_realtime_frames(rgb: &[u8], timeout_sec: u8) -> Vec<Vec<u8>> {
 mod tests;
 #[cfg(test)]
 mod led_golden;
+#[cfg(test)]
+mod stage_port;
