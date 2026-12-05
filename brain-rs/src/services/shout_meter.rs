@@ -67,15 +67,17 @@ pub struct ShoutLevel {
     pub db_above_floor: f32,
 }
 
+/// Turns the audio front-end features into [`ShoutLevel`]s (not the LED layer `led::layers::ShoutMeter`
+/// that draws them).
 #[derive(Debug, Default)]
-pub struct ShoutMeter {
+pub struct ShoutLevelMeter {
     level: f32,
     last_index: Option<u64>,
     last_publish_index: Option<u64>,
     last_published: f32,
 }
 
-impl ShoutMeter {
+impl ShoutLevelMeter {
     pub fn new() -> Self {
         Self::default()
     }
@@ -207,7 +209,7 @@ mod tests {
 
     #[test]
     fn step_input_rises_within_two_frames() {
-        let (c, mut m) = (cfg(), ShoutMeter::new());
+        let (c, mut m) = (cfg(), ShoutLevelMeter::new());
         for i in 0..10 {
             m.push(&quiet(i), &c, Some(MeterMode::Fight));
         }
@@ -221,17 +223,17 @@ mod tests {
     #[test]
     fn maps_db_above_floor_between_lo_and_hi() {
         let c = cfg(); // 6..35
-        assert_eq!(ShoutMeter::raw(&shout(0, 6.0), &c, MeterMode::Fight), 0.0);
-        assert!((ShoutMeter::raw(&shout(0, 20.5), &c, MeterMode::Fight) - 0.5).abs() < 1e-5);
-        assert_eq!(ShoutMeter::raw(&shout(0, 60.0), &c, MeterMode::Fight), 1.0);
+        assert_eq!(ShoutLevelMeter::raw(&shout(0, 6.0), &c, MeterMode::Fight), 0.0);
+        assert!((ShoutLevelMeter::raw(&shout(0, 20.5), &c, MeterMode::Fight) - 0.5).abs() < 1e-5);
+        assert_eq!(ShoutLevelMeter::raw(&shout(0, 60.0), &c, MeterMode::Fight), 1.0);
         let mut f = shout(0, 20.5);
         f.playback_active = true; // our own speakers raise the bottom by the playback margin
-        assert!(ShoutMeter::raw(&f, &c, MeterMode::Fight) < 0.3);
+        assert!(ShoutLevelMeter::raw(&f, &c, MeterMode::Fight) < 0.3);
     }
 
     #[test]
     fn release_is_about_the_configured_time_constant() {
-        let (c, mut m) = (cfg(), ShoutMeter::new());
+        let (c, mut m) = (cfg(), ShoutLevelMeter::new());
         m.push(&shout(0, 35.0), &c, Some(MeterMode::Fight));
         // 200 ms = 12.5 frames: ~1/e
         for i in 1..=12 {
@@ -253,18 +255,18 @@ mod tests {
         noise.spectral_flatness = 0.9;
         noise.spectral_centroid_hz = 300.0;
         noise.spectral_tilt_db_per_khz = -40.0;
-        let dim = ShoutMeter::raw(&noise, &c, MeterMode::Fight);
+        let dim = ShoutLevelMeter::raw(&noise, &c, MeterMode::Fight);
         assert!((dim - 0.25).abs() < 1e-6, "all checks failed -> floor, not zero: {dim}");
         noise.spectral_centroid_hz = 1500.0; // one check passes
-        assert!(ShoutMeter::raw(&noise, &c, MeterMode::Fight) > dim);
-        assert_eq!(ShoutMeter::raw(&shout(0, 35.0), &c, MeterMode::Fight), 1.0);
+        assert!(ShoutLevelMeter::raw(&noise, &c, MeterMode::Fight) > dim);
+        assert_eq!(ShoutLevelMeter::raw(&shout(0, 35.0), &c, MeterMode::Fight), 1.0);
         c.shout_meter_gate = false;
-        assert_eq!(ShoutMeter::raw(&noise, &c, MeterMode::Fight), 1.0);
+        assert_eq!(ShoutLevelMeter::raw(&noise, &c, MeterMode::Fight), 1.0);
     }
 
     #[test]
     fn publishes_at_most_every_second_frame_and_ends_with_a_zero() {
-        let (c, mut m) = (cfg(), ShoutMeter::new());
+        let (c, mut m) = (cfg(), ShoutLevelMeter::new());
         let mut events = Vec::new();
         for i in 0..150u64 {
             let f = if i < 50 { shout(i, 30.0) } else { quiet(i) };
@@ -286,7 +288,7 @@ mod tests {
 
     #[test]
     fn skipped_frames_decay_by_real_time() {
-        let (c, mut a, mut b) = (cfg(), ShoutMeter::new(), ShoutMeter::new());
+        let (c, mut a, mut b) = (cfg(), ShoutLevelMeter::new(), ShoutLevelMeter::new());
         a.push(&shout(0, 35.0), &c, Some(MeterMode::Fight));
         b.push(&shout(0, 35.0), &c, Some(MeterMode::Fight));
         a.push(&quiet(6), &c, Some(MeterMode::Fight)); // 6 frames lost
@@ -302,7 +304,7 @@ mod tests {
         c.shout_meter_gate = false;
         let loud = |i: u64| FrameFeatures { db_above_floor: 70.0, ..quiet(i) };
         // a 2-frame click (~32 ms)
-        let mut m = ShoutMeter::new();
+        let mut m = ShoutLevelMeter::new();
         let mut peak = 0.0f32;
         for i in 0..2 {
             m.push(&loud(i), &c, Some(MeterMode::Fight));
@@ -310,7 +312,7 @@ mod tests {
         }
         assert!(peak > 0.1 && peak < 0.5, "click peak {peak}");
         // a sustained shout (~0.5 s) gets to full scale
-        let mut m = ShoutMeter::new();
+        let mut m = ShoutLevelMeter::new();
         for i in 0..32 {
             m.push(&loud(i), &c, Some(MeterMode::Fight));
         }
@@ -322,7 +324,7 @@ mod tests {
         let c = Config::default().audio;
         // talking peaks ~28 dB above the station floor; the meter starts at 35
         let f = FrameFeatures { db_above_floor: 28.0, ..quiet(0) };
-        assert_eq!(ShoutMeter::raw(&f, &c, MeterMode::Fight), 0.0);
+        assert_eq!(ShoutLevelMeter::raw(&f, &c, MeterMode::Fight), 0.0);
     }
 
     #[test]
@@ -334,14 +336,14 @@ mod tests {
         c.shout_meter_lo_db = 40.0;
         c.shout_meter_hi_db = 60.0;
         let f = FrameFeatures { db_above_floor: 20.0, ..quiet(0) };
-        assert!((ShoutMeter::raw(&f, &c, MeterMode::Shout) - 0.5).abs() < 1e-5);
-        assert_eq!(ShoutMeter::raw(&f, &c, MeterMode::Fight), 0.0);
+        assert!((ShoutLevelMeter::raw(&f, &c, MeterMode::Shout) - 0.5).abs() < 1e-5);
+        assert_eq!(ShoutLevelMeter::raw(&f, &c, MeterMode::Fight), 0.0);
         assert_eq!(MeterMode::Shout.range(&c), (10.0, 30.0, c.shout_meter_shout_attack_ms));
         assert_eq!(MeterMode::Fight.range(&c), (40.0, 60.0, c.shout_meter_attack_ms));
         // separate attack: immediate in SHOUT, slow in FIGHT
         c.shout_meter_shout_attack_ms = 0.0;
         c.shout_meter_attack_ms = 500.0;
-        let (mut a, mut b) = (ShoutMeter::new(), ShoutMeter::new());
+        let (mut a, mut b) = (ShoutLevelMeter::new(), ShoutLevelMeter::new());
         let loud = FrameFeatures { db_above_floor: 30.0, ..quiet(0) };
         a.push(&loud, &c, Some(MeterMode::Shout));
         let loud_fight = FrameFeatures { db_above_floor: 60.0, ..quiet(0) };
@@ -364,7 +366,7 @@ mod tests {
         let mut c = Config::default().audio;
         c.shout_meter_gate = false;
         let talk = |i| FrameFeatures { db_above_floor: 28.0, ..quiet(i) };
-        let (mut shout_m, mut fight_m) = (ShoutMeter::new(), ShoutMeter::new());
+        let (mut shout_m, mut fight_m) = (ShoutLevelMeter::new(), ShoutLevelMeter::new());
         for i in 0..32 {
             shout_m.push(&talk(i), &c, MeterMode::for_state(ArenaState::Shout));
             fight_m.push(&talk(i), &c, MeterMode::for_state(ArenaState::Fight));
@@ -379,14 +381,14 @@ mod tests {
         c.shout_meter_gate = false;
         let loud = |i| FrameFeatures { db_above_floor: 70.0, ..quiet(i) };
         for state in [ArenaState::Off, ArenaState::Standby, ArenaState::Cooldown] {
-            let mut m = ShoutMeter::new();
+            let mut m = ShoutLevelMeter::new();
             for i in 0..40 {
                 assert!(m.push(&loud(i), &c, MeterMode::for_state(state)).is_none(), "{state}");
             }
             assert_eq!(m.level(), 0.0);
         }
         // leaving SHOUT while lit: level drops to 0 at once and a final 0 goes out
-        let mut m = ShoutMeter::new();
+        let mut m = ShoutLevelMeter::new();
         for i in 0..40 {
             m.push(&loud(i), &c, Some(MeterMode::Shout));
         }

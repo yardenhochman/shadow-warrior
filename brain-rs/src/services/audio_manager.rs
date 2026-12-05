@@ -14,7 +14,7 @@ use super::audio_source;
 use super::tuning::{TuningBase, TuningState};
 use super::adaptive::{self, AmbientTracker};
 use super::shout_detector::ShoutDetector;
-use super::shout_meter::{MeterMode, ShoutMeter};
+use super::shout_meter::{MeterMode, ShoutLevelMeter};
 use super::session_recorder::{disk_free_bytes, sanitize_label, RecordStatus, SessionParams, SessionRecorder};
 use super::audio_frontend::{ClipOutput, ClipRecorder, FrameFeatures, FrontEnd, FrontEndConfig};
 
@@ -379,7 +379,7 @@ impl AudioManager {
         let level = self.current_level_db.clone();
         tokio::spawn(async move {
             let mut det = ShoutDetector::new();
-            let mut meter = ShoutMeter::new();
+            let mut meter = ShoutLevelMeter::new();
             let mut ambient = AmbientTracker::new();
             let mut last_level_event = Instant::now();
             let mut last_adaptive_event = Instant::now();
