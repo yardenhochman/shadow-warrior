@@ -2,6 +2,7 @@
 // the synth. While the pad is held the clip loops through the speakers and the same detector path as the synth;
 // the pad's Y axis is the playback level (dBFS RMS, clips are normalised to -20 dBFS), X is unused for clips
 // (pitch-shifting a recording also shifts its formants and speed, so it would no longer be a real voice).
+import { aWeightedRmsDb } from './spl_cal.js';
 import { CLASSES, CLASS_LABELS, loadBank, clipPath, clipGain, attribution, crossfadeLoop } from './voice_bank.js';
 
 const CYCLE = '*';
@@ -83,11 +84,14 @@ export function initRecordedVoices({ anchor, prefs, savePrefs, onChange = () => 
         const buffer = ctx.createBuffer(raw.numberOfChannels, Math.max(raw.length - Math.min(Math.round(0.15 * raw.sampleRate), Math.floor(raw.length / 3)), 1), raw.sampleRate);
         for (let c = 0; c < raw.numberOfChannels; c++) buffer.copyToChannel(crossfadeLoop(raw.getChannelData(c), raw.sampleRate, 0.15), c);
         let peak = 0; for (const x of buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(x));
-        return { buffer, peak };
+        return { buffer, peak, aDb: aWeightedRmsDb(buffer.getChannelData(0), buffer.sampleRate), peakDb: 20 * Math.log10(Math.max(peak, 1e-9)) }; // A-weighted loudness measured once (spl_cal.js)
       })().catch((e) => { buffers.delete(clip.id); throw e; }));
     }
     return buffers.get(clip.id);
   }
+
+  /** A-weighted RMS and peak (dBFS) of the looped clip at gain 0, and its linear peak: what the loudness calibration needs. */
+  async function info(ctx, clip) { const { aDb, peakDb, peak } = await decoded(ctx, clip); return { aDb, peakDb, peak }; }
 
   /** Start looping `clip` into every node of `dests` at pad level `db`; returns {setDb, stop, capped}. */
   async function play(ctx, clip, dests, db) {
@@ -110,5 +114,5 @@ export function initRecordedVoices({ anchor, prefs, savePrefs, onChange = () => 
     return list.find((c) => prefer.includes(c.id)) || list[0] || null;
   }
 
-  return { pickClip, state, get recording() { return state.source !== 'synth'; }, nextClip, play, ensureBank, get bank() { return bank; } };
+  return { pickClip, info, state, get recording() { return state.source !== 'synth'; }, nextClip, play, ensureBank, get bank() { return bank; } };
 }

@@ -20,11 +20,20 @@ export function fillSecs(cfg, db) {
   const pps = cfg.shout_points_per_sec * shoutModifier(cfg, db);
   return cfg.energy_bar_size / Math.max(pps, 1e-6);
 }
-/** The readout text. `measured` = the detector's dB above the floor (NaN/null when unknown). */
-export function tipText(cfg, db, measured) {
+/**
+ * The readout text. `measured` = the detector's dB above the floor (NaN/null when unknown). `ear` = {calibrated, dba, capped}
+ * from the loudness calibration (js/spl_cal.js), or undefined to leave the ear level out.
+ */
+export function tipText(cfg, db, measured, ear) {
   const f = fillSecs(cfg, db);
-  const base = `${db} dB above background · ${f == null ? `below ${cfg.shout_margin_db} dB: not a shout` : `fills in ${f.toFixed(1)} s`}`;
-  return Number.isFinite(measured) ? `${base} · measured ${measured.toFixed(0)} dB` : base;
+  let t = `${db} dB above background · ${f == null ? `below ${cfg.shout_margin_db} dB: not a shout` : `fills in ${f.toFixed(1)} s`}`;
+  if (Number.isFinite(measured)) t += ` · measured ${measured.toFixed(0)} dB`;
+  if (ear) {
+    t += ear.calibrated
+      ? ` · ≈ ${Math.round(ear.dba)} dBA in your ear (calibrated)${ear.capped === 'safe' ? ', capped at the safe maximum' : ear.capped === 'digital' ? ', limited by the volume: turn the computer volume up' : ''}`
+      : ' · uncalibrated: see Calibrate loudness';
+  }
+  return t;
 }
 
 /**
@@ -42,7 +51,7 @@ export function initShoutDrag({ btn, cfg, pad, setLoud, down, up, enabled = () =
     tip.style.left = `${clamp(r.left + r.width / 2 - w / 2, 8, Math.max(8, doc.documentElement.clientWidth - w - 8))}px`;
     tip.style.top = `${Math.max(8, r.top - (tip.offsetHeight || 40) - 10)}px`;
   }
-  function showTip(p) { tip.textContent = tipText(cfg, p.db, pad()?.measuredDb?.()); tip.hidden = false; placeTip(); }
+  function showTip(p) { tip.textContent = tipText(cfg, p.db, pad()?.measuredDb?.(), pad()?.earInfo?.(p.db)); tip.hidden = false; placeTip(); }
 
   function engage(p) {
     if (p.engaged || !enabled()) return;

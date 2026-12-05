@@ -60,6 +60,7 @@
             <label for="shoutLoud" title="How loud the SHOUT button and the shout meter pad shout, in dB above the background noise. The detector counts from the shout margin; louder pays up to the loud-shout bonus.">Shout loudness <em id="shoutLoudVal"></em></label>
             <input type="range" id="shoutLoud" min="20" max="70" step="1" aria-label="Shout loudness in dB above the background">
             <small id="shoutLoudRate"></small>
+            <small class="splLine"><span data-spl-status></span> <button type="button" class="btn small ghost" data-spl-open title="Make what you hear match a real shout N dB above the background (phone sound-meter app needed)">Calibrate loudness</button></small>
           </div>
           <div class="punches">
             <button class="btn punch" data-power="25">Jab <kbd>J</kbd></button>
@@ -175,6 +176,7 @@
             <div class="padSide">
               <div class="padVals"><span title="What the shout detector hears: dB above the room's noise floor">detector hears <em id="padDb">-</em></span><i class="padShout" id="padShout">-</i></div>
               <div class="padVals"><span>f0 <em id="padF0">-</em></span><span title="The pad's own output level (dBFS RMS)">pad out <em id="padOut">-</em></span><span>held <em id="padHeld">0.00 s</em></span></div>
+              <div class="padVals"><span title="How loud it is in your ear (needs Calibrate loudness)">in your ear <em id="padEar">-</em></span><span data-spl-status></span><button type="button" class="btn small ghost" data-spl-open>Calibrate loudness</button></div>
               <p class="padNote padHelp" id="padHelp"></p>
               <div id="padDemo"></div>
               <div class="padTones" id="padTones" role="group" aria-label="Tone"></div>

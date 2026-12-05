@@ -29,6 +29,15 @@ export function demoTargetDb(kind, cfg, playbackMarginDb = 0) {
   throw new Error(`no such demo ${kind}`);
 }
 
+/** The detector's mean dB above the floor for a synth pad level `db` (dBFS), from the calibration table (extended linearly below it). */
+export function padMeasuredDb(db) {
+  const lo = CAL[0];
+  if (db < lo[0]) return lo[1] - (lo[0] - db);
+  const k = CAL.findIndex((c) => c[0] >= db), i = k < 0 ? CAL.length - 1 : Math.max(1, k); // above the table: extend the last segment
+  const [d0, m0] = CAL[i - 1], [d1, m1] = CAL[i];
+  return m0 + (m1 - m0) * (db - d0) / (d1 - d0);
+}
+
 /**
  * The pad level (dBFS, on the pad's range, at most DEMO_PAD_MAX_DB) and the extra dB on the detector path that make the
  * detector measure `target` dB above the floor, given the detector offset slider `offsetDb`. The speakers play the pad level.
@@ -45,12 +54,7 @@ export function padDbFor(target, offsetDb = 0) {
     db = d0 + (d1 - d0) * (eff - m0) / (m1 - m0);
   }
   db = Math.min(Math.max(db, PAD_DB_MIN), PAD_DB_MAX);
-  let measured;
-  if (db >= lo[0]) {
-    const i = Math.max(1, CAL.findIndex((c) => c[0] >= db));
-    const [d0, m0] = CAL[i - 1], [d1, m1] = CAL[i];
-    measured = m0 + (m1 - m0) * (db - d0) / (d1 - d0);
-  } else measured = lo[1] - (lo[0] - db);
+  const measured = padMeasuredDb(db);
   return { db, extraDb: eff - measured };
 }
 

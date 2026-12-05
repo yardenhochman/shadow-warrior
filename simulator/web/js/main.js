@@ -29,6 +29,8 @@ import { BrainClient } from './brain.js';
 import { initConnect } from './connect.js';
 import { initShoutPad } from './shout_pad_ui.js';
 import { initShoutDrag } from './shout_drag.js';
+import { SplCal, outputDeviceName } from './spl_cal.js';
+import { initSplCalUi } from './spl_cal_ui.js';
 import { beatStyle } from './beatlayer.js';
 import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls, ITEM_IDS as CTL_IDS, allOn as ctlAllOn, STRENGTH_IDS, defaultStrengths } from './controls.js';
 import { loadSegments } from './segments.js';
@@ -241,13 +243,16 @@ function shoutUp(noPulse = false) {
   feats.setHeld(false); shoutBtn.classList.remove('down');
   if (!noPulse && performance.now() - shoutDownAt < 300) feats.pulse(450 - (performance.now() - shoutDownAt));
 }
+// loudness calibration: what the speakers/headphones play follows a phone sound-meter reading (js/spl_cal.js)
+const spl = new SplCal({ ensureCtx: () => sfx.ensure(), storage: (() => { try { return localStorage; } catch { return null; } })(), remote: () => remote, log, device: outputDeviceName });
+initSplCalUi({ spl, cfg });
 // hold + vertical drag = a recorded shout at the dragged loudness (js/shout_drag.js); a plain click is the shout above
 initShoutDrag({ btn: shoutBtn, cfg, pad: () => padUi, enabled: () => !BRAIN,
   setLoud: (db) => tunEls.synth_shout_db.set(db), down: shoutDown, up: shoutUp });
 
 // Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
 // (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).
-padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote,
+padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote, spl,
   // a loudness demo needs the SHOUT bar to listen: from IDLE / COOLDOWN go to WARMING first (the Plan's "stay" hold is unaffected)
   prepare: () => { if (!BRAIN && !remote?.active && sm.currentState !== S.Warming && sm.currentState !== S.Fight) jumpTo('WARMING'); } });
 
@@ -1229,7 +1234,7 @@ if (ENGINE_REQUESTED && live) {
     arena: arenaSnapshot,
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
-    pad: padUi,
+    pad: padUi, spl,
     hold: (s) => { engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {

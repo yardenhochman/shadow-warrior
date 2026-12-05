@@ -18,7 +18,7 @@ const ALWAYS = new Set(['music', 'arena']);
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
  *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
- *        picks: the picks manager (js/picks.js),
+ *        picks: the picks manager (js/picks.js), spl: SplCal (js/spl_cal.js),
  *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
  */
 export function initEngine(api) {
@@ -82,9 +82,12 @@ export function initEngine(api) {
     preset: (m) => api.preset(m),
     pad: (m) => { if (!pad) throw new Error('no shout pad on the engine'); pad.cmd(m); },
     // a remote's loudness demo button (js/shout_demo.js): the engine plays a ~3 s shout at the target level; the result is engine_state.pad.demo
+    // loudness calibration from a remote (js/spl_cal.js): set / clear / reference noise (keep-alive every second)
+    splCal: (m) => { if (!api.spl) throw new Error('no loudness calibration on the engine'); api.spl.engineCmd(m, elog); },
     padDemo: (m) => { if (!pad) throw new Error('no shout pad on the engine'); if (!['counts', 'average', 'strong'].includes(m.kind)) throw new Error(`bad demo ${m.kind}`); pad.demo(m.kind); },
   };
-  const QUIET = new Set(['pad']); // streamed ~25 per second: engine_state.pad reports the result (below)
+  // pad: streamed ~25 per second, engine_state.pad reports the result (below); splCal: the reference keep-alive comes every second, its state goes out with the next regular publish
+  const QUIET = new Set(['pad', 'splCal']);
   function onMessage(m) {
     if (m.type !== 'cmd') return;
     const fn = CMDS[m.cmd];
@@ -105,6 +108,7 @@ export function initEngine(api) {
       mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, x]) => [id, { on: x.on, vol: x.vol }])),
       leds: api.leds?.() ?? null,
       picks: api.picks?.status() ?? null,
+      spl: api.spl ? api.spl.state() : null,
       strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },
     };
   }

@@ -12,7 +12,9 @@
 import { TONES, TONE_IDS, BED_DB } from './shout_voice.js';
 import { padToParams, xFromF0, yFromDb, PAD_F0_MIN, PAD_F0_MAX, PAD_DB_MIN, PAD_DB_MAX, brainIntensity, PadRun, makeRecord, recordLine } from './shout_pad.js';
 import { initRecordedVoices } from './shout_pad_bank.js';
-import { createDemoRow, demoTargetDb, padDbFor, fillStats, resultText, DEMO_HOLD_S } from './shout_demo.js';
+import { clipGain } from './voice_bank.js';
+import { earPlan, synthSource, predict as splPredict } from './spl_cal.js';
+import { createDemoRow, demoTargetDb, padDbFor, padMeasuredDb, fillStats, resultText, DEMO_HOLD_S } from './shout_demo.js';
 
 const IDLE_STOP_MS = 4000;   // keep the detector tap open this long after the last shout (no worklet restart per press)
 const SETTLE_MS = 900;       // after release: let the detector finish (hangover, release tail) before reporting
@@ -24,7 +26,7 @@ export const PAD_LOST_MS = 500;   // engine: no update for this long = the remot
 const PAD_STATE_KEEP_MS = 2000;   // engine: keep reporting the detector reading this long after a remote shout
 const METER_HOLD_FRAMES = 6;      // readout = the loudest of the last ~100 ms of frames (a steady number)
 
-export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null, prepare = () => {} }) {
+export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null, prepare = () => {}, spl = null }) {
   const pad = $('padArea'), mark = $('padMark');
   const state = { tone: prefs.padTone && TONES[prefs.padTone] ? prefs.padTone : 'AH', speaker: prefs.padSpeaker ?? 0.6, offsetDb: prefs.padOffsetDb ?? 0 };
   const records = [];
@@ -39,6 +41,28 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
 
   const dbStr = (db) => `${db.toFixed(1)} dB`;
   const lin = (db) => Math.pow(10, db / 20);
+
+  // ---- loudness calibration (js/spl_cal.js): the SPEAKER gain follows the calibration so the ear gets floor + N dBA; the detector path is untouched
+  /** dB above the background the detector is aimed at for hold `h` (exact for the button and the demos, estimated for the pad). */
+  const earN = (h) => padMeasuredDb(h.last.db) + state.offsetDb + (h.extra || 0);
+  /** Set the speaker gain for hold `h` (calibrated: the plan; else the Speaker volume slider) and note what the ear gets in h.ear. */
+  function earApply(h) {
+    if (!engine || isBrain) return;
+    const cal = spl?.cal;
+    if (!cal || (h.clip && !h.src)) { engine.spk.gain.value = state.speaker; h.ear = { calibrated: false }; return; }
+    const n = earN(h);
+    const src = h.clip ? { srcADb: h.src.aDb, srcPeakDb: h.src.peakDb, inGainDb: clipGain(h.last.db, h.src.peak).gainDb } : synthSource(h.last.db, h.tone, h.last.f0);
+    const pl = earPlan({ cal, floorDba: cfg.cal_room_floor_dba, n, ...src });
+    engine.spk.gain.value = lin(pl.spkDb);
+    h.ear = { calibrated: true, dba: +pl.dba.toFixed(1), capped: pl.capped, n: +n.toFixed(1) };
+  }
+  /** What the ear gets for a shout at `n` dB above the background: the running shout's plan, else a prediction ({calibrated, dba, capped}). */
+  function earInfo(n) {
+    const r = R();
+    if (r) { const e = r.state.pad?.ear; if (e && r.state.pad?.on && e.calibrated) return e; return splPredict(spl?.effectiveCal, cfg.cal_room_floor_dba, n); }
+    if (held?.ear && held.ear.calibrated) return held.ear;
+    return splPredict(spl?.cal, cfg.cal_room_floor_dba, n);
+  }
 
   async function ensureEngine() {
     if (engine) return engine;
@@ -92,6 +116,8 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     const tag = $('padShout');
     tag.textContent = Number.isFinite(above) ? (shouty ? 'counts as a shout' : why || 'not a shout') : r ? 'engine: idle' : '-';
     tag.classList.toggle('on', shouty);
+    const ear = r ? (r.state.pad?.on ? r.state.pad.ear : null) : held?.ear, el = $('padEar');
+    if (el) el.textContent = ear?.calibrated ? `${ear.dba.toFixed(0)} dBA` : ear ? 'uncalibrated' : '-';
   }
   function renderHelp() {
     const m = cfg.shout_margin_db, lo = cfg['audio.shout_meter_shout_lo_db'] ?? 13, hi = cfg['audio.shout_meter_shout_hi_db'] ?? 50;
@@ -134,6 +160,8 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     try { await openTap(); } catch (err) { report(h, err.message || err); if (held === h) held = null; return; }
     if (held !== h) { send({ gate: false }); return; } // released while loading
     if (extraDb !== undefined) applyExtra(extraDb);
+    if (clip && !isBrain && spl?.cal) { try { h.src = await rec.info(engine.ctx, clip); } catch { /* play() reports it */ } if (held !== h) return; }
+    earApply(h);
     if (clip) { // brain mode: speakers only, the brain hears the room with its own mic
       try { h.player = await rec.play(engine.ctx, clip, isBrain ? [engine.spk] : [engine.spk, engine.det], h.last.db); }
       catch (err) { report(h, err.message || err); if (held === h) held = null; current = null; return; }
@@ -153,6 +181,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   function move(h, p, extraDb) {
     h.last = p; if (extraDb !== undefined && extraDb !== h.extra) { h.extra = extraDb; applyExtra(extraDb); }
     if (h.clip) h.player?.setDb(p.db); else send({ f0: p.f0, db: p.db });
+    earApply(h);
   }
   function end(h) {
     if (held !== h) return;
@@ -282,7 +311,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     return {
       on, id: on ? held.remoteId : lastRemote?.id ?? null, clip: on ? (held.clip?.id ?? null) : lastRemote?.clip ?? null,
       above: live && Number.isFinite(meter.above) ? +meter.above.toFixed(1) : null, shouty: live && meter.shouty, why: live ? meter.why : '',
-      detections: meter.detections, margin: meter.margin ?? null, out_db: last ? +last.db.toFixed(1) : null, f0: last && !held.clip ? Math.round(last.f0) : null, demo,
+      detections: meter.detections, margin: meter.margin ?? null, out_db: last ? +last.db.toFixed(1) : null, ear: on ? held.ear ?? null : null, f0: last && !held.clip ? Math.round(last.f0) : null, demo,
     };
   }
 
@@ -301,7 +330,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
       e.det.gain.value = lin(state.offsetDb + extraDb);
       cur.extraDb = extraDb;
       lastPadCmdAt = performance.now();
-      await begin({ remoteId: `demo-${Date.now().toString(36)}`, p: { f0: 300, db }, tone: 'AH', demo: true });
+      await begin({ remoteId: `demo-${Date.now().toString(36)}`, p: { f0: 300, db }, tone: 'AH', demo: true, extraDb });
       if (!held) throw new Error('the voice did not start (audio blocked?)');
       cur.t0 = performance.now();
       setTimeout(() => { if (held?.demo && demo === cur) end(held); }, DEMO_HOLD_S * 1000);
@@ -418,7 +447,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   spk.value = state.speaker; off.value = state.offsetDb;
   const showVals = () => { $('padSpeakerVal').textContent = `${Math.round(state.speaker * 100)} %`; $('padOffsetVal').textContent = `${state.offsetDb > 0 ? '+' : ''}${state.offsetDb} dB`; };
   showVals();
-  spk.oninput = () => { state.speaker = +spk.value; prefs.padSpeaker = state.speaker; savePrefs(); showVals(); if (engine) engine.spk.gain.value = state.speaker; };
+  spk.oninput = () => { state.speaker = +spk.value; prefs.padSpeaker = state.speaker; savePrefs(); showVals(); if (engine && !(held?.ear?.calibrated)) engine.spk.gain.value = state.speaker; };
   off.oninput = () => { state.offsetDb = +off.value; prefs.padOffsetDb = state.offsetDb; savePrefs(); showVals(); if (engine) engine.det.gain.value = lin(state.offsetDb); };
   rec = initRecordedVoices({ anchor: toneRow, prefs, savePrefs, onChange: (s) => {
     toneRow.style.display = s === 'synth' ? '' : 'none';
@@ -427,7 +456,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   render(padToParams(0.4, 0.4, 1, 1), false);
   renderHelp();
 
-  return { onFrame, records, state, recorded: rec, holdStart, measuredDb, get engine() { return engine; }, renderHelp,
+  return { onFrame, records, state, recorded: rec, holdStart, measuredDb, earInfo, get engine() { return engine; }, renderHelp,
     /** Engine page: run remotes' pad commands; `warn(level, msg)` goes to the engine log. */
     attachEngine(warn) { engineWarn = warn; return { cmd: engineCmd, state: padState, demo: (kind) => { runDemo(String(kind)).catch(() => {}); } }; },
     runDemo, demoStart, demoReading, demoRow };

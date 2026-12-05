@@ -191,7 +191,7 @@ try {
     const pads = cmds.filter((m) => m.cmd === 'pad' && m.on), last = pads[pads.length - 1];
     check(pads.length > 40 && last.clip === 'shout_now_screaming' && Math.abs(last.db - want.db) < 0.2 && Math.abs((last.extra_db || 0) - want.extraDb) < 0.2, `(d) remote streams pad cmds: ${pads.length} of them, last db ${last?.db} extra ${last?.extra_db ?? 0} clip ${last?.clip} (expected ${want.db.toFixed(1)}, +${want.extraDb.toFixed(1)})`);
     check(!!during && es.pad.on && es.pad.clip === 'shout_now_screaming' && es.pad.above > 40, `(d) the engine plays the clip: pad.on ${es.pad?.on}, clip ${es.pad?.clip}, detector hears ${es.pad?.above} dB`);
-    check(/^65 dB above background · .* · measured \d+ dB$/.test(tip), `remote readout shows the engine's measured dB: "${tip}"`);
+    check(/^65 dB above background · .* · measured \d+ dB(?: · uncalibrated.*)?$/.test(tip), `remote readout shows the engine's measured dB: "${tip}"`);
     check(es.arena && es.arena.state !== 'IDLE' && (es.arena.energy > 0 || es.arena.state === 'FIGHT'), `the engine's arena got the shout (${JSON.stringify(es.arena).slice(0, 120)})`);
     await page.mouse.up();
     const tUp = await until(() => page.evaluate(() => window.__up), 2000);

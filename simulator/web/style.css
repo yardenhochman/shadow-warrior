@@ -448,3 +448,17 @@ body[data-view="music"] #actionBar { display: none; }
 .picksMore summary { cursor: pointer; }
 .picksList { margin: 4px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
 .picksDot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+
+/* Calibrate loudness panel (js/spl_cal_ui.js) */
+.splLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.splDlg { position: fixed; z-index: 60; left: 50%; top: 8vh; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); max-height: 84vh; overflow: auto; box-sizing: border-box;
+  padding: 14px 16px; border-radius: 12px; background: var(--panel, #1b1233); color: var(--text, #fff); border: 1px solid var(--line, #b04dff); box-shadow: 0 8px 30px #000a; font-size: 13.5px; line-height: 1.4; }
+.splDlg[hidden] { display: none; }
+.splHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 15px; }
+.splDlg p { margin: 6px 0; }
+.splWhy, .splMap { font-size: 12.5px; color: var(--dim, #bbb); }
+.splSteps { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.splInline input { width: 64px; }
+.splRow { display: flex; gap: 6px; flex-wrap: wrap; }
+.splRow input { flex: 1 1 200px; min-width: 0; }
+.splMsg { min-height: 1.4em; font-weight: 600; }
