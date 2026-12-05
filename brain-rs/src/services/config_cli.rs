@@ -60,7 +60,8 @@ fn resolve_db(
     )
 }
 
-pub async fn cli(args: &[String]) -> Result<()> {
+/// Split the `--db <file>` / `--create` options off `args`; the rest is returned in order.
+pub(crate) fn split_db_args(args: &[String]) -> Result<(Option<String>, bool, Vec<String>)> {
     let (mut explicit, mut create, mut rest) = (None, false, Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -70,11 +71,22 @@ pub async fn cli(args: &[String]) -> Result<()> {
             _ => rest.push(a.clone()),
         }
     }
-    let url = resolve_db(explicit.as_deref(), std::env::var("DATABASE_URL").ok(), create, |p| p.exists())?;
-    eprintln!("config: using {url}");
+    Ok((explicit, create, rest))
+}
+
+/// Open the database the offline CLIs work on (`--db`, `DATABASE_URL`, `./shadow_warrior.db`, the
+/// service's database). A missing database is an error unless `create`.
+pub(crate) async fn open_db(who: &str, explicit: Option<&str>, create: bool) -> Result<DatabaseManager> {
+    let url = resolve_db(explicit, std::env::var("DATABASE_URL").ok(), create, |p| p.exists())?;
+    eprintln!("{who}: using {url}");
     // `create_if_missing` is on inside DatabaseManager; resolve_db has already refused to reach it
     // for a missing file unless --create was given.
-    let db = DatabaseManager::new(&url).await?;
+    DatabaseManager::new(&url).await
+}
+
+pub async fn cli(args: &[String]) -> Result<()> {
+    let (explicit, create, rest) = split_db_args(args)?;
+    let db = open_db("config", explicit.as_deref(), create).await?;
     run(&db.config(), &rest).await
 }
 

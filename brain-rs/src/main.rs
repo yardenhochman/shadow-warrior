@@ -65,6 +65,13 @@ async fn run() -> Result<()> {
     if args.get(1).map(String::as_str) == Some("config") {
         return services::config_cli::cli(&args[2..]).await;
     }
+    if args.get(1).map(String::as_str) == Some("speaker") {
+        if let Err(e) = services::speaker_cli::cli(&args[2..]).await {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let flags = StartFlags::parse(&args[1..])?;
 
     // Database first: it holds the configuration (the DB path itself comes from DATABASE_URL).

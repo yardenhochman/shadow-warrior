@@ -94,6 +94,17 @@ the log says `a2dp-sink profile connect failed: Protocol not available`.
       `sudo bluetoothctl --timeout 18 scan on` to find the address, then in one session
       `agent NoInputNoOutput`, `default-agent`, `pair <addr>`, `trust <addr>`, `connect <addr>`.
       Pairing prints `Pairing successful`; `trust` makes it reconnect by itself.
+- [ ] **Shortcut: the brain binary pairs for you** (untested on hardware). Stop the service first, since it
+      owns the speaker and the radio, then, in `/opt/shadow-brain` with the speaker in pairing mode:
+      ```
+      sudo systemctl stop shadow-brain
+      ./shadow-warrior-brain speaker scan --adapter usb:2357:0604       # names, addresses, RSSI
+      ./shadow-warrior-brain speaker pair "boom" --adapter usb:2357:0604  # pair + trust + connect, stores speaker.address/adapter
+      ./shadow-warrior-brain speaker status                             # configured, connected, battery
+      sudo systemctl start shadow-brain                                 # speaker.* is read only at start
+      ```
+      `speaker forget <address>` unpairs (the stored config is left alone). Same database
+      resolution as the `config` CLI; a missing database is an error.
 - [ ] If the profile still says "Protocol not available" (the link came up before PipeWire
       registered its A2DP endpoints), connect the profile directly:
       `sudo busctl call org.bluez /org/bluez/hciN/dev_AA_BB_CC_DD_EE_FF org.bluez.Device1 ConnectProfile s 0000110b-0000-1000-8000-00805f9b34fb`.

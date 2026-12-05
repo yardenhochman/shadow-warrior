@@ -21,6 +21,7 @@ pub mod music_manager;
 pub mod presence;
 pub mod session_recorder;
 pub mod sound_manager;
+pub mod speaker_cli;
 pub mod speaker_manager;
 pub mod station_manager;
 pub mod station_provisioner;
