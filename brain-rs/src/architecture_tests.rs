@@ -176,6 +176,19 @@ fn sse_clients_listen_only_to_published_events() {
     assert!(unknown.is_empty(), "clients listen for events the brain never publishes: {unknown:?}");
 }
 
+/// The dashboard maps the pre-rework state names an old brain may still send; the map must be
+/// the brain's `ArenaState::LEGACY_NAMES`.
+#[test]
+fn dashboard_legacy_state_names_match_the_brain() {
+    use crate::core::ArenaState;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dashboard = fs::read_to_string(root.join("src/web/app.js")).unwrap();
+    let entries: Vec<String> =
+        ArenaState::LEGACY_NAMES.iter().map(|(old, new)| format!("{old}: '{}'", new.key())).collect();
+    let expected = format!("const legacy = {{ {} }};", entries.join(", "));
+    assert!(dashboard.contains(&expected), "src/web/app.js must contain: {expected}");
+}
+
 /// The punching bag's GATT UUIDs are defined by its firmware (`punching_bag/punching_bag.ino`);
 /// the brain (`ble_manager.rs`) and the Python tools that talk to the bag (`simulator/live/bridge.py`,
 /// `scan_ble.py`) copy them. Same characteristic, same UUID everywhere.

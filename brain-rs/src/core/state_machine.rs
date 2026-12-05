@@ -64,21 +64,47 @@ pub mod wire_name {
 
 impl FromStr for ArenaState {
     type Err = String;
-    /// Case-insensitive. The old names SUSPENDED / IDLE / WARMING are accepted as aliases
+    /// Case-insensitive. The old names ([`ArenaState::LEGACY_NAMES`]) are accepted as aliases
     /// so stored data and old clients keep working; output always uses the new names.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim().to_ascii_uppercase().as_str() {
-            "OFF" | "SUSPENDED" => Ok(ArenaState::Off),
-            "STANDBY" | "IDLE" => Ok(ArenaState::Standby),
-            "SHOUT" | "WARMING" => Ok(ArenaState::Shout),
-            "FIGHT" => Ok(ArenaState::Fight),
-            "COOLDOWN" => Ok(ArenaState::Cooldown),
-            _ => Err(format!("Unknown state: {}", s)),
-        }
+        let name = s.trim().to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|st| st.key() == name)
+            .or_else(|| Self::LEGACY_NAMES.iter().find(|(old, _)| *old == name).map(|(_, st)| *st))
+            .ok_or_else(|| format!("Unknown state: {}", s))
     }
 }
 
 impl ArenaState {
+    pub const ALL: [ArenaState; 5] = [
+        ArenaState::Off,
+        ArenaState::Standby,
+        ArenaState::Shout,
+        ArenaState::Fight,
+        ArenaState::Cooldown,
+    ];
+
+    /// Pre-rework state names (lower case) and the state each became. The single home of the
+    /// aliases: `FromStr` and the `wled.effects` config keys read it; the `#[serde(alias)]`
+    /// attributes on the variants cannot, so a test checks them against it; the dashboard's
+    /// `legacy` map in `web/app.js` is checked by `dashboard_legacy_state_names_match_the_brain`.
+    pub const LEGACY_NAMES: [(&'static str, ArenaState); 3] = [
+        ("suspended", ArenaState::Off),
+        ("idle", ArenaState::Standby),
+        ("warming", ArenaState::Shout),
+    ];
+
+    /// Lower-case name used in config keys (`wled.effects.standby`, plug `states`).
+    pub fn key(self) -> String {
+        self.to_string().to_ascii_lowercase()
+    }
+
+    /// The pre-rework name of this state, if it had one.
+    pub fn legacy_key(self) -> Option<&'static str> {
+        Self::LEGACY_NAMES.iter().find(|(_, st)| *st == self).map(|(old, _)| *old)
+    }
+
     /// Check if a transition from this state to another is valid (docs/GAME.md, Transitions).
     pub fn can_transition_to(&self, to: ArenaState) -> bool {
         use ArenaState::*;
@@ -279,13 +305,7 @@ mod tests {
     use super::*;
     use crate::core::EventBus;
 
-    const ALL: [ArenaState; 5] = [
-        ArenaState::Off,
-        ArenaState::Standby,
-        ArenaState::Shout,
-        ArenaState::Fight,
-        ArenaState::Cooldown,
-    ];
+    const ALL: [ArenaState; 5] = ArenaState::ALL;
 
     #[tokio::test]
     async fn test_state_machine_transitions() {
@@ -374,6 +394,15 @@ mod tests {
             assert_eq!(serde_json::from_str::<ArenaState>(j).unwrap(), new, "{j}");
         }
         assert_eq!(serde_json::to_string(&ArenaState::Standby).unwrap(), "\"Standby\"");
+        // the serde aliases (literals, cannot read the const) agree with LEGACY_NAMES
+        for (old, new) in ArenaState::LEGACY_NAMES {
+            let (upper, mut pascal) = (old.to_uppercase(), old.to_string());
+            pascal[..1].make_ascii_uppercase();
+            for spelling in [upper, pascal] {
+                let json = format!("\"{spelling}\"");
+                assert_eq!(serde_json::from_str::<ArenaState>(&json).unwrap(), new, "{json}");
+            }
+        }
         for s in ALL {
             assert_eq!(s.to_string().parse::<ArenaState>(), Ok(s));
         }

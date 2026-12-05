@@ -2,6 +2,7 @@ use figment::{
     providers::{Env, Format, Yaml, Serialized},
     Figment,
 };
+use crate::core::ArenaState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -1268,14 +1269,15 @@ impl Config {
             .merge(user.clone())
             .extract()
             .map_err(Box::new)?;
-        // `idle` / `warming` are the pre-rework names of `standby` / `shout`.
-        for (keys, slot) in [
-            (&["standby", "idle"][..], &mut cfg.wled.effects.standby),
-            (&["shout", "warming"][..], &mut cfg.wled.effects.shout),
-            (&["fight"][..], &mut cfg.wled.effects.fight),
-            (&["cooldown"][..], &mut cfg.wled.effects.cooldown),
+        // A state's pre-rework key (`idle` for `standby`, ...) is read too: ArenaState::LEGACY_NAMES.
+        for (state, slot) in [
+            (ArenaState::Standby, &mut cfg.wled.effects.standby),
+            (ArenaState::Shout, &mut cfg.wled.effects.shout),
+            (ArenaState::Fight, &mut cfg.wled.effects.fight),
+            (ArenaState::Cooldown, &mut cfg.wled.effects.cooldown),
         ] {
-            if let Some(path) = keys.iter().map(|k| format!("wled.effects.{k}")).find(|p| user.find_value(p).is_ok()) {
+            let keys = std::iter::once(state.key()).chain(state.legacy_key().map(str::to_string));
+            if let Some(path) = keys.map(|k| format!("wled.effects.{k}")).find(|p| user.find_value(p).is_ok()) {
                 *slot = user.extract_inner(&path).map_err(Box::new)?;
             }
         }
