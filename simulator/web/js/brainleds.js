@@ -98,7 +98,9 @@ export class BrainLeds {
     this.drumLayer = new BeatLayer(); // only used when beat and drums have different strengths
     this.pv = null;        // a one-off preview of one layer (the ▶ buttons): { kind, mode, r, t0, until, ... }
     this.music = () => null; // -> { file, t } of the playing track, or null (set by main.js)
-    loadBeats().then((g) => { this.beatGrids = g; });
+    // grids that arrive after a song started (engine restart, slow load): every place that sets the
+    // track compares the file with beatFile, so forgetting it makes the next frame pick the grid up
+    loadBeats().then((g) => { this.beatGrids = g; this.beatFile = undefined; });
   }
 
   get preset() { return this.r ? this.r.preset() : null; }

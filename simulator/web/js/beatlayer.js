@@ -47,6 +47,8 @@
 //   bar, so the light changes with the music instead of blinking. A kick also pushes the swell up
 //   a little; the drum hits (drums 1 or 2) draw on top as in the wave modes. `smoothness`
 //   (0..1, the sim tunable beat_smooth) sets how slow the fall and how shallow the swell.
+//   While music plays it is never dark, also before the first beat and when the track has no grid
+//   (the floor glow alone; Meta 5.12).
 // - Riff lead (Yarden 5.12, Pantera "Walk": "the effect doesn't sit on the sound; maybe on the
 //   guitar riff, the most important part of the song"): a track whose grid has lead 'riff'
 //   (music/beats.py RIFF_LEAD) pumps / swells / flashes on its guitar hits (grid.riff) instead of
@@ -432,7 +434,8 @@ export class BeatLayer {
       if (b.n % 4 === 0) z.hueT = -z.hueT; // a new bar: glide to the other shade
     }
     for (const h of kicks) for (let c = 0; c < k; c++) z.imp[c] = Math.min(1.2, Math.max(z.imp[c], z.imp[c] * 0.6 + s.smoothKick * h.a));
-    if (!this.grid || t == null) { z.env.fill(0); z.imp.fill(0); return; }
+    if (t == null) { z.env.fill(0); z.imp.fill(0); return; } // no music: nothing
+    // music without a grid (not loaded yet, or none for the track): the floor glow alone, never dark
     // the swell: a soft rise towards the impulse, which itself falls over most of a beat or more
     const fall = z.period * (0.35 + 1.2 * sm), rise = 0.06 + 0.1 * sm;
     const kr = 1 - Math.exp(-dt / rise), kf = Math.exp(-dt / fall);

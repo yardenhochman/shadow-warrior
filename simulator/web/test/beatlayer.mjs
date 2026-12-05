@@ -296,6 +296,16 @@ for (const mode of [1, 2]) {
   if (!(lively.ratio > 0.25)) problems.push(`smooth 0: goes dark (${lively.ratio.toFixed(2)})`);
   if (!(sp.hi > sm.hi * 1.15)) problems.push(`smooth: a punch does not make it brighter (${sp.hi.toFixed(3)} vs ${sm.hi.toFixed(3)})`);
   if (sw.darker) problems.push('smooth: made a pixel darker');
+  { // never dark while music plays, also with no grid (not loaded yet / none for the track); dark without music
+    const g0 = new BeatLayer(beatStyle('smooth')); g0.setTrack(null); g0.drums = 2;
+    let lit = 0, dark = 0;
+    for (let f = 0; f < 30; f++) { const c = cols(); g0.apply(c, N, 0.5 + f * dt, dt); lit = Math.max(lit, lum(c[0], 2)); }
+    const c = cols(); g0.apply(c, N, null, dt); dark = Math.max(...c.map((a) => Math.max(...a)));
+    const w0 = new BeatLayer(beatStyle('')); w0.setTrack(null); const cw = cols(); w0.apply(cw, N, 1, dt);
+    if (!(lit > 0.1)) problems.push(`smooth: dark with music but no grid (${lit.toFixed(3)})`);
+    if (dark > 0) problems.push('smooth: lit with no music');
+    if (cw.some((a) => a.some((v) => v > 0))) problems.push('wave: draws with no grid (should stay as before)');
+  }
   { // the instrument drums (drum_hits 2) still draw on top of the smooth swell (Yarden 5.12: instruments look good)
     const on = new BeatLayer({ ...beatStyle('smooth') }), off = new BeatLayer({ ...beatStyle('smooth') }); on.setTrack(sgrid); off.setTrack(sgrid); on.drums = 2; off.drums = 0;
     let d = 0;
