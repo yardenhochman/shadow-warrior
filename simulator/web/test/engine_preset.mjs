@@ -65,14 +65,15 @@ try {
   const r = await open(PAGE, 390, 844, 'phone');
   check(await until(() => r.evaluate(() => window.sim.remote?.active), 5000), 'phone page is a remote');
   const cmd = (c) => r.evaluate((c) => window.sim.remote.cmd(c), c);
-  // a hold counts only under a Plan pin (engine.js, 6 s lease): pin while holding, release with the hold
-  const keep = async (s) => { await cmd({ cmd: 'planpin', on: s != null }); await cmd({ cmd: 'hold', state: s }); };
+  // Force the state (js/force.js: a 6 s lease, renewed here every 2 s like the page does); null releases it
+  let kept = null; const renew = setInterval(() => { if (kept) cmd({ cmd: 'force', state: kept, token: 'engine_preset' }).catch(() => {}); }, 2000);
+  const keep = async (s) => { kept = s; await cmd({ cmd: 'force', state: s, token: 'engine_preset' }); if (!s) clearInterval(renew); };
   await keep('WARMING'); await cmd({ cmd: 'jump', state: 'WARMING' });
   check(!!await until(async () => (await arena()).currentState === 'WARMING' && (await leds()).preset, 5000), 'engine in WARMING with a preset showing');
   const before = (await leds()).preset;
 
   // ---- pin retro_arcade from the Controls picker on the phone
-  await r.evaluate(() => window.sim.view('controls'));
+  await r.evaluate(() => { document.getElementById('sec-controls').open = true; });
   const target = before === 'retro_arcade' ? 'storm' : 'retro_arcade'; // a real change, whatever the random pick was
   const t0 = Date.now();
   await r.selectOption('#presetPinCtl', target);
@@ -131,7 +132,6 @@ try {
   const idle = await until(async () => { const l = await leds(); return l.state === 'IDLE' && l.moment === 'idle' ? l : null; }, 4000);
   check(idle?.preset === 'inferno', `IDLE with moments: ${idle?.preset} idle look`);
   await sleep(600);
-  await r.evaluate(() => window.sim.view('arena'));
   await sleep(500);
   await r.screenshot({ path: `${OUT}/preset-phone-idle-inferno.png` });
   // the pin cuts the idle look at once
@@ -142,7 +142,7 @@ try {
   const opened = await until(async () => { const l = await leds(); return l.moment === 'open' ? l : null; }, 3000, 20);
   check(opened?.preset === 'neon_dojo', `FIGHT starts with the preset's opening: ${opened?.preset} ${opened?.moment}`);
   check(!!await until(async () => { const l = await leds(); return l.moment === null && l.preset === 'neon_dojo' && l.mode === 'fight'; }, 4000), 'the opening ends in the pinned FIGHT look');
-  await r.evaluate(() => window.sim.view('controls'));
+  await r.evaluate(() => { document.getElementById('sec-controls').open = true; });
   await r.evaluate(() => document.querySelector('.ctlItem[data-id="leds.moments"] input[type=checkbox]').click());
   await keep('IDLE'); await cmd({ cmd: 'jump', state: 'IDLE' });
   const plain = await until(async () => { const l = await leds(); return l.state === 'IDLE' && l.moments === false ? l : null; }, 4000);

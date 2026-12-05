@@ -1,6 +1,7 @@
 // Headless check of "my picks" (Yarden 5.12: "I want to make sure my choices stick"):
 // - a fresh engine profile starts from picks.json (code defaults -> picks -> the engine's own values), no unsaved dot;
-// - a remote changes a brain tunable, a sim tunable, a switch, a strength and a volume: the Controls tab dot and the bar count them;
+// - a remote changes a brain tunable, a sim tunable, a switch, a strength and a volume: the panel header chip and the bar count them;
+// - the Music only switch is a pick: saved, a new engine starts with it;
 // - "Save my picks" (from the remote) makes the engine POST to the bridge: picks.json holds exactly those values (sorted,
 //   only differences from the code defaults), brain-rs/config.yaml gets the brain key with its comments kept, the dot clears,
 //   the bar lists what changed; nothing is committed on this test bridge;
@@ -47,7 +48,7 @@ const open = async (url, tag) => {
 const engines = [];
 const startEngine = async () => {
   const profile = mkdtempSync(join(tmpdir(), 'sw-picks-test-'));
-  const proc = spawn(process.execPath, [join(ROOT, 'simulator/live/engine.mjs'), '--url', BASE.replace(/\/$/, ''), '--mute', '--profile', profile], { env: { ...env, PLAYWRIGHT_CORE: PW }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawn(process.execPath, [join(ROOT, 'simulator/live/engine.mjs'), '--url', BASE.replace(/\/$/, ''), '--mute', '--profile', profile], { env: { ...env, PLAYWRIGHT_CORE: PW, SW_ENGINE_PICKS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   const log = []; proc.stdout.on('data', (d) => log.push(String(d))); proc.stderr.on('data', (d) => log.push(String(d)));
   const e = { proc, profile, log };
   engines.push(e);
@@ -55,39 +56,39 @@ const startEngine = async () => {
   return e;
 };
 const stopEngine = async (e) => { e.proc.kill('SIGTERM'); await new Promise((r) => { e.proc.once('exit', r); setTimeout(r, 5000); }); await sleep(500); };
-const bar = (p) => p.evaluate(() => ({ line: document.querySelector('#controlsRoot .picksLine')?.textContent, dot: !document.querySelector('.picksDot')?.hidden, list: [...document.querySelectorAll('#controlsRoot .picksList li')].map((x) => x.textContent), revertOff: document.querySelector('#controlsRoot .picksRevert')?.disabled, planBar: !!document.querySelector('#planRoot .picksSave') }));
+const bar = (p) => p.evaluate(() => ({ line: document.querySelector('#controlsRoot .picksLine')?.textContent, dot: document.getElementById('ehPicks')?.dataset.dirty === 'true', chip: document.getElementById('ehPicks')?.textContent, list: [...document.querySelectorAll('#controlsRoot .picksList li')].map((x) => x.textContent), revertOff: document.querySelector('#controlsRoot .picksRevert')?.disabled }));
 
 try {
   // ---- known starting picks
-  writeFileSync(PICKS, JSON.stringify({ cfg: { beat_dance: 2 }, ctl: { 'light.idle': false }, prefs: { fightOpen: 'blast' } }, null, 2) + '\n');
+  writeFileSync(PICKS, JSON.stringify({ cfg: { beat_dance: 5 }, ctl: { 'light.idle': false }, prefs: { fightOpen: 'blast' } }, null, 2) + '\n');
   let eng = await startEngine();
   let st = await engineState();
-  check(st.cfg.beat_dance === 2, `fresh engine profile starts from picks.json: beat_dance ${st.cfg.beat_dance} (code default is 1 or whatever config.js says)`);
+  check(st.cfg.beat_dance === 5, `fresh engine profile starts from picks.json: beat_dance ${st.cfg.beat_dance} (code default 2)`);
   check(st.ctl['light.idle'] === false, 'fresh engine: the saved switch light.idle is off');
   check(st.picks.dirtyN === 0 && st.picks.n === 3, `fresh engine: nothing unsaved (dirty ${st.picks.dirtyN}, ${st.picks.n} picked values)`);
 
   // ---- a remote: change things, see the dot, save
   const r = await open(PAGE, 'remote');
-  await r.evaluate(() => window.sim.view('controls'));
+  await r.evaluate(() => { document.getElementById('sec-controls').open = true; });
   check(await until(() => r.evaluate(() => window.sim.remote?.active)), 'the page is a remote of the engine');
   let b = await until(async () => { const x = await bar(r); return x.line ? x : null; });
   check(b && !b.dot && /All saved/.test(b.line) && b.revertOff, `remote bar: all saved, no dot, Revert disabled (${b?.line})`);
-  check(b.planBar, 'the bar is also on the Plan tab');
+  check(b && b.chip === 'picks saved', `the panel header says the picks are saved (${b?.chip})`);
   await r.evaluate(() => {
     const c = (o) => window.sim.remote.cmd(o);
     c({ cmd: 'tunable', key: 'energy_bar_size', value: 1500 }); c({ cmd: 'tunable', key: 'beat_flash_mix', value: 0.8 });
     c({ cmd: 'controls', state: { 'sound.heart': false } }); c({ cmd: 'strength', id: 'light.beat', value: 0.7 }); c({ cmd: 'volume', id: 'wind', value: 0.9 });
   });
   b = await until(async () => { const x = await bar(r); return x.dot && /5 unsaved/.test(x.line) ? x : null; });
-  check(!!b, `five changes show as unsaved with the dot on the Controls tab (${(await bar(r)).line})`);
+  check(!!b, `five changes show as unsaved in the bar and the panel header (${(await bar(r)).line})`);
   check(b && b.list.some((l) => l.includes('energy_bar_size')) && b.list.some((l) => l.includes('light.beat')), 'the change list names them');
   await r.click('#controlsRoot .picksSave');
   b = await until(async () => { const x = await bar(r); return !x.dot && /All saved/.test(x.line) ? x : null; }, 12000);
   check(!!b, `after Save the dot clears: ${(await bar(r)).line}`);
   const saved = readPicks();
-  const want = { cfg: { beat_dance: 2, beat_flash_mix: 0.8, energy_bar_size: 1500 }, ctl: { 'light.idle': false, 'sound.heart': false }, str: { 'light.beat': 0.7 }, vol: { wind: 0.9 } };
+  const want = { cfg: { beat_dance: 5, beat_flash_mix: 0.8, energy_bar_size: 1500 }, ctl: { 'light.idle': false, 'sound.heart': false }, str: { 'light.beat': 0.7 }, vol: { wind: 0.9 } };
   const flat = (o) => JSON.stringify(o, Object.keys(o).sort());
-  check(saved && saved.cfg?.beat_dance === 2 && saved.cfg.beat_flash_mix === 0.8 && saved.cfg.energy_bar_size === 1500, `picks.json holds the tunables: ${JSON.stringify(saved?.cfg)}`);
+  check(saved && saved.cfg?.beat_dance === 5 && saved.cfg.beat_flash_mix === 0.8 && saved.cfg.energy_bar_size === 1500, `picks.json holds the tunables: ${JSON.stringify(saved?.cfg)}`);
   check(saved?.ctl?.['sound.heart'] === false && saved.ctl['light.idle'] === false && saved.str?.['light.beat'] === 0.7 && saved.vol?.wind === 0.9, 'picks.json holds the switches, strength and volume');
   check(saved && !('fightOpen' in (saved.prefs || {})), 'only differences from the code defaults are kept (fightOpen blast is the default, dropped)');
   check(b && b.list.some((l) => l.startsWith('saved:') && l.includes('energy_bar_size')), 'the bar lists what changed against the previous picks');
@@ -96,6 +97,13 @@ try {
   check(/shout_drain_grace_sec: 0\.7 +# quiet seconds/.test(y) && y.includes('# Scoring (docs/GAME.md)'), 'config.yaml: other values and comments untouched');
   check(!/beat_flash_mix/.test(y), 'config.yaml: sim-only keys are not exported');
 
+  // ---- the Music only switch is a pick (Yarden 5.12: an explicit switch that persists through the picks)
+  await r.evaluate(() => window.sim.remote.cmd({ cmd: 'musiconly', on: true }));
+  b = await until(async () => { const x = await bar(r); return x.dot && /1 unsaved/.test(x.line) ? x : null; });
+  check(!!b && (await engineState()).music.musicOnly === true, `Music only on shows as 1 unsaved pick (${(await bar(r)).line})`);
+  await r.click('#controlsRoot .picksSave');
+  check(!!(await until(async () => readPicks()?.prefs?.musicOnly === true, 12000)), `Save keeps Music only in picks.json (${JSON.stringify(readPicks()?.prefs)})`);
+
   // ---- unsaved again, then revert
   await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'tunable', key: 'beat_dance', value: 3 }); window.sim.remote.cmd({ cmd: 'tunable', key: 'energy_bar_size', value: 1000 }); });
   b = await until(async () => { const x = await bar(r); return x.dot && /2 unsaved/.test(x.line) ? x : null; });
@@ -103,7 +111,7 @@ try {
   await r.click('#controlsRoot .picksRevert');
   b = await until(async () => { const x = await bar(r); return !x.dot ? x : null; });
   st = await engineState();
-  check(!!b && st.cfg.beat_dance === 2 && st.cfg.energy_bar_size === 1500, `Revert puts the engine back: beat_dance ${st.cfg.beat_dance}, energy_bar_size ${st.cfg.energy_bar_size}`);
+  check(!!b && st.cfg.beat_dance === 5 && st.cfg.energy_bar_size === 1500, `Revert puts the engine back: beat_dance ${st.cfg.beat_dance}, energy_bar_size ${st.cfg.energy_bar_size}`);
   // reverting a key that is a default in the picks (energy_bar_size 1000 saved? no: back to default when removed from the picks)
   await r.evaluate(() => window.sim.remote.cmd({ cmd: 'strength', id: 'light.shout', value: 0.4 }));
   await until(async () => (await bar(r)).dot);
@@ -115,14 +123,15 @@ try {
   await stopEngine(eng);
   eng = await startEngine();
   st = await engineState();
-  check(st.cfg.energy_bar_size === 1500 && st.cfg.beat_dance === 2 && st.cfg.beat_flash_mix === 0.8, `new engine profile: tunables from the picks (${st.cfg.energy_bar_size}, ${st.cfg.beat_dance}, ${st.cfg.beat_flash_mix})`);
+  check(st.cfg.energy_bar_size === 1500 && st.cfg.beat_dance === 5 && st.cfg.beat_flash_mix === 0.8, `new engine profile: tunables from the picks (${st.cfg.energy_bar_size}, ${st.cfg.beat_dance}, ${st.cfg.beat_flash_mix})`);
   check(st.ctl['sound.heart'] === false && st.ctl['light.idle'] === false && st.str['light.beat'] === 0.7 && st.mix.wind.vol === 0.9, 'new engine profile: switches, strength and volume from the picks');
   check(st.picks.dirtyN === 0, 'new engine profile: nothing unsaved');
+  check(st.music.musicOnly === true, 'new engine profile: Music only from the picks');
   await stopEngine(eng);
 
   // ---- local page (no engine): starts from the picks, saves from its own button, ?picks=0 ignores the file
   const l = await open(PAGE, 'local');
-  await l.evaluate(() => window.sim.view('controls'));
+  await l.evaluate(() => { document.getElementById('sec-controls').open = true; });
   check(await l.evaluate(() => window.sim.cfg.energy_bar_size === 1500 && !window.sim.remote?.active), 'local page starts from the picks');
   b = await until(async () => { const x = await bar(l); return x.line ? x : null; });
   check(b && !b.dot && /All saved/.test(b.line), `local bar: all saved (${b?.line})`);
