@@ -85,7 +85,7 @@ diag WARN | leds FIGHT 29.9/30fps int p50 33 p99 36 max 41 ms render p99 0.09 ms
 | blocks skipped (busy) | Audio blocks dropped because the front-end was still busy with the previous one. |
 | music output errors | Errors of the music output stream. |
 | timer lateness | How late a 200 ms sleep wakes up. A brain thread stuck in blocking work or a starved CPU shows here first. |
-| event bus skips | Events a slow consumer skipped (also logged as "event subscriber ... lagged"). |
+| event bus skips | Events a slow consumer skipped. `bus_lag_by_subscriber` names the worst: `c` = game events (the subscriber may be out of sync), `t` = telemetry (levels, sensors; harmless). High-rate telemetry has its own bounded channel, so it cannot push game events out. Logged per subscriber, at most every 10 s. |
 
 ## Telling the causes apart
 

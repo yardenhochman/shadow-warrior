@@ -331,7 +331,7 @@ impl PresenceService {
         let Some(mut manual_rx) = self.manual_rx.lock().ok().and_then(|mut g| g.take()) else {
             return;
         };
-        let mut bus_rx = self.event_bus.subscribe();
+        let mut bus_rx = self.event_bus.subscribe_named("presence");
         tokio::spawn(async move {
             let epoch = tokio::time::Instant::now();
             let mut fusion = PresenceFusion::new();

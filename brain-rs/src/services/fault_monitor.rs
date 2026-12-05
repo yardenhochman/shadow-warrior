@@ -173,7 +173,7 @@ impl FaultTracker {
 
 /// Spawn the monitor. `grace_sec` is `arena.fault_grace_sec`.
 pub fn spawn(bus: SharedEventBus, registry: Arc<StatusRegistry>, grace_sec: u64) {
-    let mut rx = bus.subscribe();
+    let mut rx = bus.subscribe_named("fault_monitor");
     tokio::spawn(async move {
         let mut tracker = FaultTracker::new(grace_sec);
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));

@@ -705,7 +705,7 @@ impl WledManager {
         loop_stats.start(&state.to_string(), period);
         // Warming and fight read events; subscribe before spawning so none are missed.
         let mut events = matches!(state, ArenaState::Shout | ArenaState::Fight)
-            .then(|| self.event_bus.subscribe());
+            .then(|| self.event_bus.subscribe_named("wled.health"));
 
         let handle = crate::core::rt::spawn_realtime(async move {
             let mut ticker = interval(period);
@@ -1099,7 +1099,7 @@ impl WledManager {
 
     /// Subscribe to StateChanged and WledConnected events.
     pub fn start_event_loop(self: Arc<Self>) {
-        let mut event_rx = self.event_bus.subscribe();
+        let mut event_rx = self.event_bus.subscribe_named("wled");
         tokio::spawn(async move {
             loop {
                 match event_rx.recv().await {

@@ -417,7 +417,7 @@ impl AudioManager {
         if self.arena_follower.swap(true, Ordering::AcqRel) {
             return;
         }
-        let mut rx = self.event_bus.subscribe();
+        let mut rx = self.event_bus.subscribe_named("audio.events");
         let cell = self.arena_state.clone();
         let frontend = self.frontend.clone();
         let playback = move |active: bool| set_playback(&frontend, active);
@@ -503,7 +503,7 @@ impl AudioManager {
         let tap = self.recorder.start(
             params,
             Arc::new(disk_free_bytes),
-            self.event_bus.subscribe(),
+            self.event_bus.subscribe_named("audio.recorder"),
             c.record_queue_len,
         )?;
         fe.set_tap(Some(tap));
@@ -530,7 +530,7 @@ impl AudioManager {
 
     /// Record a clip on every shout (rate limited by `clip_cooldown_sec`).
     pub fn start_shout_clip_trigger(self: Arc<Self>) {
-        let mut rx = self.event_bus.subscribe();
+        let mut rx = self.event_bus.subscribe_named("audio.events2");
         tokio::spawn(async move {
             let mut last: Option<Instant> = None;
             let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));

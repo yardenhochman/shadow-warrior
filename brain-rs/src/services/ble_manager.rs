@@ -230,7 +230,7 @@ impl BleManager {
             }
         });
         let manager = self.clone_for_task();
-        let mut rx = self.event_bus.subscribe();
+        let mut rx = self.event_bus.subscribe_named("ble");
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {

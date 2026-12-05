@@ -552,7 +552,7 @@ async fn udp_reprovision(
     passphrase: Option<String>,
     bus: SharedEventBus,
 ) {
-    let mut sub = bus.subscribe();
+    let mut sub = bus.subscribe_named("station_manager");
     let fail = |why: &str| {
         warn!("Station reprovision: {why}");
         bus.publish(Event::StationProvision { station: "reprovision".into(), state: "failed".into(), detail: Some(why.into()) });

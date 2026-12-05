@@ -347,3 +347,18 @@ fn a_flapping_problem_is_logged_once_per_quiet_period() {
     assert!(d.new_issues(&without, t + MS(20_000)).is_empty());
     assert_eq!(d.new_issues(&with, t + Duration::from_secs(6 * 60)).len(), 1, "back after a quiet period");
 }
+
+#[test]
+fn bus_lag_names_the_worst_subscriber_and_game_event_skips_say_so() {
+    let lag = |n: &str, c, t| crate::core::events::SubscriberLag { name: n.into(), control_skipped: c, telemetry_skipped: t };
+    let mut r = healthy();
+    r.runtime.bus_skipped_window = Some(40);
+    r.runtime.bus_control_skipped_window = Some(0);
+    r.runtime.bus_lag_by_subscriber = vec![lag("sse", 0, 40)];
+    let i = assess(&r).into_iter().find(|i| i.key == "rt.bus").expect("issue");
+    assert!(i.text.contains("telemetry") && i.text.contains("sse"), "{}", i.text);
+    r.runtime.bus_control_skipped_window = Some(3);
+    r.runtime.bus_lag_by_subscriber = vec![lag("ble", 3, 0)];
+    let i = assess(&r).into_iter().find(|i| i.key == "rt.bus").expect("issue");
+    assert!(i.text.contains("game events") && i.text.contains("ble"), "{}", i.text);
+}

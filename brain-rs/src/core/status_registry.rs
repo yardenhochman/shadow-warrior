@@ -348,7 +348,7 @@ impl StatusRegistry {
     /// starting managers so initial connect events are not missed.
     pub fn spawn(self: &Arc<Self>, bus: &SharedEventBus) {
         let reg = self.clone();
-        let mut rx = bus.subscribe();
+        let mut rx = bus.subscribe_named("status_registry");
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {

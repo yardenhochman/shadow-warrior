@@ -52,6 +52,7 @@ struct Totals {
     audio: AudioTotals,
     music_errors: u64,
     bus_skipped: u64,
+    bus_control_skipped: u64,
     ifaces: BTreeMap<String, IfaceCounters>,
     udp: Option<UdpCounters>,
 }
@@ -226,6 +227,10 @@ pub struct RuntimeReport {
     pub lateness: Option<Spread>,
     pub bus_skipped_total: u64,
     pub bus_skipped_window: Option<u64>,
+    /// Control (game) events skipped in the window: a subscriber desynced. Telemetry skips are harmless.
+    pub bus_control_skipped_window: Option<u64>,
+    /// Which subscribers lagged, worst first (top 10).
+    pub bus_lag_by_subscriber: Vec<crate::core::events::SubscriberLag>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -366,6 +371,7 @@ impl Diagnostics {
             audio: self.audio.totals(),
             music_errors: crate::services::music_manager::output_stream_errors(),
             bus_skipped: crate::core::events::skipped_events_total(),
+            bus_control_skipped: crate::core::events::skipped_control_events_total(),
             ifaces: reading.map(|r| r.ifaces.clone()).unwrap_or_default(),
             udp: reading.and_then(|r| r.udp),
         }
@@ -539,7 +545,10 @@ impl Diagnostics {
             ingest_chunk_age_max_ms: self.audio.ingest_age_max_ms(),
         };
         let LagReport { lateness } = self.lag.report(WINDOW);
-        let runtime = RuntimeReport { lateness, bus_skipped_total: live.bus_skipped, bus_skipped_window: delta(&|t| t.bus_skipped) };
+        let runtime = RuntimeReport { lateness, bus_skipped_total: live.bus_skipped, bus_skipped_window: delta(&|t| t.bus_skipped),
+            bus_control_skipped_window: delta(&|t| t.bus_control_skipped),
+            bus_lag_by_subscriber: crate::core::events::lag_by_subscriber(),
+        };
 
         let mut report = Report {
             generated_at: Utc::now(),
@@ -775,7 +784,13 @@ pub fn assess(r: &Report) -> Vec<Issue> {
         }
     }
     if let Some(n) = r.runtime.bus_skipped_window.filter(|n| *n > 0) {
-        add(Level::Warn, Area::Runtime, "rt.bus".into(), format!("event bus: {n} events skipped by slow consumers"));
+        let worst = r.runtime.bus_lag_by_subscriber.first().map(|l| l.name.as_str()).unwrap_or("?");
+        let control = r.runtime.bus_control_skipped_window.unwrap_or(0);
+        if control > 0 {
+            add(Level::Warn, Area::Runtime, "rt.bus".into(), format!("event bus: {control} game events skipped by a slow consumer (worst: {worst}); it may be out of sync"));
+        } else {
+            add(Level::Warn, Area::Runtime, "rt.bus".into(), format!("event bus: {n} telemetry events skipped by slow consumers (worst: {worst})"));
+        }
     }
 
     out.sort_by(|a, b| b.level.cmp(&a.level));

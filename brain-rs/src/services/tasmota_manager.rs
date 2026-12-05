@@ -160,7 +160,7 @@ impl TasmotaManager {
 
     /// Subscribe to StateChanged events and control plugs autonomously.
     pub fn start_event_loop(self: Arc<Self>) {
-        let mut event_rx = self.event_bus.subscribe();
+        let mut event_rx = self.event_bus.subscribe_named("tasmota");
         tokio::spawn(async move {
             loop {
                 match event_rx.recv().await {

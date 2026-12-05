@@ -3,59 +3,107 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
-/// Event bus for publishing and subscribing to system events
+/// Telemetry channel capacity cap: about 5 s of the busiest telemetry mix (~55 events/s).
+const TELEMETRY_CAPACITY: usize = 256;
+
+/// Event bus for publishing and subscribing to system events.
+///
+/// Two channels: `control` carries the discrete game events (state changes, punches, faults, ...),
+/// `telemetry` the high-rate continuous ones (`Event::is_telemetry`: shout/audio levels, station
+/// sensors, presence detail). They are separate so a telemetry flood, or a subscriber too slow to
+/// keep up with it, cannot push control events out of the buffer. Each lags independently and
+/// drops its oldest events. A `Subscription` reads both (control first).
 #[derive(Clone)]
 pub struct EventBus {
-    sender: broadcast::Sender<Event>,
+    control: broadcast::Sender<Event>,
+    telemetry: broadcast::Sender<Event>,
 }
 
 impl EventBus {
-    /// Create a new event bus with specified channel capacity
+    /// Create a new event bus; `capacity` slots for control events, at most 256 for telemetry.
     pub fn new(capacity: usize) -> Self {
-        let (sender, _) = broadcast::channel(capacity);
-        Self { sender }
+        Self::with_capacities(capacity, capacity.min(TELEMETRY_CAPACITY))
+    }
+
+    pub fn with_capacities(control: usize, telemetry: usize) -> Self {
+        Self { control: broadcast::channel(control).0, telemetry: broadcast::channel(telemetry).0 }
     }
 
     /// Publish an event to all subscribers
     pub fn publish(&self, event: Event) {
         // Ignore send errors (happens when no subscribers)
-        let _ = self.sender.send(event);
+        let _ = if event.is_telemetry() { self.telemetry.send(event) } else { self.control.send(event) };
     }
 
-    /// Subscribe to all events published from now on. The subscription tolerates lag: a
-    /// subscriber that falls more than the bus capacity behind skips the missed events (logged
-    /// with the subscriber's source location) and carries on, instead of ending its loop.
+    /// Subscribe to all events published from now on, named by the caller's source location.
+    /// Prefer `subscribe_named`: a stable name is what the lag diagnostics show.
     #[track_caller]
+    #[cfg(test)]
     pub fn subscribe(&self) -> Subscription {
-        Subscription { rx: self.sender.subscribe(), at: std::panic::Location::caller() }
+        let at = std::panic::Location::caller();
+        self.subscribe_named(&format!("{}:{}", at.file(), at.line()))
+    }
+
+    /// Subscribe to all events (control and telemetry) from now on. The subscription tolerates
+    /// lag: a subscriber that falls more than a channel's capacity behind skips the missed events
+    /// of that channel and carries on, instead of ending its loop. Lag is counted per `name`
+    /// (`lag_by_subscriber`) and logged, rate limited.
+    pub fn subscribe_named(&self, name: &str) -> Subscription {
+        Subscription { ctl: self.control.subscribe(), tel: Some(self.telemetry.subscribe()), name: name.into() }
     }
 }
 
-/// One subscriber's view of the bus (see `EventBus::subscribe`). The only way to read events:
-/// every consumer gets the same lag handling.
+/// One subscriber's view of the bus (see `EventBus::subscribe_named`). The only way to read
+/// events: every consumer gets the same lag handling.
 pub struct Subscription {
-    rx: broadcast::Receiver<Event>,
-    at: &'static std::panic::Location<'static>,
+    ctl: broadcast::Receiver<Event>,
+    tel: Option<broadcast::Receiver<Event>>,
+    name: Arc<str>,
 }
 
 impl Subscription {
-    /// The next event, waiting for one. `None` only once the bus is gone (shutdown).
+    #[cfg(test)]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The next event, waiting for one (control events before telemetry ones). `None` only once
+    /// the bus is gone (shutdown).
     pub async fn recv(&mut self) -> Option<Event> {
+        use broadcast::error::RecvError;
         loop {
-            match self.rx.recv().await {
-                Ok(ev) => return Some(ev),
-                Err(broadcast::error::RecvError::Lagged(n)) => self.lagged(n),
-                Err(broadcast::error::RecvError::Closed) => return None,
+            let tel = &mut self.tel;
+            tokio::select! {
+                biased;
+                r = self.ctl.recv() => match r {
+                    Ok(ev) => return Some(ev),
+                    Err(RecvError::Lagged(n)) => note_lag(&self.name, false, n),
+                    Err(RecvError::Closed) => return None,
+                },
+                r = async { match tel { Some(rx) => rx.recv().await, None => std::future::pending().await } } => match r {
+                    Ok(ev) => return Some(ev),
+                    Err(RecvError::Lagged(n)) => note_lag(&self.name, true, n),
+                    Err(RecvError::Closed) => self.tel = None,
+                },
             }
         }
     }
 
     /// The next event if one is queued, without waiting.
     pub fn try_recv(&mut self) -> Option<Event> {
+        use broadcast::error::TryRecvError;
         loop {
-            match self.rx.try_recv() {
+            match self.ctl.try_recv() {
                 Ok(ev) => return Some(ev),
-                Err(broadcast::error::TryRecvError::Lagged(n)) => self.lagged(n),
+                Err(TryRecvError::Lagged(n)) => {
+                    note_lag(&self.name, false, n);
+                    continue;
+                }
+                Err(_) => {}
+            }
+            match self.tel.as_mut()?.try_recv() {
+                Ok(ev) => return Some(ev),
+                Err(TryRecvError::Lagged(n)) => note_lag(&self.name, true, n),
                 Err(_) => return None,
             }
         }
@@ -65,18 +113,92 @@ impl Subscription {
     pub fn into_stream(self) -> impl futures::Stream<Item = Event> + Send {
         futures::stream::unfold(self, |mut sub| async move { sub.recv().await.map(|ev| (ev, sub)) })
     }
+}
 
-    fn lagged(&self, n: u64) {
-        SKIPPED_EVENTS.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
-        tracing::warn!("event subscriber at {} lagged: skipped {n} events", self.at);
+/// How often one subscriber's lag is logged at most (the counts of the quiet time are added to the next line).
+const LAG_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What one subscriber skipped so far, and the log rate limit.
+#[derive(Default)]
+struct LagState {
+    control_skipped: u64,
+    telemetry_skipped: u64,
+    held_back: u64,
+    last_log: Option<std::time::Instant>,
+}
+
+impl LagState {
+    /// Count `n` skipped events. Returns how many to report in a log line now (the new ones plus
+    /// those held back), or `None` while the rate limit holds the line back.
+    fn note(&mut self, telemetry: bool, n: u64, now: std::time::Instant) -> Option<u64> {
+        if telemetry {
+            self.telemetry_skipped += n;
+        } else {
+            self.control_skipped += n;
+        }
+        self.held_back += n;
+        if self.last_log.is_some_and(|t| now.duration_since(t) < LAG_LOG_EVERY) {
+            return None;
+        }
+        self.last_log = Some(now);
+        Some(std::mem::take(&mut self.held_back))
     }
 }
+
+/// Lag per subscriber name, process wide (all buses; names are unique per consumer in production).
+static LAGS: std::sync::Mutex<Option<std::collections::HashMap<String, LagState>>> = std::sync::Mutex::new(None);
 
 /// Events skipped by lagging subscribers since start, all buses (performance diagnostics).
 static SKIPPED_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn skipped_events_total() -> u64 {
     SKIPPED_EVENTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Control events skipped since start (a skipped control event desyncs its consumer; telemetry does not).
+static SKIPPED_CONTROL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn skipped_control_events_total() -> u64 {
+    SKIPPED_CONTROL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn note_lag(name: &str, telemetry: bool, n: u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    SKIPPED_EVENTS.fetch_add(n, Relaxed);
+    if !telemetry {
+        SKIPPED_CONTROL.fetch_add(n, Relaxed);
+    }
+    let report = {
+        let mut g = LAGS.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_or_insert_with(Default::default).entry(name.to_string()).or_default().note(telemetry, n, std::time::Instant::now())
+    };
+    if let Some(k) = report {
+        let kind = if telemetry { "telemetry (harmless)" } else { "CONTROL (may desync the subscriber)" };
+        tracing::warn!("event subscriber '{name}' lagged on the {kind} channel: skipped {k} events since the last report");
+    }
+}
+
+/// One lagging subscriber, for /api/diagnostics (`runtime.bus_lag_by_subscriber`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SubscriberLag {
+    pub name: String,
+    /// Skipped control events: the subscriber missed game events.
+    pub control_skipped: u64,
+    /// Skipped telemetry events: it missed some levels / sensor readings.
+    pub telemetry_skipped: u64,
+}
+
+/// The subscribers that skipped events, worst first (control skips weigh before telemetry), at most 10.
+pub fn lag_by_subscriber() -> Vec<SubscriberLag> {
+    let g = LAGS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v: Vec<SubscriberLag> = g
+        .iter()
+        .flatten()
+        .map(|(name, s)| SubscriberLag { name: name.clone(), control_skipped: s.control_skipped, telemetry_skipped: s.telemetry_skipped })
+        .collect();
+    v.sort_by(|a, b| (b.control_skipped, b.telemetry_skipped, &a.name).cmp(&(a.control_skipped, a.telemetry_skipped, &b.name)));
+    v.truncate(10);
+    v
 }
 
 impl Default for EventBus {
@@ -324,6 +446,23 @@ fn default_shout_db_above_floor() -> f32 {
 }
 
 impl Event {
+    /// High-rate continuous readings that go on the bus's telemetry channel (see `EventBus`):
+    /// losing some is harmless, so they must never share a buffer with the discrete game events.
+    pub fn is_telemetry(&self) -> bool {
+        matches!(
+            self,
+            Event::ShoutLevel { .. }
+                | Event::AudioLevelChanged { .. }
+                | Event::AdaptiveSensitivity { .. }
+                | Event::StationDirection { .. }
+                | Event::StationLevel { .. }
+                | Event::StationRadar { .. }
+                | Event::FightInactivityWarning { .. }
+                | Event::PresenceStatus { .. }
+                | Event::EnergyChanged { .. }
+        )
+    }
+
     /// Create a state changed event
     pub fn state_changed(from: impl Into<String>, to: impl Into<String>) -> Self {
         Event::StateChanged {
@@ -478,6 +617,71 @@ mod tests {
         let mut rx = bus.subscribe();
         drop(bus);
         assert!(rx.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn telemetry_floods_cannot_push_control_events_out() {
+        let bus = EventBus::new(4);
+        let mut rx = bus.subscribe_named("t.flood");
+        bus.publish(Event::EnergyFull);
+        for i in 0..1000 {
+            bus.publish(Event::ShoutLevel { level: i as f32, db_above_floor: 0.0 });
+        }
+        bus.publish(Event::SystemShutdown);
+        let mut types = Vec::new();
+        while let Some(ev) = rx.try_recv() {
+            types.push(ev.event_type().to_string());
+        }
+        assert_eq!(types[0], "EnergyFull", "control events come first and survive: {types:?}");
+        assert!(types.iter().any(|t| t == "SystemShutdown"), "{types:?}");
+        assert!(types.iter().filter(|t| *t == "ShoutLevel").count() <= 4, "telemetry is bounded: {types:?}");
+    }
+
+    #[tokio::test]
+    async fn lag_is_counted_per_named_subscriber_and_split_by_channel() {
+        let bus = EventBus::new(4);
+        let mut slow = bus.subscribe_named("t.slow");
+        let mut fine = bus.subscribe_named("t.fine");
+        for _ in 0..10 {
+            bus.publish(Event::EnergyFull);
+            bus.publish(Event::EnergyChanged { energy: 1.0, max_energy: 2.0 });
+            if fine.try_recv().is_some() {
+                while fine.try_recv().is_some() {}
+            }
+        }
+        while slow.try_recv().is_some() {}
+        let lag = lag_by_subscriber();
+        let s = lag.iter().find(|l| l.name == "t.slow").expect("slow subscriber listed");
+        assert_eq!(s.control_skipped, 6, "{s:?}");
+        assert_eq!(s.telemetry_skipped, 6, "{s:?}");
+        assert!(lag.iter().all(|l| l.name != "t.fine"), "a subscriber that keeps up is not listed");
+    }
+
+    #[test]
+    fn unnamed_subscribers_are_named_by_their_call_site() {
+        let bus = EventBus::new(4);
+        let sub = bus.subscribe();
+        assert!(sub.name().starts_with("src/core/events.rs:"), "{}", sub.name());
+    }
+
+    #[test]
+    fn lag_warnings_are_rate_limited_per_subscriber() {
+        let mut st = LagState::default();
+        let t0 = std::time::Instant::now();
+        assert_eq!(st.note(false, 3, t0), Some(3), "the first lag logs");
+        assert_eq!(st.note(false, 2, t0 + std::time::Duration::from_secs(1)), None, "then quiet");
+        assert_eq!(st.note(true, 1, t0 + std::time::Duration::from_secs(2)), None);
+        assert_eq!(st.note(false, 4, t0 + LAG_LOG_EVERY), Some(7), "the next line carries what was held back");
+        assert_eq!((st.control_skipped, st.telemetry_skipped), (9, 1));
+    }
+
+    #[test]
+    fn telemetry_events_are_classified() {
+        assert!(Event::ShoutLevel { level: 0.0, db_above_floor: 0.0 }.is_telemetry());
+        assert!(Event::AudioLevelChanged { level_db: 0.0 }.is_telemetry());
+        assert!(!Event::EnergyFull.is_telemetry());
+        assert!(!Event::state_changed("A", "B").is_telemetry());
+        assert!(!Event::PunchDetected { power: 1.0, acceleration: AccelerationData { x: 0.0, y: 0.0, z: 0.0, magnitude: 0.0, timestamp: chrono::Utc::now() } }.is_telemetry());
     }
 
     #[test]

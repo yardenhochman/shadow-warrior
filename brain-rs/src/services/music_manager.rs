@@ -508,7 +508,7 @@ fn fade_gain(elapsed: Duration, total: Duration) -> f32 {
 impl MusicManager {
     /// Play on `FightStarted`, fade out over COOLDOWN, stop when it ends (`music_cue`).
     pub fn start_event_loop(self: Arc<Self>) {
-        let mut rx = self.event_bus.subscribe();
+        let mut rx = self.event_bus.subscribe_named("music");
         tokio::spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
