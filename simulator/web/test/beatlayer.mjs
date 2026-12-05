@@ -197,6 +197,25 @@ for (const mode of [1, 2]) {
   let jmax = 0; for (let t = 17.5; t < 24; t += dt) { const c = Array.from({ length: COLS }, () => new Float32Array(N * 3)); J.apply(c, N, t, dt); jmax = Math.max(jmax, cover(c)); }
   if (!(jmax > 0.8)) problems.push(`dance outside FIGHT shrank to ${jmax.toFixed(2)} (want the full height)`);
   console.log(`fight dance coverage: idle max ${mx(idle).toFixed(2)} avg ${avgOf(idle).toFixed(2)}, burst max ${mx(burst).toFixed(2)}, 4 s later ${mx(relax.slice(-60)).toFixed(2)}; jukebox max ${jmax.toFixed(2)}`);
+
+  // 7c. the FIGHT beat dance rises and falls with every beat between punches (Yarden 5.12, after a live fight: "they're
+  // supposed to really go up and down within their range" in mode 2): per beat, the one-column strip's lit height swings by
+  // at least 0.12 of the strip (median over the beats) in beat_dance 2 with every drum mode, and in dance mode (drums 3,
+  // which ignores beat_dance) for every beat_dance; still about half the strip at most (a snare streak may pass it). Before, drums 3 stood still (swing 0).
+  // Misses: a swing that is on the beat in the model but late on the real strip (Bluetooth latency; see `latency`).
+  const litH = (c) => { let top = 0; for (let i = 0; i < N; i++) if (c.some((a) => Math.max(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]) > 0.1)) top = i + 1; return top / N; };
+  for (const [variant, drums] of [['stronger', 0], ['stronger', 1], ['stronger', 2], ['stronger', 3], ['', 3], ['subtler', 3]]) {
+    for (const [t0, t1, what] of [[2, 15, 'calm'], [17.5, 30, 'loud']]) {
+      const B = new BeatLayer(beatStyle(variant)); B.setTrack(dgrid); B.drums = drums; B.punchReach = true;
+      const hs = [];
+      for (let t = t0 - 1; t < t1; t += dt) { const c = Array.from({ length: COLS }, () => new Float32Array(N * 3)); B.apply(c, N, t, dt); if (t >= t0) hs.push({ t, h: litH(c) }); }
+      const sw = db.filter((b) => b >= t0 && b + 0.5 <= t1).map((b) => { const w = hs.filter((x) => x.t >= b && x.t < b + 0.5).map((x) => x.h); return Math.max(...w) - Math.min(...w); }).sort((x, y) => x - y);
+      const med = sw[Math.floor(sw.length / 2)], top = Math.max(...hs.map((x) => x.h));
+      if (!(med >= 0.12)) problems.push(`fight beat swing, beat_dance ${variant || 'as is'} drums ${drums} ${what}: the strip moves only ${med.toFixed(3)} per beat (want >= 0.12)`);
+      if (!(top <= 0.55)) problems.push(`fight beat swing, beat_dance ${variant || 'as is'} drums ${drums} ${what}: reaches ${top.toFixed(2)} between punches (want <= 0.55)`);
+      console.log(`fight beat swing ${variant || 'as is'}/${drums} ${what}: median ${med.toFixed(3)} per beat, top ${top.toFixed(2)}`);
+    }
+  }
 }
 
 // ---- flash mode

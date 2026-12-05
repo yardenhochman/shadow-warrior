@@ -124,15 +124,19 @@ One energy bar, **1000 points**.
 - **Between punches** the strip shows only the music and the beat: no HP or progress bar, and the preset's own ambient look is **off**
   by default (`led.fight_ambient`; the simulator's "FIGHT background look" toggle). A detected shout still shows its own short
   ripple (`light.shout`) and a loud voice the voice level at half strength (`light.meter`, FIGHT threshold 45 dB).
-- **Beat dance in FIGHT (5.12, simulator / PC engine):** punches drive how much of the strip the dance takes. Between punches it
-  stays low and modest (about a third of the strip); a punch raises its height and brightness, and it relaxes over ~1.5 s (the
-  beat layer's `boost`, `boostTau` 1.4 s). This holds in every drum mode: the wave (`drum_hits` 0-2) always did it, and the dance
-  mode (`drum_hits` 3, whole columns on and off) now reaches only `danceFightRest` (0.38) of its energy height and `danceFightDim`
-  (0.7) of its brightness at boost 0, growing to all of it at boost 1. Before, dance mode drew 55-100 % of the strip by the song's
-  loudness whatever the punches did, so with one-column layout the strip looked full between punches (Yarden 5.12, "the meter is
-  full even when I'm not punching"). Outside FIGHT (the Music view's jukebox) the dance keeps its full height. Code:
-  js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); test: test/beatlayer.mjs 7b and
-  test/fight_beat_reach_e2e.mjs.
+- **Beat dance in FIGHT (5.12, simulator / PC engine):** between punches the lit part of the strip rises and falls on every
+  beat within a modest range; punches raise the range and brightness, and it relaxes over ~1.5 s (the beat layer's `boost`,
+  `boostTau` 1.4 s). The wave (`drum_hits` 0-2, `beat_dance` 2 "strong" = Yarden's "mode 2") always pumped like this (about
+  0.25-0.45 of the strip, ~0.15 per beat). Dance mode (`drum_hits` 3, whole columns on and off; it replaces the wave, so
+  `beat_dance` 1-3 do not change it) used to draw every lit column at one fixed height per frame, and with the one-column layout
+  (brightest of the five columns) that stood still: first 55-100 % of the strip ("full even when I'm not punching"), then after
+  2f20fbb a still ~0.35 bar ("they're supposed to really go up and down", Yarden 5.12). In FIGHT it now pumps: on each beat (or
+  kick) the lit columns jump to `danceFightHi` (0.42) and fall back towards `danceFightLo` (0.12) within the beat
+  (`danceFightFall` 0.33 of the period), dimmer between beats (`danceFightBeatDim` 0.5) and between punches (`danceFightDim`
+  0.7); at boost 1 the floor is `danceFightLoPunch` (0.3) and the peak the full energy height. Per-beat swing on DOOM at 40 s:
+  0.00 -> 0.23 of the strip, idle p90 0.37. Outside FIGHT (the Music view's jukebox) the dance keeps its full fixed height.
+  Code: js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); tests: test/beatlayer.mjs 7b, 7c and
+  test/fight_beat_reach_e2e.mjs. brain-rs does not port dance mode (drums 3 behaves as 0 there, the wave).
 - **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms: full
   strength for the first half, then a quick fall, so the 35 fps strip sampler always catches it; brightness 0.6-1.0 by power; over the
   lower 30-60 % of the strip so the top stays free), then a light **rises** from the bottom (LED 0) and **falls** back; the rise

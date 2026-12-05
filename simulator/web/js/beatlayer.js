@@ -30,8 +30,12 @@
 //   A jump from quiet to loud (a drop) hits every column at once and strobes for a bar. On top:
 //   a snare lights the columns that are off for a moment, hi-hats sparkle on the lit ones, a kick
 //   makes the lit ones brighter. Two colours per section, alternating along the columns.
-//   In FIGHT (`punchReach`, Yarden 5.12) the columns reach only danceFightRest of that height between
-//   punches, dimmer; a punch raises the height and brightness with the boost, as the wave's pump does.
+//   In FIGHT (`punchReach`, Yarden 5.12) the lit columns pump with the beat instead of standing at a fixed
+//   height: on every beat (and kick) they jump up and fall back within the beat, between danceFightLo and
+//   danceFightHi of the strip between punches, dimmer between beats; a punch raises the floor, the peak
+//   (up to the full dance height) and the brightness with the boost, settling back over ~1.5 s. Before
+//   (5.12 morning) the height was fixed per frame, so with the one-column layout (brightest of the five
+//   columns) the strip stood still between punches: "they're supposed to really go up and down".
 // - Flash (Yarden 4.12, "a quick flash on the music's beat instead of the wave"; beat_dance = 4):
 //   on every beat the whole strip flashes once, in the frame's own colour mixed with white, and
 //   fades in ~70 ms. Accented beats (downbeats) flash brighter; a punch makes the flashes brighter.
@@ -104,8 +108,12 @@ export const BEAT_STYLE = {
   danceKick: 0.25,    // a kick adds this to the lit columns
   danceLow: 0.55,     // column height at zero energy (share), full height at energy 1
   // FIGHT (punchReach on, set by brainleds; Yarden 5.12 "full even when I'm not punching"): punches drive the dance
-  danceFightRest: 0.38, // share of that height between punches, growing to all of it at boost 1
+  danceFightLo: 0.12,   // strip share the lit columns fall back to between beats (no punch)
+  danceFightHi: 0.42,   // ... and jump to on a full beat (no punch); at boost 1 the floor is danceFightLoPunch
+  danceFightLoPunch: 0.3, // and the peak the full dance height (danceLow..1 by energy)
+  danceFightFall: 0.33, // the beat pump falls with this share of the beat period (time constant)
   danceFightDim: 0.7,   // brightness between punches, full at boost 1
+  danceFightBeatDim: 0.5, // brightness between beats, x this (full on the beat)
   // flash mode (beat_dance = 4)
   flash: false,
   flashLevel: 0.45,   // brightness of a full-accent flash before the punch boost
@@ -309,7 +317,7 @@ export class BeatLayer {
       }
       return;
     }
-    if (this.drums === 3) { this.advance(t); if (part !== 'beat') this.dance(cols, n, t, dt, hits); return; }
+    if (this.drums === 3) { const bt = this.advance(t); if (part !== 'beat') this.dance(cols, n, t, dt, hits, bt); return; }
     const beats = this.advance(t);
     const zones = this.drums === 2;
     if (this.ze.length !== k) this.ze = new Array(k).fill(0);
@@ -503,11 +511,11 @@ export class BeatLayer {
     }
   }
 
-  dance(cols, n, t, dt, hits) {
+  dance(cols, n, t, dt, hits, beats = []) {
     const s = this.s, k = cols.length, g = this.grid;
-    const d = this.dz || (this.dz = { lvl: [], snare: [], hat: [], key: null, pat: null, rate: 1, pal: 0, drop: -1 });
+    const d = this.dz || (this.dz = { lvl: [], snare: [], hat: [], key: null, pat: null, rate: 1, pal: 0, drop: -1, pump: 0 });
     if (d.lvl.length !== k) { d.lvl = new Array(k).fill(0); d.snare = new Array(k).fill(0); d.hat = new Array(k).fill(0); }
-    if (!g || t == null) { d.lvl.fill(0); return; }
+    if (!g || t == null) { d.lvl.fill(0); d.pump = 0; return; }
     const b = g.beats, i = Math.max(0, this.seek(t) - 1);
     const b0 = b[i], b1 = b[i + 1] ?? b0 + 0.5, period = Math.max(0.15, b1 - b0);
     const pos = i + Math.min(1, Math.max(0, (t - b0) / period)); // fractional beat index
@@ -545,10 +553,15 @@ export class BeatLayer {
       else if (h.kind === 'hat') for (let c = 0; c < k; c++) d.hat[c] = Math.max(d.hat[c], h.a);
     }
     const pal = DANCE_PALETTES[d.pal], frameNo = this.frameNo++;
-    // FIGHT: between punches only part of that height, dimmer; a punch raises both, relaxing with the boost (~1.4 s)
-    const pr = Math.min(1, this.boost), fr = this.punchReach ? s.danceFightRest + (1 - s.danceFightRest) * pr : 1;
-    const fv = this.punchReach ? s.danceFightDim + (1 - s.danceFightDim) * pr : 1;
-    const height = (s.danceLow + (1 - s.danceLow) * e) * fr;
+    // FIGHT: the lit columns pump with the beat (and kicks) between a low floor and a modest peak; a punch raises
+    // floor, peak and brightness, relaxing with the boost (~1.4 s). Outside FIGHT: the full fixed height, as before.
+    d.pump *= Math.exp(-dt / Math.max(0.05, s.danceFightFall * period));
+    for (const bb of beats) d.pump = Math.max(d.pump, 0.7 + 0.3 * bb.accent);
+    d.pump = Math.max(d.pump, kick);
+    const pr = Math.min(1, this.boost), full = s.danceLow + (1 - s.danceLow) * e;
+    const fv = this.punchReach ? (s.danceFightDim + (1 - s.danceFightDim) * pr) * (s.danceFightBeatDim + (1 - s.danceFightBeatDim) * Math.min(1, d.pump)) : 1;
+    const lo = s.danceFightLo + (s.danceFightLoPunch - s.danceFightLo) * pr, hi = s.danceFightHi + (full - s.danceFightHi) * pr;
+    const height = this.punchReach ? lo + (Math.max(lo, hi) - lo) * Math.min(1, d.pump) : full;
     const top = Math.max(1, Math.round(n * height));
     for (let c = 0; c < k; c++) {
       const want = fn(step, k, c) * (dropOn ? 1 : 0.55 + 0.45 * Math.max(e, 0.3));

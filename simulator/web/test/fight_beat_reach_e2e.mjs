@@ -5,9 +5,11 @@
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <free port> --host 127.0.0.1 --wled 127.0.0.3
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/fight_beat_reach_e2e.mjs
 // Needs the untracked music/*.mp3 and music/beats.json (skips clearly without the audio).
+// Also (Yarden 5.12, after a live fight: "they're supposed to really go up and down"): between punches the lit height
+// swings with the beat (median per-beat max - min of coverage, beats from music/beats.json, >= 0.1).
 // A bug this still misses: a reach that is right on the wire but too dim or the wrong colour on the real strip (coverage only).
 import { createRequire } from 'module';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -16,6 +18,7 @@ const URL0 = (process.env.SIM_URL || 'http://127.0.0.1:8765/simulator/web/index.
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const problems = [], results = [];
+const GRID = JSON.parse(readFileSync(fileURLToPath(new URL('../../../music/beats.json', import.meta.url))))['01-doom-rip-and-tear.mp3'];
 const check = (ok, what) => { (ok ? results : problems).push(what); };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env,
   args: ['--autoplay-policy=no-user-gesture-required', '--ozone-platform=headless', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
@@ -26,7 +29,7 @@ for (const drums of [3, 2]) {
     window.__cov = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (d) {
-      if (d instanceof Uint8Array && d.length >= 540) { const n = d.length / 3; let lit = 0; for (let i = 0; i < n; i++) if (Math.max(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]) > 25.5) lit++; window.__cov.push({ t: performance.now(), c: lit / n }); }
+      if (d instanceof Uint8Array && d.length >= 540) { const n = d.length / 3; let lit = 0; for (let i = 0; i < n; i++) if (Math.max(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]) > 25.5) lit++; window.__cov.push({ t: performance.now(), c: lit / n, mt: window.sim?.brainLeds?.music()?.t ?? null }); }
       return send.call(this, d);
     };
   });
@@ -55,6 +58,10 @@ for (const drums of [3, 2]) {
   const idle = win(t0 + 1000, t0 + 8000), after = win(last + 500, last + 2000), relax = win(last + 4000, last + 6000);
   check(idle.length > 100 && p90(idle) < 0.5, `drums ${drums}: between punches the strip is lit under half way (p90 coverage ${p90(idle).toFixed(2)}, ${idle.length} frames)`);
   check(p90(after) > 0.55 && p90(after) > p90(idle) + 0.15, `drums ${drums}: after the punch burst the dance reaches higher (p90 ${p90(after).toFixed(2)} vs idle ${p90(idle).toFixed(2)})`);
+  const sw = [], iw = cov.filter((f) => f.t >= t0 + 1000 && f.t < t0 + 8000 && f.mt != null);
+  for (let i = 0; i + 1 < GRID.beats.length; i++) { const x = iw.filter((f) => f.mt >= GRID.beats[i] && f.mt < GRID.beats[i + 1]).map((f) => f.c); if (x.length >= 3) sw.push(Math.max(...x) - Math.min(...x)); }
+  sw.sort((x, y) => x - y); const swing = sw[Math.floor(sw.length / 2)] ?? 0;
+  check(sw.length > 8 && swing >= 0.1, `drums ${drums}: between punches the lights rise and fall with the beat (median per-beat swing ${swing.toFixed(3)} over ${sw.length} beats)`);
   check(p90(relax) < 0.55, `drums ${drums}: 4-6 s after the burst it relaxes (p90 ${p90(relax).toFixed(2)})`);
   await page.context().close();
 }
