@@ -19,7 +19,7 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets } from './led-wasm/shadow_warrior_led_wasm.js';
 import { PunchRoles, catalogue, DEFAULT_BASE } from './punch_fx.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
@@ -80,6 +80,8 @@ try { await init(); } catch (e) { wasmError = e; console.error('LED wasm rendere
 export const brainLedError = () => wasmError;
 export const PRESET_NAMES = wasmError ? [] : preset_names();
 export const momentName = (p, m) => (wasmError ? '' : moment_name(p, m));
+/** The beat style fields the activity meter moves and their targets at a full meter (led crate `meter::BEAT_TARGETS`). */
+const METER_BEAT_TARGETS = wasmError ? [] : meter_beat_targets().map((x) => { const [k, v] = x.split('='); return [k, Math.fround(Number(v))]; });
 /** The punch effects gallery (js/punch_fx.js): the renderer's base looks and accents. */
 export const BASE_LOOKS = wasmError ? [] : base_looks();
 export const ACCENT_IDS = wasmError ? [] : accent_ids();
@@ -203,7 +205,7 @@ export class BrainLeds {
   meterStatus() {
     if (!this.r || this.mode !== 'fight') return null;
     const pal = this.r.meter_palette();
-    return { level: Math.round(this.r.meter_level() * 1000) / 1000, tier: this.r.meter_tier(), palette: [pal[0], pal[1]] };
+    return { level: Math.round(this.r.meter_level() * 1000) / 1000, tier: this.r.meter_tier(), palette: [pal[0], pal[1]], background: this.r.meter_background() };
   }
 
   /** A Controls toggle / strength or one of those settings changed: the running renderers follow now. */
@@ -454,13 +456,34 @@ export class BrainLeds {
       else {
         if (file !== this.beatFile) { this.beatFile = file; const g = file ? this.beatGrids[file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
         this.beat.punchReach = this.drumLayer.punchReach = mode === 'fight'; // FIGHT: punches drive the dance mode's reach
-        // the activity meter's tier lifts the dance (taller, brighter): the boost stays at least the lift (brain: BeatLayer::lift_boost)
-        const lift = !pv && mode === 'fight' && r ? r.meter_beat_lift() : 0;
-        if (lift > 0) for (const b of [this.beat, this.drumLayer]) b.boost = Math.max(b.boost, Math.min(lift, b.s.boostMax ?? 1.6));
-        { const duck = this.punchDuck(); this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck); }
+        // the activity meter (docs/GAME.md): the dance grows into the background with its level, in its palette, and ducks
+        // less around punches while it is up (the brain: BeatLayer::set_activity before the frame; beatlayer.js is untouched,
+        // only its style object and boost are set here)
+        const level = mode === 'fight' && r ? r.meter_background() : 0;
+        this.meterBeat(mode === 'fight' && r ? r : null, level);
+        { const duck = level > 0 ? r.meter_duck(this.punchDuck()) : this.punchDuck(); this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck); }
       }
     }
     return true;
+  }
+
+  /**
+   * The activity meter on the beat layer's style: each `meter_beat_targets` field moves from the style main.js set (kept in
+   * `beatBase`) toward its target by `level`, the fallback colour follows the tier palette, the boost stays at least the lift.
+   * Level 0 at fire leaves the style object exactly as main.js set it.
+   */
+  meterBeat(r, level) {
+    const b = this.beat;
+    if (b.s !== this.beatLifted) this.beatBase = b.s; // main.js (applyBeatGates) set a new style
+    const base = this.beatBase;
+    const fb = r ? r.meter_beat_fallback() : [];
+    if (!r || (level <= 0 && fb.length === 0)) { b.s = base; this.beatLifted = base; return; }
+    const s = { ...base };
+    for (const [k, v] of METER_BEAT_TARGETS) if (typeof s[k] === 'number') s[k] = s[k] + (v - s[k]) * Math.min(1, Math.max(0, level));
+    if (fb.length === 3) s.fallback = [fb[0], fb[1], fb[2]];
+    b.s = s; this.beatLifted = s;
+    const lift = r.meter_beat_lift();
+    if (lift > 0) for (const x of [this.beat, this.drumLayer]) x.boost = Math.max(x.boost, Math.min(lift, s.boostMax ?? 1.6));
   }
 
   /**
@@ -472,6 +495,7 @@ export class BrainLeds {
     const m = this.music(); if (!m) return;
     if (m.file !== this.beatFile) { this.beatFile = m.file; const g = m.file ? this.beatGrids[m.file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
     const cols = rig.cols.slice(0, Math.min(this.columns, rig.cols.length));
+    this.meterBeat(null, 0); // the fight's activity meter no longer moves the dance
     this.beat.punchReach = this.drumLayer.punchReach = false; // the jukebox outside FIGHT: the full dance
     this.drawBeat(cols, rig.n, m.t, Math.min(Math.max(dt, 0), 0.25), this.beat, this.drumLayer, this.strength.beat, this.strength.drums);
   }

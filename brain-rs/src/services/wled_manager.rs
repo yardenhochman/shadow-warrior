@@ -1277,6 +1277,8 @@ const DUCK_RECOVER_SEC: f32 = 0.25;
 /// The beat layer of a FIGHT scene (`led.beat_layer`): drawn on each strip after the FIGHT frame.
 struct BeatState {
     layer: BeatLayer,
+    /// The style the layer was built with; the activity meter moves it each frame (`BeatLayer::set_activity`).
+    base: BeatStyle,
     source: BeatSource,
     /// File whose grid the layer has (`None` = no music).
     file: Option<Arc<str>>,
@@ -1374,13 +1376,14 @@ impl Scene {
                     warn!("Beat layer: led.beat_dance {} is not ported to the brain (1 wave, 2 strong, 3 subtle); using 2", led.beat_dance);
                     BeatStyle::variant(2).expect("mode 2 exists")
                 });
-                let mut layer = BeatLayer::new(BeatStyle { latency: led.beat_latency as f64, ..style });
+                let style = BeatStyle { latency: led.beat_latency as f64, ..style };
+                let mut layer = BeatLayer::new(style.clone());
                 if !layer.set_drums(led.drum_hits) {
                     warn!("Beat layer: led.drum_hits {} is not ported to the brain (0 off, 1 all together, 2 instruments, 3 dance); no drum hits", led.drum_hits);
                 }
                 // FIGHT: the dance mode's columns pump with the beat, punches drive their reach (the sim's punchReach)
                 layer.set_punch_reach(true);
-                *beat = Some(Box::new(BeatState { layer, source, file: None }));
+                *beat = Some(Box::new(BeatState { layer, base: style, source, file: None }));
             }
         }
     }
@@ -1391,13 +1394,12 @@ impl Scene {
         let Scene::Live { scene, beat: Some(b), extras, .. } = self else {
             return;
         };
+        // the activity meter (docs/GAME.md): the dance grows into the background with its level, in its palette, and
+        // ducks less around punches while it is up (as the sim's brainleds.js, before the frame)
+        let (level, palette) = scene.meter().map_or((0.0, [0.0; 2]), |m| (m.background(), m.palette()));
+        b.layer.set_activity(&b.base, level, shadow_warrior_led::meter::beat_fallback(palette));
         // the beat and drum lights duck while a punch plays: the punch must read clean (Yarden 5.12)
-        b.layer.set_gain(extras.duck() as f64);
-        // the activity meter's tier lifts the dance: taller and brighter (as the sim's brainleds.js, before the frame)
-        let lift = scene.meter().map_or(0.0, |m| shadow_warrior_led::meter::beat_lift(m.tier()));
-        if lift > 0.0 {
-            b.layer.lift_boost(lift as f64);
-        }
+        b.layer.set_gain(shadow_warrior_led::meter::duck_with(extras.duck(), level) as f64);
         let now = b.source.clock.now();
         let file = now.as_ref().map(|(f, _)| f.clone());
         if file != b.file {

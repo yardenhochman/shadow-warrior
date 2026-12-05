@@ -167,7 +167,7 @@ One energy bar, **1000 points**.
   punch, near-white (the strong colour lifted 85 % toward white) for a strong one; brightness 0.85-1.0 by power; all columns flash
   together. Under WLED's 1800 mA limit a full-strip white stays bright: the bridge's brightness 0.7 and WLED's bus brightness (37) put
   it near 1 A by estimate. A strong or festive punch's **echoes** are the same kind of flash (whole strip, one colour, 40 ms each,
-  dimmer) after it, in the strong colour. Then a light **rises** from the bottom (LED 0) and **falls** back; the rise
+  dimmer) after it, in the strong colour. Then a light **rises** from the bottom (LED 0) and **falls** back (since 5.12 evening a narrow 6-LED **ring**, like a high-striker puck, over the background, not a lit column); the rise
   begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the
   wave: "I'm still missing the flash before the upward wave"). Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
   beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.27 s;
@@ -218,22 +218,30 @@ One energy bar, **1000 points**.
   base, instead of a random preset (Yarden 5.12; random only when the fight list leaves inferno out).
 - **Activity meter (Yarden 5.12, brain and simulator, `led/src/meter.rs`):** a hidden meter like the SHOUT bar, big and hard to
   fill. It fills with sustained punch intensity (power squared times rate: one lucky hit does not move it, medium punches stay
-  in tier 1 however long they go on) and drains within a few seconds without punches. The fuller it is, the more effects play
-  over the normal flash and rise, added a tier at a time, and the punch colours (rise, strong punch, its echoes and sparks)
-  change per tier, crossfading over 1 s both ways (no hard cuts; draining eases back to fire):
+  around a third however long they go on) and drains within a few seconds without punches. It drives two things:
+  - **The background** (5.12 evening: "around punches the whole strip is lit, by the participation level"): the beat dance is
+    the fight's background. At an empty meter it is today's look, the lower part dancing to the music. As the meter rises the lit,
+    dancing region grows up the strip (nearly all of it near full), pumps harder on the beat and goes darker between beats
+    (bouncier), and ducks less around punches; less punching = less full and calmer, easing back as the meter drains. In the
+    wave and instruments modes (`drum_hits` 0-2) its colour follows the tier palette (one scene with the punches); in dance mode
+    (`drum_hits` 3, the live pick) the columns keep the song sections' own colours (beatlayer.js has no palette hook yet).
+  - **Tiers** (capped by `meter_max_tier`), added one at a time over the normal flash and ring; the punch colours (ring,
+    strong punch, its echoes and sparks) change per tier, crossfading over 1 s both ways (no hard cuts; draining eases back
+    to fire):
 
   | Tier | From | Colours | Adds |
   |------|------|---------|------|
-  | 0 | start | fire (inferno red rise, magenta strong punch) | flash, rise and beat dance as before |
-  | 1 | 20 % | fire | beat dance taller and brighter; a small heat ring on strong punches |
-  | 2 | 50 % | arcade (green rise, yellow strong) | a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) on punches of power 75+ |
-  | 3 | 80 % | storm / neon (blue rise, violet strong) | a storm heavy (LIGHTNING, THUNDERCLAP, HAIL) on 75+, a storm hook (GUST, RUMBLE) on 45+ |
+  | 0 | start | fire (inferno red ring, magenta strong punch) | flash, ring and the background as above |
+  | 1 | 20 % | fire | a small heat ring on strong punches |
+  | 2 | 50 % | arcade (green ring, yellow strong) | a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) on punches of power 75+ |
+  | 3 | 80 % | storm (blue ring, ice-blue strong) | a storm heavy (LIGHTNING, THUNDERCLAP, HAIL) on 75+, a storm hook (GUST, RUMBLE) on 45+ |
 
-  Tunables (`led:` config, simulator Controls > "Punch: flash, rise and fall", saved with "Save my picks"):
-  `meter_max_tier` (**1**: tiers roll out gradually; 0 = fire only, nothing added), `meter_fill_sec` (20: seconds of sustained
-  full-intensity punching to fill it), `meter_drain_sec` (3: seconds a full meter takes to empty). With the defaults, punching
-  at power 85-90 twice a second reaches tier 1 after 4 s, tier 2 after 10 s and tier 3 after 16 s; tier 0 is back about 2.8 s
-  after the last punch. Mechanics: brain-rs/docs/LEDS.md "Activity meter".
+  Accents start at the top of the punch's ring, so nothing of the meter draws during the punch flash. Tunables (`led:` config,
+  simulator Controls > "Punch: flash, rise and fall", saved with "Save my picks"): `meter_max_tier` (**1**; 0 = the meter
+  changes nothing, not even the background), `meter_fill_sec` (20: seconds of sustained full-intensity punching to fill it),
+  `meter_drain_sec` (3: seconds a full meter takes to empty). With the defaults, punching at power 85-90 twice a second
+  reaches tier 1 after 4 s, tier 2 after 10 s, tier 3 (and a full background) after 16-20 s; tier 0 is back about 2.8 s after
+  the last punch. Mechanics: brain-rs/docs/LEDS.md "Activity meter".
 
 ## Error indication
 

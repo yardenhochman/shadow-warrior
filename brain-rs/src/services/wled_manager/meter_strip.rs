@@ -127,7 +127,7 @@ fn meter_climbs_tiers_changes_palette_and_drains_back() {
     assert!(arcade[1] >= 0.85 && arcade[2] < 0.45, "arcade rise colour {arcade:?}");
     let storm = rise_colour(&window(t3 + 1.2));
     eprintln!("storm {storm:?}");
-    assert!(storm[2] >= 0.99 && storm[0] < 0.95, "storm rise colour {storm:?}");
+    assert!(storm[2] >= 0.99 && storm[0] < 0.85 && storm[1] > fire[1], "storm rise colour {storm:?}");
     // crossfade: the palette weight never jumps by more than one frame's share of FADE_SEC
     let mut prev = [0.0f32; 2];
     for (_, (_, _, p)) in &more {
@@ -135,8 +135,19 @@ fn meter_climbs_tiers_changes_palette_and_drains_back() {
         assert!((p[1] - prev[1]).abs() <= DT / shadow_warrior_led::meter::FADE_SEC + 1e-4, "{prev:?} -> {p:?}");
         prev = *p;
     }
+    // the background: the beat dance fills a growing part of the strip (Yarden 5.12 evening): the lower part when idle,
+    // nearly the whole strip under sustained heavy punching
+    let lit = |fr: &[(Vec<u8>, (f32, u32, [f32; 2]))]| -> f32 {
+        let n: usize = fr.iter().map(|f| f.0.chunks(3).filter(|p| p[0].max(p[1]).max(p[2]) > 40).count()).sum();
+        n as f32 / (fr.len() * N) as f32
+    };
+    let (quiet, busy) = (lit(&idle), lit(&more[more.len() - 60..]));
+    eprintln!("lit share of the strip: idle {quiet:.2}, heavy punching {busy:.2}");
+    assert!(quiet < 0.35 && busy > 0.75, "background: idle {quiet}, heavy {busy}");
     // stop: tier 0 within a few seconds, the palette back to fire a second later; a probe punch is fire again
     let rest = r.play(0.0, 1.0, 5.0);
+    let calm = lit(&rest[rest.len() - 30..]);
+    assert!(calm < 0.4, "the background drains back to the lower part: {calm}");
     let back = rest.iter().position(|f| f.1 .1 == 0).map(|i| (i + 1) as f32 * DT).expect("tier 0 within 5 s");
     eprintln!("brain path: tier 0 {back:.1} s after the last punch");
     assert!(back < 4.0);
@@ -189,13 +200,23 @@ fn write_strip(path: &std::path::Path, frames: &[(Vec<u8>, (f32, u32, [f32; 2]))
 #[ignore = "writes pictures: METER_STRIP_OUT=<dir> cargo test render_meter_time_strips -- --ignored"]
 fn render_meter_time_strips() {
     let dir = std::path::PathBuf::from(std::env::var("METER_STRIP_OUT").expect("set METER_STRIP_OUT"));
-    let led = LedConfig { meter_max_tier: 3, ..LedConfig::default() };
-    // the whole fight: 2 s idle, 26 s of strong punching (power 88 twice a second), 6 s idle
-    let mut r = Run::new(&led);
-    let mut all = r.play(0.0, 1.0, 2.0);
-    all.extend(r.play(88.0, 0.5, 26.0));
-    all.extend(r.play(0.0, 1.0, 6.0));
-    write_strip(&dir.join("meter_fight_tiers_0_to_3.ppm"), &all, 1);
+    // the story Yarden asked for: idle (the dance in the lower part), light activity (power 50 every 0.7 s), heavy
+    // activity (power 90 every 0.45 s), then the drain; at the default max tier (1) and with every tier (3)
+    // (drum_hits 3 = the dance mode the live engine runs; its colours are the song sections' palettes)
+    for (name, cap, drums) in [("meter_story_max_tier_1", 1u32, 2u8), ("meter_story_max_tier_3", 3, 2), ("meter_story_dance_mode_max_tier_1", 1, 3)] {
+        let mut r = Run::new(&LedConfig { meter_max_tier: cap, drum_hits: drums, ..LedConfig::default() });
+        let mut all = r.play(0.0, 1.0, 3.0);
+        all.extend(r.play(50.0, 0.7, 10.0));
+        all.extend(r.play(90.0, 0.45, 22.0));
+        all.extend(r.play(0.0, 1.0, 6.0));
+        write_strip(&dir.join(format!("{name}.ppm")), &all, 1);
+        // a 1.2 s close-up of one heavy-activity punch: ring over the background, 8 px per frame
+        let mut r = Run::new(&LedConfig { meter_max_tier: cap, drum_hits: drums, ..LedConfig::default() });
+        r.play(90.0, 0.45, 24.0);
+        r.play(0.0, 1.0, 0.3);
+        let close = r.play(90.0, 10.0, 1.2);
+        write_strip(&dir.join(format!("{name}_one_punch_closeup.ppm")), &close, 8);
+    }
     // one strip per tier: max tier k, 25 s of strong punching to settle, then 4 s of it
     for k in 0..=3u32 {
         let mut r = Run::new(&LedConfig { meter_max_tier: k, ..LedConfig::default() });

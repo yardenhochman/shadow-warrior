@@ -28,13 +28,14 @@ use crate::px::Px;
 /// How the base punch's rise is drawn (the gallery's base variants; the shape is always flash, rise, fall).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BaseLook {
-    /// A bright head with a tail, in the preset's accent colour (the default).
+    /// A narrow bright ring (6 LEDs on 180) that goes up and comes back down, in the preset's accent colour (the default;
+    /// until 5.12 evening a head with a tail).
     Comet,
     /// The whole column lit up to the head, in the preset's accent colour.
     Fill,
-    /// A comet in hot white.
+    /// The ring in hot white.
     White,
-    /// A comet in the classic amber, whatever the preset.
+    /// The ring in the classic amber, whatever the preset.
     Amber,
 }
 
@@ -228,6 +229,10 @@ impl Rise {
         }
     }
 }
+
+/// Half the height of the punch ring (share of the strip; at least 2 LEDs) and its soft edge in LEDs: 180 LEDs = a 6-LED band.
+const RING_HALF: f32 = 0.016;
+const RING_EDGE: f32 = 1.5;
 
 /// Seconds a rise of power `k` (0..1) takes to climb, the height it reaches (fraction of the strip) and the fall time.
 fn rise_up_sec(k: f32) -> f32 {
@@ -461,28 +466,28 @@ impl Layer for FightFx {
             let a = t - r.t0;
             if a >= 0.0 {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
-                let (head, up) = r.head(t);
+                let (head, _) = r.head(t);
                 let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else { 1.0 };
                 let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive)) };
                 let fill = st.base == BaseLook::Fill;
-                let bright = (0.5 + 0.5 * r.k) * lv.flash * fade;
-                let tail = (0.12 * nf).max(4.0);
                 for (i, px) in acc.iter_mut().enumerate() {
-                    // the tail trails behind the head: below it while climbing, above it while falling
                     let w = if fill {
                         // the whole column up to the head, brighter towards it
                         let d = head - i as f32;
                         if d < -1.0 {
                             continue;
                         }
-                        if d < 0.0 { 1.0 + d } else { 0.45 + 0.55 * (i as f32 / head.max(1.0)) }
+                        (if d < 0.0 { 1.0 + d } else { 0.45 + 0.55 * (i as f32 / head.max(1.0)) }) * (0.5 + 0.5 * r.k) * lv.flash * fade
                     } else {
-                        let d = if up { head - i as f32 } else { i as f32 - head };
-                        if d < -1.0 || d > tail {
+                        // the ring (Yarden 5.12 evening, "a specific ring that goes up and comes down"): a narrow band of
+                        // RING_HALF x 2 LEDs with soft edges at the head, no tail, over whatever the background shows
+                        let half = (RING_HALF * nf).max(2.0);
+                        let d = (i as f32 - head).abs();
+                        if d > half + RING_EDGE {
                             continue;
                         }
-                        if d < 0.0 { 1.0 + d } else { (1.0 - d / tail).powi(2) * 0.9 }
-                    } * bright;
+                        (if d <= half { 1.0 } else { 1.0 - (d - half) / RING_EDGE }) * (0.7 + 0.3 * r.k) * lv.flash * fade
+                    };
                     for c in 0..3 {
                         px[c] += col[c] * w;
                     }

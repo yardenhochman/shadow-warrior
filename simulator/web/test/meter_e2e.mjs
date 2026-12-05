@@ -10,8 +10,8 @@
 //  (d) at the default highest tier (1) the same punching stays fire on the wire.
 //   uv run simulator/live/bridge.py --no-ble --no-picks-commit --wled 127.0.0.41 --port <port> --host 127.0.0.1
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/meter_e2e.mjs
-// A bug this still misses: the beat dance's lift at tiers 1-3 (no music plays here, so the dance draws nothing on the wire);
-// the brain's lift is covered by brain-rs wled_manager::meter_strip pictures only, not by a check.
+// A bug this still misses: the growing background itself on the wire (no music plays here, so the beat dance draws nothing;
+// only the level that drives it is checked); the brain's dance growth is checked in brain-rs wled_manager::meter_strip.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -74,7 +74,10 @@ check(t1 && t2 && t3 && t1 < t2 && t2 < t3, `tiers climb in order under sustaine
 const fire = colour(fr, tStart, tStart + 2500);
 check(fire[0] >= 0.99 && fire[1] < 0.6, `the first punches (strong: magenta over inferno red) rise in fire colours on the wire (${fire})`);
 if (t2) { const c = colour(fr, t2 + 1200, t2 + 2600); check(c[1] >= 0.75 && c[2] < 0.5, `tier 2 rises arcade yellow/green on the wire (${c})`); }
-if (t3) { const c = colour(fr, t3 + 1200, t3 + 3000); check(c[2] >= 0.99 && c[0] < 0.8, `tier 3 rises storm blue on the wire (${c})`); }
+if (t3) { const c = colour(fr, t3 + 1200, t3 + 3000); check(c[2] >= 0.99 && c[0] < 0.85 && c[1] > fire[1], `tier 3 is storm blue / ice on the wire (${c})`); }
+// the background (the beat dance's height and fullness) follows the level: it grows with the punching
+const bg = fr.filter((f) => f.m).map((f) => f.m.background);
+check(bg[0] < 0.05 && Math.max(...bg) > 0.9, `the background level grows with the punching (${bg[0].toFixed(2)} -> ${Math.max(...bg).toFixed(2)})`);
 let jump = 0;
 for (let i = 1; i < fr.length; i++) if (fr[i].m && fr[i - 1].m) jump = Math.max(jump, Math.abs(fr[i].m.palette[0] - fr[i - 1].m.palette[0]), Math.abs(fr[i].m.palette[1] - fr[i - 1].m.palette[1]));
 // one engine frame moves a weight by dt / 1 s; between two sent frames (35 fps cap) at most a few engine frames pass
@@ -88,6 +91,8 @@ const zero = fr.find((f) => f.t >= tStop && f.m && f.m.tier === 0)?.t;
 check(zero != null && zero - tStop < 4000, `tier 0 ${zero == null ? 'never' : ((zero - tStop) / 1000).toFixed(1) + ' s'} after the last punch`);
 const pal = fr[fr.length - 1].m?.palette;
 check(pal && pal[0] === 0 && pal[1] === 0, `the palette is back at fire (${pal})`);
+const bgEnd = fr[fr.length - 1].m?.background ?? 1;
+check(bgEnd < 0.1, `the background is back to the lower part (level ${bgEnd.toFixed(2)})`);
 const tProbe = await punching(90, 600, 600);
 fr = await page.evaluate(() => window.__frames);
 const again = colour(fr, tProbe, tProbe + 600);

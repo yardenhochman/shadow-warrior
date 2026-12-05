@@ -122,11 +122,38 @@ export class LedRenderer {
         return ret >>> 0;
     }
     /**
-     * The beat dance's minimum punch boost at the tier showing (the brain's `BeatLayer::lift_boost`).
+     * How far the beat dance grows into the background, 0..1 (the level; 0 at max tier 0 or outside FIGHT).
+     * @returns {number}
+     */
+    meter_background() {
+        const ret = wasm.ledrenderer_meter_background(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The beat dance's fallback colour now (RGB 0..1) in the tier palette; empty at fire (the dance keeps its own).
+     * @returns {Float32Array}
+     */
+    meter_beat_fallback() {
+        const ret = wasm.ledrenderer_meter_beat_fallback(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * The beat dance's minimum punch boost now (the brain's `BeatLayer::set_activity`).
      * @returns {number}
      */
     meter_beat_lift() {
         const ret = wasm.ledrenderer_meter_beat_lift(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The beat duck while a punch plays, given the plain one (0.1 .. 1): less deep while the meter is up.
+     * @param {number} duck
+     * @returns {number}
+     */
+    meter_duck(duck) {
+        const ret = wasm.ledrenderer_meter_duck(this.__wbg_ptr, duck);
         return ret;
     }
     /**
@@ -677,6 +704,18 @@ export function accent_info(id) {
  */
 export function base_looks() {
     const ret = wasm.base_looks();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
+ * The beat style fields the activity meter moves and their targets at a full meter (`meter::BEAT_TARGETS`), as
+ * `name=value` strings (beatlayer.js names); the sim moves `s[name]` toward value by the level (`meter::beat_field`).
+ * @returns {string[]}
+ */
+export function meter_beat_targets() {
+    const ret = wasm.meter_beat_targets();
     var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v1;

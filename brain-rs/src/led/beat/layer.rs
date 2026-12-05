@@ -438,11 +438,38 @@ impl BeatLayer {
         self.gain = gain.max(0.0);
     }
 
-    /// The FIGHT activity meter's lift (`led::meter::beat_lift`): the punch boost is at least `floor` this frame (call before
-    /// `begin_frame`, as the sim sets `beat.boost` before drawing). 0 = no change.
-    pub fn lift_boost(&mut self, floor: f64) {
-        if floor.is_finite() {
-            self.boost = self.boost.max(floor.min(self.s.boost_max));
+    /// The FIGHT activity meter (docs/GAME.md "Activity meter"): the dance grows into the background by `level` 0..1 (its
+    /// style fields move toward `meter::BEAT_TARGETS` from `base`, the style it was built with), its fallback colour is
+    /// `fallback` and the punch boost is at least `meter::beat_lift(level)`. Call before `begin_frame`; the sim does the
+    /// same on beatlayer.js's style from brainleds.js. Level 0 with the ember fallback = the style as built.
+    pub fn set_activity(&mut self, base: &BeatStyle, level: f32, fallback: Option<[f32; 3]>) {
+        use shadow_warrior_led::meter::{beat_field, beat_lift, BEAT_TARGETS};
+        let mut s = base.clone();
+        for (name, target) in BEAT_TARGETS {
+            let f = match name {
+                "floor" => &mut s.floor,
+                "reach" => &mut s.reach,
+                "boostReach" => &mut s.boost_reach,
+                "rest" => &mut s.rest,
+                "pump" => &mut s.pump,
+                "kickH" => &mut s.kick_h,
+                "zoneTint" => &mut s.zone_tint,
+                "danceFightLo" => &mut s.dance_fight_lo,
+                "danceFightHi" => &mut s.dance_fight_hi,
+                "danceFightLoPunch" => &mut s.dance_fight_lo_punch,
+                "danceFightDim" => &mut s.dance_fight_dim,
+                "danceFightBeatDim" => &mut s.dance_fight_beat_dim,
+                other => unreachable!("meter::BEAT_TARGETS names an unported field {other}"),
+            };
+            *f = beat_field(*f, target, level);
+        }
+        if let Some(c) = fallback {
+            s.fallback = c.map(f64::from);
+        }
+        self.s = s;
+        let lift = f64::from(beat_lift(level));
+        if lift > 0.0 {
+            self.boost = self.boost.max(lift.min(self.s.boost_max));
         }
     }
 

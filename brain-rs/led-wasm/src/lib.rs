@@ -212,9 +212,24 @@ impl LedRenderer {
         self.scene.meter().map_or(vec![0.0, 0.0], |m| m.palette().to_vec())
     }
 
-    /// The beat dance's minimum punch boost at the tier showing (the brain's `BeatLayer::lift_boost`).
+    /// How far the beat dance grows into the background, 0..1 (the level; 0 at max tier 0 or outside FIGHT).
+    pub fn meter_background(&self) -> f32 {
+        self.scene.meter().map_or(0.0, |m| m.background())
+    }
+
+    /// The beat dance's minimum punch boost now (the brain's `BeatLayer::set_activity`).
     pub fn meter_beat_lift(&self) -> f32 {
-        meter::beat_lift(self.meter_tier())
+        meter::beat_lift(self.meter_background())
+    }
+
+    /// The beat dance's fallback colour now (RGB 0..1) in the tier palette; empty at fire (the dance keeps its own).
+    pub fn meter_beat_fallback(&self) -> Vec<f32> {
+        meter::beat_fallback(self.scene.meter().map_or([0.0; 2], |m| m.palette())).map_or(Vec::new(), |c| c.to_vec())
+    }
+
+    /// The beat duck while a punch plays, given the plain one (0.1 .. 1): less deep while the meter is up.
+    pub fn meter_duck(&self, duck: f32) -> f32 {
+        meter::duck_with(duck, self.meter_background())
     }
 
     /// The next frame, `dt` seconds after the previous one: every column in order, each
@@ -316,6 +331,13 @@ impl PresetPicker {
         }
         Ok(())
     }
+}
+
+/// The beat style fields the activity meter moves and their targets at a full meter (`meter::BEAT_TARGETS`), as
+/// `name=value` strings (beatlayer.js names); the sim moves `s[name]` toward value by the level (`meter::beat_field`).
+#[wasm_bindgen]
+pub fn meter_beat_targets() -> Vec<String> {
+    meter::BEAT_TARGETS.iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
 /// Every accent id of the effect gallery, in catalogue order (`strong`, `explosion`, `pulse`, `sig:*`, `<preset>:*`).

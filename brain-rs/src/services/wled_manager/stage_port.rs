@@ -150,9 +150,9 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         // the 80 ms flash: full strength for all of it, so the first 2-3 samples have it, one colour on every LED
         assert!(lower(&fr[0]) > 0.5, "power {power}: flash in the first frame ({})", lower(&fr[0]));
         assert!(fr[..3].iter().all(|f| f.iter().all(|p| *p == fr[0][0])), "power {power}: the whole strip is the flash, nothing else");
-        // after the flash (frames 0-2: the flash covers the lower part) the rise starts from LED 0; the timing segment
-        // enters at the top only once the base punch is over (after frame ~26), so measure the rise before it
-        let tops: Vec<i32> = fr[4..26].iter().map(|f| top_lit(f, 0.2)).collect();
+        // after the flash (frames 0-2: the flash covers the lower part) the ring starts from LED 0; the timing segment
+        // enters at the top once the base punch is over (from frame ~22; longer than the 6-LED ring), so measure before it
+        let tops: Vec<i32> = fr[4..22].iter().map(|f| top_lit(f, 0.2)).collect();
         let first = fr[3..6].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
         assert!(first < (N as i32) * 3 / 10, "power {power}: the head starts low, from LED 0 (the bottom): {first}");
         let (pk, hi) = (tops.iter().position(|t| t == tops.iter().max().unwrap()).unwrap(), *tops.iter().max().unwrap());

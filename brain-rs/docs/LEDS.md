@@ -341,7 +341,7 @@ plays the explosion (below). Every change is published as `Event::PresetChanged 
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
 (the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with
 `ArenaScene`/`FightScene` style). Per punch: an instant flash of the whole strip and nothing else (`led.punch_flash_ms`; `FightFx` reports it through `FlashTakeover`, `FightScene` replaces the frame with one colour on every LED, `flash_active` keeps the beat layer off it), then a
-light rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
+light (a 6-LED ring since 5.12 evening, see "Activity meter") rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
 a new punch interrupting the old and starting from the lit height. A strong punch (`Punch::strong`, decided by the scoring)
 adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top. Below it `Punch::festive` (0..1, set
 only by the simulator, `LiveInputs::on_punch_festive`) ramps those in: `festive_echoes`, `festive_sparks`, `festive_mix` in
@@ -454,23 +454,31 @@ uv run deploy/ppm_to_png.py /tmp/led --sheet     # PNGs + sheet_shout.png / shee
 ### Activity meter (`led/src/meter.rs`, FIGHT, Yarden 5.12)
 
 A hidden meter in `ArenaScene` (so brain and sim fill it identically) that fills with sustained punching and drains when it
-stops; its tier adds effects over the base punch and moves the punch colours away from fire. Rules and tiers: docs/GAME.md
-"Activity meter". Mechanics:
+stops. Its level grows the background (the beat dance) up the strip; its tier adds effects over the base punch and moves the
+punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Mechanics:
 
 - `ArenaScene::begin_frame` gives the frame's pending punches to `ActivityMeter::punch` (activity += (power/100)^2, a
   1.5 s time constant), queues the accents the tier adds (`LiveInputs::on_accent`, after the punch's own role accents; the
-  `AccentLayer` starts them at the top of the rise), then `advance(dt)`: the level climbs toward activity / 2 by at most
-  `1 / led.meter_fill_sec` per second and falls by at most `1 / led.meter_drain_sec`; tiers at 0.2 / 0.5 / 0.8 with 0.05
-  hysteresis, capped at `led.meter_max_tier` (default 1).
-- Palette: `Inputs::palette` (`[arcade, storm]` weights, 1 s linear crossfade) makes `FightFx` mix its rise and strong colours
-  with `meter::ARCADE` (green rise, yellow strong) or `meter::STORM` (blue rise, violet strong). `[0, 0]` leaves the style's
-  own colours, so tiers 0-1 are byte-identical to the scene without the meter.
-- Beat dance: `meter::beat_lift(tier)` (0 / 0.3 / 0.45 / 0.6) is a floor for the beat layer's punch boost, set before each
-  frame: brain `BeatLayer::lift_boost` (wled_manager `begin_beat`), sim brainleds.js on `beat.boost` (beatlayer.js untouched).
-- Readouts: wasm `LedRenderer.meter_level/meter_tier/meter_palette/meter_beat_lift`, sim `BrainLeds.status().meter`.
+  `AccentLayer` starts them at the top of the ring, after the flash), then `advance(dt)`: the level climbs toward
+  activity / 2 by at most `1 / led.meter_fill_sec` per second and falls by at most `1 / led.meter_drain_sec`; tiers at
+  0.2 / 0.5 / 0.8 with 0.05 hysteresis, capped at `led.meter_max_tier` (default 1).
+- Palette: `Inputs::palette` (`[arcade, storm]` weights, 1 s linear crossfade) makes `FightFx` mix its ring and strong
+  colours with `meter::ARCADE` (green ring, yellow strong) or `meter::STORM` (blue ring, ice-blue strong). `[0, 0]` leaves
+  the style's own colours.
+- Background: `ActivityMeter::background()` (the level; 0 at max tier 0) moves the beat style fields in `meter::BEAT_TARGETS`
+  toward their full-meter values (`floor` 0.85, `pump` 1, `rest` 0.1, `kickH`, `zoneTint` 0.85, `danceFightLo/Hi/...`), sets
+  the dance's fallback colour to the tier palette (`meter::beat_fallback`), keeps its punch boost at least `0.6 x level` and
+  lifts the punch duck to `0.85 x level` (`meter::duck_with`). Brain: `BeatLayer::set_activity` from wled_manager
+  `begin_beat`; sim: `BrainLeds.meterBeat` sets beatlayer.js's style object and boost (beatlayer.js untouched; the targets
+  come from the wasm `meter_beat_targets`). At level 0 and fire the style is exactly the one it was built with. Dance mode
+  (`drum_hits` 3) grows and bounces through the `danceFight*` fields, but its colours are beatlayer.js's `DANCE_PALETTES`
+  (no hook), so they do not follow the tier palette.
+- The ring: `BaseLook::Comet` ("base") draws the rise as a 6-LED band (`RING_HALF`) with soft edges and no tail; it goes up
+  to the power's height and comes back down, an overlay over the background (the beat is added on top, ducked while it plays).
+- Readouts: wasm `LedRenderer.meter_level/meter_tier/meter_palette/meter_background`, sim `BrainLeds.status().meter`.
 - Tests: `meter::tests` (fill / drain curve, one hit, tier times, idle drain, max tier), brain
-  `wled_manager::meter_strip` (the realtime path's colours and tiers), `simulator/web/test/meter_e2e.mjs` (bridge frames).
-  Time strips (x = time, LED 0 at the bottom, meter level under it):
+  `wled_manager::meter_strip` (the realtime path's colours, tiers and background growth), `simulator/web/test/meter_e2e.mjs`
+  (bridge frames). Time strips (x = time, LED 0 at the bottom, meter level under it in the tier's colour):
   `METER_STRIP_OUT=<dir> cargo test render_meter_time_strips -- --ignored`, then `ffmpeg -i x.ppm x.png`.
 
 ### Preset moments (`led/src/presets/moments/`, sim and PC engine only, off by default)

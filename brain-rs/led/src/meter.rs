@@ -5,7 +5,7 @@
 //! | tier | level | palette | adds |
 //! |------|-------|---------|------|
 //! | 0 | < 0.2 | the scene's own (fire: inferno is the fight's base preset) | nothing: flash, rise and beat dance as before |
-//! | 1 | 0.2   | fire | the beat dance a little taller and brighter ([`beat_lift`]); a strong punch adds a small heat ring |
+//! | 1 | 0.2   | fire | a strong punch adds a small heat ring |
 //! | 2 | 0.5   | arcade ([`ARCADE`]) | punches of power 75+ add a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) |
 //! | 3 | 0.8   | storm / neon ([`STORM`]) | 75+ adds a storm heavy (LIGHTNING, THUNDERCLAP, HAIL in turn); 45+ a storm hook (GUST, RUMBLE), so more play at once |
 //!
@@ -72,8 +72,34 @@ pub const FADE_SEC: f32 = 1.0;
 pub const HEAVY_POWER: f32 = 75.0;
 /// Punch power from which tier 3 adds a storm hook.
 pub const HOOK_POWER: f32 = 45.0;
-/// Beat dance lift per tier: the beat layer's punch boost never falls below this (taller and brighter pump).
-const BEAT_LIFT: [f32; 4] = [0.0, 0.3, 0.45, 0.6];
+/// At a full meter the beat layer's punch boost never falls below this (a taller, brighter pump; scaled by the level).
+const BEAT_LIFT_FULL: f32 = 0.6;
+/// The beat dance as the background of the fight (Yarden 5.12 evening, "around punches the whole strip is lit, by the
+/// participation level"): each beat style field (the simulator's beatlayer.js name) moves from its own value toward this
+/// one by the meter level. At 0 the dance is today's (the lower part); toward 1 the lit region grows to the whole strip, pumps
+/// harder and goes darker between beats (bouncier). Wave modes (`drum_hits` 0-2): `floor`, `reach`, `boostReach`, `rest`,
+/// `pump`, `kickH`, and `zoneTint` (instruments, `drum_hits` 2: the columns take the scene's colour instead of their
+/// instrument's, so the background is the punches' palette); dance mode (`drum_hits` 3): the `danceFight*` fields (its
+/// colours are the song section's palettes in beatlayer.js / dance.rs and do not follow the tier palette).
+pub const BEAT_TARGETS: [(&str, f32); 12] = [
+    ("floor", 0.85),
+    ("reach", 0.15),
+    ("boostReach", 0.15),
+    ("rest", 0.1),
+    ("pump", 1.0),
+    ("kickH", 0.6),
+    ("zoneTint", 0.85),
+    ("danceFightLo", 0.6),
+    ("danceFightHi", 1.0),
+    ("danceFightLoPunch", 0.8),
+    ("danceFightDim", 1.0),
+    ("danceFightBeatDim", 0.25),
+];
+/// The beat dance's own fallback colour (beatlayer.js `fallback`, ember): what it shows when the frame under it is dark.
+pub const BEAT_FALLBACK: Rgb = [1.0, 0.32, 0.06];
+/// While a punch plays the beat ducks to `0.1` (docs/GAME.md); with the meter up it ducks less, so the scene stays lit
+/// around punches (the ring reads over it): the duck level is at least `DUCK_FULL x level`.
+pub const DUCK_FULL: f32 = 0.85;
 
 /// Punch colours of a palette: the rise and the strong punch (its impact flash is this lifted toward white).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,8 +110,8 @@ pub struct Palette {
 
 /// Tier 2: arcade green rise, coin-yellow strong punch.
 pub const ARCADE: Palette = Palette { base: [0.25, 1.0, 0.15], strong: [1.0, 0.93, 0.1] };
-/// Tier 3: storm blue rise, neon violet strong punch.
-pub const STORM: Palette = Palette { base: [0.2, 0.32, 1.0], strong: [0.82, 0.25, 1.0] };
+/// Tier 3: storm blue rise, lightning ice-blue strong punch (hue 215; fire's strong punch is magenta, so it must not be violet).
+pub const STORM: Palette = Palette { base: [0.2, 0.32, 1.0], strong: [0.5, 0.75, 1.0] };
 
 /// The punch colours with the meter's palette weights (`[arcade, storm]`, the rest is `own`). Zero weights give `own`
 /// exactly, so a fight that never leaves the fire tiers draws the same bytes as without the meter.
@@ -98,10 +124,29 @@ pub fn mix_palette(own: Palette, w: [f32; 2]) -> Palette {
     Palette { base: m(own.base, ARCADE.base, STORM.base), strong: m(own.strong, ARCADE.strong, STORM.strong) }
 }
 
-/// The beat dance's minimum punch boost at `tier` (0 = none): the brain's beat layer and the simulator's beatlayer.js
-/// keep their boost at least this high, so the dance pumps taller and brighter while the meter is up.
-pub fn beat_lift(tier: u32) -> f32 {
-    BEAT_LIFT[tier.min(3) as usize]
+/// The beat dance's minimum punch boost at meter `level` (0 = none): the brain's beat layer and the simulator's
+/// beatlayer.js keep their boost at least this high, so the dance pumps taller and brighter while the meter is up.
+pub fn beat_lift(level: f32) -> f32 {
+    BEAT_LIFT_FULL * level.clamp(0.0, 1.0)
+}
+
+/// A beat style field moved toward its [`BEAT_TARGETS`] value by `level` (both the brain and the sim compute this in f64
+/// from the same f32 numbers, so their dances stay equal).
+pub fn beat_field(own: f64, target: f32, level: f32) -> f64 {
+    let k = f64::from(level.clamp(0.0, 1.0));
+    own + (f64::from(target) - own) * k
+}
+
+/// The beat dance's fallback colour in the meter's palette (`[arcade, storm]` weights): ember at fire, the palette's rise
+/// colour toward the higher tiers, so the background between punches is the same palette as the punches. `None` at fire:
+/// the dance keeps its own fallback (exactly today's numbers).
+pub fn beat_fallback(palette: [f32; 2]) -> Option<Rgb> {
+    (palette != [0.0, 0.0]).then(|| mix_palette(Palette { base: BEAT_FALLBACK, strong: BEAT_FALLBACK }, palette).base)
+}
+
+/// The beat duck while a punch plays at meter `level` (`duck` = the plain duck, 0.1 .. 1).
+pub fn duck_with(duck: f32, level: f32) -> f32 {
+    duck.max(DUCK_FULL * level.clamp(0.0, 1.0))
 }
 
 /// Which palette a tier shows: 0 = own (fire), 1 = arcade, 2 = storm.
@@ -145,6 +190,12 @@ impl ActivityMeter {
     /// Fill level 0..1.
     pub fn level(&self) -> f32 {
         self.level
+    }
+
+    /// How far the beat dance grows into the fight's background, 0..1: the level, at every max tier but 0 (0 = the meter
+    /// changes nothing; Yarden 5.12 evening: tiers 0 and 1 already show the growing lit region).
+    pub fn background(&self) -> f32 {
+        if self.style.max_tier == 0 { 0.0 } else { self.level }
     }
 
     /// The tier that shows: from the level, capped at `max_tier`.
