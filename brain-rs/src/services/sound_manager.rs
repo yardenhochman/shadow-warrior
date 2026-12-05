@@ -213,28 +213,17 @@ impl<R: Rng> SoundEngine<R> {
     }
 }
 
-/// rodio output on its own stream, opened on the first cue. If no device can be opened the
+/// rodio output on the process-wide stream (`shared_mixer`), opened on the first cue. If no device can be opened the
 /// error is returned for every cue (the engine logs it once per file) and nothing blocks.
-pub struct RodioOutput {
-    mixer: Option<rodio::mixer::Mixer>,
-}
+pub struct RodioOutput;
 
 impl RodioOutput {
     pub fn new() -> Self {
-        Self { mixer: None }
+        Self
     }
 
-    fn mixer(&mut self) -> Result<&rodio::mixer::Mixer> {
-        if self.mixer.is_none() {
-            let sink = rodio::DeviceSinkBuilder::from_default_device()
-                .and_then(|b| b.open_sink_or_fallback())
-                .context("no audio output for sound cues")?;
-            let mixer = sink.mixer().clone();
-            // Keep the stream alive for the process, as music does.
-            Box::leak(Box::new(sink));
-            self.mixer = Some(mixer);
-        }
-        Ok(self.mixer.as_ref().expect("just set"))
+    fn mixer(&mut self) -> Result<rodio::mixer::Mixer> {
+        super::shared_mixer::mixer().context("no audio output for sound cues")
     }
 }
 
@@ -250,7 +239,7 @@ impl CueOutput for RodioOutput {
     fn play(&mut self, path: &Path, gain: f32) -> Result<Box<dyn CueHandle>> {
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
         let source = rodio::Decoder::new(BufReader::new(file)).context("decode")?;
-        let player = rodio::Player::connect_new(self.mixer()?);
+        let player = rodio::Player::connect_new(&self.mixer()?);
         player.set_volume(gain);
         player.append(source);
         Ok(Box::new(RodioCue(player)))

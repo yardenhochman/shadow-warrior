@@ -131,22 +131,14 @@ pub trait BeatOutput: Send {
     fn play(&mut self, samples: &Arc<[f32]>, gain: f32) -> Result<()>;
 }
 
-/// The real output: its own rodio stream, opened on the first beat and kept (as the sound cues do).
+/// The real output: the process-wide rodio stream (see `shared_mixer`), opened on the first beat.
 #[derive(Default)]
-pub struct RodioBeatOutput {
-    mixer: Option<rodio::mixer::Mixer>,
-}
+pub struct RodioBeatOutput;
 
 impl BeatOutput for RodioBeatOutput {
     fn play(&mut self, samples: &Arc<[f32]>, gain: f32) -> Result<()> {
-        if self.mixer.is_none() {
-            let sink = rodio::DeviceSinkBuilder::from_default_device()
-                .and_then(|b| b.open_sink_or_fallback())
-                .context("no audio output for the heartbeat")?;
-            self.mixer = Some(sink.mixer().clone());
-            Box::leak(Box::new(sink));
-        }
-        let player = rodio::Player::connect_new(self.mixer.as_ref().expect("just set"));
+        let mixer = super::shared_mixer::mixer().context("no audio output for the heartbeat")?;
+        let player = rodio::Player::connect_new(&mixer);
         player.set_volume(gain);
         let rate = std::num::NonZeroU32::new(RATE).expect("non-zero");
         let ch = std::num::NonZeroU16::new(1).expect("non-zero");
