@@ -112,6 +112,10 @@ One energy bar, **1000 points**.
 
 - **Length:** tunable, default **3 minutes**. The fight also ends when the **song is over**, whichever is first.
   3 minutes is only a default: a 2-minute song ends the fight at 2 minutes. The brain never changes songs mid-fight.
+  The simulator does the same (5.12): when the fight's song (or its picked section) ends, the fight ends as `SongFinished`
+  (banner "SONG OVER", cooldown, the song stopped so the next fight starts the next track); a manual next on the music bar
+  in FIGHT still steps to another song (the brain has no manual skip), and that song's end ends the fight. The Music tab's
+  jukebox, outside a fight, still steps on by itself. Test: `simulator/web/test/songend_e2e.mjs`.
 - **Cooldown length:** tunable, default **30 seconds** (5.12). The strip fades slowly out over the whole cooldown in the colour
   of the scene that ran (`light.cooldown` in the simulator, brain scene `led::cooldown`). The fight music fades out in the
   first **4 seconds** of the cooldown and stops, whatever ended the fight (time up, song over, win, game over, no punches); the

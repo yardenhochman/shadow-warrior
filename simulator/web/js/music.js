@@ -3,7 +3,8 @@
 // root is served locally (after music/fetch.py), or from files the user picks.
 // Picked files are kept in IndexedDB, so on GitHub Pages or a phone the playlist
 // is still there after a reload, with no network needed for the audio.
-// Each fight starts the next track (proposal; brain-rs restarts from track 1).
+// Each fight starts the next track (proposal; brain-rs restarts from track 1). A fight never changes songs: when its song ends the
+// fight ends (songDone / onSongEnd, wired in main.js); only a manual skip or the Music view's jukebox steps on.
 // A track with a section picked on music.html plays only that part (fade in, fade out,
 // then the next track's section).
 // A fight plays only the tracks on air today (music/schedule.json, schedule.js): toGameTrack() passes over the others and the
@@ -21,10 +22,14 @@ export class Playlist {
     this.schedule = { days: [], tracks: {} }; this.day = new URLSearchParams(globalThis.location?.search || '').get('day');   // ?day=YYYY-MM-DD stands in for today (rehearsals, tests)
     this.isJukebox = () => false;   // the Music view's free play (focus_music.js): its next track ignores the schedule
     this.loudness = {}; this.gainNode = null; loadLoudness().then((l) => { this.loudness = l; this.applyGain(); });
-    this.audio.addEventListener('ended', () => this.skip());
+    // A fight plays the one song it started with and its end ends the fight, like the brain (docs/GAME.md): while
+    // fightOwned() the song's end (real end or a picked section's end) goes to onSongEnd, never to the next song.
+    this.fightOwned = () => false; this.onSongEnd = () => {};
+    this.songDone = () => { if (this.fightOwned()) { console.log(`[music] song end ${this.current?.file}: ends the fight`); this.onSongEnd(); } else this.skip(); };
+    this.audio.addEventListener('ended', () => this.songDone());
     this.audio.addEventListener('timeupdate', () => {
       const seg = this.segment();
-      if (this.playing && seg && seg.end && !this.fade && this.audio.currentTime >= seg.end - 1.5) this.fadeOut(() => this.skip());
+      if (this.playing && seg && seg.end && !this.fade && this.audio.currentTime >= seg.end - 1.5) this.fadeOut(() => this.songDone());
     });
     this.audio.addEventListener('error', () => { if (this.playing && this.tracks.length > 1) this.skip(); });
   }

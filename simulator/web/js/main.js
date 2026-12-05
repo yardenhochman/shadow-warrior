@@ -79,6 +79,11 @@ for (const [id, v] of Object.entries(PICKS.vol)) if (sfx.mix[id]) sfx.mix[id].vo
 for (const [id, m] of Object.entries(prefs.mix || {})) if (sfx.mix[id] && m) sfx.mix[id] = { on: m.on !== false, vol: Number.isFinite(m.vol) ? m.vol : 1 };
 const ambience = new LiveAmbience(sfx);
 const playlist = new Playlist(sfx); sfx.playlist = playlist;
+// The fight's song ends the fight (brain: MusicTrackEnded -> FightEnded SongFinished -> COOLDOWN; docs/GAME.md). Not for the Music
+// view's jukebox (it owns the music, focus_music.js) nor on a remote (the engine decides). The song is stopped first, so the cooldown
+// finds no music to fade and the next fight starts the next track.
+playlist.fightOwned = () => sm.currentState === ArenaState.Fight && !remote?.active && !musicView?.jukebox;
+playlist.onSongEnd = () => { playlist.stop(true); arena.endFightEarly('SongFinished'); };
 const nowPlaying = document.getElementById('nowPlaying');
 playlist.onchange = () => {
   const n = playlist.tracks.length;
@@ -212,9 +217,9 @@ function onStateEnter(to, from) {
   } else if (to === S.Cooldown) {
     const endReason = BRAIN ? game.endReason : arena.lastEndReason;
     const punches = BRAIN ? game.punches : arena.currentSessionPunches, maxPower = BRAIN ? game.maxPower : arena.currentSessionMaxPower;
-    const reason = { TimeElapsed: 'time up', InactivityTimeout: 'no punches', KnockOut: 'knock-out' }[endReason] || '';
+    const reason = { TimeElapsed: 'time up', SongFinished: 'song over', InactivityTimeout: 'no punches', KnockOut: 'knock-out' }[endReason] || '';
     game.summary = `${punches} punches, max ${maxPower.toFixed(0)}, ${game.kos} KO${game.kos === 1 ? '' : 's'}${reason ? `, ended: ${reason}` : ''}`;
-    const title = { KnockOut: 'VICTORY', TimeElapsed: 'TIME UP', InactivityTimeout: 'TOO QUIET' }[endReason] || 'FIGHT OVER';
+    const title = { KnockOut: 'VICTORY', TimeElapsed: 'TIME UP', SongFinished: 'SONG OVER', InactivityTimeout: 'TOO QUIET' }[endReason] || 'FIGHT OVER';
     scene.showBanner(title, game.summary, 3.5);
     if (!game.kos) { sfx.defeat(); log('Defeat stinger (no K.O. this game)', 'state'); } // Yarden 20.11
     const held = musicHeld();

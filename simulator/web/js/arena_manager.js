@@ -162,7 +162,7 @@ export class ArenaManager {
     }
   }
 
-  /** Sim-only (proposal): KO ends the fight early. */
+  /** Ends the running fight with `reason` (sim-only 'KnockOut'; 'SongFinished' when the fight's song ends, as the brain's MusicTrackEnded). */
   endFightEarly(reason) {
     if (this.stateMachine.currentState !== ArenaState.Fight) return;
     this.lastEndReason = reason;
