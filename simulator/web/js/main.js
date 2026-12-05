@@ -869,7 +869,7 @@ function onTunable(key) {
 }
 // Controls panel state (controls.js): every sound and light layer on/off. All on = today's behaviour.
 let ctlState = loadControls();
-try { if (localStorage.getItem(CTL_KEY) == null) for (const it of CTL_ITEMS) if (it.mixId) ctlState[it.id] = sfx.mix[it.mixId].on; } catch { /* no storage: defaults */ }
+try { if (localStorage.getItem(CTL_KEY) == null) for (const it of CTL_ITEMS) if (it.mixId && !it.defaultOff) ctlState[it.id] = sfx.mix[it.mixId].on; } catch { /* no storage: defaults */ } // default-off items (the shout chime, 5.12) stay off: a fresh mixer has every channel on
 for (const [id, v] of Object.entries(PICKS.ctl)) if (id in ctlState && typeof v === 'boolean') ctlState[id] = v; // a fresh profile starts from the picks
 let ctlUi = null;
 /** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
