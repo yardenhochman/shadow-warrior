@@ -363,8 +363,8 @@ are the default roles. Wasm: `accent(id, power, gain)`, `set_base_look(id)`, `ac
 `arena.cooldown_effect` defaults to `realtime`; the built-in Fire 2012 / Lava stay selectable.
 
 **SHOUT fill look.** A new hue per WARMING session from a palette that excludes white and the idle red breath (`led.shout_fill_hue`
--1 = random, or a fixed hue), mostly colour until `led.shout_white_point` (0.75) then ramping to a strong white at a full bar
-(`led.shout_white_exp`), and an always-on low flame that nudges with speech.
+-1 = random, or a fixed hue), mostly colour until `led.shout_white_point` (0.65, visibly paler from 70 %, min/max about 0.45 at 80 %) then ramping linearly to a strong white at a full bar
+(`led.shout_white_exp`, 1 = linear), and an always-on low flame that nudges with speech.
 
 | Preset (`name`) | SHOUT (energy bar look) | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
 |---|---|---|---|---|

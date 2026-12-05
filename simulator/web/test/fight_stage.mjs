@@ -163,7 +163,7 @@ t('energy curve: the first quarter fills faster than the last; a normal shout fi
 // ---- 7. WARMING look ----
 t('WARMING fill: a new hue per session, saturated at 50 %, near-white and brighter at 100 %', 'a hue that is distinct but ugly (no human judgement of the palette)', () => {
   const frame = (seed, pct, preset) => {
-    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, 0.75, 2); r.energy(pct * 10, 1000);
+    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, 0.65, 1); r.energy(pct * 10, 1000);
     let f; for (let k = 0; k < 120; k++) f = r.render(DT); return { f, hue: r.shout_fill_hue() };
   };
   for (const p of PRESETS) {
@@ -176,12 +176,33 @@ t('WARMING fill: a new hue per session, saturated at 50 %, near-white and bright
   }
   // the idle breath (red, hue 0) and the old purple are never a fill hue
   for (let seed = 0; seed < 24; seed += 1) {
-    const q = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); q.set_shout_fill(-1, seed, 0.75, 2); q.energy(500, 1000); q.render(DT);
+    const q = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); q.set_shout_fill(-1, seed, 0.65, 1); q.energy(500, 1000); q.render(DT);
     assert.ok(hdist(q.shout_fill_hue(), 0) > 25 && hdist(q.shout_fill_hue(), 285) > 30, `seed ${seed}: hue ${q.shout_fill_hue()}`);
   }
   // fixed hue honoured
-  const r = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); r.set_shout_fill(140, 5, 0.75, 2); r.energy(500, 1000); r.render(DT);
+  const r = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); r.set_shout_fill(140, 5, 0.65, 1); r.energy(500, 1000); r.render(DT);
   assert.ok(hdist(r.shout_fill_hue(), 140) < 1);
+});
+
+// ---- 7b. the whitening curve (Yarden 5.12: "whitens near 70-80%+, ending bright white") ----
+t('WARMING whitening with the shipped defaults: visibly paler from 70 %, min/max >= 0.35 at 80 %, >= 0.9 at 100 %', 'a ramp that is right for the default hue/preset but not another (every preset and several sessions are checked, but not every fixed hue)', () => {
+  const c = defaults();
+  const whiteness = (preset, seed, pct) => {
+    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, c.shout_white_point, c.shout_white_exp); r.energy(pct * 10, 1000);
+    let f; for (let k = 0; k < 120; k++) f = r.render(DT);
+    const [R, G, B] = led(f, 10); return Math.min(R, G, B) / Math.max(R, G, B, 1);
+  };
+  const rows = [];
+  for (const p of PRESETS) for (const seed of [0, 1, 2, 3, 4]) {
+    const w = [50, 70, 80, 90, 100].map((pct) => whiteness(p, seed, pct));
+    rows.push(w.map((x) => x.toFixed(2)).join(' '));
+    assert.ok(w[0] < 0.3, `${p}/${seed}: 50 % is still colour (${w[0]})`);
+    assert.ok(w[1] > w[0] + 0.08, `${p}/${seed}: visibly paler already at 70 % (${w[0]} -> ${w[1]})`);
+    assert.ok(w[2] >= 0.35, `${p}/${seed}: 80 % ratio ${w[2]} >= 0.35`);
+    assert.ok(w[1] < w[2] && w[2] < w[3] && w[3] < w[4], `${p}/${seed}: monotone ${w}`);
+    assert.ok(w[4] >= 0.9, `${p}/${seed}: 100 % ratio ${w[4]} >= 0.9`);
+  }
+  console.log('      min/max at 50/70/80/90/100 % (preset x seed):\n        ' + rows.join('\n        '));
 });
 
 // ---- 8. FIGHT strip is dark between punches ----

@@ -254,8 +254,8 @@ export class LedRenderer {
     }
     /**
      * `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
-     * 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.75: the fill whitens from this bar level,
-     * 1 = never) and `led.shout_white_exp` (2). A change rebuilds the shout strips (an instant cut).
+     * 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.65: the fill whitens from this bar level,
+     * 1 = never) and `led.shout_white_exp` (1). A change rebuilds the shout strips (an instant cut).
      * @param {number} hue
      * @param {number} seed
      * @param {number} white_point

@@ -246,7 +246,7 @@ fn a_timing_hit_shows_its_cue_at_the_far_end() {
 
 fn shout_scene(seed: u32, hue: f32) -> ArenaScene {
     let mut sc = scene(Mode::Shout, Some(PresetId::Inferno));
-    sc.set_shout_fill(hue, seed, 0.75, 2.0);
+    sc.set_shout_fill(hue, seed, 0.65, 1.0);
     sc
 }
 
@@ -320,6 +320,21 @@ fn half_full_is_still_colour_and_full_is_a_strong_white() {
     let f90 = fill_at(&mut sc, 0.9);
     let b90 = body(&f90);
     assert!(sat(b70) > 0.5 && sat(b90) < sat(b70) - 0.15, "ramps late: sat 70% {} 90% {}", sat(b70), sat(b90));
+}
+
+#[test]
+fn the_fill_is_visibly_pale_from_70_percent_and_white_at_full() {
+    // Yarden 5.12: "whitens near 70-80%+, ending bright white". min/max of a fill pixel away from the leading edge.
+    let ratio = |level: f32| {
+        let mut sc = shout_scene(7, -1.0);
+        let p = fill_at(&mut sc, level)[10];
+        p[0].min(p[1]).min(p[2]) / p[0].max(p[1]).max(p[2]).max(1e-3)
+    };
+    let (r50, r70, r80, r90, r100) = (ratio(0.5), ratio(0.7), ratio(0.8), ratio(0.9), ratio(1.0));
+    assert!(r70 > r50 + 0.08, "paler already at 70%: {r50} -> {r70}");
+    assert!(r80 >= 0.35, "80% is clearly paler: {r80}");
+    assert!(r70 < r80 && r80 < r90 && r90 < r100, "monotone {r70} {r80} {r90} {r100}");
+    assert!(r100 >= 0.9, "100% is bright white: {r100}");
 }
 
 #[test]

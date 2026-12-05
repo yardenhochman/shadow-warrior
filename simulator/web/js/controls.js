@@ -52,7 +52,7 @@ export const ITEMS = [
     tags: ['lights', 'shout', 'flow'],
     sliders: [{ key: 'shout_fill_hue', name: 'Fill colour (hue)', help: '-1 = a new colour each WARMING session from a pleasant palette; 0-360 = one fixed hue.' },
       { key: 'shout_white_point', name: 'Whitens from (bar level)', help: 'Bar level from which the fill brightens and desaturates toward white, ending as a strong white at full. 1 = never.' },
-      { key: 'shout_white_exp', name: 'Whitening exponent', help: 'Shape of the ramp above that level: 1 = even, 2 (default) = slow then fast, higher = nearly all at the very top.' },
+      { key: 'shout_white_exp', name: 'Whitening exponent', help: 'Shape of the ramp above that level: 1 = even, 2 = slow then fast; 1 (default), higher = nearly all at the very top.' },
       { key: 'talk_fill_min_db', name: 'Talk fill from (dB over floor)', help: 'Ordinary talk this far above the room moves the SHOUT bar a little (first part only). Default 20.' },
       { key: 'talk_points_per_sec', name: 'Talk fill rate (pts/s at 30 dB)', help: 'Default 20 = 6% of the bar in 3 s of talk at 30 dB; linear down to 0 at the start level.' },
       { key: 'talk_fill_cap', name: 'Talk fill cap (share of bar)', help: 'Talk stops here and holds the bar against the drain; above it only shouts count. Default 0.15; 0 = off.' },

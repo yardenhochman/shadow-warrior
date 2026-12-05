@@ -35,9 +35,9 @@ pub struct SceneStyle {
     pub shout_fill_hue: f32,
     /// Session seed for the random fill hue: advance by 3 per session so consecutive ones differ ([`crate::presets::fill_hue_for`]).
     pub shout_fill_seed: u32,
-    /// SHOUT: bar level 0..1 from which the fill whitens (`led.shout_white_point`, 0.75; 1 = never).
+    /// SHOUT: bar level 0..1 from which the fill whitens (`led.shout_white_point`, 0.65; 1 = never).
     pub shout_white_point: f32,
-    /// SHOUT: exponent of the whitening ramp (`led.shout_white_exp`, 2).
+    /// SHOUT: exponent of the whitening ramp (`led.shout_white_exp`, 1).
     pub shout_white_exp: f32,
     /// FIGHT: brightness of the preset's ambient look between punches, 0 = dark (`led.fight_ambient`, default off: between
     /// punches the strip shows only music and beat), 1 = as the preset draws it.
@@ -61,8 +61,8 @@ impl Default for SceneStyle {
             heavy_signatures: false,
             shout_fill_hue: -1.0,
             shout_fill_seed: 0,
-            shout_white_point: 0.75,
-            shout_white_exp: 2.0,
+            shout_white_point: 0.65,
+            shout_white_exp: 1.0,
             fight_ambient: 0.0,
             strong_echoes: 3,
             punch_flash_ms: 80.0,

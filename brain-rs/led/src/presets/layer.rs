@@ -102,7 +102,7 @@ impl ShoutLook {
 
 impl Default for ShoutLook {
     fn default() -> Self {
-        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.75, white_exp: 2.0 }
+        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.65, white_exp: 1.0 }
     }
 }
 

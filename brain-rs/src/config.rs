@@ -45,9 +45,9 @@ pub struct LedConfig {
     /// SHOUT: fill hue in degrees (0..360), or negative = a new hue per WARMING session from a pleasant palette
     /// (no white, not the idle purple). Default -1.
     pub shout_fill_hue: f32,
-    /// SHOUT: bar level (0..1) from which the fill brightens and whitens, ending as a strong white at full. 1 = never. Default 0.75.
+    /// SHOUT: bar level (0..1) from which the fill brightens and whitens, ending as a strong white at full. 1 = never. Default 0.65.
     pub shout_white_point: f32,
-    /// SHOUT: exponent of that whitening ramp (1 = linear, higher = later and steeper). Default 2.
+    /// SHOUT: exponent of that whitening ramp (1 = linear, higher = later and steeper). Default 1.
     pub shout_white_exp: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
@@ -88,8 +88,8 @@ impl Default for LedConfig {
             shout_fill_boost: 1.0,
             shout_low_flame: 1.0,
             shout_fill_hue: -1.0,
-            shout_white_point: 0.75,
-            shout_white_exp: 2.0,
+            shout_white_point: 0.65,
+            shout_white_exp: 1.0,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,

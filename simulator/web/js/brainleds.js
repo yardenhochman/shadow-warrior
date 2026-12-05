@@ -51,8 +51,8 @@ export const BRAIN_DEFAULTS = {
   'led.shout_fill_boost': 1,
   'led.shout_low_flame': 1,
   'led.shout_fill_hue': -1,
-  'led.shout_white_point': 0.75,
-  'led.shout_white_exp': 2,
+  'led.shout_white_point': 0.65,
+  'led.shout_white_exp': 1,
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
 };

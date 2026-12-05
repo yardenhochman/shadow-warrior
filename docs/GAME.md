@@ -89,7 +89,7 @@ One energy bar, **1000 points**.
   47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. The sim has three demo buttons for this (shout meter controls and the pad).
 - **SHOUT look (5.12):** the strip is the meter and fills bottom-up (LED 0 at the bottom). A low flame is always on
   (`led.shout_low_flame`). The fill colour is a new hue each session (`led.shout_fill_hue` -1; never the red idle breath or the old
-  purple) and turns towards white from `led.shout_white_point` (0.75 of the bar), ending bright white on a full bar. The shout chime
+  purple) and turns towards white from `led.shout_white_point` (0.65 of the bar, linear `led.shout_white_exp` 1): visibly paler at 70 %, about 45 % of the way to white at 80 %, ending bright white on a full bar (fight_stage.mjs measures min/max of the fill at 70/80/90/100 %). The shout chime
   (`sound.shout` in the simulator) is **off** by default.
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
