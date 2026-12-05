@@ -2,7 +2,7 @@
 // Tokio tasks become sim-clock timers driven by tick(now). Timer phases match tokio::time::interval
 // started at process start (t = 0). The sim keeps its older state names: WARMING is the brain's SHOUT.
 import { ArenaState } from './state_machine.js';
-import { Bars, shoutPoints, punchPoints, punchPulseIntensity } from './scoring.js';
+import { Bars, shoutPoints, talkPoints, timingMultiplier, scorePunch } from './scoring.js';
 
 /** chrono Duration::num_seconds truncates toward zero */
 const numSeconds = (s) => Math.trunc(s);
@@ -86,6 +86,15 @@ export class ArenaManager {
     }
   }
 
+  /** handle_talk (brain: the shout meter's ShoutLevel): in WARMING, voice at/above talk_fill_min_db moves the SHOUT bar a little, up to talk_fill_cap. */
+  handleTalk(level, dbAboveFloor, dtSec) {
+    if (this.stateMachine.currentState !== ArenaState.Warming || !(level > 0) || dbAboveFloor < this.config.talk_fill_min_db) return;
+    const before = this.bars.shout;
+    const u = this.bars.addTalk(this.config, talkPoints(this.config, dtSec, dbAboveFloor));
+    if (u.value !== before) this.publishEnergy(u.value);
+    if (u.filled) this.eventBus.publish({ type: 'EnergyFull' });
+  }
+
   /** add_fight_points: a full FIGHT bar resets to 0 and announces FightBarFull { n }. */
   addFightPoints(points) {
     const u = this.bars.addFight(this.config, points);
@@ -99,9 +108,12 @@ export class ArenaManager {
     this.currentSessionPunches += 1;
     if (power > this.currentSessionMaxPower) this.currentSessionMaxPower = power;
     this.lastActivityAt = this.now();
-    const points = punchPoints(this.config, power);
-    this.eventBus.publish({ type: 'PunchScored', points, intensity: punchPulseIntensity(this.config, points) });
-    this.addFightPoints(points);
+    // timing mechanic: the segment that fell after the previous punch reaching the end pays more (brain-rs arena_manager::handle_punch)
+    const t = this.now(), since = this.lastPunchAt == null ? null : t - this.lastPunchAt;
+    this.lastPunchAt = t;
+    const sc = this.lastScored = scorePunch(this.config, power, timingMultiplier(this.config, since));
+    this.eventBus.publish({ type: 'PunchScored', points: sc.points, intensity: sc.intensity, strong: sc.strong, timing: sc.timing, fall_sec: this.config.timing_fall_sec });
+    this.addFightPoints(sc.points);
     return true;
   }
 
@@ -204,7 +216,7 @@ export class ArenaManager {
             break;
           case S.Fight:
             // The FIGHT bar is separate and starts at 0: nothing is carried over.
-            self.bars.enterFight();
+            self.bars.enterFight(); self.lastPunchAt = null;
             self.publishEnergy(0);
             self.fightStartedAt = self.now();
             self.currentSessionPunches = 0;

@@ -20,6 +20,7 @@
 
 pub mod arena;
 mod blend;
+pub mod cooldown;
 mod compositor;
 mod input;
 mod layer;
@@ -32,9 +33,11 @@ pub mod scenes;
 
 #[cfg(test)]
 mod preview;
+#[cfg(test)]
+mod stage_tests;
 
 pub use blend::Blend;
 pub use compositor::Compositor;
 pub use input::LiveInputs;
-pub use layer::{Inputs, Punch};
+pub use layer::{FxLevels, Inputs, Punch, STRONG_PUNCH_POWER};
 pub use layout::ColumnLayout;

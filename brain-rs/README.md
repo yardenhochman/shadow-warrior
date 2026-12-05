@@ -32,7 +32,7 @@ Rules, modes and scoring: [../docs/GAME.md](../docs/GAME.md). In short:
 - **SHOUT** - a player is there: shouts fill the energy bar; full bar -> FIGHT. Back to STANDBY only when presence is
   lost (no silence timeout).
 - **FIGHT** - music plays, punches and shouts count. Ends on the fight time, when the song is over (the song is never
-  changed), or after `fight_inactivity_timeout_sec` (30 s) without a punch or shout.
+  changed), or after `fight_inactivity_timeout_sec` (12 s) without a punch or shout.
 - **COOLDOWN** - ignores everything for `cooldown_duration_sec`, then SHOUT (a player who left meanwhile goes on to
   STANDBY).
 

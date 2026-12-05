@@ -80,6 +80,7 @@ bluer = { version = "0.17", features = ["bluetoothd"] }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+tokio = { version = "1", features = ["test-util"] }
 
 # `just wasm`: the simulator's wasm renderer, small and without unwinding.
 [profile.wasm]

@@ -17,6 +17,22 @@ export function shoutModifier(cfg, dbAboveFloor) {
   return 1 + t * (Math.max(cfg.shout_strong_max_mult, 1) - 1);
 }
 
+/** SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level x (0..1) falls linearly from 1+k on an empty bar to 1-k on a full one (k = energy_curve, 0..0.8). */
+export function energyCurveGain(cfg, x) {
+  const k = Number.isFinite(cfg.energy_curve) ? Math.min(Math.max(cfg.energy_curve, 0), 0.8) : 0;
+  return 1 + k - 2 * k * clamp01(x);
+}
+
+/** dB above the floor at which talk fills at the full `talk_points_per_sec` (the detector's normal shout margin). */
+export const TALK_FULL_DB = 30;
+
+/** Talk fill (Yarden 5.12): points for `dtSec` of voice at `dbAboveFloor`: 0 below `talk_fill_min_db`, linear up to `talk_points_per_sec` at 30 dB, no curve. */
+export function talkPoints(cfg, dtSec, dbAboveFloor) {
+  if (!(dtSec > 0) || !Number.isFinite(dbAboveFloor) || dbAboveFloor < cfg.talk_fill_min_db) return 0;
+  const span = Math.max(TALK_FULL_DB - cfg.talk_fill_min_db, 1);
+  return Math.max(cfg.talk_points_per_sec, 0) * clamp01((dbAboveFloor - cfg.talk_fill_min_db) / span) * dtSec;
+}
+
 /** Points of one detected shout: points per shout-second x seconds x strong-shout modifier. */
 export function shoutPoints(cfg, durationSec, dbAboveFloor) {
   if (!Number.isFinite(durationSec) || durationSec <= 0) return 0;
@@ -38,6 +54,31 @@ export function punchPulseIntensity(cfg, points) {
   return max > 0 ? Math.min(Math.max(points / max * 100, 0), 100) : 0;
 }
 
+/**
+ * Timing mechanic (Yarden 5.12), brain-rs scoring::timing_multiplier: after each punch a light segment falls down the
+ * strip in timing_fall_sec. A punch landing sinceLast seconds after the previous one gets a bonus when that is within
+ * timing_window_sec of the fall time: timing_max_mult at the exact moment, linear down to 1 at the edge. null = first punch.
+ */
+export function timingMultiplier(cfg, sinceLast) {
+  if (sinceLast == null || !Number.isFinite(sinceLast)) return 1;
+  const window = Math.max(cfg.timing_window_sec, 0), off = Math.abs(sinceLast - cfg.timing_fall_sec);
+  if (window <= 0 || off >= window) return 1;
+  return 1 + (Math.max(cfg.timing_max_mult, 1) - 1) * (1 - off / window);
+}
+
+/**
+ * Points, LED intensity, strong flag and multiplier of a punch with the timing multiplier (brain-rs scoring::score_punch).
+ * The bonus never makes a weak punch strong: below strong_punch_power the boosted points stop at those of a punch just under it.
+ */
+export function scorePunch(cfg, power, timing) {
+  const base = punchPoints(cfg, power);
+  const mult = Number.isFinite(timing) ? Math.max(timing, 1) : 1;
+  const strong = Number.isFinite(power) && power >= cfg.strong_punch_power;
+  const boosted = base * mult;
+  const points = strong ? boosted : Math.min(boosted, Math.max(punchPoints(cfg, cfg.strong_punch_power - 0.01), base));
+  return { points, intensity: punchPulseIntensity(cfg, points), strong, timing: mult };
+}
+
 /** Float slack: 30 punches of 1000/30 points must still fill the bar. */
 const FULL_EPS = 0.01;
 
@@ -52,12 +93,22 @@ export class Bars {
   /** Add points to the SHOUT bar (clamped to the size). `filled` once it is full. */
   addShout(cfg, points) {
     const size = Math.max(cfg.energy_bar_size, 1);
-    if (Number.isFinite(points) && points > 0) { this.shout += points; this.quietSec = 0; }
+    if (Number.isFinite(points) && points > 0) { this.shout += points * energyCurveGain(cfg, this.shout / size); this.quietSec = 0; }
     this.shout = Math.min(this.shout, size);
     return { value: this.shout, filled: this.shout + FULL_EPS >= size, fills: 0 };
   }
 
   /** SHOUT bar decay over dtSec: only after shout_drain_grace_sec of quiet since the last shout points, then energy_decay_per_sec (a tick crossing the grace end drains only its later part); returns the new value. */
+  /** Talk fill: up to `talk_fill_cap` of the bar, no curve; at or below the cap it also resets the drain grace (holds the bar there); above it nothing. */
+  addTalk(cfg, points) {
+    const size = Math.max(cfg.energy_bar_size, 1), cap = clamp01(cfg.talk_fill_cap) * size;
+    if (this.shout <= cap) {
+      if (Number.isFinite(points) && points > 0) this.shout = Math.min(this.shout + points, cap);
+      if (cap > 0) this.quietSec = 0;
+    }
+    return { value: this.shout, filled: this.shout + 1e-3 >= size, fills: 0 };
+  }
+
   decayShout(cfg, dtSec) {
     const grace = Math.max(cfg.shout_drain_grace_sec ?? 0, 0);
     const before = this.quietSec;

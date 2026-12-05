@@ -26,7 +26,7 @@ export function fillSecs(cfg, db) {
  */
 export function tipText(cfg, db, measured, ear) {
   const f = fillSecs(cfg, db);
-  let t = `${db} dB above background · ${f == null ? `below ${cfg.shout_margin_db} dB: not a shout` : `fills in ${f.toFixed(1)} s`}`;
+  let t = `${db} dB above background · ${f == null ? (db >= (cfg.talk_fill_min_db ?? 20) && (cfg.talk_fill_cap ?? 0) > 0 ? `below ${cfg.shout_margin_db} dB: not a shout, but talk fills the first ${Math.round(100 * cfg.talk_fill_cap)}% of the bar` : `below ${cfg.shout_margin_db} dB: not a shout`) : `fills in ${f.toFixed(1)} s`}`;
   if (Number.isFinite(measured)) t += ` · measured ${measured.toFixed(0)} dB`;
   if (ear) {
     t += ear.calibrated

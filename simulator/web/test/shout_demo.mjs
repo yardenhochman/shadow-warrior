@@ -30,15 +30,16 @@ t('padDbFor stays on the pad, the rest goes to the detector path; the offset sli
   const o = padDbFor(40, 10); near(o.db, padDbFor(30, 0).db, 1e-9, 'offset +10 dB: the pad plays as for a 10 dB lower target');
   const low = padDbFor(5, 0); assert.equal(low.db, PAD_DB_MIN); assert.ok(low.extraDb < 0);
 });
+const cfg0 = { ...cfg, energy_curve: 0 }; // the linear numbers
 t('fillStats: duration-weighted dB, the scoring modifier, fill seconds and points', () => {
   const dets = [{ duration_sec: 1, db_above_floor: 30 }, { duration_sec: 1, db_above_floor: 30 }];
-  const s = fillStats(cfg, dets, 3);
+  const s = fillStats(cfg0, dets, 3);
   assert.equal(s.counted, true); near(s.db, 30, 1e-9); near(s.mod, 1, 1e-9); near(s.pts_per_sec, 100, 1e-6); near(s.secs_to_fill, 10, 1e-6);
   near(s.points, 200, 1e-6);
-  const loud = fillStats(cfg, [{ duration_sec: 2, db_above_floor: 65 }], 3);
-  near(loud.mod, 2, 1e-9); near(loud.secs_to_fill, 5, 1e-6); near(loud.points, shoutPoints(cfg, 2, 65), 1e-9);
-  const mid = fillStats(cfg, [{ duration_sec: 1, db_above_floor: 47.5 }], 3); near(mid.secs_to_fill, 1000 / 150, 1e-6);
-  const none = fillStats(cfg, [], 3); assert.equal(none.counted, false); assert.equal(none.secs_to_fill, null);
+  const loud = fillStats(cfg0, [{ duration_sec: 2, db_above_floor: 65 }], 3);
+  near(loud.mod, 2, 1e-9); near(loud.secs_to_fill, 5, 1e-6); near(loud.points, shoutPoints(cfg0, 2, 65), 1e-9);
+  const mid = fillStats(cfg0, [{ duration_sec: 1, db_above_floor: 47.5 }], 3); near(mid.secs_to_fill, 1000 / 150, 1e-6);
+  const none = fillStats(cfg0, [], 3); assert.equal(none.counted, false); assert.equal(none.secs_to_fill, null);
   assert.match(resultText({ kind: 'counts', target: 32, stats: none, why: 'x' }), /did not count/);
   assert.match(resultText({ kind: 'average', target: 33, stats: s }), /Fill rate 100 pts\/s .*10\.0 s/);
 });

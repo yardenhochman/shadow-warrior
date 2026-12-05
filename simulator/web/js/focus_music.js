@@ -16,7 +16,7 @@
 //   controls then send commands, and the clock, play state and Music only come from the engine.
 import { loadSegments, loadLocal, saveLocal, saveToBridge } from './segments.js';
 
-const KEEP = new Set(['constructor', 'ensure', 'bus', 'level', 'isOn', 'setMix', 'env', 'noiseHit', 'tone']);
+const KEEP = new Set(['constructor', 'ensure', 'bus', 'level', 'busGain', 'isOn', 'setMix', 'env', 'noiseHit', 'tone']);
 const ONLY_KEY = 'sw-sim-musiconly-v1';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const fmt = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '-:--');
@@ -37,7 +37,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(sfx))) {
     if (KEEP.has(k) || typeof sfx[k] !== 'function') continue;
     const orig = sfx[k].bind(sfx);
-    const game = k === 'startMusic' || k === 'stopMusic';
+    const game = k === 'startMusic' || k === 'stopMusic' || k === 'setMusicFade';
     sfx[k] = (...a) => ((isolated() || (game && jukebox)) ? undefined : orig(...a));
   }
   for (const k of ['setup', 'update', 'beat']) {

@@ -1,0 +1,228 @@
+// Headless checks of the FIGHT stage + the WARMING/COOLDOWN looks (Yarden 5.12): the real wasm LED renderer
+// (the brain's led crate) driven frame by frame, plus the sim's ArenaManager on a sim clock.
+//   node simulator/web/test/fight_stage.mjs
+// Every check prints the bug it would still miss ("misses:") so a pass is not read as more than it proves.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import * as wasm from '../js/led-wasm/shadow_warrior_led_wasm.js';
+import { defaults } from '../js/config.js';
+import { Bars, shoutPoints, talkPoints, scorePunch, timingMultiplier, punchPoints } from '../js/scoring.js';
+import { EventBus } from '../js/events.js';
+import { StateMachine, ArenaState as S } from '../js/state_machine.js';
+import { ArenaManager } from '../js/arena_manager.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+wasm.initSync({ module: readFileSync(join(here, '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm')) });
+const N = 180, DT = 1 / 60;
+const PRESETS = wasm.preset_names();
+let passed = 0;
+const t = (name, misses, fn) => { fn(); passed++; console.log(`ok  ${name}\n      misses: ${misses}`); };
+const mean = (f) => { let s = 0; for (let i = 0; i < f.length; i++) s += f[i]; return s / f.length / 255; };
+const led = (f, i) => [f[i * 3], f[i * 3 + 1], f[i * 3 + 2]];
+const sat = ([r, g, b]) => { const m = Math.max(r, g, b); return m ? (m - Math.min(r, g, b)) / m : 0; };
+const hue = ([r, g, b]) => { const m = Math.max(r, g, b), d = m - Math.min(r, g, b); if (!d) return 0; const h = m === r ? ((g - b) / d + 6) % 6 : m === g ? (b - r) / d + 2 : (r - g) / d + 4; return h * 60; };
+const hdist = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+
+function fight(preset = 'classic', fx = [1, 1, 1, 1, 0]) {
+  const r = new wasm.LedRenderer(1, N, 'fight', preset);
+  r.set_fx_levels(...fx);
+  return r;
+}
+const run = (r, frames, each = () => {}) => { const out = []; for (let k = 0; k < frames; k++) { each(k, r); out.push(r.render(DT)); } return out; };
+const peaks = (means, floor) => { let n = 0; for (let i = 1; i < means.length - 1; i++) if (means[i] > means[i - 1] + 0.01 && means[i] >= means[i + 1] && means[i] > floor) n++; return n; };
+
+// ---- 1. FIGHT bar full: one explosion, then the bar refills from 0 ----
+t('FIGHT bar full: one explosion on the strip, then the sim bar refills from 0', 'an explosion that is bright but the wrong colour or the wrong place (only total light is measured)', () => {
+  const r = fight();
+  const calm = mean(run(r, 30).at(-1));
+  const boom = [calm, ...run(r, 40, (k, rr) => { if (k === 0) rr.burst(1); }).map(mean)];
+  assert.ok(Math.max(...boom) > calm + 0.25, `explosion peak ${Math.max(...boom)} over calm ${calm}`);
+  assert.equal(peaks(boom, 0.2), 1, 'one peak');
+  assert.ok(boom.at(-1) < Math.max(...boom) * 0.5, 'and it dies away');
+  // the sim: a full FIGHT bar announces FightBarFull once and the bar restarts at 0
+  const { sm, arena, bus, events } = simRig();
+  sm.transition(S.Fight);
+  const full = () => events.filter((e) => e.type === 'FightBarFull').length;
+  let n = 0; while (full() === 0 && n++ < 100) bus.publish({ type: 'PunchDetected', power: 20 });
+  assert.equal(full(), 1);
+  assert.equal(arena.bars.fight, 0, 'refills from 0');
+  bus.publish({ type: 'PunchDetected', power: 20 });
+  assert.ok(arena.bars.fight > 0 && arena.bars.fight < 100, 'and counts up again');
+});
+
+// ---- 2. every punch: flash, rise, fall; strong = colour + echoes + dissolve; accents only after strong or bar-full ----
+const lum = (p) => Math.max(p[0], p[1], p[2]) / 255;
+const lit = (f, thr = 0.2) => Array.from({ length: N }, (_, i) => lum(led(f, i)) > thr);
+/** Top of the longest lit run (sparks above it do not count). */
+function topRun(f, thr = 0.2) {
+  const on = lit(f, thr); let best = 0, top = -1, start = -1;
+  for (let i = 0; i <= N; i++) {
+    if (i < N && on[i]) { if (start < 0) start = i; } else if (start >= 0) { if (i - start > best) { best = i - start; top = i - 1; } start = -1; }
+  }
+  return top;
+}
+const isolated = (f) => { const on = lit(f, 0.3); let n = 0; for (let i = 1; i < N - 1; i++) if (on[i] && !on[i - 1] && !on[i + 1]) n++; return n; };
+const lowMean = (f) => { let s = 0; for (let i = 0; i < 54; i++) s += lum(led(f, i)); return s / 54; };
+const punchFrames = (preset, power, strong, frames, extra = () => {}) => {
+  const r = fight(preset, [1, 1, 0, 1, 0]); run(r, 20);
+  return run(r, frames, (k, rr) => { if (k === 0) { rr.punch_scored(power, strong, false, 1); extra(rr); } });
+};
+t('punch: a flash first, then the light climbs from the bottom and falls back (every preset, every power)', 'a rise that is the right shape but the wrong colour for its preset (shape only)', () => {
+  for (const preset of ['classic', ...PRESETS]) for (const power of [20, 50, 80, 100]) {
+    const fr = punchFrames(preset, power, false, 70);
+    assert.ok(lowMean(fr[0]) > 0.25, `${preset} ${power}: first frame is a flash (${lowMean(fr[0])})`);
+    assert.ok(topRun(fr[0]) < 110, `${preset} ${power}: the flash stays in the lower part`);
+    const tops = fr.slice(6).map((f) => topRun(f));
+    const hi = Math.max(...tops), pk = tops.indexOf(hi);
+    assert.ok(tops[0] < hi - 3 && pk >= 2, `${preset} ${power}: climbs first ${tops.slice(0, 12)}`);
+    for (let i = 1; i < pk; i++) assert.ok(tops[i] >= tops[i - 1] - 1, `${preset} ${power}: only up before the peak`);
+    for (let i = pk + 1; i < tops.length; i++) assert.ok(tops[i] <= tops[i - 1] + 1, `${preset} ${power}: only down after it`);
+    assert.ok(tops.at(-1) < hi - 10, `${preset} ${power}: back down`);
+  }
+});
+t('punch: a weak jab peaks lower and later than a strong one', 'the power curve being unpleasant in between (two points only)', () => {
+  const peak = (power) => { const tops = punchFrames('classic', power, false, 60).slice(4).map((f) => topRun(f)); const hi = Math.max(...tops); return [tops.indexOf(hi), hi]; };
+  const [wf, wh] = peak(25), [sf, sh] = peak(95);
+  assert.ok(wh + 30 < sh && wf > sf, `weak ${wf}@${wh} vs strong ${sf}@${sh}`);
+});
+t('punch accents: strong punches (colour, echoes, dissolve) and bar-full only; never after a weak punch', 'an accent that fires but lands on the wrong LED (counts sparks, not their place)', () => {
+  const sparks = (power, strong) => Math.max(...punchFrames('classic', power, strong, 50).map(isolated));
+  assert.equal(sparks(30, false), 0); assert.equal(sparks(70, false), 0);
+  assert.ok(sparks(90, true) >= 3, 'strong: the dissolve');
+  const flashes = (strong) => { const m = [0, ...punchFrames('classic', strong ? 95 : 40, strong, 100).map(lowMean)]; return peaks(m, 0.1); };
+  assert.equal(flashes(false), 1); const e = flashes(true); assert.ok(e >= 3 && e <= 5, `strong flash + echoes: ${e}`);
+  const fr = punchFrames('classic', 30, false, 40, (rr) => rr.burst(1)).map(mean);
+  const first = fr.findIndex((m) => m > 0.5); assert.ok(first >= 4, `bar-full explosion after the rise started: frame ${first}`);
+});
+t('punch: a second punch 150 ms later interrupts the first: one front, a fresh flash, no snap to the bottom', 'interrupts across strips of a multi-strip layout (one strip here)', () => {
+  const r = fight('classic', [1, 1, 0, 1, 0]); run(r, 20);
+  const fr = run(r, 30, (k, rr) => { if (k === 0 || k === 9) rr.punch_scored(60, false, false, 1); }); // 9 frames at 60 fps = 150 ms
+  assert.ok(lowMean(fr[9]) > lowMean(fr[8]) + 0.1, 'flash at 150 ms');
+  assert.ok(topRun(fr[11]) >= topRun(fr[8]) - 10, 'continues from the lit height');
+  for (let k = 16; k < 22; k++) assert.equal(lit(fr[k]).filter((on, i, a) => on && !a[i - 1]).length, 1, `one front at frame ${k}`);
+});
+
+// ---- 3. timing multiplier: moderate, below the strong tier ----
+t('timing: up to x1.5 for a punch landing as the segment ends, never lifting a weak punch to strong', 'the timing window drifting in real time (the clock is the sim clock)', () => {
+  const c = defaults();
+  assert.equal(c.timing_max_mult, 1.5);
+  assert.ok(Math.abs(timingMultiplier(c, 1.0) - 1.5) < 1e-9, 'dead on the fall time');
+  assert.equal(timingMultiplier(c, 0.5), 1, 'outside the window');
+  assert.ok(timingMultiplier(c, 1.1) > 1 && timingMultiplier(c, 1.1) < 1.5, 'graded inside it');
+  const weak = scorePunch(c, c.strong_punch_power - 1, 1.5), plain = scorePunch(c, c.strong_punch_power - 1, 1);
+  assert.equal(weak.strong, false);
+  assert.ok(weak.points <= punchPoints(c, c.strong_punch_power - 0.01) + 1e-6, 'capped at the points of the strongest non-strong punch');
+  assert.ok(scorePunch(c, 50, 1.5).points > scorePunch(c, 50, 1).points, 'a mid punch does gain');
+  assert.equal(scorePunch(c, c.strong_punch_power, 1).strong, true);
+  // end to end in the sim: punches one fall time apart are flagged timed
+  const { sm, bus, events, advance } = simRig(); sm.transition(S.Fight);
+  bus.publish({ type: 'PunchDetected', power: 60 }); advance(1.0); bus.publish({ type: 'PunchDetected', power: 60 });
+  const sc = events.filter((e) => e.type === 'PunchScored');
+  assert.ok(Math.abs(sc[1].timing - 1.5) < 1e-9); assert.equal(sc[1].strong, false); assert.ok(sc[0].timing === 1);
+});
+
+// ---- 4. 12 s inactivity ----
+t('inactivity: FIGHT ends at 12 s without a punch (not at 11), COOLDOWN follows', 'an end reason reported wrongly in the UI (the reason is checked, not the banner)', () => {
+  const { sm, arena, advance } = simRig(); sm.transition(S.Fight);
+  assert.equal(defaults().fight_inactivity_timeout_sec, 12);
+  advance(11); assert.equal(sm.currentState, S.Fight, 'still fighting at 11 s');
+  advance(1.1); assert.equal(sm.currentState, S.Cooldown, 'over at 12 s');
+  assert.equal(arena.lastEndReason, 'InactivityTimeout');
+});
+
+// ---- 5. COOLDOWN: strip fades monotonically, arena at IDLE at 30 s ----
+t('COOLDOWN: strip brightness only falls over 30 s; the arena is IDLE at 30 s and not before', 'the music fade (audio is not rendered in node: test/cooldown_fade.mjs checks its curve)', () => {
+  const { sm, arena, advance } = simRig(); sm.transition(S.Fight); sm.transition(S.Cooldown);
+  assert.equal(defaults().cooldown_duration_sec, 30);
+  advance(29); assert.equal(sm.currentState, S.Cooldown); assert.ok(arena.getStateInfo().cooldownRemainingSec > 0.5);
+  advance(1.01); assert.equal(sm.currentState, S.Idle);
+  for (const p of ['classic', ...PRESETS]) {
+    const cr = new wasm.CooldownRenderer(1, N, p);
+    const b = Array.from({ length: 31 }, (_, i) => mean(cr.render(i / 30)));
+    for (let i = 1; i < b.length; i++) assert.ok(b[i] <= b[i - 1] + 1e-9, `${p} brighter at ${i}s`);
+    assert.ok(b[0] > 0.02 && b.at(-1) < b[0] * 0.05, `${p}: starts lit and ends dark (${b[0]} -> ${b.at(-1)})`);
+  }
+});
+
+// ---- 6. energy curve ----
+t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 10 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
+  const c = defaults();
+  const timeTo = (db, level) => { const b = new Bars(); let tt = 0; while (b.shout < level * c.energy_bar_size && tt < 60) { b.addShout(c, shoutPoints(c, 0.01, db)); tt += 0.01; } return tt; };
+  const q1 = timeTo(30, 0.25), q4 = timeTo(30, 1) - timeTo(30, 0.75);
+  assert.ok(q1 < q4, `first quarter ${q1.toFixed(2)} s vs last ${q4.toFixed(2)} s`);
+  const full30 = timeTo(30, 1), full65 = timeTo(65, 1);
+  assert.ok(full30 > 9 && full30 < 11.5, `average shout fills in ${full30.toFixed(2)} s`);
+  const pct = (db, secs) => { const b = new Bars(); for (let tt = 0; tt < secs - 1e-9; tt += 0.01) b.addShout(c, shoutPoints(c, 0.01, db)); return Math.round(100 * b.shout / c.energy_bar_size); };
+  console.log(`      fill: 30 dB ${full30.toFixed(2)} s, 65 dB ${full65.toFixed(2)} s; % at 2.5/5/7.5 s: 30 dB ${[2.5, 5, 7.5].map((s) => pct(30, s))}, 65 dB ${[2.5, 5, 7.5].map((s) => pct(65, s))}; quarter 1 ${q1.toFixed(2)} s, quarter 4 ${q4.toFixed(2)} s`);
+  // drain stays linear
+  const b = new Bars(); b.shout = 600; b.quietSec = 5; b.decayShout(c, 0.5); assert.equal(b.shout, 500);
+});
+
+// ---- 7. WARMING look ----
+t('WARMING fill: a new hue per session, saturated at 50 %, near-white and brighter at 100 %', 'a hue that is distinct but ugly (no human judgement of the palette)', () => {
+  const frame = (seed, pct, preset) => {
+    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, 0.75, 2); r.energy(pct * 10, 1000);
+    let f; for (let k = 0; k < 120; k++) f = r.render(DT); return { f, hue: r.shout_fill_hue() };
+  };
+  for (const p of PRESETS) {
+    const a = frame(0, 50, p), b = frame(3, 50, p);
+    assert.ok(hdist(a.hue, b.hue) > 25, `${p}: two sessions, hues ${a.hue} and ${b.hue}`);
+    const fill = led(a.f, 10), full = frame(0, 100, p);
+    assert.ok(sat(fill) > 0.4, `${p}: saturated at 50 % (${fill})`);
+    const top = led(full.f, 10);
+    assert.ok(mean(full.f) > mean(a.f) && sat(top) < sat(fill) * 0.6, `${p}: brighter and whiter at 100 % (${top} vs ${fill})`);
+  }
+  // idle purple (hue ~270..300) is never a fill hue
+  for (let seed = 0; seed < 24; seed += 3) assert.ok(hdist(wasm.fill_hue_for ? wasm.fill_hue_for(seed) : 8, 285) > 30);
+  // fixed hue honoured
+  const r = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); r.set_shout_fill(140, 5, 0.75, 2); r.energy(500, 1000); r.render(DT);
+  assert.ok(hdist(r.shout_fill_hue(), 140) < 1);
+});
+
+// ---- 8. FIGHT strip is dark between punches ----
+t('FIGHT with beat, drums and the background look off: every LED dark until a punch', 'a dim glow below the threshold (the cut-off is 4/255)', () => {
+  for (const p of ['classic', ...PRESETS]) {
+    const r = fight(p, [1, 1, 1, 1, 0]);
+    const fr = run(r, 120);
+    assert.ok(fr.every((f) => Math.max(...f) <= 4), `${p}: not dark`);
+    const lit = run(r, 20, (k, rr) => { if (k === 0) rr.punch_scored(50, false, false, 1); });
+    assert.ok(Math.max(...lit.map((f) => Math.max(...f))) > 100, `${p}: a punch lights it`);
+  }
+});
+
+// ---- 9. talk fill ----
+function talkRig(db, secs, tweak = () => {}) {
+  const c = defaults(); tweak(c);
+  const bus = new EventBus(); let now = 0;
+  const sm = new StateMachine(bus, () => now);
+  const arena = new ArenaManager(c, sm, bus, () => now, { resetInactivityOnFight: true, rearmPresence: true });
+  arena.start(); sm.transition(S.Idle); sm.transition(S.Warming);
+  const step = (db2, dt = 1 / 62) => { now += dt; arena.handleTalk(0.4, db2, dt); arena.tick(now); };
+  for (let k = 0; k < Math.round(secs * 62); k++) step(db);
+  return { arena, bus, sm, step, c, get now() { return now; } };
+}
+t('talk fill: 28 dB for 6 s lands above 5 % and never past 15 %; 15 dB does nothing; shouts go on past the cap', 'ShoutLevel dropping out in real hardware (the stream is ideal here; the brain test sends it at 31 Hz)', () => {
+  const pct = (r) => 100 * r.arena.bars.shout / r.c.energy_bar_size;
+  const r = talkRig(28, 6); assert.ok(pct(r) > 5 && pct(r) <= 15, `after 6 s ${pct(r)}`);
+  let hi = 0; for (let k = 0; k < 10 * 62; k++) { r.step(28); hi = Math.max(hi, pct(r)); }
+  assert.ok(hi <= 15.0001 && pct(r) > 13, `held at the cap: max ${hi}, now ${pct(r)}`);
+  assert.equal(pct(talkRig(15, 6)), 0, '15 dB');
+  r.bus.publish({ type: 'ShoutDetected', intensity: 1, duration_sec: 1, level_db: -20, db_above_floor: 40 });
+  assert.ok(pct(r) > 20, `a 40 dB shout past the cap: ${pct(r)}`);
+  console.log(`      fill % after 3 s: ${[25, 30, 34].map((d) => `${d} dB ${pct(talkRig(d, 3)).toFixed(1)}`).join(', ')}`);
+  // talk resets the drain grace: quiet after talk waits 0.7 s, then drains
+  const q = talkRig(28, 3); const v = pct(q); for (let k = 0; k < 20; k++) q.step(0); assert.ok(pct(q) >= v - 0.1, 'grace holds right after talk');
+  assert.equal(talkPoints(defaults(), 1, 19.9), 0);
+});
+
+function simRig() {
+  let now = 0; const c = defaults();
+  const bus = new EventBus(), events = [];
+  const sm = new StateMachine(bus, () => now);
+  const arena = new ArenaManager(c, sm, bus, () => now, { resetInactivityOnFight: true, rearmPresence: true });
+  arena.start(); bus.subscribe((e) => events.push(e)); sm.transition(S.Idle); sm.transition(S.Warming);
+  return { bus, sm, arena, events, advance: (s) => { const end = now + s; while (now < end - 1e-9) { now = Math.min(now + 0.1, end); arena.tick(now); } } };
+}
+console.log(`\n${passed} fight-stage checks passed`);

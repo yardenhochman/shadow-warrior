@@ -10,7 +10,7 @@ use rand::SeedableRng;
 use shadow_warrior_led::arena::{ArenaScene, SceneStyle};
 use shadow_warrior_led::presets::moments::{self, Moment};
 use shadow_warrior_led::presets::{self, Mode, PresetId};
-use shadow_warrior_led::ColumnLayout;
+use shadow_warrior_led::{ColumnLayout, FxLevels};
 use wasm_bindgen::prelude::*;
 
 fn mode(name: &str) -> Result<Mode, JsError> {
@@ -94,6 +94,18 @@ impl LedRenderer {
         self.scene.set_shout_look(fill_boost, low_flame);
     }
 
+    /// `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
+    /// 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.75: the fill whitens from this bar level,
+    /// 1 = never) and `led.shout_white_exp` (2). A change rebuilds the shout strips (an instant cut).
+    pub fn set_shout_fill(&mut self, hue: f32, seed: u32, white_point: f32, white_exp: f32) {
+        self.scene.set_shout_fill(hue, seed, white_point, white_exp);
+    }
+
+    /// The hue the SHOUT fill is drawn in (degrees), or -1 outside SHOUT.
+    pub fn shout_fill_hue(&self) -> f32 {
+        self.scene.shout_fill_hue().unwrap_or(-1.0)
+    }
+
     /// `EnergyChanged { energy, max_energy }`: the active bar (SHOUT bar in shout, FIGHT bar in fight).
     pub fn energy(&mut self, energy: f32, max_energy: f32) {
         self.scene.inputs().on_energy(energy, max_energy);
@@ -115,6 +127,30 @@ impl LedRenderer {
         self.scene.inputs().on_punch(intensity);
     }
 
+    /// `PunchScored { intensity, strong, timing > 1, fall_sec }`: a punch with the scoring's verdict (strong tier,
+    /// timing hit) and the fall time of the timing segment that follows it.
+    pub fn punch_scored(&mut self, intensity: f32, strong: bool, timed: bool, fall_sec: f32) {
+        self.scene.inputs().on_punch_scored(intensity, strong, timed, fall_sec);
+    }
+
+    /// An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
+    pub fn burst(&mut self, strength: f32) {
+        self.scene.inputs().on_burst(strength);
+    }
+
+    /// How strongly each FIGHT stage effect shows, 0 = off .. 2 (Controls sliders): punch flash, strong-punch
+    /// colour and echo, timing segment, explosions, the preset's FIGHT ambient look (brightness; 0 = dark between punches).
+    pub fn set_fx_levels(&mut self, flash: f32, strong: f32, timing: f32, burst: f32, ambient: f32) {
+        let c = |x: f32| if x.is_finite() { x.clamp(0.0, 2.0) } else { 1.0 };
+        self.scene.inputs().set_fx_levels(FxLevels { flash: c(flash), strong: c(strong), timing: c(timing), burst: c(burst), ambient: c(ambient) });
+    }
+
+    /// `led.punch_flash_ms` (20..300, default 80: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
+    /// and falls to LED 0, the bottom the SHOUT bar fills from). A change rebuilds the fight strips (an instant cut).
+    pub fn set_fight_fx(&mut self, echoes: u32, fall_from_led0: bool, flash_ms: f32) {
+        self.scene.set_fight_fx(echoes, fall_from_led0, flash_ms);
+    }
+
     /// The next frame, `dt` seconds after the previous one: every column in order, each
     /// `leds * 3` RGB bytes from the bottom LED up.
     pub fn render(&mut self, dt: f32) -> Vec<u8> {
@@ -123,6 +159,41 @@ impl LedRenderer {
         for (c, strip) in self.strips.iter().enumerate() {
             let rgb = self.scene.render_strip(c, 0, strip, &inputs, dt);
             self.frame.extend_from_slice(rgb);
+        }
+        self.frame.clone()
+    }
+}
+
+/// The COOLDOWN look (`led::cooldown`): the strip fades out in the colour of the preset the fight ran in.
+#[wasm_bindgen]
+pub struct CooldownRenderer {
+    colour: [f32; 3],
+    columns: usize,
+    leds: usize,
+    one: Vec<u8>,
+    frame: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl CooldownRenderer {
+    /// `columns` strips of `leds` LEDs in the colour of `preset_name` (a fight preset or "classic").
+    #[wasm_bindgen(constructor)]
+    pub fn new(columns: u32, leds: u32, preset_name: &str) -> Result<CooldownRenderer, JsError> {
+        Ok(CooldownRenderer {
+            colour: shadow_warrior_led::cooldown::scene_colour(preset(preset_name)?),
+            columns: columns.max(1) as usize,
+            leds: leds.max(1) as usize,
+            one: Vec::new(),
+            frame: Vec::new(),
+        })
+    }
+
+    /// Every column at `progress` 0..1 through the cooldown, each `leds * 3` RGB bytes from LED 0.
+    pub fn render(&mut self, progress: f32) -> Vec<u8> {
+        shadow_warrior_led::cooldown::render_strip(self.colour, self.leds, progress, &mut self.one);
+        self.frame.clear();
+        for _ in 0..self.columns {
+            self.frame.extend_from_slice(&self.one);
         }
         self.frame.clone()
     }

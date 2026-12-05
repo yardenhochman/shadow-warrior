@@ -401,7 +401,7 @@ in `brain-rs/` and commit `js/led-wasm/`; CI fails on a stale build.
 - **Inputs**, as the brain's realtime loop gets them: the SHOUT bar (the sim's energy) in SHOUT, the
   FIGHT bar in FIGHT, `ShoutDetected` intensity, the live shout meter (`services/shout_meter.rs`,
   ported, fed by the sim's front-end frames) and `PunchScored` intensity. Both bars and the points
-  come from the sim's arena (`js/scoring.js`, live tunables); `FightBarFull` cuts the preset. The
+  come from the sim's arena (`js/scoring.js`, live tunables); `FightBarFull` plays the explosion (5.12; it no longer cuts the preset). The
   `arena.*` entries of `BRAIN_DEFAULTS` are only a cross-check: the brain checks them against its
   config defaults (`architecture_tests::sim_led_defaults_match_the_brain`) and `test/scoring.mjs`
   checks the tunable defaults against them and against `config.yaml`.

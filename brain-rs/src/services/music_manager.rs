@@ -10,7 +10,7 @@ use std::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::config::MusicConfig;
 use crate::core::{ArenaState, Event, SharedEventBus};
@@ -468,31 +468,61 @@ pub struct MusicManager {
     single_track: std::sync::atomic::AtomicBool,
     /// `MusicTrackEnded` already published for the current session.
     track_end_reported: std::sync::atomic::AtomicBool,
+    /// COOLDOWN fade-out length in seconds (f32 bits; 0 = stop at once). See `with_cooldown_fade_sec`.
+    cooldown_fade_sec: std::sync::atomic::AtomicU32,
+    /// The running COOLDOWN fade-out task, if any.
+    fade: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-/// Music stops when the fight ends: the session ends or the arena leaves FIGHT for any state.
-fn stops_music(event: &Event) -> bool {
+/// What an arena event does to the music.
+#[derive(Debug, PartialEq, Eq)]
+enum MusicCue {
+    /// Fight ended into COOLDOWN: fade out over the cooldown.
+    FadeOut,
+    /// Stop for good: FIGHT left for anything but COOLDOWN, or COOLDOWN ended.
+    Stop,
+    None,
+}
+
+/// The fight ends into COOLDOWN (`SessionEnded`, `FIGHT -> COOLDOWN`): the music fades out
+/// over the cooldown. FIGHT -> any other state stops it at once, and leaving COOLDOWN stops it
+/// for good.
+fn music_cue(event: &Event) -> MusicCue {
+    let (fight, cooldown) = (ArenaState::Fight.to_string(), ArenaState::Cooldown.to_string());
     match event {
-        Event::SessionEnded { .. } => true,
-        Event::StateChanged { from, .. } => from == &ArenaState::Fight.to_string(),
-        _ => false,
+        Event::SessionEnded { .. } => MusicCue::FadeOut,
+        Event::StateChanged { from, to, .. } if from == &fight && to == &cooldown => MusicCue::FadeOut,
+        Event::StateChanged { from, .. } if from == &fight || from == &cooldown => MusicCue::Stop,
+        _ => MusicCue::None,
     }
 }
 
+/// Fade gain 1..0 after `elapsed` of a `total` fade (linear).
+fn fade_gain(elapsed: Duration, total: Duration) -> f32 {
+    if total.is_zero() {
+        return 0.0;
+    }
+    (1.0 - elapsed.as_secs_f32() / total.as_secs_f32()).clamp(0.0, 1.0)
+}
+
 impl MusicManager {
-    /// Play on `FightStarted`, stop when the fight ends (`stops_music`).
+    /// Play on `FightStarted`, fade out over COOLDOWN, stop when it ends (`music_cue`).
     pub fn start_event_loop(self: Arc<Self>) {
         let mut rx = self.event_bus.subscribe();
         tokio::spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
                     Event::FightStarted { .. } => {
+                        self.cancel_fade(true).await;
                         if let Err(e) = self.play().await {
                             tracing::warn!("Failed to start music: {}", e);
                         }
                     }
-                    ev if stops_music(&ev) => self.stop().await,
-                    _ => {}
+                    ev => match music_cue(&ev) {
+                        MusicCue::FadeOut => self.start_fade().await,
+                        MusicCue::Stop => self.stop().await,
+                        MusicCue::None => {}
+                    },
                 }
             }
         });
@@ -517,7 +547,68 @@ impl MusicManager {
             last_first: Arc::new(RwLock::new(None)),
             single_track: std::sync::atomic::AtomicBool::new(false),
             track_end_reported: std::sync::atomic::AtomicBool::new(false),
+            cooldown_fade_sec: std::sync::atomic::AtomicU32::new(0f32.to_bits()),
+            fade: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Fade the music out over `sec` seconds on entering COOLDOWN (the arena's
+    /// `cooldown_duration_sec`); 0 keeps the old stop-at-once behaviour.
+    pub fn with_cooldown_fade_sec(self, sec: f32) -> Self {
+        self.cooldown_fade_sec.store(sec.max(0.0).to_bits(), std::sync::atomic::Ordering::SeqCst);
+        self
+    }
+
+    /// Abort a running fade; `restore` puts the player back to the configured (ducked) volume.
+    async fn cancel_fade(&self, restore: bool) {
+        let handle = self.fade.lock().unwrap().take();
+        let Some(handle) = handle else { return };
+        let was_running = !handle.is_finished();
+        handle.abort();
+        if restore {
+            if let Some(sink) = self.sink.read().await.as_ref() {
+                sink.set_volume(self.config.volume * *self.duck.read().await);
+            }
+        }
+        if was_running {
+            debug!("Music fade cancelled (volume restored: {restore})");
+        }
+    }
+
+    /// Start the linear COOLDOWN fade-out (~100 ms steps from the configured, ducked volume to 0).
+    async fn start_fade(self: &Arc<Self>) {
+        if !*self.playing.read().await {
+            return;
+        }
+        let total = Duration::from_secs_f32(f32::from_bits(self.cooldown_fade_sec.load(std::sync::atomic::Ordering::SeqCst)));
+        if total.is_zero() {
+            self.stop().await;
+            return;
+        }
+        {
+            let guard = self.fade.lock().unwrap();
+            if guard.as_ref().is_some_and(|h| !h.is_finished()) {
+                return; // SessionEnded and FIGHT->COOLDOWN both arrive: one fade
+            }
+        }
+        info!("Music fade-out started ({:.1} s)", total.as_secs_f32());
+        let me = self.clone();
+        let handle = tokio::spawn(async move {
+            let start = tokio::time::Instant::now();
+            let mut tick = tokio::time::interval(Duration::from_millis(100));
+            loop {
+                tick.tick().await;
+                let gain = fade_gain(start.elapsed(), total);
+                if let Some(sink) = me.sink.read().await.as_ref() {
+                    sink.set_volume(me.config.volume * *me.duck.read().await * gain);
+                }
+                if gain <= 0.0 {
+                    break;
+                }
+            }
+            info!("Music fade-out finished (silent until COOLDOWN ends)");
+        });
+        *self.fade.lock().unwrap() = Some(handle);
     }
 
     /// The play position handle for the LED loop (the beat layer).
@@ -534,6 +625,11 @@ impl MusicManager {
     pub async fn set_duck(&self, factor: f32) {
         let factor = factor.clamp(0.0, 1.0);
         *self.duck.write().await = factor;
+        // During a fade the ramp applies the duck itself on its next step.
+        let fading = self.fade.lock().unwrap().as_ref().is_some_and(|h| !h.is_finished());
+        if fading {
+            return;
+        }
         if let Some(sink) = self.sink.read().await.as_ref() {
             sink.set_volume(self.config.volume * factor);
         }
@@ -774,6 +870,7 @@ impl MusicManager {
         }
 
         info!("Stopping music");
+        self.cancel_fade(false).await;
 
         if let Some(sink) = self.sink.write().await.take() {
             sink.stop();
@@ -791,7 +888,7 @@ impl MusicManager {
 
 #[cfg(test)]
 mod tests {
-    use super::stops_music;
+    use super::{fade_gain, music_cue, MusicCue};
     use crate::core::Event;
     use chrono::Utc;
     use rand::rngs::StdRng;
@@ -802,14 +899,27 @@ mod tests {
     }
 
     #[test]
-    fn music_stops_on_every_exit_from_fight() {
-        assert!(stops_music(&Event::SessionEnded { timestamp: Utc::now() }));
-        for to in ["COOLDOWN", "STANDBY", "OFF"] {
-            assert!(stops_music(&changed("FIGHT", to)), "FIGHT -> {to}");
+    fn cooldown_fades_and_every_other_exit_from_fight_stops() {
+        assert_eq!(music_cue(&Event::SessionEnded { timestamp: Utc::now() }), MusicCue::FadeOut);
+        assert_eq!(music_cue(&changed("FIGHT", "COOLDOWN")), MusicCue::FadeOut);
+        for to in ["STANDBY", "OFF"] {
+            assert_eq!(music_cue(&changed("FIGHT", to)), MusicCue::Stop, "FIGHT -> {to}");
         }
-        assert!(!stops_music(&changed("SHOUT", "FIGHT")));
-        assert!(!stops_music(&changed("STANDBY", "SHOUT")));
-        assert!(!stops_music(&Event::EnergyFull));
+        for to in ["STANDBY", "OFF", "SHOUT", "FIGHT"] {
+            assert_eq!(music_cue(&changed("COOLDOWN", to)), MusicCue::Stop, "COOLDOWN -> {to}");
+        }
+        assert_eq!(music_cue(&changed("SHOUT", "FIGHT")), MusicCue::None);
+        assert_eq!(music_cue(&changed("STANDBY", "SHOUT")), MusicCue::None);
+        assert_eq!(music_cue(&Event::EnergyFull), MusicCue::None);
+    }
+
+    #[test]
+    fn fade_gain_is_linear_and_clamped() {
+        let total = Duration::from_secs(30);
+        assert_eq!(fade_gain(Duration::ZERO, total), 1.0);
+        assert!((fade_gain(Duration::from_secs(15), total) - 0.5).abs() < 1e-6);
+        assert_eq!(fade_gain(Duration::from_secs(99), total), 0.0);
+        assert_eq!(fade_gain(Duration::ZERO, Duration::ZERO), 0.0);
     }
 
     fn tracks(n: usize) -> Vec<PathBuf> {
@@ -979,6 +1089,77 @@ mod tests {
         assert_eq!(*fake.volume.lock().unwrap(), 1.0);
         m.set_duck(7.0).await; // clamped
         assert_eq!(*fake.volume.lock().unwrap(), 1.0);
+    }
+
+    async fn faded(tracks: &[&str], sec: f32) -> (Arc<MusicManager>, Arc<FakePlayer>) {
+        let (m, fake) = manager(tracks).await;
+        (Arc::new(m.with_cooldown_fade_sec(sec)), fake)
+    }
+
+    fn vol(f: &FakePlayer) -> f32 {
+        *f.volume.lock().unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cooldown_ramp_is_monotonic_from_full_to_silent_and_respects_the_duck() {
+        let (m, fake) = faded(&["a.mp3"], 10.0).await;
+        m.set_duck(0.5).await;
+        assert_eq!(vol(&fake), 0.5);
+        m.start_fade().await;
+        let mut last = f32::MAX;
+        let mut seen_mid = false;
+        for _ in 0..110 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let v = vol(&fake);
+            assert!(v <= last + 1e-6, "volume rose: {last} -> {v}");
+            assert!(v <= 0.5 + 1e-6, "above the ducked volume: {v}");
+            seen_mid |= v > 0.2 && v < 0.3;
+            last = v;
+        }
+        assert!(seen_mid, "ramp passed the middle");
+        assert_eq!(vol(&fake), 0.0);
+        assert!(*m.playing.read().await, "silent but still playing until COOLDOWN ends");
+        // a second trigger (SessionEnded + StateChanged) does not restart it
+        m.start_fade().await;
+        assert_eq!(vol(&fake), 0.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn leaving_cooldown_stops_for_good_and_a_new_fight_restores_the_volume() {
+        let (m, fake) = faded(&["a.mp3"], 10.0).await;
+        m.start_fade().await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(vol(&fake) < 1.0);
+        // state leaves COOLDOWN
+        m.stop().await;
+        let frozen = vol(&fake);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(vol(&fake), frozen, "the ramp is dead after stop");
+        assert!(fake.queue.lock().unwrap().is_empty(), "nothing audible");
+        assert!(!*m.playing.read().await);
+
+        // a new fight arriving mid-fade restores the volume (play() sets it on a fresh player)
+        let (m, fake) = faded(&["a.mp3"], 10.0).await;
+        m.start_fade().await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        m.cancel_fade(true).await;
+        assert_eq!(vol(&fake), 1.0);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(vol(&fake), 1.0, "no ramp left running");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fight_to_standby_stops_at_once_and_zero_fade_stops_on_cooldown() {
+        let (m, fake) = faded(&["a.mp3"], 10.0).await;
+        assert_eq!(music_cue(&changed("FIGHT", "STANDBY")), MusicCue::Stop);
+        m.stop().await;
+        assert!(fake.queue.lock().unwrap().is_empty());
+        assert!(!*m.playing.read().await);
+
+        let (m, fake) = faded(&["a.mp3"], 0.0).await;
+        m.start_fade().await;
+        assert!(fake.queue.lock().unwrap().is_empty());
+        assert!(!*m.playing.read().await);
     }
 
     #[tokio::test]

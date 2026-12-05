@@ -30,8 +30,14 @@ export const MIX_CHANNELS = [
 export const MIX_DEFAULT = () => Object.fromEntries(MIX_CHANNELS.map((c) => [c.id, { on: true, vol: 1 }]));
 export const MIX_MAX = 1.5;
 
+/** Fight-music gain 1..0 while COOLDOWN runs: linear in the time left (sim seconds) of the cooldown. */
+export function cooldownGain(remainingSec, totalSec) {
+  if (!Number.isFinite(remainingSec) || !Number.isFinite(totalSec) || totalSec <= 0) return 1;
+  return Math.max(0, Math.min(1, remainingSec / totalSec));
+}
+
 export class Sfx {
-  constructor() { this.mix = MIX_DEFAULT(); this.buses = {}; this.ctx = null; this.enabled = true; this.music = null; this.noise = null; this.playlist = null; this.openId = 'blast'; this.impactId = 'current'; this.impactSeed = 1; }
+  constructor() { this.mix = MIX_DEFAULT(); this.buses = {}; this.ctx = null; this.enabled = true; this.music = null; this.noise = null; this.playlist = null; this.openId = 'blast'; this.impactId = 'current'; this.impactSeed = 1; this.musicFade = 1; }
 
   ensure() {
     if (!this.ctx) {
@@ -50,17 +56,28 @@ export class Sfx {
   /** The channel's gain node (made on first use); loud = straight to the output, past the master. */
   bus(id, loud = false) {
     const c = this.ensure(), key = loud ? `${id}!` : id;
-    if (!this.buses[key]) { const g = c.createGain(); g.gain.value = this.level(id); g.connect(loud ? c.destination : this.master); this.buses[key] = g; }
+    if (!this.buses[key]) { const g = c.createGain(); g.gain.value = this.busGain(id); g.connect(loud ? c.destination : this.master); this.buses[key] = g; }
     return this.buses[key];
   }
   level(id) { const m = this.mix[id]; return m && m.on ? Math.max(0, Math.min(MIX_MAX, m.vol)) : 0; }
+  /** What the channel's gain node is set to: the mixer level, times the COOLDOWN fade for the music. */
+  busGain(id) { return this.level(id) * (id === 'music' ? this.musicFade : 1); }
   isOn(id) { return this.level(id) > 0; }
   /** Change a channel live (short ramp, no clicks). */
   setMix(id, patch) {
     this.mix[id] = { ...(this.mix[id] || { on: true, vol: 1 }), ...patch };
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    for (const key of [id, `${id}!`]) { const g = this.buses[key]; if (g) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(this.level(id), t, 0.03); } }
+    for (const key of [id, `${id}!`]) { const g = this.buses[key]; if (g) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(this.busGain(id), t, 0.03); } }
+  }
+
+  /** COOLDOWN fade of the fight music (playlist and synth loop share the 'music' bus): 1 = full, 0 = silent. */
+  setMusicFade(f) {
+    f = Math.max(0, Math.min(1, f));
+    if (f === this.musicFade) return;
+    this.musicFade = f;
+    const g = this.ctx && this.buses.music;
+    if (g) { const t = this.ctx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(this.busGain('music'), t, 0.05); }
   }
 
   env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
@@ -215,7 +232,17 @@ export class Sfx {
     this.music = setInterval(tick, 50); tick();
   }
 
-  stopMusic() { if (this.playlist) this.playlist.stop(); if (this.music) { clearInterval(this.music); this.music = null; } }
+  /** Stop for good. After a COOLDOWN fade the song is cut at once (it is silent already) and the bus is restored just after, for the next fight. */
+  stopMusic() {
+    const faded = this.musicFade < 1;
+    if (this.playlist) this.playlist.stop(faded);
+    if (this.music) { clearInterval(this.music); this.music = null; }
+    if (faded) {
+      this.musicFade = 1;
+      const g = this.ctx && this.buses.music;
+      if (g) { const t = this.ctx.currentTime + 0.3; g.gain.cancelScheduledValues(this.ctx.currentTime); g.gain.setValueAtTime(this.busGain('music'), t); } // after the already-scheduled synth notes
+    }
+  }
 }
 
 export const ARENA_HIT = 0.35;

@@ -158,7 +158,9 @@ async fn pre_16_controller_gets_the_single_segment_fallback() {
 
 #[tokio::test]
 async fn leaving_idle_for_cooldown_removes_the_multiply_layer() {
-    let (wled, seen) = idle_manager(INFO_16, 0).await;
+    let (mut wled, seen) = idle_manager(INFO_16, 0).await;
+    // the built-in alternative to the realtime fade (docs/LEDS.md): "Fire 2012" with the Lava palette
+    wled.config.effects.cooldown = WledEffect { effect: "Fire 2012".into(), palette: Some("Lava".into()), speed: Some(150), ..Default::default() };
     wled.set_state_effect(ArenaState::Standby).await.unwrap();
     wled.set_state_effect(ArenaState::Cooldown).await.unwrap();
     let p = last_state_post(&seen).await;
@@ -445,16 +447,16 @@ fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
     let strips = [ColumnLayout::new(0, 4, 60, false)];
     scene.begin_frame(0.033);
     assert_eq!(scene.render(0, &strips, &inputs, 0.033).len(), 180);
-    for _ in 0..20 {
-        let before = sel.current(PresetMode::Fight).unwrap();
-        bus.publish(Event::FightBarFull { n: 1 });
+    // The fight opened with one explosion; every FIGHT bar fill plays one more and does NOT cut the preset (Yarden 5.12).
+    scene.fight_start_burst();
+    assert_eq!(scene.begin_frame(0.033).burst, 1, "the fight start explosion");
+    for n in 1..=5u64 {
+        bus.publish(Event::FightBarFull { n: n as u32 });
         scene.drain_events(&mut rx);
-        let after = sel.current(PresetMode::Fight).unwrap();
-        assert_ne!(before, after, "bar full cuts to a different preset");
-        scene.begin_frame(0.033);
-        assert_eq!(scene.active(), Some(after), "the scene follows");
+        assert_eq!(sel.current(PresetMode::Fight), Some(first), "bar full keeps the preset");
+        assert_eq!(scene.begin_frame(0.033).burst, 1 + n, "one explosion per fill");
+        assert_eq!(scene.active(), Some(first));
     }
-    let _ = first;
     sel.force(PresetMode::Fight, PresetId::Inferno);
     scene.begin_frame(0.033);
     assert_eq!(scene.active(), Some(PresetId::Inferno));
@@ -466,10 +468,9 @@ fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
     sh.begin_frame(0.033);
     assert_eq!(sh.active(), Some(PresetId::Storm));
     // FightBarFull is ignored outside fight
-    let before = sel.current(PresetMode::Fight);
     bus.publish(Event::FightBarFull { n: 2 });
     sh.drain_events(&mut rx);
-    assert_eq!(sel.current(PresetMode::Fight), before);
+    assert_eq!(sh.begin_frame(0.033).burst, 0, "no explosion in SHOUT");
 }
 
 /// A controller that reports a different LED count gets a bar of the new length.
@@ -583,6 +584,7 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     wled.rebuild_sockets().await.unwrap();
     wled.clone().start_event_loop();
     bus.publish(Event::state_changed("WARMING", "FIGHT"));
+    tokio::time::sleep(Duration::from_millis(1600)).await; // the fight-start explosion (1.1 s) has passed
 
     rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let calm = last_of(&rx, 10);
@@ -598,12 +600,11 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     };
     // peak of the pulse per half over the next 40 frames and the first frame each half is bright
     let capture = |rx: &std::net::UdpSocket| {
-        let (mut peak, mut first) = ([0u8; 2], [None::<usize>; 2]);
+        let (mut peak, mut first) = ([0u32; 2], [None::<usize>; 2]);
         for k in 0..40 {
             let f = last_of(rx, 1);
             for (h, half) in f.chunks(60 * 3).enumerate() {
-                let m = *half.iter().max().unwrap();
-                peak[h] = peak[h].max(m);
+                peak[h] += half.iter().map(|&b| u32::from(b)).sum::<u32>(); // light summed over the capture: heavy gives more than a jab
                 // the LED at bag height (0.45 of the strip) has no ember at rest
                 let at_bag = half[26 * 3..26 * 3 + 3].iter().max().unwrap();
                 if *at_bag > 60 && first[h].is_none() {
@@ -614,10 +615,10 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
         (peak, first)
     };
     drain(&rx);
-    bus.publish(Event::PunchScored { points: 0.0, intensity: 30.0 });
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 30.0, strong: 30.0 >= 75.0, timing: 1.0, fall_sec: 1.0 });
     let (jab, _) = capture(&rx);
     drain(&rx);
-    bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0 });
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0, strong: 95.0 >= 75.0, timing: 1.0, fall_sec: 1.0 });
     let (heavy, _) = capture(&rx);
     assert!(heavy[0] > jab[0], "heavy brighter than jab: {jab:?} {heavy:?}");
     // a hook has no whole-strip flash: its arrival time shows the per-column delay. Frames run
@@ -627,7 +628,7 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     for _ in 0..3 {
         tokio::time::sleep(Duration::from_millis(2200)).await; // the previous pulse has ended
         drain(&rx);
-        bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0 });
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0, strong: 60.0 >= 75.0, timing: 1.0, fall_sec: 1.0 });
         let (_, first) = capture(&rx);
         seen.push(first);
         if let [Some(inner), Some(outer)] = first {

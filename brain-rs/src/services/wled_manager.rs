@@ -89,6 +89,8 @@ pub struct WledManager {
     stats: Arc<WledStats>,
     /// Beat layer source (`led.beat_layer`): the music clock and the beat grids. `None` = off.
     beat: Option<BeatSource>,
+    /// Seconds the COOLDOWN light takes to fade out (`arena.cooldown_duration_sec`, set by `with_cooldown_fade_sec`).
+    cooldown_fade_sec: f32,
 }
 
 /// The beat layer a realtime scene for `state` gets: only FIGHT, only with `led.beat_layer` on.
@@ -133,6 +135,7 @@ impl WledManager {
             loop_stats: Arc::default(),
             stats: Arc::default(),
             beat: None,
+            cooldown_fade_sec: 30.0,
         }
     }
 
@@ -150,6 +153,12 @@ impl WledManager {
     pub fn with_led_config(mut self, led: LedConfig) -> Self {
         self.presets = Arc::new(PresetSelector::from_config(&led, Some(self.event_bus.clone())));
         self.led = led;
+        self
+    }
+
+    /// The COOLDOWN light (`effects.cooldown.effect: realtime`) fades out over this many seconds: the arena's cooldown length.
+    pub fn with_cooldown_fade_sec(mut self, sec: f32) -> Self {
+        self.cooldown_fade_sec = sec.max(0.0);
         self
     }
 
@@ -683,6 +692,7 @@ impl WledManager {
         let presets = self.presets.clone();
         let beat = beat_for(&self.led, state, self.beat.as_ref());
         let period = Duration::from_millis(1000 / fps as u64);
+        let cooldown_fade_sec = self.cooldown_fade_sec;
         let loop_stats = self.loop_stats.clone();
         let stats = self.stats.clone();
         loop_stats.start(&state.to_string(), period);
@@ -694,6 +704,8 @@ impl WledManager {
             let mut ticker = interval(period);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut scene = Scene::with_presets(state, &led, presets);
+            scene.set_cooldown_fade_sec(cooldown_fade_sec);
+            scene.fight_start_burst();
             if let Some(source) = beat {
                 scene.set_beat(source, &led);
             }
@@ -1139,7 +1151,28 @@ fn realtime_addr(ip: &str, port: u16) -> String {
 enum Scene {
     /// SHOUT or FIGHT: one compositor per strip, keyed by (controller, strip) index.
     Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>>, beat: Option<Box<BeatState>> },
+    /// COOLDOWN: the strip fades out in the colour of the fight's preset (`led::cooldown`).
+    Cooldown { colour: [f32; 3], fade_sec: f32, elapsed: f32, frame: Vec<u8> },
     Dark,
+}
+
+/// Seed of the WARMING fill hue: starts at a clock-derived value, then steps by 3 per session (the palette has 8 hues, so
+/// two consecutive sessions never repeat one).
+fn next_fill_seed() -> u32 {
+    if cfg!(test) {
+        return 0; // the golden frames must not depend on the clock
+    }
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static SEED: AtomicU32 = AtomicU32::new(u32::MAX);
+    let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() / 1000);
+    let mut cur = SEED.load(Ordering::Relaxed);
+    loop {
+        let next = if cur == u32::MAX { start } else { cur.wrapping_add(3) };
+        match SEED.compare_exchange(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return next,
+            Err(c) => cur = c,
+        }
+    }
 }
 
 /// The beat layer of a FIGHT scene (`led.beat_layer`): drawn on each strip after the FIGHT frame.
@@ -1158,7 +1191,15 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
         shout_meter_shout_scale: led.shout_meter_shout_scale,
         shout_fill_boost: led.shout_fill_boost,
         shout_low_flame: led.shout_low_flame,
+        shout_fill_hue: led.shout_fill_hue,
+        shout_fill_seed: 0,
+        shout_white_point: led.shout_white_point,
+        shout_white_exp: led.shout_white_exp,
         heavy_signatures: led.heavy_signatures,
+        fight_ambient: if led.fight_ambient { 1.0 } else { 0.0 },
+        strong_echoes: led.strong_echoes,
+        punch_flash_ms: led.punch_flash_ms,
+        timing_fall_from_led0: led.timing_fall_from_led0,
     }
 }
 
@@ -1167,6 +1208,9 @@ impl Scene {
         let mode = match state {
             ArenaState::Shout => PresetMode::Shout,
             ArenaState::Fight => PresetMode::Fight,
+            ArenaState::Cooldown => {
+                return Scene::Cooldown { colour: shadow_warrior_led::cooldown::scene_colour(None), fade_sec: 30.0, elapsed: 0.0, frame: Vec::new() }
+            }
             _ => return Scene::Dark,
         };
         Scene::Live { scene: ArenaScene::new(mode, &scene_style(led), None), presets: None, beat: None }
@@ -1177,9 +1221,32 @@ impl Scene {
         let mut scene = Self::new(state, led);
         if let Scene::Live { scene, presets, .. } = &mut scene {
             scene.set_preset(sel.enter(scene.mode()));
+            // Each WARMING session gets its own fill hue (docs/GAME.md): the seed steps by 3 per session
+            if scene.mode() == PresetMode::Shout {
+                scene.set_shout_fill(led.shout_fill_hue, next_fill_seed(), led.shout_white_point, led.shout_white_exp);
+            }
             *presets = Some(sel);
+        } else if let Scene::Cooldown { colour, .. } = &mut scene {
+            // fade in the colour of the preset the fight ran in
+            *colour = shadow_warrior_led::cooldown::scene_colour(sel.current(PresetMode::Fight));
         }
         scene
+    }
+
+    /// The fight opens with the explosion (the same one the FIGHT bar plays when it fills); called when the realtime loop starts.
+    fn fight_start_burst(&mut self) {
+        if let Scene::Live { scene, .. } = self {
+            if scene.mode() == PresetMode::Fight {
+                scene.inputs().on_burst(1.0);
+            }
+        }
+    }
+
+    /// COOLDOWN: how long the fade takes (no effect on other scenes).
+    fn set_cooldown_fade_sec(&mut self, sec: f32) {
+        if let Scene::Cooldown { fade_sec, .. } = self {
+            *fade_sec = sec;
+        }
     }
 
     /// Add the beat layer (FIGHT only; a SHOUT or dark scene ignores it).
@@ -1216,7 +1283,7 @@ impl Scene {
     fn active(&self) -> Option<crate::led::presets::PresetId> {
         match self {
             Scene::Live { scene, .. } => scene.preset(),
-            Scene::Dark => None,
+            Scene::Cooldown { .. } | Scene::Dark => None,
         }
     }
 
@@ -1229,17 +1296,17 @@ impl Scene {
 
     /// Fold queued bus events into the scene's inputs without blocking.
     fn drain_events(&mut self, rx: &mut Subscription) {
-        let Scene::Live { scene, presets, beat } = self else {
+        let Scene::Live { scene, beat, .. } = self else {
             return;
         };
         let fight = scene.mode() == PresetMode::Fight;
         let inputs = scene.inputs();
         loop {
             match rx.try_recv() {
-                // The fight bar filled: cut to a different random fight preset.
+                // The FIGHT bar filled: the strip plays the explosion and play goes on (no preset cut any more).
                 Some(Event::FightBarFull { .. }) => {
-                    if let (true, Some(sel)) = (fight, presets.as_ref()) {
-                        sel.advance(PresetMode::Fight);
+                    if fight {
+                        inputs.on_burst(1.0);
                     }
                 }
                 Some(Event::EnergyChanged { energy, max_energy }) => {
@@ -1249,7 +1316,9 @@ impl Scene {
                 Some(Event::ShoutLevel { level, .. }) => inputs.on_shout_level(level),
                 // The arena scores the punch (services/scoring.rs); the pulse renders the awarded
                 // points as a share of the strongest punch, 0..100.
-                Some(Event::PunchScored { intensity, .. }) => inputs.on_punch(intensity),
+                Some(Event::PunchScored { intensity, strong, timing, fall_sec, .. }) => {
+                    inputs.on_punch_scored(intensity, strong, timing > 1.0, fall_sec)
+                }
                 // The beat layer gets bigger with the punch's power, as in the sim (every punch
                 // in FIGHT counts).
                 Some(Event::PunchDetected { power, .. }) => {
@@ -1268,6 +1337,10 @@ impl Scene {
         self.sync_preset();
         match self {
             Scene::Live { scene, .. } => scene.begin_frame(dt),
+            Scene::Cooldown { elapsed, .. } => {
+                *elapsed += dt;
+                Inputs::default()
+            }
             Scene::Dark => Inputs::default(),
         }
     }
@@ -1294,6 +1367,15 @@ impl Scene {
                 frame
             }
             Scene::Live { scene, .. } => scene.render(idx, strips, inputs, dt),
+            Scene::Cooldown { colour, fade_sec, elapsed, frame } => {
+                let progress = if *fade_sec > 0.0 { *elapsed / *fade_sec } else { 1.0 };
+                let mut out = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+                for strip in strips {
+                    shadow_warrior_led::cooldown::render_strip(*colour, strip.leds, progress, frame);
+                    shadow_warrior_led::layout::append_strip(&mut out, frame, strip.reverse);
+                }
+                out
+            }
             Scene::Dark => vec![0u8; strips.iter().map(|s| s.leds * 3).sum()],
         }
     }

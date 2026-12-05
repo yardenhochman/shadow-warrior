@@ -1,6 +1,6 @@
 //! Turns the arena's discrete events into the continuous [`Inputs`] a scene renders from.
 use crate::math::DetMath;
-use super::layer::{Inputs, Punch};
+use super::layer::{FxLevels, Inputs, Punch};
 
 /// How long a single shout event keeps the live level up (exponential time constant, seconds).
 const SHOUT_DECAY_TAU: f32 = 0.35;
@@ -26,6 +26,9 @@ pub struct LiveInputs {
     rage: f32,
     next_punch_id: u64,
     pending: Vec<Punch>,
+    burst: u64,
+    burst_k: f32,
+    fx: Option<FxLevels>,
 }
 
 impl LiveInputs {
@@ -65,9 +68,34 @@ impl LiveInputs {
         let power = power.clamp(0.0, 100.0);
         self.next_punch_id += 1;
         if self.pending.len() < MAX_PENDING_PUNCHES {
-            self.pending.push(Punch { power, id: self.next_punch_id });
+            self.pending.push(Punch::new(power, self.next_punch_id));
         }
         self.rage = (self.rage + power / 100.0 * RAGE_PER_FULL_PUNCH).min(1.0);
+    }
+
+    /// `PunchScored { intensity, strong, timing, fall_sec }`: the scoring has decided whether the punch is strong
+    /// and whether it hit the timing window; the intensity is its awarded share 0..100.
+    pub fn on_punch_scored(&mut self, intensity: f32, strong: bool, timed: bool, fall_sec: f32) {
+        if !intensity.is_finite() {
+            return;
+        }
+        self.on_punch(intensity);
+        if let Some(p) = self.pending.last_mut().filter(|p| p.id == self.next_punch_id) {
+            p.strong = strong;
+            p.timed = timed;
+            p.fall_sec = if fall_sec.is_finite() { fall_sec.max(0.0) } else { 0.0 };
+        }
+    }
+
+    /// An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
+    pub fn on_burst(&mut self, strength: f32) {
+        self.burst += 1;
+        self.burst_k = if strength.is_finite() { strength.clamp(0.0, 2.0) } else { 1.0 };
+    }
+
+    /// How strongly each FIGHT stage effect shows (default all 1).
+    pub fn set_fx_levels(&mut self, fx: FxLevels) {
+        self.fx = Some(fx);
     }
 
     /// Inputs for the next frame, `dt` seconds after the previous one.
@@ -78,6 +106,9 @@ impl LiveInputs {
             shout_level: self.shout_level,
             rage: self.rage,
             punches: std::mem::take(&mut self.pending),
+            burst: self.burst,
+            burst_k: self.burst_k,
+            fx: self.fx.unwrap_or(FxLevels::ON),
         };
         self.rage *= (-dt.max(0.0) / RAGE_DECAY_TAU).exp_d();
         if self.rage < 0.003 {

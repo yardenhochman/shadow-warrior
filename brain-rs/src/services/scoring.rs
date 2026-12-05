@@ -47,6 +47,65 @@ pub fn punch_pulse_intensity(cfg: &ArenaConfig, points: f32) -> f32 {
     if max > 0.0 { (points / max * 100.0).clamp(0.0, 100.0) } else { 0.0 }
 }
 
+/// SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level `x` (0..1) falls linearly from
+/// `1 + k` on an empty bar to `1 - k` on a full one, `k = energy_curve` (0..0.8). Applied after the loudness modifier.
+pub fn energy_curve_gain(cfg: &ArenaConfig, x: f32) -> f32 {
+    let k = if cfg.energy_curve.is_finite() { cfg.energy_curve.clamp(0.0, 0.8) } else { 0.0 };
+    1.0 + k - 2.0 * k * x.clamp(0.0, 1.0)
+}
+
+/// dB above the floor at which talk fills at the full `talk_points_per_sec` rate (the detector's normal shout margin).
+pub const TALK_FULL_DB: f32 = 30.0;
+
+/// Talk fill (Yarden 5.12): points for `dt_sec` of voice at `db_above_floor`. 0 below `talk_fill_min_db`, rising
+/// linearly to `talk_points_per_sec` at [`TALK_FULL_DB`] (and no further). Not shaped by the energy curve.
+pub fn talk_points(cfg: &ArenaConfig, dt_sec: f32, db_above_floor: f32) -> f32 {
+    if !(dt_sec > 0.0) || !db_above_floor.is_finite() || db_above_floor < cfg.talk_fill_min_db {
+        return 0.0;
+    }
+    let span = (TALK_FULL_DB - cfg.talk_fill_min_db).max(1.0);
+    let scale = ((db_above_floor - cfg.talk_fill_min_db) / span).clamp(0.0, 1.0);
+    cfg.talk_points_per_sec.max(0.0) * scale * dt_sec
+}
+
+/// Timing mechanic (Yarden 5.12): after each punch a light segment falls down the strip in
+/// `timing_fall_sec`. A punch landing `since_last` seconds after the previous one gets a bonus when that is
+/// within `timing_window_sec` of the fall time: `timing_max_mult` at the exact moment, linear down to 1 at
+/// the edge of the window. The first punch of a fight (`None`) and anything outside the window: 1.
+pub fn timing_multiplier(cfg: &ArenaConfig, since_last: Option<f32>) -> f32 {
+    let Some(since) = since_last.filter(|s| s.is_finite()) else { return 1.0 };
+    let window = cfg.timing_window_sec.max(0.0);
+    let off = (since - cfg.timing_fall_sec).abs();
+    if window <= 0.0 || off >= window {
+        return 1.0;
+    }
+    1.0 + (cfg.timing_max_mult.max(1.0) - 1.0) * (1.0 - off / window)
+}
+
+/// What one punch is worth once the timing bonus is in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScoredPunch {
+    pub points: f32,
+    /// Awarded points as a 0..100 share of the strongest punch (what the LEDs flash with).
+    pub intensity: f32,
+    /// The punch is strong (`power >= strong_punch_power`), judged on the raw power: the bonus never changes it.
+    pub strong: bool,
+    /// The multiplier that applied (1 = none).
+    pub timing: f32,
+}
+
+/// Points and intensity of a punch with the timing multiplier `timing`. The bonus strengthens the punch's score
+/// and flash but never makes a weak punch count or look strong: below `strong_punch_power` the boosted points
+/// stop at those of a punch just under it (so the LED intensity stays below the strong tier too).
+pub fn score_punch(cfg: &ArenaConfig, power: f32, timing: f32) -> ScoredPunch {
+    let base = punch_points(cfg, power);
+    let timing = if timing.is_finite() { timing.max(1.0) } else { 1.0 };
+    let strong = power.is_finite() && power >= cfg.strong_punch_power;
+    let boosted = base * timing;
+    let points = if strong { boosted } else { boosted.min(punch_points(cfg, cfg.strong_punch_power - 0.01).max(base)) };
+    ScoredPunch { points, intensity: punch_pulse_intensity(cfg, points), strong, timing }
+}
+
 /// Float slack: 30 punches of 1000/30 points add up to 999.9998 in f32 and must still fill the bar.
 const FULL_EPS: f32 = 0.01;
 
@@ -103,12 +162,27 @@ impl Bars {
     pub fn add_shout(&mut self, cfg: &ArenaConfig, points: f32) -> BarUpdate {
         let size = cfg.energy_bar_size.max(1.0);
         if points.is_finite() && points > 0.0 {
-            self.shout += points;
-        }
-        if points.is_finite() && points > 0.0 {
+            self.shout += points * energy_curve_gain(cfg, self.shout / size);
             self.quiet_sec = 0.0;
         }
         self.shout = self.shout.min(size);
+        BarUpdate { value: self.shout, filled: self.shout + FULL_EPS >= size, fills: 0 }
+    }
+
+    /// Talk fill: `points` from [`talk_points`] while the voice is in the talk band (>= `talk_fill_min_db`). Only up to
+    /// `talk_fill_cap` of the bar, with no curve gain; while the bar is at or below the cap, talk also resets the
+    /// drain grace so continuous talk holds it there. Above the cap (after shouts) it does nothing.
+    pub fn add_talk(&mut self, cfg: &ArenaConfig, points: f32) -> BarUpdate {
+        let size = cfg.energy_bar_size.max(1.0);
+        let cap = cfg.talk_fill_cap.clamp(0.0, 1.0) * size;
+        if self.shout <= cap {
+            if points.is_finite() && points > 0.0 {
+                self.shout = (self.shout + points).min(cap);
+            }
+            if cap > 0.0 {
+                self.quiet_sec = 0.0;
+            }
+        }
         BarUpdate { value: self.shout, filled: self.shout + FULL_EPS >= size, fills: 0 }
     }
 
@@ -144,8 +218,9 @@ impl Bars {
 mod tests {
     use super::*;
 
+    /// Linear SHOUT fill (the older tests count exact points); the curve has its own test.
     fn cfg() -> ArenaConfig {
-        ArenaConfig::default()
+        ArenaConfig { energy_curve: 0.0, ..ArenaConfig::default() }
     }
 
     #[test]
@@ -170,6 +245,31 @@ mod tests {
         let mut c2 = cfg();
         c2.shout_strong_max_mult = 3.0;
         assert_eq!(shout_points(&c2, 1.0, 65.0), 300.0, "tunable max");
+    }
+
+    #[test]
+    fn the_curve_fills_the_start_faster_than_the_end_and_the_total_stays_about_ten_seconds() {
+        let c = ArenaConfig { energy_curve: 0.35, ..cfg() };
+        let t_for = |lo: f32, hi: f32| {
+            let mut b = Bars::default();
+            let (mut t, mut at_lo) = (0.0f32, None);
+            while b.shout() < hi * c.energy_bar_size {
+                if at_lo.is_none() && b.shout() >= lo * c.energy_bar_size { at_lo = Some(t); }
+                b.add_shout(&c, shout_points(&c, 0.01, 30.0));
+                t += 0.01;
+            }
+            t - at_lo.unwrap_or(0.0)
+        };
+        let (first, last) = (t_for(0.0, 0.25), t_for(0.75, 1.0));
+        assert!(first < last * 0.6, "first quarter {first:.2} s, last quarter {last:.2} s");
+        let total = t_for(0.0, 1.0 - 1e-4);
+        assert!((9.5..11.0).contains(&total), "average shout fills the bar in about 10 s: {total:.2}");
+        let flat = ArenaConfig { energy_curve: 0.0, ..cfg() };
+        let mut b = Bars::default();
+        b.add_shout(&flat, 100.0);
+        assert_eq!(b.shout(), 100.0, "0 = linear");
+        assert_eq!(energy_curve_gain(&c, 0.0), 1.35);
+        assert!((energy_curve_gain(&c, 1.0) - 0.65).abs() < 1e-6);
     }
 
     #[test]
@@ -219,6 +319,42 @@ mod tests {
         }
         assert!(b.add_fight(&c, punch_points(&c, 100.0)).filled);
         assert_eq!(b.fills(), 2);
+    }
+
+    #[test]
+    fn timing_bonus_is_graded_in_the_window_and_one_outside() {
+        let c = cfg();
+        assert_eq!(timing_multiplier(&c, None), 1.0, "first punch");
+        assert_eq!(timing_multiplier(&c, Some(1.0)), 1.5, "exactly on time");
+        assert!((timing_multiplier(&c, Some(1.1)) - 1.25).abs() < 1e-5, "halfway to the edge");
+        assert!((timing_multiplier(&c, Some(0.9)) - 1.25).abs() < 1e-5, "early is as good as late");
+        assert_eq!(timing_multiplier(&c, Some(1.2)), 1.0, "at the window edge");
+        assert_eq!(timing_multiplier(&c, Some(0.3)), 1.0, "a quick follow-up");
+        assert_eq!(timing_multiplier(&c, Some(5.0)), 1.0, "a late one");
+        assert_eq!(timing_multiplier(&c, Some(f32::NAN)), 1.0);
+        let c2 = ArenaConfig { timing_max_mult: 1.0, ..cfg() };
+        assert_eq!(timing_multiplier(&c2, Some(1.0)), 1.0, "tunable off");
+    }
+
+    #[test]
+    fn the_timing_bonus_never_makes_a_weak_punch_strong() {
+        let c = cfg();
+        for power in [5.0, 20.0, 40.0, 60.0, 70.0, 74.9] {
+            for m in [1.0, 1.25, 1.5, 3.0] {
+                let s = score_punch(&c, power, m);
+                assert!(!s.strong, "power {power} x{m}");
+                assert!(s.intensity < c.strong_punch_power, "intensity {} for power {power} x{m}", s.intensity);
+                assert!(s.points >= punch_points(&c, power) - 1e-4, "never less than without the bonus");
+            }
+        }
+        let weak = score_punch(&c, 40.0, 1.5);
+        assert!((weak.points / punch_points(&c, 40.0) - 1.5).abs() < 1e-4, "a weak punch still gets the full 1.5: {weak:?}");
+        let near = score_punch(&c, 74.0, 1.5);
+        assert!(near.intensity < 75.0 && near.points <= punch_points(&c, 74.99) + 1e-3, "capped just under the strong tier: {near:?}");
+        // strong punches take the whole bonus
+        let strong = score_punch(&c, 80.0, 1.5);
+        assert!(strong.strong && (strong.points / punch_points(&c, 80.0) - 1.5).abs() < 1e-4);
+        assert!(score_punch(&c, 75.0, 1.0).strong && !score_punch(&c, 74.99, 1.0).strong);
     }
 
     #[test]
@@ -332,5 +468,52 @@ mod tests {
             b.add_shout(&c, 0.0001);
         }
         assert!(b.shout() >= 300.0, "{}", b.shout());
+    }
+
+    // ---- talk fill (Yarden 5.12)
+    #[test]
+    fn talk_points_scale_linearly_from_the_start_level_to_30_db() {
+        let c = cfg();
+        assert_eq!(talk_points(&c, 1.0, 15.0), 0.0, "below the start level: nothing");
+        assert_eq!(talk_points(&c, 1.0, 20.0), 0.0);
+        assert!((talk_points(&c, 1.0, 25.0) - 10.0).abs() < 1e-4, "halfway: half the rate");
+        assert!((talk_points(&c, 3.0, 30.0) - 60.0).abs() < 1e-3, "30 dB x 3 s = 6 % of a 1000 bar");
+        assert!((talk_points(&c, 3.0, 34.0) - 60.0).abs() < 1e-3, "no faster above 30 dB");
+        assert_eq!(talk_points(&c, 1.0, f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn talk_stops_at_the_cap_holds_the_bar_and_leaves_shouts_alone() {
+        let c = ArenaConfig { energy_decay_per_sec: 200.0, ..cfg() };
+        let mut b = Bars::default();
+        for _ in 0..100 {
+            b.add_talk(&c, 10.0);
+        }
+        assert_eq!(b.shout(), 150.0, "capped at 15 % of 1000");
+        // talk holds the bar at the cap against the drain (grace is reset by every talk step)
+        for _ in 0..50 {
+            b.decay_shout(&c, 0.1);
+            b.add_talk(&c, 2.0);
+        }
+        assert!(b.shout() >= 149.0, "held at the cap: {}", b.shout());
+        // a shout lifts it above the cap as before; talk then adds nothing and does not hold it
+        b.add_shout(&c, 100.0);
+        let high = b.shout();
+        assert!(high > 150.0);
+        b.add_talk(&c, 50.0);
+        assert_eq!(b.shout(), high, "above the cap talk changes nothing");
+        for _ in 0..20 {
+            b.decay_shout(&c, 0.1);
+            b.add_talk(&c, 0.0);
+        }
+        assert!(b.shout() < high, "and the drain still runs above the cap");
+    }
+
+    #[test]
+    fn talk_cap_zero_turns_it_off() {
+        let c = ArenaConfig { talk_fill_cap: 0.0, ..cfg() };
+        let mut b = Bars::default();
+        b.add_talk(&c, 50.0);
+        assert_eq!(b.shout(), 0.0);
     }
 }

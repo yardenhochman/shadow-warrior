@@ -5,8 +5,8 @@
 //   EnergyChanged -> energy (the SHOUT bar in SHOUT, the FIGHT bar in FIGHT)
 //   ShoutDetected -> shout(intensity)
 //   ShoutLevel    -> shout_level (the live meter, services/shout_meter.rs, ported below)
-//   PunchScored   -> punch(intensity) (services/scoring.rs via js/scoring.js, live tunables)
-//   FightBarFull  -> the next preset (PresetPicker: random, never the same twice in a row), unless one is pinned
+//   PunchScored   -> punch(power, scored) (services/scoring.rs via js/scoring.js, live tunables: strong flag, timing hit, intensity)
+//   FightBarFull  -> the explosion (no preset cut any more; Yarden 5.12), and the fight start plays it too
 // Preset moments (Controls "Preset idle, fight start and victory" switch, leds.moments, off by default): the preset's idle look in
 // IDLE / SUSPENDED, its fight start when FIGHT begins and its victory finale after a knock-out, drawn by the
 // led crate's MomentRenderer (brain-rs/led/src/presets/moments). Off: those states keep today's looks.
@@ -19,12 +19,12 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, MomentRenderer, PresetPicker, preset_names, preset_label, moment_name } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name } from './led-wasm/shadow_warrior_led_wasm.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
 import { ReactionMask, scaleColumns, scaleLayer } from './controls.js';
-import { punchPoints, punchPulseIntensity } from './scoring.js';
+import { scorePunch } from './scoring.js';
 import { defaults } from './config.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
@@ -49,6 +49,11 @@ export const BRAIN_DEFAULTS = {
   'led.shout_meter_shout_scale': 0.4,
   'led.shout_fill_boost': 1,
   'led.shout_low_flame': 1,
+  'led.shout_fill_hue': -1,
+  'led.shout_white_point': 0.75,
+  'led.shout_white_exp': 2,
+  'led.strong_echoes': 3,
+  'led.punch_flash_ms': 80,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
 /** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
@@ -90,11 +95,12 @@ export class BrainLeds {
     // Beat dance prototype (card 930): drawn over the brain frame in FIGHT while music plays.
     this.beat = new BeatLayer(); this.beatOn = true; this.beatGrids = {}; this.beatFile = null;
     // Controls panel layers (controls.js); all on = today's frames, byte for byte.
-    this.gate = { shout: true, meter: true, punch: true, background: true };
+    this.gate = { shout: true, meter: true, punch: true, background: true, fightlook: false, flash: true, strong: true, timing: true, barfull: true, fightstart: true };
     this.mask = new ReactionMask();
     // Strength sliders (0..2, 1 = today's frames exactly): shout / punch / meter scale the input the renderer gets,
     // background scales the whole SHOUT / FIGHT frame, beat / drums scale what that layer adds.
-    this.strength = { shout: 1, meter: 1, punch: 1, background: 1, beat: 1, drums: 1 };
+    this.strength = { shout: 1, meter: 1, punch: 1, background: 1, fightlook: 1, beat: 1, drums: 1, flash: 1, strong: 1, timing: 1, barfull: 1, fightstart: 1 };
+    this.fillSession = (Math.random() * 8 | 0); this.lastFightPreset = null; this.cd = null; // the COOLDOWN fade renderer (cooldownFrame)
     this.drumLayer = new BeatLayer(); // only used when beat and drums have different strengths
     this.pv = null;        // a one-off preview of one layer (the ▶ buttons): { kind, mode, r, t0, until, ... }
     this.music = () => null; // -> { file, t } of the playing track, or null (set by main.js)
@@ -113,6 +119,7 @@ export class BrainLeds {
 
   /** The arena entered `state`: SHOUT / FIGHT pick a preset (brain rules) and start a fresh scene. */
   enter(state, leds) {
+    if (this.mode === 'fight' && this.r) this.lastFightPreset = this.r.preset();
     this.r?.free(); this.r = null;
     this.endMoment();
     this.state = state;
@@ -121,6 +128,8 @@ export class BrainLeds {
     let p = this.picker.change(this.mode);
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
     this.r = this.renderer(leds, this.mode, p);
+    // the fight opens with the explosion, the same one the FIGHT bar plays when it fills
+    if (this.mode === 'fight' && this.level('fightstart') > 0) this.r.burst(this.level('fightstart'));
     this.meter = 0;
     this.log(this.pin ? 'pinned' : 'random pick on entry');
   }
@@ -133,7 +142,42 @@ export class BrainLeds {
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
     this.look = this.lookNow();
     if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
+    if (mode === 'shout') { this.fillSession = (this.fillSession + 3) >>> 0; this.pushFill(r); } // a new fill hue per WARMING session (the palette steps by 3: never the same twice in a row)
+    this.pushFx(r);
     return r;
+  }
+
+  /** `led.shout_fill_hue` (-1 = a new hue per session), `led.shout_white_point` and `led.shout_white_exp` onto a SHOUT renderer. */
+  pushFill(r) {
+    r.set_shout_fill(clamp(live(this.cfg, 'led.shout_fill_hue'), -1, 360), this.fillSession, clamp(live(this.cfg, 'led.shout_white_point'), 0, 1), clamp(live(this.cfg, 'led.shout_white_exp'), 0.1, 8));
+  }
+
+  /** One of those three changed (Controls): the SHOUT strip follows now. */
+  updateFill() { if (this.r && this.mode === 'shout') this.pushFill(this.r); if (this.pv && this.pv.mode === 'shout') this.pushFill(this.pv.r); }
+
+  /** Controls level of a FIGHT stage effect: its strength slider (0..2), 0 when its toggle is off. */
+  level(k) { return this.gate[k] ? this.strength[k] : 0; }
+
+  /** The FIGHT stage effects' levels and the two brain settings (`led.strong_echoes`, `led.timing_fall_from_led0`) onto a renderer. */
+  pushFx(r, force = false) {
+    r.set_fx_levels(this.level('flash'), this.level('strong'), this.level('timing'), 1, force ? Math.max(1, this.strength.fightlook) : this.level('fightlook'));
+    r.set_fight_fx(Math.round(clamp(live(this.cfg, 'led.strong_echoes'), 0, 6)), (this.cfg.timing_fall_from_led0 ?? 0) >= 1, clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300));
+  }
+
+  /** A Controls toggle / strength or one of those settings changed: the running renderers follow now. */
+  updateFx() { if (this.r) this.pushFx(this.r); if (this.pv) this.pushFx(this.pv.r, this.pv.kind === 'fightlook'); }
+
+  /**
+   * COOLDOWN: the strip fades slowly out in the colour of the scene the fight ran in (brain-rs led::cooldown),
+   * `progress` 0..1 through the cooldown. Fills `rig.cols`; the caller applies the light.cooldown gate.
+   */
+  cooldownFrame(rig, progress) {
+    if (wasmError) return false;
+    const k = Math.min(this.columns, rig.cols.length), p = this.lastFightPreset || 'classic';
+    if (!this.cd || this.cd.p !== p || this.cd.n !== rig.n || this.cd.k !== k) { this.cd?.r.free(); this.cd = { r: new CooldownRenderer(k, rig.n, p), p, n: rig.n, k }; }
+    const frame = this.cd.r.render(progress), n = rig.n;
+    for (let c = 0; c < k; c++) { const a = rig.cols[c], off = c * n * 3; for (let j = 0; j < n * 3; j++) a[j] = frame[off + j] / 255; }
+    return true;
   }
 
   lookNow() { return [clamp(live(this.cfg, 'led.shout_fill_boost'), 0, 2), clamp(live(this.cfg, 'led.shout_low_flame'), 0, 2)]; }
@@ -235,8 +279,11 @@ export class BrainLeds {
     if (this.moKey !== `idle:${p}`) this.startMoment('idle', p, leds);
   }
 
-  /** `FightBarFull { n }` from the arena: cut to another preset unless one is pinned. */
-  fightBarFull(n) { if (this.r && this.mode === 'fight' && !this.pin) this.next(`FIGHT bar full (#${n})`); }
+  /** `FightBarFull { n }` from the arena: the explosion (the bar refills from 0, play goes on; no preset cut). */
+  fightBarFull(n) {
+    if (!this.r || this.mode !== 'fight' || this.level('barfull') <= 0) return;
+    this.r.burst(this.level('barfull')); this.log(`FIGHT bar full (#${n}): explosion`);
+  }
 
   /** The FIGHT bar filled (or "Next preset"): cut to another random preset, as the brain does. */
   next(why = 'next preset') {
@@ -250,10 +297,17 @@ export class BrainLeds {
     if (this.gate.shout && this.strength.shout > 0) { this.r.shout(d.intensity * this.strength.shout); this.mask.poke(performance.now() / 1000); }
   }
 
-  /** A punch that counts (FIGHT): `PunchScored` intensity to the LEDs (the arena adds the points to the FIGHT bar). */
-  punch(power) {
+  /**
+   * A punch that counts (FIGHT): the `PunchScored` verdict (`scored` = the arena's scorePunch result: intensity, strong, timing)
+   * to the LEDs; the arena adds the points to the FIGHT bar. Without one (brain mode) it is scored here without a timing bonus.
+   */
+  punch(power, scored) {
     if (!this.r || this.mode !== 'fight') return;
-    if (this.gate.punch && this.strength.punch > 0) { this.r.punch(clamp(punchPulseIntensity(this.cfg, punchPoints(this.cfg, power)) * this.strength.punch, 0, 100)); this.mask.poke(performance.now() / 1000); }
+    if (this.gate.punch && this.strength.punch > 0) {
+      const sc = scored || scorePunch(this.cfg, power, 1);
+      this.r.punch_scored(clamp(sc.intensity * this.strength.punch, 0, 100), sc.strong, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
+      this.mask.poke(performance.now() / 1000);
+    }
     this.beat.punch(power); this.drumLayer.punch(power);
   }
 
@@ -299,8 +353,9 @@ export class BrainLeds {
     }
     const cols = rig.cols.slice(0, k);
     if (r) { // SHOUT / FIGHT (an idle look is scaled by Controls "Idle glow" in main.js, not by the background switch)
-      if (!pv && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
-      scaleColumns(cols, pv ? (pv.kind === 'background' || pv.kind === 'fullbar' ? this.strength.background : 1) : this.strength.background);
+      // light.background is the SHOUT points bar only; the FIGHT ambient look is light.fightlook (BrainLeds.level('fightlook') -> the renderer)
+      if (!pv && mode === 'shout' && !this.gate.background) scaleColumns(cols, this.mask.factor(performance.now() / 1000));
+      scaleColumns(cols, pv ? (pv.kind === 'background' || pv.kind === 'fullbar' ? this.strength.background : 1) : (mode === 'shout' ? this.strength.background : 1));
     }
     this.lastLevel = sum / (255 * k * n * 3);
     // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
@@ -375,6 +430,7 @@ export class BrainLeds {
       pv.beat.part = kind === 'drums' ? 'drums' : 'beat';
       pv.beat.setTrack({ beats, accent: beats.map((_, i) => (i % 4 ? 0.6 : 1)), kick, snare, hat, mel });
     }
+    if (kind === 'fightlook') this.pushFx(pv.r, true); // the ▶ shows the look even while its switch is off
     this.pv = pv;
     return true;
   }
@@ -384,6 +440,14 @@ export class BrainLeds {
     const s = this.strength;
     if (pv.kind === 'shout' && !pv.fired) { pv.fired = true; if (s.shout > 0) pv.r.shout(s.shout); }
     else if (pv.kind === 'punch' && !pv.fired) { pv.fired = true; if (s.punch > 0) pv.r.punch(clamp(70 * s.punch, 0, 100)); }
+    else if (pv.kind === 'flash' && !pv.fired) { pv.fired = true; pv.r.punch_scored(50, false, false, this.cfg.timing_fall_sec ?? 1); }
+    else if (pv.kind === 'strong' && !pv.fired) { pv.fired = true; pv.r.punch_scored(90, true, false, this.cfg.timing_fall_sec ?? 1); }
+    else if (pv.kind === 'explosion' && !pv.fired) { pv.fired = true; pv.r.burst(1); }
+    else if (pv.kind === 'timing') { // a punch, then a second one exactly as its segment reaches the end: the cue
+      const fall = this.cfg.timing_fall_sec ?? 1;
+      if (!pv.fired) { pv.fired = true; pv.r.punch_scored(40, false, false, fall); }
+      else if (!pv.second && age >= fall) { pv.second = true; pv.r.punch_scored(50, false, true, fall); }
+    }
     else if (pv.kind === 'meter' && ++pv.frames % 2 === 0) pv.r.shout_level(clamp(Math.sin(Math.min(1, age / 2.4) * Math.PI) * s.meter, 0, 1));
   }
 }
@@ -396,6 +460,11 @@ const PREVIEWS = {
   background: { mode: 'shout', dur: 3.5, energy: (a) => Math.min(1, a / 3) },
   // the moment the points bar is full: the whole bar flashing white (in the game FIGHT starts right then)
   fullbar: { mode: 'shout', dur: 3, energy: () => 1 },
+  fightlook: { mode: 'fight', dur: 4, energy: () => 0 },
+  flash: { mode: 'fight', dur: 1.5, energy: () => 0 },
+  strong: { mode: 'fight', dur: 1.8, energy: () => 0 },
+  explosion: { mode: 'fight', dur: 2, energy: () => 0 },
+  timing: { mode: 'fight', dur: 3, energy: () => 0 },
   beat: { mode: 'fight', dur: 6, energy: () => 0 },
   drums: { mode: 'fight', dur: 6, energy: () => 0 },
 };

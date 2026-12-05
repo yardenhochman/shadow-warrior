@@ -11,7 +11,8 @@
 //   light.beat/drums  BrainLeds.beatOn / beat.drums (together with the beat_dance / drum_hits tunables)
 //   light.background  masks the renderer frame (SHOUT bar / FIGHT look) except just after a shout or punch
 //   light.idle/cooldown  the IDLE glow and COOLDOWN fire (renderBrainWled) are blanked
-//   light.fightstart/victory  the design sandbox's fight-start flash and victory finale (and, with leds.moments, the preset's)
+//   light.fightstart/victory  the fight-start explosion (brain renderer; the sandbox look keeps its own burst) and the design sandbox's victory finale (and, with leds.moments, the preset's)
+//   light.punchflash/strongpunch/timing/barfull  the FIGHT stage effects of brain-rs led/layers/fight_fx.rs (BrainLeds.gate / strength -> set_fx_levels)
 //   leds.moments      BrainLeds.moments: the preset's idle look, fight start and victory (MomentRenderer); off by default
 
 import { PICKS } from './picks_load.js';
@@ -25,6 +26,7 @@ export const GROUPS = [
   { id: 'preset', name: 'LED effect preset', desc: 'Which effect preset the LED columns use, and whether it also draws the idle, fight-start and victory looks. On a phone or the Mac it switches the PC engine\'s strip.' },
   { id: 'reactions', name: 'Reactions', desc: 'What shouting and punching trigger: the sounds and the lights.' },
   { id: 'shoutmeter', name: 'Shout meter', desc: 'SHOUT on the LEDs: the points bar that fills as people shout, and the live voice level over it.' },
+  { id: 'fightstage', name: 'Fight stage', desc: 'The FIGHT strip: punch flash, strong punches, the timing segment and the bar-full explosion (fight start has its own under Game flow).' },
   { id: 'music', name: 'Music', desc: 'The fight music and the lights that dance with it.' },
   { id: 'ambience', name: 'Ambience', desc: 'Background sound while nobody fights: night wind and the heartbeat.' },
   { id: 'flow', name: 'Game flow', desc: 'One-off moments: fight start, knock-out, victory and defeat.' },
@@ -40,16 +42,23 @@ export const GROUPS = [
  * `preview2`: a second ▶ preview button { id, name, title } (main.js LIGHT_PREVIEWS[id]).
  */
 export const ITEMS = [
-  { id: 'sound.shout', group: 'reactions', name: 'Shout chime', desc: 'The chime that plays on every detected shout.', tags: ['sound', 'shout'], mixId: 'shout' },
-  { id: 'light.shout', group: 'reactions', name: 'Shout flash on the LEDs', desc: 'The burst the LED columns show when a shout is detected.', tags: ['lights', 'shout'] },
+  { id: 'sound.shout', group: 'reactions', name: 'Shout chime', desc: 'The chime that plays on every detected shout. Off by default (Yarden 5.12: nobody could tell what it was); turn it on to hear it.', tags: ['sound', 'shout'], mixId: 'shout', defaultOff: true },
+  { id: 'light.shout', group: 'reactions', name: 'Shout flash on the LEDs (SHOUT bar kick, FIGHT teal ripple)', desc: 'What the LED columns show when a shout is detected: a kick on the SHOUT bar, a teal ripple in the fight.', tags: ['lights', 'shout'] },
   { id: 'sound.punch', group: 'reactions', name: 'Punch sound', desc: 'The thump or crack of every punch.', tags: ['sound', 'punch'], mixId: 'punch', select: 'impactSel' },
-  { id: 'light.punch', group: 'reactions', name: 'Punch lights', desc: 'The effect the LED columns draw for each punch. Strength slider = how bright punch lights and screen flashes are.', tags: ['lights', 'punch'], slider: 'hit_fx_intensity' },
+  { id: 'light.punch', group: 'reactions', name: 'Punch response (FIGHT master)', desc: 'Master switch of every punch light in FIGHT: with it off a punch shows nothing, whatever the items below say. The presets\' own random punch effects (blip, slash, thunder...) are retired: each punch is the flash, rise and fall below. Strength slider = how bright punch lights and screen flashes are.', tags: ['lights', 'punch'], slider: 'hit_fx_intensity' },
 
-  { id: 'light.background', group: 'shoutmeter', name: 'Points bar (and FIGHT look)', strengthLabel: 'Brightness',
-    desc: 'The red-to-amber bar that fills with the points people earn by shouting, and flashes white when full (then the fight starts). The same switch covers the FIGHT look. Off shows it only for a moment after a shout or punch. Brightness dims the whole SHOUT frame, voice level included.',
+  { id: 'light.background', group: 'shoutmeter', name: 'Points bar (SHOUT)', strengthLabel: 'Brightness',
+    desc: 'The bar that fills with the points people earn by shouting (a new colour each session, brighter and whiter toward the top, strong white when full; then the fight starts). Off shows it only for a moment after a shout. Brightness dims the whole SHOUT frame, voice level included. The FIGHT background look has its own switch.',
     tags: ['lights', 'shout', 'flow'],
+    sliders: [{ key: 'shout_fill_hue', name: 'Fill colour (hue)', help: '-1 = a new colour each WARMING session from a pleasant palette; 0-360 = one fixed hue.' },
+      { key: 'shout_white_point', name: 'Whitens from (bar level)', help: 'Bar level from which the fill brightens and desaturates toward white, ending as a strong white at full. 1 = never.' },
+      { key: 'shout_white_exp', name: 'Whitening exponent', help: 'Shape of the ramp above that level: 1 = even, 2 (default) = slow then fast, higher = nearly all at the very top.' },
+      { key: 'talk_fill_min_db', name: 'Talk fill from (dB over floor)', help: 'Ordinary talk this far above the room moves the SHOUT bar a little (first part only). Default 20.' },
+      { key: 'talk_points_per_sec', name: 'Talk fill rate (pts/s at 30 dB)', help: 'Default 20 = 6% of the bar in 3 s of talk at 30 dB; linear down to 0 at the start level.' },
+      { key: 'talk_fill_cap', name: 'Talk fill cap (share of bar)', help: 'Talk stops here and holds the bar against the drain; above it only shouts count. Default 0.15; 0 = off.' },
+      { key: 'energy_curve', name: 'SHOUT bar fill curve', help: 'The bar fills fast at first and slower toward the end: shout points count 1+curve on an empty bar, falling to 1-curve on a full one. 0.35 (default); 0 = linear. A whole bar still takes about 10 s of normal shouting.' }],
     preview2: { id: 'fullbar', name: 'Full bar moment', title: 'Play the moment the points bar is full: the whole bar flashes white for 3 s (in the game the fight starts right then)' } },
-  { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs', strengthLabel: 'Height',
+  { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs (SHOUT, and FIGHT at half strength)', strengthLabel: 'Height',
     desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, over the points bar. Height stretches it (100% = the brain\'s).',
     tags: ['lights', 'shout'],
     sliders: [
@@ -60,6 +69,26 @@ export const ITEMS = [
       { key: 'shout_meter_shout_hi_db', name: 'Sensitivity: full at', help: 'Loudness above the room noise where it reaches the top of the column. Lower = it fills more easily.' },
       { key: 'shout_meter_release_ms', name: 'Fall speed', help: 'How quickly the level drops once the shouting stops, in ms. Lower = falls faster.' },
     ] },
+
+  { id: 'light.fightlook', group: 'fightstage', name: 'FIGHT background look', strengthLabel: 'Brightness', defaultOff: true,
+    desc: 'The effect preset\'s own ambient look between punches (fire, lava, rain, chasers; the classic ember). Off by default: between punches the strip shows only the music beat and the dance and drum lights. Brightness scales it.', tags: ['lights', 'flow'] },
+  { id: 'light.punchflash', group: 'fightstage', name: 'Punch: flash, rise and fall', desc: 'Every counted punch: a short flash at the hit (lower part of the strip), then a light rises from the bottom (LED 0) and falls back. A harder punch rises higher, faster and brighter; a weak jab is a short low rise. A new punch interrupts the last one and the new rise starts from the height already lit. Coloured in the preset\'s own palette. Between punches the strip shows only the music and the beat. The slider scales flash and rise.', tags: ['lights', 'punch'],
+    sliders: [
+      { key: 'punch_flash_ms', name: 'Flash length (ms)', help: 'How long the impact flash lasts before the rise begins. Default 80.' },
+    ] },
+  { id: 'light.strongpunch', group: 'fightstage', name: 'Strong punch: colour and echo', desc: 'A strong punch flashes in its own colour, then echoes as 2-3 decaying flashes, like a stutter.', tags: ['lights', 'punch'],
+    sliders: [
+      { key: 'strong_punch_power', name: 'Strong from punch power', help: 'Punch power (0-100) from which a punch is strong. Default 75, the heavy tier. The timing bonus never lifts a weaker punch to it.' },
+      { key: 'strong_echoes', name: 'Echo flashes', help: 'How many decaying echo flashes follow a strong punch. Default 3; 0 = none.' },
+    ] },
+  { id: 'light.timing', group: 'fightstage', name: 'Timing segment and bonus', desc: 'After each punch one short segment of light falls down the strip, from LED 0 (the end the SHOUT bar fills from) to the other end. A punch that lands as it reaches the end gets a bonus on its score and flash (never enough to make a weak punch look strong) and a small green cue shows there. The slider is the segment\'s brightness.', tags: ['lights', 'punch'],
+    sliders: [
+      { key: 'timing_fall_sec', name: 'Fall time', help: 'Seconds the segment takes to reach the end after a punch. Default 1.' },
+      { key: 'timing_window_sec', name: 'Timing window (plus or minus)', help: 'How close to the moment it reaches the end a punch must land. Default 0.2 s; 0 turns the bonus off.' },
+      { key: 'timing_max_mult', name: 'Best bonus', help: 'Multiplier for a perfectly timed punch. Default 1.5; 1 = no bonus.' },
+      { key: 'timing_fall_from_led0', name: 'Starts at LED 0 (1) or at the top (0)', help: 'Which end the segment starts from. 0 = the top (LED 179), falling to the bottom LED 0 where the SHOUT bar fills from.' },
+    ] },
+  { id: 'light.barfull', group: 'fightstage', name: 'Bar-full explosion', desc: 'Each time the FIGHT bar fills, the strip plays one peak explosion; the bar refills from 0 and play goes on. Filling has no other meaning yet.', tags: ['lights', 'flow'] },
 
   { id: 'sound.music', group: 'music', name: 'Fight music', desc: 'The playlist (or synth loop) that plays during a fight. Off keeps it running silently so the lights can still dance.', tags: ['sound', 'music'], mixId: 'music' },
   { id: 'light.beat', group: 'music', name: 'Lights dance to the beat', desc: 'Lower lights pump with the music beat during a fight (card 930). Needs music playing, even muted.', tags: ['lights', 'music'], slider: 'beat_dance',
@@ -75,12 +104,12 @@ export const ITEMS = [
   { id: 'sound.ko', group: 'flow', name: 'Knock-out sound', desc: 'The sting when the shadow is knocked out.', tags: ['sound', 'flow'], mixId: 'ko' },
   { id: 'sound.victory', group: 'flow', name: 'Victory fanfare', desc: 'The fanfare after a knock-out.', tags: ['sound', 'flow'], mixId: 'victory' },
   { id: 'sound.defeat', group: 'flow', name: 'Defeat stinger', desc: 'Three sinking notes when a game ends with no knock-out.', tags: ['sound', 'flow'], mixId: 'defeat' },
-  { id: 'light.fightstart', group: 'flow', name: 'Fight start flash (sandbox)', desc: 'The sandbox look\'s burst at fight start. Only in the design sandbox; the brain renderer has none.', tags: ['lights', 'flow'], sandbox: true },
+  { id: 'light.fightstart', group: 'flow', name: 'Fight start explosion', desc: 'The peak explosion the strip plays when the fight starts (the same one the FIGHT bar plays when it fills). In the design sandbox it is the sandbox look\'s burst.', tags: ['lights', 'flow'] },
   { id: 'light.victory', group: 'flow', name: 'Victory finale (sandbox)', desc: 'The sandbox look\'s LED finale after a knock-out. Only in the design sandbox.', tags: ['lights', 'flow'], sandbox: true },
 
   { id: 'leds.moments', group: 'preset', name: 'Preset idle, fight start and victory', select: 'presetCtl', defaultOff: true, tags: ['lights', 'flow'], desc: 'Which effect preset the LEDs use (Random = the brain\'s rules; Always X keeps X, also when the FIGHT bar fills). Switch on to also show the preset\'s own idle look, fight start and victory finale (off: idle glow and cooldown fire as today). Sim and PC engine only: the brain has no idle, fight-start or victory effects.' },
   { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
-  { id: 'light.cooldown', group: 'base', name: 'Cooldown fire', desc: 'The embers on the LEDs after a fight.', tags: ['lights', 'flow'] },
+  { id: 'light.cooldown', group: 'base', name: 'Cooldown fade', desc: 'After a fight the strip fades slowly out over the cooldown (30 s) in the colour of the scene the fight ran in.', tags: ['lights', 'flow'] },
 ];
 
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
@@ -96,12 +125,12 @@ const ofKind = (k) => ITEMS.filter((i) => i.id.startsWith(`${k}.`)).map((i) => i
 export const PRESETS = [
   { id: 'everything', name: 'Everything', desc: 'Today\'s behaviour: every sound and light layer on (the warm-up heartbeat stays off by default).', state: allOn() },
   { id: 'reactions', name: 'Reactions only', desc: 'Only what shouts and punches trigger, as sound and lights. No music, beat dance, drums, ambience or base looks.',
-    state: only(['sound.shout', 'sound.punch', 'light.shout', 'light.meter', 'light.punch']) },
+    state: only(['sound.punch', 'light.shout', 'light.meter', 'light.punch', 'light.punchflash', 'light.strongpunch', 'light.timing', 'light.barfull']) },
   { id: 'musicdance', name: 'Music dance only', desc: 'Fight music with the lights dancing to its beat and drums. No reactions, ambience or base looks.',
     state: only(['sound.music', 'light.beat', 'light.drums']) },
   { id: 'silentlights', name: 'Silent lights', desc: 'All sound off, every light layer on.', state: only(ofKind('light')) },
-  { id: 'soundonly', name: 'Sound only', desc: 'All sound on; the LEDs keep only their base looks (idle glow, cooldown fire, SHOUT bar and FIGHT look).',
-    state: only([...ofKind('sound'), 'light.idle', 'light.cooldown', 'light.background']) },
+  { id: 'soundonly', name: 'Sound only', desc: 'All sound on (but the shout chime, off by default); the LEDs keep only their base looks (idle glow, cooldown fire, SHOUT bar and FIGHT look).',
+    state: only([...ofKind('sound').filter((id) => id !== 'sound.shout'), 'light.idle', 'light.cooldown', 'light.background']) },
 ];
 
 /** A fresh copy of a preset's state. */

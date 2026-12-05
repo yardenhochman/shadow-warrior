@@ -9,7 +9,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { TUNABLES, defaults, exportYaml } from '../js/config.js';
-import { Bars, shoutModifier, shoutPoints, punchModifier, punchPoints, punchPulseIntensity } from '../js/scoring.js';
+import { energyCurveGain, Bars, shoutModifier, shoutPoints, punchModifier, punchPoints, punchPulseIntensity } from '../js/scoring.js';
 import { EventBus } from '../js/events.js';
 import { StateMachine, ArenaState as S } from '../js/state_machine.js';
 import { ArenaManager } from '../js/arena_manager.js';
@@ -20,8 +20,8 @@ const repo = join(here, '../../..');
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} ${a} vs ${b}`);
-const cfg = () => defaults();
-const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power'];
+const cfg = () => ({ ...defaults(), energy_curve: 0 }); // linear SHOUT fill: the older checks count exact points (the curve is tested below)
+const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power', 'energy_curve', 'strong_punch_power', 'timing_fall_sec', 'timing_window_sec', 'timing_max_mult'];
 
 // ---- defaults: one key, one unit, one default on both sides
 t('scoring tunables = brain-rs/config.yaml arena: (same keys and defaults, section arena)', () => {
@@ -66,10 +66,10 @@ t('shout meter tunables = BRAIN_DEFAULTS (the brain test checks those against co
   assert.match(y, /^led:\n {2}shout_meter_shout_scale: 0\.6  # default 0\.4$/m);
 });
 t('export YAML emits the brain keys under arena:', () => {
-  const c = cfg(); c.energy_decay_per_sec = 8; c.shout_points_per_sec = 120;
+  const c = defaults(); c.energy_decay_per_sec = 8; c.shout_points_per_sec = 120;
   const y = exportYaml(c);
   assert.match(y, /^arena:\n {2}energy_decay_per_sec: 8\.0 {2}# default 200\.0\n {2}shout_points_per_sec: 120\.0 {2}# default 100\.0$/m);
-  assert.equal(exportYaml(cfg()), '# No changes from brain-rs/config.yaml defaults.');
+  assert.equal(exportYaml(defaults()), '# No changes from brain-rs/config.yaml defaults.');
 });
 
 // ---- scoring.rs tests
@@ -244,3 +244,15 @@ t('continuous shouting to FIGHT at default and loud levels (no drain while shout
 });
 
 console.log(`\n${n} scoring tests passed`);
+
+t('SHOUT bar fill curve (arena.energy_curve 0.35): early shouts count more, the whole bar still takes about 10 s', () => {
+  const c = { ...cfg(), energy_curve: 0.35 };
+  assert.equal(energyCurveGain(c, 0), 1.35); near(energyCurveGain(c, 1), 0.65, 1e-9); near(energyCurveGain(c, 0.5), 1, 1e-9);
+  const timeTo = (lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.energy_bar_size - 1e-6) { if (at == null && b.shout >= lo * c.energy_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
+  const first = timeTo(0, 0.25), last = timeTo(0.75, 1), total = timeTo(0, 1);
+  assert.ok(first < last * 0.6, `first quarter ${first.toFixed(2)} s vs last ${last.toFixed(2)} s`);
+  assert.ok(total > 9.5 && total < 11, `average shout: ${total.toFixed(2)} s`);
+  const b = new Bars(); b.addShout({ ...c, energy_curve: 0 }, 100); assert.equal(b.shout, 100, '0 = linear');
+  // the drain stays linear
+  const d = new Bars(); d.shout = 500; d.decayShout({ ...c, energy_decay_per_sec: 100, shout_drain_grace_sec: 0 }, 1); assert.equal(d.shout, 400);
+});

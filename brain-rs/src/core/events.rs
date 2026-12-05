@@ -144,12 +144,15 @@ pub enum Event {
     /// The SHOUT bar reached its size (starts the FIGHT).
     EnergyFull,
     /// The FIGHT bar reached its size and was reset to 0. `n` = how many times it has filled in
-    /// this fight (1, 2, ...). The LED module cuts to another preset on it.
+    /// this fight (1, 2, ...). The LED module plays the explosion on it (it no longer cuts to another preset).
     FightBarFull { n: u32 },
     /// Points awarded for one punch in FIGHT (also added to the FIGHT bar). `intensity` 0..100
     /// is the awarded points as a share of the strongest possible punch: what the punch pulse
     /// renders (a normal punch is 20 with the defaults).
-    PunchScored { points: f32, intensity: f32 },
+    /// `strong`: power >= `arena.strong_punch_power` (own colour and echo flashes). `timing`: the timing
+    /// multiplier that applied (1 = none; the strip shows a cue above 1). `fall_sec`: the time the light
+    /// segment now falling takes to reach the end (`arena.timing_fall_sec`).
+    PunchScored { points: f32, intensity: f32, strong: bool, timing: f32, fall_sec: f32 },
 
     // LED effect presets (led/src/presets): the preset now showing in a mode. `mode` is
     // `shout` or `fight`, `preset` a registry name (`inferno`, `ice_ghost`, ...).

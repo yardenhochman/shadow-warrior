@@ -25,7 +25,7 @@ fn punch_inputs(punches: &[(usize, f32)], f: usize) -> Inputs {
     let mut inp = Inputs::default();
     for (k, &(pf, power)) in punches.iter().enumerate() {
         if pf == f {
-            inp.punches.push(Punch { power, id: k as u64 + 1 });
+            inp.punches.push(Punch::new(power, k as u64 + 1));
         }
     }
     inp
@@ -193,7 +193,7 @@ fn flag_on_replaces_the_heavy_pulse_but_keeps_jabs_and_hooks() {
         let mut sc = FightScene::new(ColumnLayout::new(2, 5, 180, false), style(signatures));
         let mut frames = Vec::new();
         for k in 0..30 {
-            let inp = if k == 0 { Inputs { punches: vec![Punch { power, id: 1 }], ..Default::default() } } else { Inputs::default() };
+            let inp = if k == 0 { Inputs { punches: vec![Punch::new(power, 1)], ..Default::default() } } else { Inputs::default() };
             frames.push(sc.render(DT, &inp).to_vec());
         }
         frames
@@ -209,7 +209,7 @@ fn signature_layer_reuses_its_buffers() {
     let mut out = vec![Px::CLEAR; 180];
     let caps = (l.rig.fx.capacity(), l.rig.buf.capacity());
     for f in 0..3000u64 {
-        let inp = Inputs { punches: if f % 7 == 0 { vec![Punch { power: 90.0, id: f + 1 }] } else { vec![] }, ..Default::default() };
+        let inp = Inputs { punches: if f % 7 == 0 { vec![Punch::new(90.0, f + 1)] } else { vec![] }, ..Default::default() };
         l.render(&Ctx { dt: DT, inputs: &inp }, &mut out);
         assert!(out.iter().all(|p| p.r.is_finite() && (0.0..=1.0).contains(&p.a)));
     }

@@ -89,7 +89,7 @@ fn every_preset_renders_finite_nonblack_frames_in_both_modes() {
                 let mut punches = Vec::new();
                 if k % 20 == 0 {
                     id += 1;
-                    punches.push(Punch { power: [20.0, 60.0, 95.0][(id % 3) as usize], id });
+                    punches.push(Punch::new([20.0, 60.0, 95.0][(id % 3) as usize], id));
                 }
                 let f = sc.render(DT, &Inputs { punches, shout: if k % 50 == 0 { 0.9 } else { 0.0 }, ..Default::default() });
                 assert_eq!(f.len(), LEN * 3);
@@ -110,7 +110,7 @@ fn fight_responds_to_punches_and_calms_down() {
         let mut busy = scenes::fight_with(LEN, l, fight_style(p));
         let (mut q, mut b) = (0.0, 0.0);
         for k in 0..90 {
-            let punches = if k % 6 == 0 { vec![Punch { power: 90.0, id: k as u64 / 6 + 1 }] } else { vec![] };
+            let punches = if k % 6 == 0 { vec![Punch::new(90.0, k as u64 / 6 + 1)] } else { vec![] };
             let fq = quiet.render(DT, &Inputs::default()).to_vec();
             let fb = busy.render(DT, &Inputs { punches, ..Default::default() }).to_vec();
             if k > 30 {
@@ -130,7 +130,7 @@ fn all_strips_agree_on_which_effect_a_punch_is() {
         let mut px = vec![Px::CLEAR; LEN];
         for id in 1..=12u64 {
             let power = [20.0, 60.0, 95.0][(id % 3) as usize];
-            let inputs = Inputs { punches: vec![Punch { power, id }], ..Default::default() };
+            let inputs = Inputs { punches: vec![Punch::new(power, id)], ..Default::default() };
             for l in layers.iter_mut() {
                 l.render(&Ctx { dt: 0.2, inputs: &inputs }, &mut px);
             }
@@ -150,7 +150,7 @@ fn no_kind_twice_in_a_row_per_tier() {
     let mut px = vec![Px::CLEAR; LEN];
     let mut last = None;
     for id in 1..=40u64 {
-        let inputs = Inputs { punches: vec![Punch { power: 95.0, id }], ..Default::default() };
+        let inputs = Inputs { punches: vec![Punch::new(95.0, id)], ..Default::default() };
         layer.render(&Ctx { dt: 5.0, inputs: &inputs }, &mut px);
         let kind = layer.fx().last().map(|f| f.kind);
         assert_ne!(kind, last);
@@ -165,7 +165,7 @@ fn punch_hues_stay_out_of_the_shout_band() {
         let mut px = vec![Px::CLEAR; LEN];
         for id in 1..=60u64 {
             let power = [20.0, 60.0, 95.0][(id % 3) as usize];
-            let inputs = Inputs { punches: vec![Punch { power, id }], ..Default::default() };
+            let inputs = Inputs { punches: vec![Punch::new(power, id)], ..Default::default() };
             layer.render(&Ctx { dt: 5.0, inputs: &inputs }, &mut px);
             for f in layer.fx().iter().filter(|f| f.tier != Tier::Shout) {
                 // preset-native heavy hues such as storm's 210 are fine; 150..200 is teal
@@ -221,7 +221,7 @@ fn render_cost() {
                 let mut punches = Vec::new();
                 if k % 8 == 0 {
                     id += 1;
-                    punches.push(Punch { power: [30.0, 60.0, 95.0][(id % 3) as usize], id });
+                    punches.push(Punch::new([30.0, 60.0, 95.0][(id % 3) as usize], id));
                 }
                 let inp = Inputs { energy: (k as f32 / 600.0).min(1.0), shout_level: 0.6, shout: if k % 40 == 0 { 0.9 } else { 0.0 }, punches, ..Default::default() };
                 let t0 = Instant::now();
@@ -287,7 +287,7 @@ fn filmstrip(p: PresetId, mode: Mode) -> Vec<Vec<u8>> {
                 for (at, pw) in script {
                     if (t - at).abs() < DT / 2.0 {
                         id += 1;
-                        inp.punches.push(Punch { power: pw, id });
+                        inp.punches.push(Punch::new(pw, id));
                     }
                 }
                 inp.shout = if (t - 8.0).abs() < DT / 2.0 || (t - 10.0).abs() < DT / 2.0 { 0.9 } else { 0.0 };

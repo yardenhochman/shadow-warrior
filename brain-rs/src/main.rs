@@ -108,12 +108,13 @@ async fn main() -> Result<()> {
     let audio_manager = Arc::new(AudioManager::new(config.audio.clone(), event_bus.clone()).with_config_store(config_store.clone()));
     info!("Audio manager initialized");
 
-    let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()));
+    let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()).with_cooldown_fade_sec(config.arena.cooldown_duration_sec as f32));
     // A fight plays the one song it started with; its end ends the fight (docs/GAME.md).
     music_manager.set_single_track(true);
     info!("Music manager initialized");
 
-    let mut wled_manager = WledManager::new(config.wled.clone(), db_manager.clone(), event_bus.clone()).with_led_config(config.led.clone());
+    let mut wled_manager = WledManager::new(config.wled.clone(), db_manager.clone(), event_bus.clone()).with_led_config(config.led.clone())
+        .with_cooldown_fade_sec(config.arena.cooldown_duration_sec as f32);
     // Beat layer (led.beat_layer, off by default): FIGHT lights pump with the music's beat,
     // reading the music manager's play position without locks (docs/MUSIC.md "Play position").
     if config.led.beat_layer {

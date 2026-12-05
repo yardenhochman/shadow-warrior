@@ -42,6 +42,13 @@ pub struct LedConfig {
     /// SHOUT: strength 0..2 of the low flame in the unfilled part that moves with the live voice level
     /// (speech included) and rises on every detected shout. 0 = off.
     pub shout_low_flame: f32,
+    /// SHOUT: fill hue in degrees (0..360), or negative = a new hue per WARMING session from a pleasant palette
+    /// (no white, not the idle purple). Default -1.
+    pub shout_fill_hue: f32,
+    /// SHOUT: bar level (0..1) from which the fill brightens and whitens, ending as a strong white at full. 1 = never. Default 0.75.
+    pub shout_white_point: f32,
+    /// SHOUT: exponent of that whitening ramp (1 = linear, higher = later and steeper). Default 2.
+    pub shout_white_exp: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
     /// energy-bar look.
@@ -53,6 +60,16 @@ pub struct LedConfig {
     /// SHATTER, STROBE, SPLIT, SUPERNOVA) in every preset and in the classic fight. Off by default
     /// (event freeze until 2026-12-09; docs/LEDS.md "Heavy signatures").
     pub heavy_signatures: bool,
+    /// FIGHT: draw the preset's ambient look (fire, lava, rain, the classic ember) between punches. Off by default (Yarden 5.12:
+    /// between punches only the music beat shows); the simulator's Controls "FIGHT background look" is the same switch.
+    pub fight_ambient: bool,
+    /// FIGHT: echo flashes after a strong punch (0..6, default 3; docs/GAME.md "Fight").
+    pub strong_echoes: u32,
+    /// FIGHT: length in ms of the impact flash every punch starts with, before the light rises (20..300, default 80).
+    pub punch_flash_ms: f32,
+    /// FIGHT timing mechanic: false (default) = the light segment that falls after each punch starts at the top (LED n-1)
+    /// and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way.
+    pub timing_fall_from_led0: bool,
     /// Beat layer (card 930, docs/MUSIC.md "Play position"): in FIGHT the lower lights pump with
     /// the music's beat (grids from `<music.playlist_dir>/beats.json`) and punches make it bigger.
     /// Only adds light on top of the FIGHT frame. Off by default (event freeze until 2026-12-09).
@@ -70,9 +87,16 @@ impl Default for LedConfig {
             shout_meter_shout_scale: 0.4,
             shout_fill_boost: 1.0,
             shout_low_flame: 1.0,
+            shout_fill_hue: -1.0,
+            shout_white_point: 0.75,
+            shout_white_exp: 2.0,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,
+            fight_ambient: false,
+            strong_echoes: 3,
+            punch_flash_ms: 80.0,
+            timing_fall_from_led0: false,
             beat_layer: false,
             beat_latency: 0.0,
         }
@@ -322,6 +346,16 @@ pub struct ArenaConfig {
     /// SHOUT bar drain starts only after this many quiet seconds since the last detected shout;
     /// while shouting there is no drain.
     pub shout_drain_grace_sec: f32,
+    /// SHOUT bar fill curve k (0..0.8): the gain on shout points falls linearly from 1+k on an empty bar to 1-k
+    /// on a full one (fast at first, slower at the end; Yarden 5.12). 0 = linear. The drain stays linear.
+    pub energy_curve: f32,
+    /// Talk fill (Yarden 5.12): voice between this many dB above the floor and the shout margin moves the SHOUT bar a
+    /// little, so people see the installation react to ordinary talk. 0 points at this level, full rate at 30 dB.
+    pub talk_fill_min_db: f32,
+    /// Talk fill rate at 30 dB above the floor (pts/s; 20 = 6 % of a 1000-point bar in 3 s).
+    pub talk_points_per_sec: f32,
+    /// Talk stops filling at this fraction of the bar (0..1); above it only shouts count. Talk also holds the bar there against the drain.
+    pub talk_fill_cap: f32,
     /// Points per second of detected shouting (the detector's shout duration).
     pub shout_points_per_sec: f32,
     /// Strong-shout modifier at full loudness: 1x at `shout_strong_ref_db` above the noise
@@ -338,6 +372,15 @@ pub struct ArenaConfig {
     pub fight_duration_sec: u64,
     pub fight_inactivity_timeout_sec: u64,
     pub cooldown_duration_sec: u64,
+    /// Power (0..100) from which a punch is strong (own colour and echo on the strip; a timing bonus
+    /// never lifts a weaker punch to it). Default 75, the heavy tier.
+    pub strong_punch_power: f32,
+    /// Timing mechanic: seconds the light segment takes to fall down the strip after a punch.
+    pub timing_fall_sec: f32,
+    /// A punch landing within this many seconds of the segment reaching the end gets the bonus.
+    pub timing_window_sec: f32,
+    /// Largest multiplier of the timing bonus (a punch exactly on time); linear down to 1 at the window edge.
+    pub timing_max_mult: f32,
 }
 
 impl Default for ArenaConfig {
@@ -354,6 +397,10 @@ struct ArenaConfigRaw {
     energy_bar_size: f32,
     energy_decay_per_sec: f32,
     shout_drain_grace_sec: f32,
+    energy_curve: f32,
+    talk_fill_min_db: f32,
+    talk_points_per_sec: f32,
+    talk_fill_cap: f32,
     shout_points_per_sec: f32,
     shout_strong_max_mult: f32,
     shout_strong_ref_db: f32,
@@ -364,6 +411,10 @@ struct ArenaConfigRaw {
     fight_duration_sec: u64,
     fight_inactivity_timeout_sec: u64,
     cooldown_duration_sec: u64,
+    strong_punch_power: f32,
+    timing_fall_sec: f32,
+    timing_window_sec: f32,
+    timing_max_mult: f32,
     // Legacy (pre-0da) keys.
     warming_energy_threshold: Option<f32>,
     energy_decay_rate: Option<f32>,
@@ -376,6 +427,10 @@ impl Default for ArenaConfigRaw {
             energy_bar_size: 1000.0,
             energy_decay_per_sec: 200.0,
             shout_drain_grace_sec: 0.7,
+            energy_curve: 0.35,
+            talk_fill_min_db: 20.0,
+            talk_points_per_sec: 20.0,
+            talk_fill_cap: 0.15,
             shout_points_per_sec: 100.0,
             shout_strong_max_mult: 2.0,
             shout_strong_ref_db: 30.0,
@@ -384,8 +439,12 @@ impl Default for ArenaConfigRaw {
             punch_strong_max_mult: 5.0,
             punch_ref_power: 20.0,
             fight_duration_sec: 180,
-            fight_inactivity_timeout_sec: 30,
-            cooldown_duration_sec: 60,
+            fight_inactivity_timeout_sec: 12,
+            cooldown_duration_sec: 30,
+            strong_punch_power: 75.0,
+            timing_fall_sec: 1.0,
+            timing_window_sec: 0.2,
+            timing_max_mult: 1.5,
             warming_energy_threshold: None,
             energy_decay_rate: None,
         }
@@ -406,6 +465,10 @@ impl From<ArenaConfigRaw> for ArenaConfig {
             energy_bar_size: legacy(r.energy_bar_size, d.energy_bar_size, r.warming_energy_threshold, 100.0),
             energy_decay_per_sec: legacy(r.energy_decay_per_sec, d.energy_decay_per_sec, r.energy_decay_rate, 0.5),
             shout_drain_grace_sec: r.shout_drain_grace_sec,
+            energy_curve: r.energy_curve,
+            talk_fill_min_db: r.talk_fill_min_db,
+            talk_points_per_sec: r.talk_points_per_sec,
+            talk_fill_cap: r.talk_fill_cap,
             shout_points_per_sec: r.shout_points_per_sec,
             shout_strong_max_mult: r.shout_strong_max_mult,
             shout_strong_ref_db: r.shout_strong_ref_db,
@@ -416,6 +479,10 @@ impl From<ArenaConfigRaw> for ArenaConfig {
             fight_duration_sec: r.fight_duration_sec,
             fight_inactivity_timeout_sec: r.fight_inactivity_timeout_sec,
             cooldown_duration_sec: r.cooldown_duration_sec,
+            strong_punch_power: r.strong_punch_power,
+            timing_fall_sec: r.timing_fall_sec,
+            timing_window_sec: r.timing_window_sec,
+            timing_max_mult: r.timing_max_mult,
         }
     }
 }
@@ -734,10 +801,12 @@ impl Default for WledConfig {
                     speed: None,
                     ..Default::default()
                 },
+                // Realtime: the strip fades slowly out in the fight's colour over the cooldown (docs/GAME.md).
+                // "Fire 2012" (+ palette "Lava") is the built-in alternative.
                 cooldown: WledEffect {
-                    effect: "Fire 2012".to_string(),
-                    palette: Some("Lava".to_string()),
-                    speed: Some(150),
+                    effect: "realtime".to_string(),
+                    palette: None,
+                    speed: None,
                     ..Default::default()
                 },
             },
@@ -1199,7 +1268,7 @@ mod load_tests {
         assert_eq!((d.energy_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 200.0, 100.0));
         assert_eq!((d.shout_strong_max_mult, d.punch_strong_max_mult, d.punch_ref_power), (2.0, 5.0, 20.0));
         assert!((d.punch_points - 33.333).abs() < 0.01);
-        assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 30, 60));
+        assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 12, 30));
 
         // The old seeded defaults must not shrink the new bar.
         let cfg = load("arena:\n  warming_energy_threshold: 100.0\n  energy_decay_rate: 0.5\n  shout_energy_multiplier: 10.0\n  fight_duration_sec: 120\n").unwrap();

@@ -1,4 +1,51 @@
 /**
+ * The COOLDOWN look (`led::cooldown`): the strip fades out in the colour of the preset the fight ran in.
+ */
+export class CooldownRenderer {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        CooldownRendererFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_cooldownrenderer_free(ptr, 0);
+    }
+    /**
+     * `columns` strips of `leds` LEDs in the colour of `preset_name` (a fight preset or "classic").
+     * @param {number} columns
+     * @param {number} leds
+     * @param {string} preset_name
+     */
+    constructor(columns, leds, preset_name) {
+        const val2 = +columns;
+        const val3 = +leds;
+        const ptr0 = passStringToWasm0(preset_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.cooldownrenderer_new(val2, val3, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        CooldownRendererFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Every column at `progress` 0..1 through the cooldown, each `leds * 3` RGB bytes from LED 0.
+     * @param {number} progress
+     * @returns {Uint8Array}
+     */
+    render(progress) {
+        const ret = wasm.cooldownrenderer_render(this.__wbg_ptr, progress);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+}
+if (Symbol.dispose) CooldownRenderer.prototype[Symbol.dispose] = CooldownRenderer.prototype.free;
+
+/**
  * One mode on every column, as the brain's realtime loop draws it.
  */
 export class LedRenderer {
@@ -11,6 +58,13 @@ export class LedRenderer {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_ledrenderer_free(ptr, 0);
+    }
+    /**
+     * An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
+     * @param {number} strength
+     */
+    burst(strength) {
+        wasm.ledrenderer_burst(this.__wbg_ptr, strength);
     }
     /**
      * @returns {number}
@@ -105,6 +159,17 @@ export class LedRenderer {
         wasm.ledrenderer_punch(this.__wbg_ptr, intensity);
     }
     /**
+     * `PunchScored { intensity, strong, timing > 1, fall_sec }`: a punch with the scoring's verdict (strong tier,
+     * timing hit) and the fall time of the timing segment that follows it.
+     * @param {number} intensity
+     * @param {boolean} strong
+     * @param {boolean} timed
+     * @param {number} fall_sec
+     */
+    punch_scored(intensity, strong, timed, fall_sec) {
+        wasm.ledrenderer_punch_scored(this.__wbg_ptr, intensity, strong, timed, fall_sec);
+    }
+    /**
      * The next frame, `dt` seconds after the previous one: every column in order, each
      * `leds * 3` RGB bytes from the bottom LED up.
      * @param {number} dt
@@ -115,6 +180,28 @@ export class LedRenderer {
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
+    }
+    /**
+     * `led.punch_flash_ms` (20..300, default 80: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
+     * and falls to LED 0, the bottom the SHOUT bar fills from). A change rebuilds the fight strips (an instant cut).
+     * @param {number} echoes
+     * @param {boolean} fall_from_led0
+     * @param {number} flash_ms
+     */
+    set_fight_fx(echoes, fall_from_led0, flash_ms) {
+        wasm.ledrenderer_set_fight_fx(this.__wbg_ptr, echoes, fall_from_led0, flash_ms);
+    }
+    /**
+     * How strongly each FIGHT stage effect shows, 0 = off .. 2 (Controls sliders): punch flash, strong-punch
+     * colour and echo, timing segment, explosions, the preset's FIGHT ambient look (brightness; 0 = dark between punches).
+     * @param {number} flash
+     * @param {number} strong
+     * @param {number} timing
+     * @param {number} burst
+     * @param {number} ambient
+     */
+    set_fx_levels(flash, strong, timing, burst, ambient) {
+        wasm.ledrenderer_set_fx_levels(this.__wbg_ptr, flash, strong, timing, burst, ambient);
     }
     /**
      * `led.heavy_signatures` (brain config, off by default): heavy punches draw one of the six
@@ -135,6 +222,18 @@ export class LedRenderer {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
+     * 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.75: the fill whitens from this bar level,
+     * 1 = never) and `led.shout_white_exp` (2). A change rebuilds the shout strips (an instant cut).
+     * @param {number} hue
+     * @param {number} seed
+     * @param {number} white_point
+     * @param {number} white_exp
+     */
+    set_shout_fill(hue, seed, white_point, white_exp) {
+        wasm.ledrenderer_set_shout_fill(this.__wbg_ptr, hue, seed, white_point, white_exp);
     }
     /**
      * `led.shout_fill_boost` / `led.shout_low_flame` (0..2, brain defaults 1 and 1): the SHOUT points-bar
@@ -159,6 +258,14 @@ export class LedRenderer {
      */
     shout(intensity) {
         wasm.ledrenderer_shout(this.__wbg_ptr, intensity);
+    }
+    /**
+     * The hue the SHOUT fill is drawn in (degrees), or -1 outside SHOUT.
+     * @returns {number}
+     */
+    shout_fill_hue() {
+        const ret = wasm.ledrenderer_shout_fill_hue(this.__wbg_ptr);
+        return ret;
     }
     /**
      * `ShoutLevel { level }` (0..1, ~30 Hz while audio flows).
@@ -509,6 +616,9 @@ function __wbg_get_imports() {
     };
 }
 
+const CooldownRendererFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_cooldownrenderer_free(ptr, 1));
 const LedRendererFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_ledrenderer_free(ptr, 1));

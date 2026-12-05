@@ -4,7 +4,7 @@ Status: **agreed 2026-11-28. The modes, transitions and error indication are imp
 `ArenaState` Off / Standby / Shout / Fight / Cooldown). **Scoring is implemented** (bead `0da`): the two bars, shout and
 punch points with their strong-hit modifiers, the decay, `Event::FightBarFull`, and every number in the Tunables table
 (config section `arena`, dashboard card "Game scoring & timing", `/api/arena/tuning`). **Still pending:** `dgl` (effect
-presets, random preset; it cuts on `FightBarFull`), `c67` (SHOUT meter threshold). Other beads: `1cz` / `un7` (station
+presets, random preset; `FightBarFull` plays the explosion since 5.12), `c67` (SHOUT meter threshold). Other beads: `1cz` / `un7` (station
 UI and mDNS), `civ` (bag power). `brain-rs/README.md` has a short summary.
 
 Decisions from the 2026-11-28 review are folded in below. Numbers marked **(initial)** are agreed starting values to calibrate on the real installation.
@@ -45,8 +45,10 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
   game depends on the microphone: with none (or not the configured `audio.device`), the arena is OFF with the red
   error light after the fault grace period, and the Microphone card says why.
 - **FIGHT to COOLDOWN** when the fight time is up, **or** the song is over, **or** the user neither punched nor
-  shouted for 30 seconds (`fight_inactivity_timeout_sec`).
-- **COOLDOWN to SHOUT** after the cooldown time. If the user has left, presence loss then takes it on to STANDBY.
+  shouted for 12 seconds (`fight_inactivity_timeout_sec`, 5.12; the heartbeat warning from `fight_inactivity_warn_sec` 5 s stays).
+- **COOLDOWN to SHOUT** after the cooldown time (30 s). If the user has left, presence loss then takes it on to STANDBY. In the
+  simulator the same step is COOLDOWN to IDLE (the purple breath and wind), then WARMING again as soon as someone is present:
+  a present player can shout to start the next round.
 - Anything can go to OFF. OFF is not a game state: nothing is scored there.
 
 ## Scoring
@@ -67,6 +69,19 @@ One energy bar, **1000 points**.
   `punch_ref_power` 20: a normal punch (power up to 20) is 1x, power 100 is 5x, linear in between.
 - **Shout (initial):** 100 points per shout-second, so about 10 s of normal shouting fills the bar
   and 5 s of loud shouting does. To be checked against how people actually shout.
+- **Fill curve (5.12, `energy_curve` k = 0.35):** after the loudness modifier a shout's points are multiplied by a gain that
+  falls linearly from 1+k on an empty bar to 1-k on a full one, so the bar fills fast at first and slower at the end. A whole
+  bar of average shouting takes about 10.4 s (10 s linear); at 30 dB the first quarter fills in 2.0 s, the last in 3.4 s; at
+  65 dB the whole bar takes 5.2 s. At 30 dB the bar is 31 / 57 / 79 % full after 2.5 / 5 / 7.5 s, at 65 dB 57 / 97 / 100 %.
+  The drain stays linear. Punches (FIGHT bar) have no curve.
+- **Talk fill (5.12):** so that people see the installation react to ordinary talk, voice between `talk_fill_min_db`
+  (20 dB over the floor) and the shout margin moves the SHOUT bar a little, in its first part only. The signal is the shout
+  meter's `ShoutLevel` (the same one that drives the low flame; with the meter's voice gate when `shout_meter_gate` is on).
+  Points per second rise linearly from 0 at 20 dB to `talk_points_per_sec` (20, i.e. 6 % of the bar in 3 s) at 30 dB. Talk stops
+  at `talk_fill_cap` (0.15 of the bar); above it only `ShoutDetected` points count, exactly as before. Talk points are **not**
+  reduced by the energy curve (plain, so the early part is easy). Talk resets the drain grace like a shout, so continuous talk
+  holds the bar at the cap instead of pumping; it never holds a bar that shouts raised above the cap. After 3 s of talk the bar
+  is 3 % full at 25 dB, 6 % at 30 dB.
 - **Decay (4.12):** the **SHOUT bar only**, and only in silence: nothing drains while shouting or in the
   `shout_drain_grace_sec` (0.7 s) after the last detected shout; then it loses `energy_decay_per_sec` = 200 points
   per second, so a full bar empties in 5 s. The FIGHT bar does **not** decay.
@@ -82,10 +97,28 @@ One energy bar, **1000 points**.
 
 - **Length:** tunable, default **3 minutes**. The fight also ends when the **song is over**, whichever is first.
   3 minutes is only a default: a 2-minute song ends the fight at 2 minutes. The brain never changes songs mid-fight.
-- **Cooldown length:** tunable, default **60 seconds**.
-- **Inactivity:** 30 seconds without a punch or shout ends the fight.
-- **Bar full in FIGHT:** the effect preset switches to a different one (e.g. inferno to ice) and the bar resets to 0,
-  so the user has to fill it again with punches and shouts. The new preset is random, never the one that just ran. The change is an **instant cut**, no crossfade.
+- **Cooldown length:** tunable, default **30 seconds** (5.12). The strip fades slowly out over the whole cooldown in the colour
+  of the scene that ran (`light.cooldown` in the simulator, brain scene `led::cooldown`); the music fades out with it.
+- **Inactivity:** 12 seconds without a punch or shout ends the fight (5.12).
+- **The FIGHT bar (5.12):** full means one peak: an **explosion** (white flash, a shockwave from the bag height, an orange afterglow;
+  `light.barfull`), and the bar restarts at 0. It has no other meaning (it no longer cuts to another preset). The same explosion
+  plays when WARMING hands over to FIGHT (`light.fightstart`).
+- **Between punches** the strip shows only the music and the beat: no HP or progress bar, and the preset's own ambient look is **off**
+  by default (`led.fight_ambient`; the simulator's "FIGHT background look" toggle).
+- **Every punch, in every preset (5.12):** a short **flash** at the hit (`led.punch_flash_ms`, 80 ms, scaled by power, over the
+  lower 30-60 % of the strip so the top stays free), then a light **rises** from the bottom (LED 0) and **falls** back; the rise
+  begins as the flash decays. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.35 s;
+  power 100: 95 % in 0.18 s). It is drawn in the preset's accent colour. A new punch **interrupts** the last one: its flash, rise and
+  not-yet-started accents stop, the new punch shows its own flash, and the new rise **starts from the height already lit** so a fast
+  combo reads as one motion. The presets' own random per-punch effects are retired (they stay in the code for the effect gallery).
+- **Strong punch** (`strong_punch_power`, default 75): the rise is in a colour of its own, the flash echoes as `strong_echoes`
+  (3) decaying flashes, and a dissolve of sparks follows at the top of the rise. A bar-full punch's explosion also waits for the top
+  of the rise. Accents never follow a weak punch.
+- **Timing (5.12):** after each punch one short segment falls down the strip in `timing_fall_sec` (1 s). A punch landing as it
+  reaches the end, within `timing_window_sec` (0.2 s), gets up to `timing_max_mult` (x1.5) on its points and flash, graded to x1 at
+  the edge of the window; it never lifts a weak punch to the strong tier (the points are capped at those of power 74.99). A small
+  green cue shows at the end. **Direction:** LED 0 is the bottom of the strip, the end the SHOUT bar fills from. The segment starts at
+  the top (LED 179 on the 180-LED strip) and falls to LED 0 (`led.timing_fall_from_led0: false`, the one place that decides it).
 - **Effects:** when SHOUT starts and when FIGHT starts, the brain picks a **random effect** from the list for that
   mode. Presets come from the simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**.
 
@@ -115,7 +148,7 @@ One energy bar, **1000 points**.
 
 All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
 `shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
-`punch_ref_power`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `cooldown_duration_sec`) and the dashboard
+`punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `cooldown_duration_sec`) and the dashboard
 tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
 
 | Tunable | Default | Note |
@@ -130,8 +163,12 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | shout loudness range | 30 to 65 dB **(initial)** | dB over the floor: 1x at the first, the strong max at the second |
 | punch strong modifier (max) | 5x | scales with punch power |
 | fight length | 180 s | |
-| fight inactivity | 30 s | |
-| cooldown length | 60 s | |
+| fight inactivity | 12 s | heartbeat warning at 5 s unchanged |
+| cooldown length | 30 s | strip and music fade out over it |
+| SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |
+| talk fill | from 20 dB, 20 pts/s at 30 dB, cap 0.15 | `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap` |
+| strong punch | power 75 | `strong_punch_power` |
+| timing | 1.0 s fall, +/-0.2 s window, x1.5 | `timing_fall_sec`, `timing_window_sec`, `timing_max_mult` |
 | shout meter start, SHOUT mode | about 12 to 15 dB | new |
 | shout meter start, FIGHT mode | 45 dB | existing |
 
@@ -143,7 +180,7 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | IDLE | STANDBY (minor ambient light; today's idle is a full breathing effect) |
 | WARMING | SHOUT |
 | FIGHT | FIGHT |
-| COOLDOWN, then IDLE | COOLDOWN, then SHOUT |
+| COOLDOWN, then IDLE | COOLDOWN, then SHOUT (the sim: IDLE, then WARMING when someone is present) |
 
 ## Open questions
 

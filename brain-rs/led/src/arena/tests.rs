@@ -169,7 +169,8 @@ fn the_low_flame_follows_the_voice_level_and_rises_on_a_shout() {
         let (speech, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &style, Some(p)), 0.0, 0.35, 0.0, 0, 180);
         let (shout, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &style, Some(p)), 0.0, 0.9, 1.0, 0, 180);
         let (off, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &none, Some(p)), 0.0, 0.9, 1.0, 0, 180);
-        assert!(speech > quiet + 0.3, "{}: speech {quiet} -> {speech}", p.name());
+        assert!(quiet > 1.0, "{}: the low flame is always there at rest: {quiet}", p.name());
+        assert!(speech >= quiet && speech < quiet * 1.6, "{}: ordinary speech only nudges it {quiet} -> {speech}", p.name());
         assert!(shout > speech * 1.5, "{}: a shout rises strongly {speech} -> {shout}", p.name());
         assert!(off < shout, "{}: switched off {off} vs {shout}", p.name());
     }

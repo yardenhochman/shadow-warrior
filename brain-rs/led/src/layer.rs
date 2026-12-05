@@ -9,6 +9,50 @@ pub struct Punch {
     /// Monotonically increasing per `LiveInputs`; a scene remembers the last id it spawned for,
     /// so a punch is never drawn twice by the same strip.
     pub id: u64,
+    /// The scoring calls it a strong punch (`arena.strong_punch_power`): its own colour and echo flashes.
+    pub strong: bool,
+    /// It landed in the timing window of the falling segment (multiplier > 1): shows the cue.
+    pub timed: bool,
+    /// Seconds the timing segment takes to fall after this punch (arena `timing_fall_sec`); 0 = the layer's default.
+    pub fall_sec: f32,
+}
+
+/// Power from which a punch is strong when only the power is known (`arena.strong_punch_power`, the heavy tier).
+pub const STRONG_PUNCH_POWER: f32 = 75.0;
+
+impl Punch {
+    /// A punch known only by its power: strong from [`STRONG_PUNCH_POWER`], no timing hit.
+    pub fn new(power: f32, id: u64) -> Self {
+        Punch { power, id, strong: power >= STRONG_PUNCH_POWER, timed: false, fall_sec: 0.0 }
+    }
+}
+
+/// How strongly each FIGHT stage effect shows (0 = off, 1 = as designed, 2 = double): the sim's Controls
+/// sliders. `Default` is all off (so `Inputs::default()` draws no stage effects); `LiveInputs` starts at 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FxLevels {
+    /// Flash of a regular punch.
+    pub flash: f32,
+    /// Strong-punch colour and echo.
+    pub strong: f32,
+    /// Falling segment and its cue.
+    pub timing: f32,
+    /// The explosions (fight start, bar full).
+    pub burst: f32,
+    /// Brightness of the preset's FIGHT ambient look (fire, lava, rain...; the classic ember): 0 = dark between
+    /// punches (`led.fight_ambient` off, the agreed default), 1 = as the preset draws it, up to 2.
+    pub ambient: f32,
+}
+
+impl FxLevels {
+    pub const ON: FxLevels = FxLevels { flash: 1.0, strong: 1.0, timing: 1.0, burst: 1.0, ambient: 1.0 };
+}
+
+impl Default for FxLevels {
+    /// No stage effects, the ambient look as it always was: what `Inputs::default()` means.
+    fn default() -> Self {
+        FxLevels { flash: 0.0, strong: 0.0, timing: 0.0, burst: 0.0, ambient: 1.0 }
+    }
 }
 
 /// Everything live that layers may react to, refreshed by the caller before each frame.
@@ -26,6 +70,11 @@ pub struct Inputs {
     /// Punches since the previous frame. The compositor owner spawns one-shot layers for these;
     /// layers may also read them directly.
     pub punches: Vec<Punch>,
+    /// Explosions asked for so far (fight start, FIGHT bar full); a scene fires one for each increase.
+    pub burst: u64,
+    /// Strength of the latest explosion, 0..2.
+    pub burst_k: f32,
+    pub fx: FxLevels,
 }
 
 /// Per-frame context.

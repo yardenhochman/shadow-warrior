@@ -99,12 +99,13 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   if (r2.st !== 'FIGHT' || r2.maxHp !== Math.round(900 * 1.3)) problems.push(`[${tag}] round 2: ${JSON.stringify(r2)}`);
   results.push(`[${tag}] KO -> victory (peak level ${vic.mx.toFixed(2)}) -> round 2 with ${r2.maxHp} HP`);
 
-  await page.evaluate(() => window.sim.skip(25)); await page.keyboard.press('l'); await sleep(1100);
-  await page.evaluate(() => window.sim.skip(25)); await page.keyboard.press('l'); await sleep(1100);
-  await page.evaluate(() => { for (let i = 0; i < 6; i++) { window.sim.skip(25); window.sim.arena.lastActivityAt = window.sim.arena.now(); } });
+  // skips of 10 s: the 12 s inactivity timeout would end the fight inside a longer skip
+  await page.evaluate(() => window.sim.skip(10)); await page.keyboard.press('l'); await sleep(1100);
+  await page.evaluate(() => window.sim.skip(10)); await page.keyboard.press('l'); await sleep(1100);
+  await page.evaluate(() => { for (let i = 0; i < 20 && window.sim.state === 'FIGHT'; i++) { window.sim.skip(10); window.sim.arena.lastActivityAt = window.sim.arena.now(); } });
   await waitState('COOLDOWN', 5000);
   results.push(`[${tag}] FIGHT -> COOLDOWN (${await page.evaluate(() => window.sim.arena.lastEndReason)})`);
-  await page.evaluate(() => window.sim.skip(61));
+  await page.evaluate(() => window.sim.skip(31));
   await page.waitForFunction(() => ['IDLE', 'WARMING'].includes(window.sim.state), null, { timeout: 5000 });
   results.push(`[${tag}] after cooldown: ${await st()}`);
 

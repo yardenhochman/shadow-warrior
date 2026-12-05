@@ -1,6 +1,6 @@
 //! Scene constructors: which layers, in which order, for each arena state.
 use super::layers::{
-    Ember, EmberStyle, EnergyBar, EnergyBarStyle, PunchPulse, PunchStyle, ShoutGlow,
+    Ember, EmberStyle, EnergyBar, EnergyBarStyle, FightFx, FightFxStyle, PunchPulse, PunchStyle, ShoutGlow,
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
 };
 use super::presets::signatures::SignatureLayer;
@@ -88,6 +88,12 @@ pub struct FightStyle {
     /// Heavy punches draw one of the six heavy signatures (`presets::signatures`) instead of the
     /// preset's own heavies or the classic heavy pulse (`led.heavy_signatures`, off by default).
     pub signatures: bool,
+    /// The FIGHT stage effects over the look: punch flash, strong-punch colour and echo, timing segment,
+    /// explosions (`layers::fight_fx`).
+    pub fx: FightFxStyle,
+    /// The presets' own random punch effects (and the classic punch pulses) instead of the one base punch: only for the
+    /// effect gallery. Off: every punch is flash, rise, fall (`layers::fight_fx`).
+    pub legacy_punch_fx: bool,
 }
 
 impl Default for FightStyle {
@@ -106,6 +112,8 @@ impl Default for FightStyle {
             shout_meter: None,
             preset: None,
             signatures: false,
+            fx: FightFxStyle::default(),
+            legacy_punch_fx: false,
         }
     }
 }
@@ -122,7 +130,14 @@ pub struct FightScene {
 }
 
 impl FightScene {
-    pub fn new(layout: ColumnLayout, style: FightStyle) -> Self {
+    pub fn new(layout: ColumnLayout, mut style: FightStyle) -> Self {
+        style.fx.bag_distance = layout.bag_distance;
+        if let Some(preset) = style.preset {
+            // the base punch is drawn in the preset's own accent colour
+            if let Some(h) = preset.look().accents().first() {
+                style.fx.base_color = crate::presets::rig::hsv(*h, 0.85, 1.0);
+            }
+        }
         let mut comp = Compositor::new(layout.leds, style.max_pulses);
         if let Some(preset) = style.preset {
             // The preset draws ambient, punches and shout ripples itself.
@@ -134,13 +149,15 @@ impl FightScene {
                     layout.column,
                     layout.columns_total,
                     layout.bag_distance,
-                ).with_signatures(style.signatures)),
+                ).with_signatures(style.signatures)
+                .with_punch_fx(style.legacy_punch_fx)),
                 Blend::Normal,
                 1.0,
             );
             if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
             }
+            comp.push(Box::new(FightFx::new(style.fx.clone())), Blend::Add, 1.0);
             return FightScene { comp, layout, style, last_punch: 0 };
         }
         comp.push(
@@ -173,6 +190,7 @@ impl FightScene {
             );
             comp.push(Box::new(sig), Blend::DimAdd, 1.0);
         }
+        comp.push(Box::new(FightFx::new(style.fx.clone())), Blend::Add, 1.0);
         FightScene {
             comp,
             layout,
@@ -203,6 +221,9 @@ impl FightScene {
             if self.style.signatures && p.power >= self.style.punch.hook_max {
                 continue; // the signature layer draws heavies
             }
+            if !self.style.legacy_punch_fx {
+                continue; // the base punch (fight_fx) is the response
+            }
             let pulse = PunchPulse::new(
                 &self.style.punch,
                 p.power,
@@ -216,9 +237,10 @@ impl FightScene {
 }
 
 #[cfg(test)]
-/// FIGHT with the default look for one column.
+/// FIGHT with the default look for one column; the legacy punch pulses on (these tests cover the pulse machinery;
+/// the base punch of the FIGHT stage is in `stage_tests`).
 pub fn fight(len: usize, layout: ColumnLayout) -> FightScene {
-    fight_with(len, layout, FightStyle::default())
+    fight_with(len, layout, FightStyle { legacy_punch_fx: true, ..FightStyle::default() })
 }
 
 /// FIGHT with an explicit style (e.g. the shout meter on).
@@ -425,7 +447,7 @@ mod tests {
 
     fn punch(power: f32, id: u64) -> Inputs {
         Inputs {
-            punches: vec![Punch { power, id }],
+            punches: vec![Punch::new(power, id)],
             ..Default::default()
         }
     }
@@ -613,7 +635,7 @@ mod tests {
             for (t0, power) in punches {
                 if t >= t0 && t - DT < t0 {
                     id += 1;
-                    inp.punches.push(Punch { power, id });
+                    inp.punches.push(Punch::new(power, id));
                     rage = (rage + power / 100.0 * 0.35).min(1.0);
                 }
             }

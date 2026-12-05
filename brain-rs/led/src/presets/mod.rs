@@ -28,7 +28,7 @@ mod storm;
 use rand::rngs::StdRng;
 use rand::Rng;
 
-pub use layer::{PresetLayer, ShoutLook};
+pub use layer::{fill_hue_for, PresetLayer, ShoutLook, FILL_HUES};
 use rig::{Fx, Rgb, Rig, Tier};
 
 /// The two game modes that render a preset.

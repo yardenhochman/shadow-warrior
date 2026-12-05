@@ -1,0 +1,380 @@
+//! The FIGHT stage effects (docs/GAME.md "Fight", Yarden 5.12), drawn over the preset / classic fight:
+//!
+//! * **explosion**: the peak effect. One per fight start (`light.fightstart`) and one each time the FIGHT
+//!   bar fills (`Inputs::burst` counts them). A white flash, a shockwave from the bag height and an orange
+//!   afterglow. The bar then refills from 0; filling has no other meaning.
+//! * **punch** (the one base response, in every preset and the classic look; the presets' own random punch
+//!   effects are off, see `FightStyle::legacy_punch_fx`): an instant **flash** of the lower part of the strip
+//!   (`led.punch_flash_ms`, power-scaled), then a light **rises** from LED 0 and **falls** back. Power drives
+//!   it: a harder punch rises higher, faster and brighter. A **strong** punch (decided by the scoring: power >=
+//!   `arena.strong_punch_power`) rides on it with its own colour, 2-3 decaying **echo** flashes and a dissolve
+//!   of sparks at the top of the rise. The explosion of a bar-full punch also waits for the top of the rise.
+//! * **timing**: after each punch one short segment of light falls down the strip. The arena grants a
+//!   multiplier to the punch that lands when it reaches the far end (`services/scoring.rs`,
+//!   `timing_multiplier`); a punch that got it ([`crate::Punch::timed`]) shows a small cue at that end.
+//!   `fall_from_start` says which end the segment starts from: true = LED 0, false (default) = the top, LED n-1
+//!   (LED 0 is the bottom the SHOUT bar fills from; `led.timing_fall_from_led0`).
+//!
+//! There is no HP, progress or energy fill here: between punches the strip shows the preset's own
+//! ambient and the music beat only.
+use crate::layer::{Ctx, Layer};
+use crate::math::DetMath;
+use crate::px::Px;
+
+/// Look and timing of the FIGHT stage effects. The levels (0 = off .. 2) come per frame with the inputs.
+#[derive(Clone, Debug)]
+pub struct FightFxStyle {
+    /// true: the segment starts at LED 0 and rises; false (default): it starts at the top (LED n-1) and falls to LED 0.
+    /// `false` = the other way. The one place that decides the direction.
+    pub fall_from_start: bool,
+    /// Seconds the segment takes when the punch does not say (the punch carries the arena's `timing_fall_sec`).
+    pub fall_sec: f32,
+    /// Echo flashes after a strong punch (`led.strong_echoes`, 2-3; 0 = none).
+    pub echoes: u32,
+    pub echo_gap: f32,
+    pub echo_decay: f32,
+    pub flash_color: [f32; 3],
+    pub strong_color: [f32; 3],
+    pub segment_color: [f32; 3],
+    pub cue_color: [f32; 3],
+    /// Colour of the rise (the preset's accent; the classic look's amber).
+    pub base_color: [f32; 3],
+    /// Length of the impact flash in seconds (`led.punch_flash_ms`).
+    pub flash_sec: f32,
+    pub burst_sec: f32,
+    /// Height of the shockwave source, fraction of the strip (the bag).
+    pub bag_height: f32,
+    /// 0 at the bag, 1 at the outermost column: the flashes start `bag_distance * 80 ms` late, like the punch pulses (inner columns first).
+    pub bag_distance: f32,
+}
+
+impl Default for FightFxStyle {
+    fn default() -> Self {
+        FightFxStyle {
+            fall_from_start: false,
+            fall_sec: 1.0,
+            echoes: 3,
+            echo_gap: 0.11,
+            echo_decay: 0.55,
+            flash_color: [1.0, 0.92, 0.78],
+            strong_color: [1.0, 0.15, 0.85],
+            segment_color: [0.55, 0.85, 1.0],
+            cue_color: [0.45, 1.0, 0.55],
+            base_color: [1.0, 0.55, 0.08],
+            flash_sec: 0.08,
+            burst_sec: 1.1,
+            bag_height: 0.45,
+            bag_distance: 0.0,
+        }
+    }
+}
+
+/// One rise-then-fall of light from LED 0.
+struct Rise {
+    t0: f32,
+    k: f32,
+    strong: bool,
+    /// Height (LEDs) the rise starts from: 0, or the lit height of the rise a quick follow-up punch interrupted.
+    h0: f32,
+    /// Height (LEDs) at the top.
+    hmax: f32,
+}
+
+/// The sparks of a strong punch at the top of its rise.
+struct Dissolve {
+    t0: f32,
+    hmax: f32,
+    k: f32,
+    seed: u32,
+}
+
+impl Rise {
+    /// Lit height (LEDs) at time `t`, and whether it is still climbing.
+    fn head(&self, t: f32) -> (f32, bool) {
+        let a = t - self.t0;
+        let (tu, td) = (rise_up_sec(self.k), rise_down_sec(self.k));
+        if a < tu {
+            let u = (a / tu).max(0.0);
+            (self.h0 + (self.hmax - self.h0) * (1.0 - (1.0 - u) * (1.0 - u)), true)
+        } else {
+            let v = ((a - tu) / td).min(1.0);
+            (self.hmax * (1.0 - v * v * (3.0 - 2.0 * v)), false)
+        }
+    }
+}
+
+/// Seconds a rise of power `k` (0..1) takes to climb, the height it reaches (fraction of the strip) and the fall time.
+fn rise_up_sec(k: f32) -> f32 {
+    0.40 - 0.22 * k
+}
+fn rise_height(k: f32) -> f32 {
+    0.15 + 0.80 * k
+}
+fn rise_down_sec(k: f32) -> f32 {
+    1.2 * rise_up_sec(k)
+}
+
+fn hash01(a: u32, b: u32) -> f32 {
+    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B).wrapping_add(0x27D4_EB2F);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h & 0xFFFF) as f32 / 65535.0
+}
+
+struct Flash {
+    t0: f32,
+    amp: f32,
+    color: [f32; 3],
+}
+
+pub struct FightFx {
+    style: FightFxStyle,
+    t: f32,
+    last_punch: u64,
+    last_burst: u64,
+    flashes: Vec<Flash>,
+    /// The one live rise: a new punch interrupts it (no stacking).
+    rise: Option<Rise>,
+    dissolve: Option<Dissolve>,
+    /// When the latest punch landed and when its rise tops out (an explosion that follows it waits for the top).
+    last_hit: f32,
+    last_peak: f32,
+    burst: Option<(f32, f32)>,
+    /// Start time of the falling segment (the latest punch).
+    segment: Option<(f32, f32)>,
+    cue: Option<f32>,
+}
+
+const MAX_FLASHES: usize = 24;
+
+impl FightFx {
+    pub fn new(style: FightFxStyle) -> Self {
+        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None }
+    }
+
+    fn push(&mut self, f: Flash) {
+        if self.flashes.len() >= MAX_FLASHES {
+            self.flashes.remove(0);
+        }
+        self.flashes.push(f);
+    }
+
+    /// Position along the strip, 0 = the end the segment starts from.
+    fn led_of(&self, along: f32, n: usize) -> f32 {
+        if self.style.fall_from_start { along } else { (n as f32 - 1.0) - along }
+    }
+}
+
+impl Layer for FightFx {
+    fn render(&mut self, ctx: &Ctx, out: &mut [Px]) {
+        let n = out.len();
+        if n == 0 {
+            return;
+        }
+        self.t += ctx.dt.max(0.0);
+        let t = self.t;
+        let inp = ctx.inputs;
+        let lv = inp.fx;
+        let st = self.style.clone();
+
+        let seen = self.last_punch;
+        for p in inp.punches.iter().filter(|p| p.id > seen) {
+            self.last_punch = self.last_punch.max(p.id);
+            let k = (p.power / 100.0).clamp(0.0, 1.0);
+            let t = t + st.bag_distance.clamp(0.0, 1.0) * 0.08;
+            let strong = p.strong && lv.strong > 0.0;
+            if lv.flash > 0.0 {
+                // a new punch interrupts the last one: its flashes, rise and not yet started accents stop; the strip shows this punch
+                self.flashes.clear();
+                if self.burst.is_some_and(|(t0, _)| t0 > t) {
+                    self.burst = None;
+                }
+                let lit = match &self.rise {
+                    Some(r) if t >= r.t0 => r.head(t).0,
+                    _ => 0.0,
+                };
+                if self.dissolve.as_ref().is_some_and(|d| d.t0 > t) {
+                    self.dissolve = None;
+                }
+                let amp = (0.35 + 0.65 * k) * lv.flash;
+                self.push(Flash { t0: t, amp, color: if strong { st.strong_color } else { st.flash_color } });
+                if strong {
+                    for e in 1..=st.echoes.min(6) {
+                        self.push(Flash { t0: t + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color });
+                    }
+                }
+                // the rise begins as the flash decays; from the height already lit (a combo reads as one motion)
+                let start = t + 0.6 * st.flash_sec;
+                let hmax = (rise_height(k) * (n as f32 - 1.0)).max(lit);
+                self.rise = Some(Rise { t0: start, k, strong, h0: lit, hmax });
+                if strong {
+                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32 });
+                }
+                self.last_hit = t;
+                self.last_peak = start + rise_up_sec(k);
+            }
+            if lv.timing > 0.0 {
+                self.segment = Some((t, if p.fall_sec > 0.0 { p.fall_sec } else { st.fall_sec }));
+                if p.timed {
+                    self.cue = Some(t);
+                }
+            }
+        }
+        if inp.burst > self.last_burst {
+            self.last_burst = inp.burst;
+            if lv.burst > 0.0 {
+                // a bar-full punch: the explosion follows the rise, at its top
+                let t0 = if t - self.last_hit < 0.3 { self.last_peak.max(t) } else { t };
+                self.burst = Some((t0, inp.burst_k.max(0.0) * lv.burst));
+            }
+        }
+        self.flashes.retain(|f| t - f.t0 < st.flash_sec * 3.0);
+        if self.rise.as_ref().is_some_and(|r| t - r.t0 > rise_up_sec(r.k) + rise_down_sec(r.k) + 0.7) {
+            self.rise = None;
+        }
+
+        let mut acc = vec![[0.0f32; 3]; n];
+        let nf = n as f32;
+        let bag = st.bag_height * (nf - 1.0);
+        // ---- flashes: the whole column, a little stronger around the bag
+        for f in &self.flashes {
+            let a = t - f.t0;
+            if a < 0.0 {
+                continue;
+            }
+            let env = (-a / (st.flash_sec * 0.45)).exp_d() * if a < st.flash_sec * 0.02 { 1.0 } else { 1.0 };
+            for (i, px) in acc.iter_mut().enumerate() {
+                // the lower part of the strip: full below 30 %, gone by 60 %, so the top stays free for the rise
+                let x = i as f32 / nf;
+                let near = 1.0 - ((x - 0.30) / 0.30).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    px[c] += f.color[c] * f.amp * env * near;
+                }
+            }
+        }
+        // ---- the rise and fall of the latest punch
+        if let Some(r) = &self.rise {
+            let a = t - r.t0;
+            if a >= 0.0 {
+                let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
+                let (head, up) = r.head(t);
+                let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else { 1.0 };
+                let col = if r.strong { st.strong_color } else { st.base_color };
+                let bright = (0.5 + 0.5 * r.k) * lv.flash * fade;
+                let tail = (0.12 * nf).max(4.0);
+                for (i, px) in acc.iter_mut().enumerate() {
+                    // the tail trails behind the head: below it while climbing, above it while falling
+                    let d = if up { head - i as f32 } else { i as f32 - head };
+                    if d < -1.0 || d > tail {
+                        continue;
+                    }
+                    let w = if d < 0.0 { 1.0 + d } else { (1.0 - d / tail).powi(2) * 0.9 } * bright;
+                    for c in 0..3 {
+                        px[c] += col[c] * w;
+                    }
+                }
+            }
+        }
+        // ---- the dissolve at the top of a strong punch's rise
+        if let Some(d) = &self.dissolve {
+            let at = t - d.t0;
+            if at > 0.55 {
+                self.dissolve = None;
+            } else if at > 0.0 && lv.strong > 0.0 {
+                for j in 0..16u32 {
+                    let born = hash01(d.seed, j) * 0.18;
+                    if at < born {
+                        continue;
+                    }
+                    let life = (1.0 - (at - born) / 0.4).clamp(0.0, 1.0);
+                    let pos = d.hmax + (hash01(j, d.seed ^ 7) - 0.5) * 0.28 * nf + (at - born) * 0.1 * nf;
+                    let i = pos.round();
+                    if i >= 0.0 && (i as usize) < n {
+                        for c in 0..3 {
+                            acc[i as usize][c] += (0.6 * st.strong_color[c] + 0.4) * life * lv.strong * (0.5 + 0.5 * d.k);
+                        }
+                    }
+                }
+            }
+        }
+        // ---- the explosion
+        if let Some((t0, k)) = self.burst {
+            let a = t - t0;
+            if a < 0.0 {
+                // waits for the top of the rise
+            } else if a > st.burst_sec {
+                self.burst = None;
+            } else {
+                let flash = (1.0 - a / 0.12).clamp(0.0, 1.0);
+                let glow = (-a / 0.4).exp_d() * 0.55;
+                let front = a * 2.4 * nf;
+                let width = 0.12 * nf + 3.0;
+                for (i, px) in acc.iter_mut().enumerate() {
+                    let d = (i as f32 - bag).abs();
+                    let ring = (1.0 - ((d - front).abs() / width)).clamp(0.0, 1.0) * (1.0 - a / st.burst_sec).clamp(0.0, 1.0);
+                    let white = (flash + ring * 0.9).min(1.4);
+                    px[0] += (white + glow) * k;
+                    px[1] += (white * 0.95 + glow * 0.55) * k;
+                    px[2] += (white * 0.85 + glow * 0.15) * k;
+                }
+            }
+        }
+        // ---- the falling timing segment and its target at the far end
+        if lv.timing > 0.0 {
+            if let Some((t0, fall)) = self.segment {
+                let p = (t - t0) / fall.max(0.05);
+                if p > 1.3 {
+                    self.segment = None;
+                } else {
+                    let len = (nf * 0.05).max(4.0);
+                    let head = p * (nf - 1.0);
+                    let fade_out = ((1.3 - p) / 0.3).clamp(0.0, 1.0);
+                    for along in 0..n {
+                        let d = head - along as f32;
+                        if d < -0.5 || d > len {
+                            continue;
+                        }
+                        let w = (1.0 - (d.max(0.0) / len)).powi(2) * fade_out * 0.8 * lv.timing;
+                        let i = self.led_of(along as f32, n).round() as usize;
+                        if i < n {
+                            for c in 0..3 {
+                                acc[i][c] += st.segment_color[c] * w;
+                            }
+                        }
+                    }
+                    // the target: two dim LEDs at the far end while the segment is on its way
+                    for e in 0..2usize {
+                        let i = self.led_of((n - 1 - e) as f32, n).round() as usize;
+                        if i < n {
+                            for c in 0..3 {
+                                acc[i][c] += st.segment_color[c] * 0.18 * lv.timing;
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(t0) = self.cue {
+                let a = t - t0;
+                if a > 0.4 {
+                    self.cue = None;
+                } else {
+                    let env = (1.0 - a / 0.4).clamp(0.0, 1.0);
+                    let len = (nf * 0.07).max(5.0) as usize;
+                    for e in 0..len.min(n) {
+                        let i = self.led_of((n - 1 - e) as f32, n).round() as usize;
+                        let w = env * (1.0 - e as f32 / len as f32) * lv.timing.min(1.5);
+                        if i < n {
+                            for c in 0..3 {
+                                acc[i][c] += st.cue_color[c] * w;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (o, a) in out.iter_mut().zip(&acc) {
+            *o = Px::rgba(a[0], a[1], a[2], 1.0);
+        }
+    }
+}

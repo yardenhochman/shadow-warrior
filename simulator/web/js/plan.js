@@ -63,7 +63,7 @@ export const STEPS = [
   },
   {
     id: 'shout', n: '2ב', title: 'צעקה לבד', state: 'WARMING',
-    items: ['light.background', 'light.meter', 'light.shout', 'sound.shout'], tunables: SHOUT_TUN, pad: true, meter: true,
+    items: ['light.background', 'light.meter', 'light.shout'], extra: ['sound.shout'], tunables: SHOUT_TUN, pad: true, meter: true,
     goal: 'לבדוק איך הלדים מגיבים לצעקה, ואיך פס ה-SHOUT מתמלא ומתרוקן.',
     todo: ['לחיצה על Start this step מעבירה ל-WARMING. החזק את משטח הצעקה למטה (או את SHOUT ליד הזירה).',
       'הסתכל: הלדים מתנפחים עם עוצמת הקול, הבזק על כל צעקה שנספרת, והפס מתמלא.',
@@ -73,7 +73,7 @@ export const STEPS = [
   },
   {
     id: 'punch', n: '3', title: 'אגרוף לבד', state: 'FIGHT',
-    items: ['light.punch', 'sound.punch', 'sound.heart'], tunables: ['hit_fx_intensity', 'hit_fx_variety', 'fight_inactivity_warn_sec'], punch: true,
+    items: ['light.punch', 'light.punchflash', 'light.strongpunch', 'light.timing', 'light.barfull', 'sound.punch', 'sound.heart'], extra: ['light.fightlook'], tunables: ['hit_fx_intensity', 'hit_fx_variety', 'fight_inactivity_warn_sec'], punch: true,
     goal: 'לבדוק את האור והצליל של האגרוף, בלי מוזיקה.',
     todo: ['לחיצה על Start this step מעבירה ל-FIGHT בלי מוזיקה; רק האגרוף דולק.',
       'הכה בשק, או לחץ על Weak punch או Strong punch.',
@@ -89,8 +89,8 @@ export const STEPS = [
     tell: 'מה מתנגש, מה עמוס מדי, מה חסר, ובאיזה מצב.',
     modes: [
       { id: 'mode-idle', title: 'מנוחה', state: 'IDLE', items: ['light.idle', 'sound.wind'], look: 'נשימה ורוח, אף אחד בזירה.' },
-      { id: 'mode-warming', title: 'חימום', state: 'WARMING', items: ['light.background', 'light.meter', 'light.shout', 'sound.shout'], pad: true, look: 'פס SHOUT, עוצמת הקול, הבזק וצליל. צעק כדי למלא.' },
-      { id: 'mode-fight', title: 'קרב', state: 'FIGHT', music: true, items: ['sound.music', 'light.beat', 'light.drums', 'light.punch', 'sound.punch', 'light.background', 'sound.heart'], punch: true, look: 'מוזיקה, ריקוד ותופים, אגרופים ומראה הקרב. אחרי כמה שניות בלי אגרופים נשמע דופק שדועך עד סוף הקרב.' },
+      { id: 'mode-warming', title: 'חימום', state: 'WARMING', items: ['light.background', 'light.meter', 'light.shout'], extra: ['sound.shout'], pad: true, look: 'פס SHOUT, עוצמת הקול, הבזק. צעק כדי למלא.' },
+      { id: 'mode-fight', title: 'קרב', state: 'FIGHT', music: true, items: ['sound.music', 'light.beat', 'light.drums', 'light.punch', 'light.punchflash', 'light.strongpunch', 'light.timing', 'light.barfull', 'light.fightstart', 'sound.punch', 'sound.heart'], extra: ['light.fightlook'], punch: true, look: 'מוזיקה, ריקוד ותופים, אגרופים ומראה הקרב. אחרי כמה שניות בלי אגרופים נשמע דופק שדועך עד סוף הקרב.' },
       { id: 'mode-cooldown', title: 'צינון', state: 'COOLDOWN', items: ['light.cooldown'], look: 'גחלים אחרי הקרב.' },
     ],
   },

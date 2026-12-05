@@ -67,6 +67,11 @@ pub struct ArenaManager {
     // needs this to get on to SHOUT.
     present: Arc<std::sync::atomic::AtomicBool>,
 
+    // When the previous punch of this fight landed (timing mechanic); cleared on entering FIGHT.
+    last_punch_at: std::sync::Mutex<Option<std::time::Instant>>,
+    /// When the last `ShoutLevel` arrived (talk fill integrates its dB over the time between events).
+    last_level_at: std::sync::Mutex<Option<std::time::Instant>>,
+
     // The confirmed fault that keeps the arena OFF (services/fault_monitor.rs), if any.
     fault: RwLock<Option<(FaultKind, String)>>,
 }
@@ -96,6 +101,8 @@ impl ArenaManager {
             started_at: Utc::now(),
             schedule_gate: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             present: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            last_punch_at: std::sync::Mutex::new(None),
+            last_level_at: std::sync::Mutex::new(None),
             fault: RwLock::new(None),
         }
     }
@@ -179,6 +186,9 @@ impl ArenaManager {
             }
             Event::ShoutDetected { duration_sec, db_above_floor, .. } => {
                 self.handle_shout(duration_sec, db_above_floor).await;
+            }
+            Event::ShoutLevel { level, db_above_floor } => {
+                self.handle_talk(level, db_above_floor).await;
             }
             Event::PunchDetected { power, .. } => {
                 self.handle_punch(power).await;
@@ -314,6 +324,34 @@ impl ArenaManager {
         }
     }
 
+    /// Talk fill (SHOUT only): the shout meter's `ShoutLevel` (~31 Hz, `level` > 0 = the meter hears voice, with its
+    /// voice gate when `shout_meter_gate` is on) at or above `talk_fill_min_db` moves the SHOUT bar a little, up to
+    /// `talk_fill_cap`. Louder levels count as shouts through `ShoutDetected` as before; this path adds nothing beyond the cap.
+    async fn handle_talk(&self, level: f32, db_above_floor: f32) {
+        let now = std::time::Instant::now();
+        let prev = self.last_level_at.lock().unwrap().replace(now);
+        if self.state_machine.current_state().await != ArenaState::Shout || !(level > 0.0) {
+            return;
+        }
+        // seconds since the previous event; a long gap (events pause in silence) counts as one nominal 2-frame step
+        let dt = prev.map(|p| now.duration_since(p).as_secs_f32()).filter(|d| *d <= 0.2).unwrap_or(0.032);
+        let cfg = self.config.read().await.clone();
+        if db_above_floor < cfg.talk_fill_min_db {
+            return;
+        }
+        let points = scoring::talk_points(&cfg, dt, db_above_floor);
+        let (before, u) = {
+            let mut bars = self.bars.lock().unwrap();
+            (bars.shout(), bars.add_talk(&cfg, points))
+        };
+        if u.value != before {
+            self.publish_energy(u.value, cfg.energy_bar_size);
+        }
+        if u.filled {
+            self.event_bus.publish(Event::EnergyFull);
+        }
+    }
+
     /// Add points to the FIGHT bar; a full bar resets to 0 and announces `FightBarFull { n }`.
     fn add_fight_points(&self, cfg: &ArenaConfig, points: f32) {
         let u = self.bars.lock().unwrap().add_fight(cfg, points);
@@ -343,16 +381,30 @@ impl ArenaManager {
             *self.last_activity_at.write().await = Utc::now();
 
             let cfg = self.config.read().await.clone();
-            let points = scoring::punch_points(&cfg, power);
+            // Timing mechanic: a light segment falls after each punch; landing as it reaches the end pays more.
+            let since = {
+                let mut last = self.last_punch_at.lock().unwrap();
+                let now = std::time::Instant::now();
+                last.replace(now).map(|t| now.duration_since(t).as_secs_f32())
+            };
+            let timing = scoring::timing_multiplier(&cfg, since);
+            let scored = scoring::score_punch(&cfg, power, timing);
             self.event_bus.publish(Event::PunchScored {
-                points,
-                intensity: scoring::punch_pulse_intensity(&cfg, points),
+                points: scored.points,
+                intensity: scored.intensity,
+                strong: scored.strong,
+                timing: scored.timing,
+                fall_sec: cfg.timing_fall_sec,
             });
-            self.add_fight_points(&cfg, points);
+            self.add_fight_points(&cfg, scored.points);
 
             info!(
-                "Punch detected: power={:.1}, +{:.1} points, total punches={}",
-                power, points, *self.current_session_punches.read().await
+                "Punch detected: power={:.1}, +{:.1} points{}{}, total punches={}",
+                power,
+                scored.points,
+                if scored.timing > 1.0 { format!(" (timing x{:.2}, {:.2} s after the last punch)", scored.timing, since.unwrap_or(0.0)) } else { String::new() },
+                if scored.strong { " (strong)" } else { "" },
+                *self.current_session_punches.read().await
             );
         }
     }
@@ -588,6 +640,7 @@ impl StateHook for ArenaStateHook {
                 let size = m.config.read().await.energy_bar_size;
                 m.event_bus.publish(Event::energy_changed(0.0, size));
                 *m.fight_started_at.write().await = Some(now);
+                *m.last_punch_at.lock().unwrap() = None;
                 // Inactivity clock starts with the fight, not at the last punch of
                 // a previous fight (or process start), or the fight ends in 1s.
                 *m.last_activity_at.write().await = now;
@@ -667,6 +720,7 @@ mod tests {
     async fn rig(tweak: impl FnOnce(&mut Config)) -> Rig {
         let mut config = Config::default();
         config.arena.cooldown_duration_sec = 0;
+        config.arena.energy_curve = 0.0; // these tests count linear shout points; the curve has its own tests (scoring.rs)
         tweak(&mut config);
         let bus: SharedEventBus = Arc::new(EventBus::new(256));
         let sm = Arc::new(StateMachine::new(bus.clone()));
@@ -1052,6 +1106,49 @@ mod tests {
         assert_eq!(r.sm.current_state().await, ArenaState::Shout);
     }
 
+    /// `secs` of the shout meter's `ShoutLevel` stream at `db` (31 Hz like the real meter), with the bar's drain off.
+    async fn talk(r: &Rig, db: f32, secs: f32) {
+        let n = (secs * 31.0) as u32;
+        for _ in 0..n {
+            r.bus.publish(Event::ShoutLevel { level: 0.4, db_above_floor: db });
+            tokio::time::sleep(Duration::from_millis(32)).await;
+        }
+        settle().await;
+    }
+
+    /// Talk fill: 28 dB of talk raises the bar above 5 % and never past the 15 % cap; 15 dB does nothing; a loud
+    /// shout after the cap keeps filling as before.
+    #[tokio::test]
+    async fn talk_fills_the_first_part_of_the_shout_bar_only() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 0.0).await;
+        into_shout(&r).await;
+        talk(&r, 15.0, 1.0).await;
+        assert_eq!(r.arena.get_state_info().await.energy, Some(0.0), "15 dB: nothing");
+        talk(&r, 28.0, 6.0).await;
+        let e = r.arena.get_state_info().await.energy.unwrap();
+        assert!(e > 50.0 && e <= 150.0, "28 dB for 6 s: above 5 %, below the cap, got {e}");
+        talk(&r, 28.0, 8.0).await;
+        let e = r.arena.get_state_info().await.energy.unwrap();
+        assert!(e > 140.0 && e <= 150.0, "held at the 15 % cap: {e}");
+        r.bus.publish(Event::shout_detected_at(0.5, 1.0, -20.0, 40.0));
+        settle().await;
+        let after = r.arena.get_state_info().await.energy.unwrap();
+        assert!(after > e + 90.0, "a shout past the cap still counts: {e} -> {after}");
+    }
+
+    /// Talk does nothing outside SHOUT, and without the meter hearing voice (level 0).
+    #[tokio::test]
+    async fn talk_needs_shout_state_and_a_live_meter() {
+        let r = rig(|c| c.arena.energy_decay_per_sec = 0.0).await;
+        talk(&r, 30.0, 0.5).await; // STANDBY
+        into_shout(&r).await;
+        for _ in 0..20 {
+            r.bus.publish(Event::ShoutLevel { level: 0.0, db_above_floor: 30.0 });
+        }
+        settle().await;
+        assert_eq!(r.arena.get_state_info().await.energy, Some(0.0));
+    }
+
     /// Ten seconds of normal shouting fills the bar and starts the fight.
     #[tokio::test]
     async fn ten_shout_seconds_start_the_fight() {
@@ -1150,7 +1247,7 @@ mod tests {
         settle().await;
         let scored: Vec<(f32, f32)> = drain(&mut rx)
             .iter()
-            .filter_map(|e| if let Event::PunchScored { points, intensity } = e { Some((*points, *intensity)) } else { None })
+            .filter_map(|e| if let Event::PunchScored { points, intensity, .. } = e { Some((*points, *intensity)) } else { None })
             .collect();
         assert_eq!(scored.len(), 2);
         assert!((scored[0].0 - 33.333).abs() < 0.01 && (scored[0].1 - 20.0).abs() < 0.01, "{scored:?}");

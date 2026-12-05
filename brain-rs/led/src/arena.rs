@@ -6,11 +6,11 @@
 //! `PresetSelector`, the sim's picker) and handed in with [`ArenaScene::set_preset`].
 use std::collections::HashMap;
 
-use crate::layers::ShoutMeterStyle;
+use crate::layers::{FightFxStyle, ShoutMeterStyle};
 use crate::layout::append_strip;
-use crate::presets::{Mode, PresetId, ShoutLook};
+use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
-use crate::{ColumnLayout, Compositor, Inputs, LiveInputs};
+use crate::{ColumnLayout, Compositor, FxLevels, Inputs, LiveInputs};
 
 /// The tunable look of the scenes: the brain's `led:` config section (`LedConfig`). The
 /// defaults are the brain's config defaults (a brain test checks they agree).
@@ -29,6 +29,25 @@ pub struct SceneStyle {
     pub shout_low_flame: f32,
     /// Heavy punches draw the six heavy signatures (`presets::signatures`); off by default.
     pub heavy_signatures: bool,
+    /// Echo flashes after a strong punch, 0..6 (`led.strong_echoes`, default 3).
+    /// SHOUT: fill hue in degrees (0..360), or negative = a new one per WARMING session from the fill palette
+    /// (`led.shout_fill_hue`, default -1).
+    pub shout_fill_hue: f32,
+    /// Session seed for the random fill hue: advance by 3 per session so consecutive ones differ ([`crate::presets::fill_hue_for`]).
+    pub shout_fill_seed: u32,
+    /// SHOUT: bar level 0..1 from which the fill whitens (`led.shout_white_point`, 0.75; 1 = never).
+    pub shout_white_point: f32,
+    /// SHOUT: exponent of the whitening ramp (`led.shout_white_exp`, 2).
+    pub shout_white_exp: f32,
+    /// FIGHT: brightness of the preset's ambient look between punches, 0 = dark (`led.fight_ambient`, default off: between
+    /// punches the strip shows only music and beat), 1 = as the preset draws it.
+    pub fight_ambient: f32,
+    /// Echo flashes after a strong punch, 0..6 (`led.strong_echoes`, default 3).
+    pub strong_echoes: u32,
+    /// Length of the impact flash of every punch in ms (`led.punch_flash_ms`, default 80).
+    pub punch_flash_ms: f32,
+    /// Which end the timing segment starts from (`led.timing_fall_from_led0`, default false: it starts at the top, LED n-1, and falls to LED 0, the bottom the SHOUT bar fills from).
+    pub timing_fall_from_led0: bool,
 }
 
 impl Default for SceneStyle {
@@ -40,7 +59,26 @@ impl Default for SceneStyle {
             shout_fill_boost: 1.0,
             shout_low_flame: 1.0,
             heavy_signatures: false,
+            shout_fill_hue: -1.0,
+            shout_fill_seed: 0,
+            shout_white_point: 0.75,
+            shout_white_exp: 2.0,
+            fight_ambient: 0.0,
+            strong_echoes: 3,
+            punch_flash_ms: 80.0,
+            timing_fall_from_led0: false,
         }
+    }
+}
+
+/// The SHOUT look of a style: the fill hue is the fixed one or this session's pick from the palette.
+fn shout_look_of(style: &SceneStyle) -> ShoutLook {
+    ShoutLook {
+        fill_boost: style.shout_fill_boost,
+        low_flame: style.shout_low_flame,
+        fill_hue: Some(if style.shout_fill_hue >= 0.0 { style.shout_fill_hue.rem_euclid(360.0) } else { fill_hue_for(style.shout_fill_seed) }),
+        white_point: style.shout_white_point.clamp(0.0, 1.0),
+        white_exp: style.shout_white_exp.clamp(0.1, 8.0),
     }
 }
 
@@ -67,7 +105,7 @@ impl ArenaScene {
             Mode::Shout => Strips::Shout {
                 comps: HashMap::new(),
                 meter: ShoutMeterStyle { cap_to_fill: true, ..ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_shout_scale) },
-                look: ShoutLook { fill_boost: style.shout_fill_boost, low_flame: style.shout_low_flame },
+                look: shout_look_of(style),
             },
             Mode::Fight => Strips::Fight {
                 scenes: HashMap::new(),
@@ -75,11 +113,14 @@ impl ArenaScene {
                     shout_meter: Some(ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_fight_scale)),
                     preset,
                     signatures: style.heavy_signatures,
+                    fx: FightFxStyle { echoes: style.strong_echoes, fall_from_start: style.timing_fall_from_led0, flash_sec: style.punch_flash_ms.clamp(20.0, 300.0) / 1000.0, ..FightFxStyle::default() },
                     ..FightStyle::default()
                 },
             },
         };
-        ArenaScene { mode, inputs: LiveInputs::default(), preset, strips }
+        let mut inputs = LiveInputs::default();
+        inputs.set_fx_levels(FxLevels { ambient: style.fight_ambient.clamp(0.0, 2.0), ..FxLevels::ON });
+        ArenaScene { mode, inputs, preset, strips }
     }
 
     pub fn mode(&self) -> Mode {
@@ -100,6 +141,20 @@ impl ArenaScene {
             Strips::Shout { comps, .. } => comps.clear(),
             Strips::Fight { scenes, style } => {
                 style.preset = p;
+                scenes.clear();
+            }
+        }
+    }
+
+    /// `led.strong_echoes`, `led.timing_fall_from_led0` and `led.punch_flash_ms`: the fight strips are rebuilt (an instant cut).
+    pub fn set_fight_fx(&mut self, echoes: u32, fall_from_led0: bool, flash_ms: f32) {
+        if let Strips::Fight { scenes, style } = &mut self.strips {
+            let echoes = echoes.min(6);
+            let flash_sec = flash_ms.clamp(20.0, 300.0) / 1000.0;
+            if style.fx.echoes != echoes || style.fx.fall_from_start != fall_from_led0 || style.fx.flash_sec != flash_sec {
+                style.fx.echoes = echoes;
+                style.fx.fall_from_start = fall_from_led0;
+                style.fx.flash_sec = flash_sec;
                 scenes.clear();
             }
         }
@@ -131,11 +186,32 @@ impl ArenaScene {
     /// rebuilds the shout strips (an instant cut); no effect in FIGHT.
     pub fn set_shout_look(&mut self, fill_boost: f32, low_flame: f32) {
         if let Strips::Shout { comps, look, .. } = &mut self.strips {
-            let new = ShoutLook { fill_boost: fill_boost.clamp(0.0, 2.0), low_flame: low_flame.clamp(0.0, 2.0) };
+            let new = ShoutLook { fill_boost: fill_boost.clamp(0.0, 2.0), low_flame: low_flame.clamp(0.0, 2.0), ..*look };
             if *look != new {
                 *look = new;
                 comps.clear();
             }
+        }
+    }
+
+    /// `led.shout_fill_hue` (negative = random per session), the session seed, `led.shout_white_point`,
+    /// `led.shout_white_exp`. A change rebuilds the shout strips (an instant cut); no effect in FIGHT.
+    pub fn set_shout_fill(&mut self, hue: f32, seed: u32, white_point: f32, white_exp: f32) {
+        if let Strips::Shout { comps, look, .. } = &mut self.strips {
+            let style = SceneStyle { shout_fill_hue: hue, shout_fill_seed: seed, shout_white_point: white_point, shout_white_exp: white_exp, ..SceneStyle::default() };
+            let new = ShoutLook { fill_boost: look.fill_boost, low_flame: look.low_flame, ..shout_look_of(&style) };
+            if *look != new {
+                *look = new;
+                comps.clear();
+            }
+        }
+    }
+
+    /// The fill hue the SHOUT strips draw with (degrees); `None` in FIGHT.
+    pub fn shout_fill_hue(&self) -> Option<f32> {
+        match &self.strips {
+            Strips::Shout { look, .. } => look.fill_hue,
+            Strips::Fight { .. } => None,
         }
     }
 

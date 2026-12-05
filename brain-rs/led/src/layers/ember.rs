@@ -91,6 +91,10 @@ impl Layer for Ember {
         if n == 0 {
             return;
         }
+        let amb = ctx.inputs.fx.ambient.clamp(0.0, 2.0); // `led.fight_ambient` / the Controls "FIGHT background look" switch
+        if amb <= 0.0 {
+            return;
+        }
         let s = &self.style;
         let rage = self.rage.step(ctx.inputs.rage.clamp(0.0, 1.0), ctx.dt);
         let mix = |a: f32, b: f32| a + (b - a) * rage;
@@ -108,7 +112,7 @@ impl Layer for Ember {
             let heat = (1.0 - h).powf_d(1.6) * (0.35 + 0.65 * flick);
             let c = lerp3(s.dark, s.hot, flick * (1.0 - h));
             let k = (heat * level).min(level);
-            *px = Px::rgba(c[0] * k, c[1] * k, c[2] * k, 1.0);
+            *px = Px::rgba(c[0] * k * amb, c[1] * k * amb, c[2] * k * amb, 1.0);
         }
     }
 }

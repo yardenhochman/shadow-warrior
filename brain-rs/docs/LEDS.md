@@ -332,9 +332,30 @@ SHOUT and FIGHT are drawn by one of five **presets** ported from the browser sim
 (`simulator/web/js/presets.js`). In the simulator and on the strip the PC engine drives, **All controls > LED effect
 preset** (or the menu above the LED columns, on the phone too) pins one; the brain's own dashboard has its force
 (below). When SHOUT starts and when FIGHT starts the brain picks a **random** enabled preset
-for that mode (never the one that ran last in that mode); when the FIGHT bar fills (`Event::FightBarFull { n }`) it
-**cuts** to a different random fight preset (instant cut: the scenes are rebuilt, no crossfade). Every change is
-published as `Event::PresetChanged { mode, preset }` (SSE) and is in `GET /api/state` under `led_presets`.
+for that mode (never the one that ran last in that mode). Since 5.12 a full FIGHT bar no longer cuts to another preset: it
+plays the explosion (below). Every change is published as `Event::PresetChanged { mode, preset }` (SSE) and is in
+`GET /api/state` under `led_presets`.
+
+**The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::Add`), draws
+the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
+(the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with
+`ArenaScene`/`FightScene` style). Per punch: an instant flash of the lower part of the strip (`led.punch_flash_ms`), then a
+light rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
+a new punch interrupting the old and starting from the lit height. A strong punch (`Punch::strong`, decided by the scoring)
+adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top; the bar-full explosion
+(`Inputs::burst`, also at the start of FIGHT) waits for the top of the rise. The timing segment falls from the top (LED n-1)
+to LED 0 (`led.timing_fall_from_led0`, false) with a green cue at the end on a timed punch. The preset's FIGHT ambient look is
+off unless `led.fight_ambient` (the Controls "FIGHT background look"). The levels per effect come from the simulator's
+Controls through `Inputs::fx` (`FxLevels`). Wasm setters: `punch_scored`, `burst`, `set_fx_levels`, `set_fight_fx(echoes,
+from_led0, flash_ms)`.
+
+**COOLDOWN** is a realtime scene since 5.12 (`led/src/cooldown.rs`, `Scene::Cooldown` in `wled_manager`): a uniform fade over
+`cooldown_duration_sec` in the colour of the fight scene that ran (first accent hue of the preset, ember for the classic look).
+`arena.cooldown_effect` defaults to `realtime`; the built-in Fire 2012 / Lava stay selectable.
+
+**SHOUT fill look.** A new hue per WARMING session from a palette that excludes white and the idle purple (`led.shout_fill_hue`
+-1 = random, or a fixed hue), mostly colour until `led.shout_white_point` (0.75) then ramping to a strong white at a full bar
+(`led.shout_white_exp`), and an always-on low flame that nudges with speech.
 
 | Preset (`name`) | SHOUT (energy bar look) | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
 |---|---|---|---|---|
@@ -547,7 +568,7 @@ All colours and timings live in style structs (`EnergyBarStyle`, `ShoutGlowStyle
 - **Fight is wired**: `Scene::Fight` in `wled_manager` renders one `FightScene` per strip,
   fed by the same event drain as shout plus `PunchScored { intensity }` (0..100, the awarded points as a share of the
   strongest punch, published by the arena manager; a normal punch is 20, a power-100 punch 100). `Event::FightBarFull
-  { n }` (FIGHT bar filled and reset) is the cue for the preset cut (bead `dgl`). Leaving
+  { n }` (FIGHT bar filled and reset) is the cue for the explosion (`Inputs::burst`, 5.12; it used to cut the preset). Leaving
   FIGHT: the next state's effect is an HTTP effect, which stops the realtime task (cooldown's
   built-in Fire takes over). Verified by unit tests, a UDP integration test
   (`fight_punch_pulse_reaches_the_inner_strip_first`), the filmstrip, and by eye in the browser

@@ -33,7 +33,7 @@ fn event(e: &serde_json::Value) -> Event {
     } else if e.get("shout").is_some() {
         Event::shout_detected(f("shout"), 0.5, -20.0)
     } else if e.get("punch").is_some() {
-        Event::PunchScored { points: 0.0, intensity: f("punch") }
+        Event::PunchScored { points: 0.0, intensity: f("punch"), strong: f("punch") >= 75.0, timing: 1.0, fall_sec: 0.0 }
     } else {
         panic!("unknown script event {e}")
     }

@@ -85,23 +85,67 @@ pub struct ShoutLook {
     /// Strength 0..2 of the low flame in the unfilled part: a small flame in the preset's accent
     /// colour that moves with the live voice level and rises with every detected shout. 0 = off.
     pub low_flame: f32,
+    /// Hue (degrees) the fill is turned to: the preset's own colours are rotated so their mean hue becomes this one,
+    /// keeping their gradient. `None` = the preset's own hue. Picked per WARMING session (see [`fill_hue_for`]).
+    pub fill_hue: Option<f32>,
+    /// Bar level 0..1 from which the fill brightens and desaturates toward white (ending at full white at 1).
+    /// 1 or more = never.
+    pub white_point: f32,
+    /// Exponent of the whitening ramp above `white_point` (1 = linear; higher = later and steeper).
+    pub white_exp: f32,
 }
 
 impl ShoutLook {
     /// Neither: the preset exactly as it draws itself.
-    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0 };
+    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0, fill_hue: None, white_point: 1.0, white_exp: 1.0 };
 }
 
 impl Default for ShoutLook {
     fn default() -> Self {
-        ShoutLook { fill_boost: 1.0, low_flame: 1.0 }
+        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.75, white_exp: 2.0 }
     }
+}
+
+/// Pleasant fill hues (degrees): no white, nothing near the idle purple (250..300) and nothing in the teal band
+/// (150..200) that belongs to shouts and the cyan voice meter. Ordered so that stepping by 3 visits all and
+/// neighbours in the list look different.
+pub const FILL_HUES: [f32; 8] = [8.0, 215.0, 48.0, 330.0, 105.0, 28.0, 232.0, 140.0];
+
+/// The fill hue of WARMING session `seed`: callers advance `seed` by 3 per session (and start at a random value), so
+/// two consecutive sessions never repeat a hue.
+pub fn fill_hue_for(seed: u32) -> f32 {
+    FILL_HUES[seed as usize % FILL_HUES.len()]
+}
+
+/// Rotate the hue of an RGB colour by `deg` degrees (the CSS `hue-rotate` matrix: keeps luminance).
+fn rotate_hue(c: [f32; 3], deg: f32) -> [f32; 3] {
+    let (a, b) = (deg.to_radians().cos_d(), deg.to_radians().sin_d());
+    [
+        c[0] * (0.213 + a * 0.787 - b * 0.213) + c[1] * (0.715 - a * 0.715 - b * 0.715) + c[2] * (0.072 - a * 0.072 + b * 0.928),
+        c[0] * (0.213 - a * 0.213 + b * 0.143) + c[1] * (0.715 + a * 0.285 + b * 0.140) + c[2] * (0.072 - a * 0.072 - b * 0.283),
+        c[0] * (0.213 - a * 0.213 - b * 0.787) + c[1] * (0.715 - a * 0.715 + b * 0.715) + c[2] * (0.072 + a * 0.928 + b * 0.072),
+    ]
+}
+
+/// Hue in degrees of an RGB colour, and its saturation x value (0 for greys).
+fn hue_of(c: [f32; 3]) -> (f32, f32) {
+    let (mx, mn) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    let d = mx - mn;
+    if d <= 1e-4 {
+        return (0.0, 0.0);
+    }
+    let h = if mx == c[0] { ((c[1] - c[2]) / d).rem_euclid(6.0) } else if mx == c[1] { (c[2] - c[0]) / d + 2.0 } else { (c[0] - c[1]) / d + 4.0 };
+    (h * 60.0, d)
 }
 
 /// Largest gain the fill emphasis applies to a dim pixel (so a nearly black one is not turned into noise).
 const FILL_MAX_GAIN: f32 = 8.0;
 /// LEDs under the bar edge that the bright leading edge covers.
 const EDGE_LEN: f32 = 4.0;
+/// How much of the live voice level the low flame follows (a detected shout drives it fully).
+const SPEECH_FLAME_SHARE: f32 = 0.35;
+/// Brightness of the low flame at rest: always visible during WARMING.
+const FLAME_BASE: f32 = 0.14;
 
 pub struct PresetLayer {
     look: &'static dyn Look,
@@ -120,6 +164,9 @@ pub struct PresetLayer {
     last_punch_t: f32,
     /// `led.heavy_signatures`: heavies draw the six signatures (off by default).
     signatures: bool,
+    /// The preset's own punch effects (jab / hook / heavy kinds, picked at random). Off in the FIGHT stage: the base punch
+    /// (`layers::fight_fx`) is the one response; on only for the effect gallery (`FightStyle::legacy_punch_fx`).
+    punch_fx: bool,
     frame: Vec<[f32; 3]>,
     /// SHOUT bar emphasis and low flame (only in `Mode::Shout`).
     shout_look: ShoutLook,
@@ -145,6 +192,7 @@ impl PresetLayer {
             combo: 0,
             last_punch_t: -10.0,
             signatures: false,
+            punch_fx: true,
             frame: vec![[0.0; 3]; leds],
             shout_look: ShoutLook::OFF,
             flame: 0.0,
@@ -163,22 +211,51 @@ impl PresetLayer {
     fn shout_look_pass(&mut self, inp: &crate::layer::Inputs, dt: f32) {
         let n = self.frame.len();
         let look = self.shout_look;
-        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0) {
+        let whitening = look.white_point < 1.0;
+        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0 && look.fill_hue.is_none() && !whitening) {
             return;
         }
-        let edge = inp.energy.clamp(0.0, 1.0) * n as f32;
+        let level = inp.energy.clamp(0.0, 1.0);
+        let edge = level * n as f32;
+        // ---- fill colour: rotate the preset's colours so their mean hue (weighted by colourfulness) is this session's hue
+        if let Some(target) = look.fill_hue {
+            let (mut sx, mut sy) = (0.0f32, 0.0f32);
+            for (i, p) in self.frame.iter().enumerate() {
+                let cover = (edge - i as f32).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    break;
+                }
+                let (h, w) = hue_of(*p);
+                sx += h.to_radians().cos_d() * w * cover;
+                sy += h.to_radians().sin_d() * w * cover;
+            }
+            if sx.abs() + sy.abs() > 1e-4 {
+                // the circular mean hue of the fill this frame
+                let mean = libm::atan2f(sy, sx).to_degrees();
+                let delta = (target - mean + 540.0).rem_euclid(360.0) - 180.0;
+                for (i, p) in self.frame.iter_mut().enumerate() {
+                    let cover = (edge - i as f32).clamp(0.0, 1.0);
+                    if cover <= 0.0 {
+                        break;
+                    }
+                    let r = rotate_hue(*p, delta * cover);
+                    *p = [r[0].max(0.0), r[1].max(0.0), r[2].max(0.0)];
+                }
+            }
+        }
         // ---- low flame: follows the live voice level (any sound that reaches the meter, speech
         // included) and the decaying shout glow (a detected shout)
-        let target = inp.shout_level.max(inp.shout).clamp(0.0, 1.0);
+        // ordinary speech (the voice level) moves it only a little; a detected shout (`shout`) is what lifts it
+        let target = (inp.shout_level * SPEECH_FLAME_SHARE).max(inp.shout).clamp(0.0, 1.0);
         let tau = if target > self.flame { 0.12 } else { 0.7 };
         self.flame += (target - self.flame) * (1.0 - (-dt / tau).exp_d());
         if look.low_flame > 0.0 {
             self.flame_phase += dt * (1.2 + 5.0 * self.flame);
             let k = look.low_flame.clamp(0.0, 2.0);
-            let hue = self.look.accents().first().copied().unwrap_or(20.0);
+            let hue = look.fill_hue.or_else(|| self.look.accents().first().copied()).unwrap_or(20.0);
             let hot = hsv(hue, 0.9, 1.0);
             let reach = (0.08 + 0.27 * self.flame) * n as f32;
-            let level = (0.10 + 0.75 * self.flame) * k.min(1.5);
+            let level = (FLAME_BASE + 0.75 * self.flame) * k.min(1.5);
             for i in 0..n {
                 let cover = 1.0 - (edge - i as f32).clamp(0.0, 1.0);
                 let h = i as f32 / reach.max(1.0);
@@ -220,6 +297,28 @@ impl PresetLayer {
                 }
             }
         }
+        // ---- brightening: from `white_point` the fill desaturates toward white and ends as a strong white at full
+        if whitening {
+            let t = ((level - look.white_point) / (1.0 - look.white_point).max(1e-3)).clamp(0.0, 1.0);
+            let w = t.powf_d(look.white_exp.max(0.1));
+            if w > 0.0 {
+                for (i, p) in self.frame.iter_mut().enumerate() {
+                    let cover = (edge - i as f32).clamp(0.0, 1.0);
+                    if cover <= 0.0 {
+                        break;
+                    }
+                    for c in p.iter_mut() {
+                        *c += (1.0 - *c) * w * cover;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The preset's own random punch effects on or off (default on here; the FIGHT scene turns them off).
+    pub fn with_punch_fx(mut self, on: bool) -> Self {
+        self.punch_fx = on;
+        self
     }
 
     /// Heavies draw the six heavy signatures instead of this preset's own heavies.
@@ -249,6 +348,9 @@ impl PresetLayer {
         self.last_punch_t = self.t;
         let esc = clamp01(0.6 * ((self.combo as f32 - 1.0) / 5.0).min(1.0) + 0.4 * r.rage);
         r.rage = (r.rage + 0.08 + 0.4 * p * p).min(1.0);
+        if !self.punch_fx && !(self.signatures && tier == Tier::Heavy) {
+            return;
+        }
 
         let mut rng = Rng::seeded(id, self.id as u64 + 1);
         // `led.heavy_signatures`: a heavy is one of the six signatures instead of the preset's own heavies
@@ -340,6 +442,13 @@ impl Layer for PresetLayer {
                     self.punch(p.power, p.id);
                 }
                 self.look.fight(&mut self.rig, t);
+                // the FIGHT ambient look is its own switch (`led.fight_ambient`, Controls "FIGHT background look"): 0 = dark between punches
+                let k = inp.fx.ambient.clamp(0.0, 2.0);
+                if k != 1.0 {
+                    for px in self.rig.buf.iter_mut() {
+                        *px = [px[0] * k, px[1] * k, px[2] * k];
+                    }
+                }
                 self.rig.clear_fx();
                 let fxs = std::mem::take(&mut self.rig.fx);
                 for f in &fxs {

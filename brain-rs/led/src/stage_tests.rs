@@ -1,0 +1,373 @@
+//! Frame checks for the FIGHT stage effects, the WARMING fill look and the COOLDOWN fade (Yarden 5.12),
+//! through the same `ArenaScene` the brain and the simulator draw with.
+use crate::arena::{ArenaScene, SceneStyle};
+use crate::presets::{fill_hue_for, Mode, PresetId};
+use crate::ColumnLayout;
+
+const DT: f32 = 1.0 / 30.0;
+const N: usize = 180;
+
+fn scene(mode: Mode, preset: Option<PresetId>) -> ArenaScene {
+    ArenaScene::new(mode, &SceneStyle::default(), preset)
+}
+
+/// One frame of the single strip; `f(&mut scene)` feeds the inputs first.
+fn frame(sc: &mut ArenaScene, layout: &ColumnLayout, f: impl FnOnce(&mut ArenaScene)) -> Vec<[f32; 3]> {
+    f(sc);
+    let inputs = sc.begin_frame(DT);
+    sc.render_strip(0, 0, layout, &inputs, DT).chunks(3).map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect()
+}
+
+fn mean(f: &[[f32; 3]]) -> f32 {
+    f.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>() / (3.0 * f.len() as f32)
+}
+
+fn layout() -> ColumnLayout {
+    ColumnLayout::new(0, 1, N, false)
+}
+
+fn fight() -> ArenaScene {
+    let mut sc = scene(Mode::Fight, None);
+    let l = layout();
+    for _ in 0..30 {
+        frame(&mut sc, &l, |_| {}); // let the ember settle
+    }
+    sc
+}
+
+/// FIGHT with the timing segment off, so the rise is measured alone.
+fn fight_rise() -> ArenaScene {
+    let mut sc = fight();
+    sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ..crate::layer::FxLevels::ON });
+    sc
+}
+
+#[test]
+fn the_explosion_peaks_then_dies_and_the_bar_refill_changes_nothing() {
+    let l = layout();
+    let mut sc = fight();
+    let calm = mean(&frame(&mut sc, &l, |_| {}));
+    let peak = (0..30).map(|k| mean(&frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_burst(1.0) })))
+        .fold(0.0f32, f32::max);
+    assert!(peak > 0.7 && peak > calm * 3.0, "explosion peak {peak} vs calm {calm}");
+    for _ in 0..60 {
+        frame(&mut sc, &l, |_| {});
+    }
+    let after = mean(&frame(&mut sc, &l, |_| {}));
+    assert!((after - calm).abs() < 0.05, "back to the calm look after the explosion: {after} vs {calm}");
+    // the bar refilling from 0 is only an energy value: it draws nothing on the strip
+    let mut other = fight();
+    let (a, b) = (frame(&mut sc, &l, |s| s.inputs().on_energy(0.0, 1000.0)), frame(&mut other, &l, |s| s.inputs().on_energy(900.0, 1000.0)));
+    assert!((mean(&a) - mean(&b)).abs() < 0.05, "no progress fill in FIGHT");
+}
+
+/// Topmost LED lit above `thr` (max channel), or -1.
+fn top_lit(f: &[[f32; 3]], thr: f32) -> i32 {
+    // the top of the longest lit run: isolated sparks above it are accents, not the rise
+    let on = |i: usize| f[i][0].max(f[i][1]).max(f[i][2]) > thr;
+    let (mut best, mut best_top, mut start) = (0usize, -1i32, None::<usize>);
+    for i in 0..=f.len() {
+        match (i < f.len() && on(i), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                if i - s > best {
+                    best = i - s;
+                    best_top = i as i32 - 1;
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    best_top
+}
+
+/// Lit LEDs with both neighbours dark: sparks, not a contiguous light.
+fn isolated(f: &[[f32; 3]]) -> usize {
+    let on = |i: usize| f[i][0].max(f[i][1]).max(f[i][2]) > 0.3;
+    (1..f.len() - 1).filter(|&i| on(i) && !on(i - 1) && !on(i + 1)).count()
+}
+
+/// Frames after one punch (the punch is in frame 0).
+fn after_punch(sc: &mut ArenaScene, l: &ColumnLayout, power: f32, strong: bool, frames: usize) -> Vec<Vec<[f32; 3]>> {
+    (0..frames).map(|k| frame(sc, l, |s| if k == 0 { s.inputs().on_punch_scored(power, strong, false, 1.0) })).collect()
+}
+
+/// Frame index and LED of the top of the rise: where `top_lit` stops growing.
+fn peak_of(tops: &[i32]) -> (usize, i32) {
+    let m = *tops.iter().max().unwrap();
+    (tops.iter().position(|&t| t == m).unwrap(), m)
+}
+
+#[test]
+fn every_punch_is_a_flash_then_a_rise_then_a_fall() {
+    let l = layout();
+    for power in [20.0f32, 50.0, 80.0, 100.0] {
+        let mut sc = fight_rise();
+        let fr = after_punch(&mut sc, &l, power, false, 50);
+        // the first frame after the hit is the flash: bright over the lower 30 %, nothing at the top yet
+        let low = fr[0][..54].iter().map(|p| p[0]).sum::<f32>() / 54.0;
+        assert!(low > 0.25, "power {power}: flash in the first frame, got {low}");
+        assert!(top_lit(&fr[0], 0.2) < 110, "power {power}: the flash stays in the lower part");
+        // then (flash gone after 3 frames) the lit region climbs, peaks, and comes back: no punch starts by going down
+        let tops: Vec<i32> = fr[3..].iter().map(|f| top_lit(f, 0.2)).collect();
+        let (pk, hi) = peak_of(&tops);
+        assert!(pk >= 2 && hi > tops[0] + 3, "power {power}: climbs first {tops:?}");
+        assert!(tops[..pk].windows(2).all(|w| w[1] >= w[0] - 1), "power {power}: only up before the peak {tops:?}");
+        assert!(tops[pk..].windows(2).all(|w| w[1] <= w[0] + 1), "power {power}: only down after it {tops:?}");
+        assert!(*tops.last().unwrap() < hi - 10, "power {power}: and back down {tops:?}");
+    }
+}
+
+#[test]
+fn a_weak_punch_peaks_lower_and_later_than_a_strong_one() {
+    let l = layout();
+    let peak = |power: f32| {
+        let mut sc = fight_rise();
+        let tops: Vec<i32> = after_punch(&mut sc, &l, power, power >= 75.0, 40).iter().skip(3).map(|f| top_lit(f, 0.2)).collect();
+        peak_of(&tops)
+    };
+    let (wf, wh) = peak(25.0);
+    let (sf, sh) = peak(95.0);
+    assert!(wh + 30 < sh, "weak rises {wh}, strong {sh}");
+    assert!(wf > sf, "weak peaks later: frame {wf} vs {sf}");
+}
+
+#[test]
+fn accents_follow_strong_punches_and_bar_full_only() {
+    let l = layout();
+    let sparks = |power: f32, strong: bool, burst: bool| {
+        let mut sc = fight_rise();
+        (0..40)
+            .map(|k| frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(power, strong, false, 1.0); if burst { s.inputs().on_burst(1.0) } }))
+            .map(|f| isolated(&f))
+            .max()
+            .unwrap()
+    };
+    assert_eq!(sparks(30.0, false, false), 0, "weak punch: no accent");
+    assert_eq!(sparks(70.0, false, false), 0, "hard but not strong: no accent");
+    assert!(sparks(90.0, true, false) >= 3, "strong punch: the dissolve at the top");
+    // the bar-full explosion waits for the top of the rise
+    let l2 = layout();
+    let mut sc = fight_rise();
+    let means: Vec<f32> = (0..40).map(|k| mean(&frame(&mut sc, &l2, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0); s.inputs().on_burst(1.0) }))).collect();
+    let calm = fight_rise();
+    drop(calm);
+    let (first_big, _) = means.iter().enumerate().find(|(_, m)| **m > 0.5).expect("explosion");
+    assert!(first_big >= 4, "the explosion starts after the flash and the climb, at frame {first_big}: {means:?}");
+}
+
+#[test]
+fn a_new_punch_interrupts_the_last_and_the_rise_continues_from_the_lit_height() {
+    let l = layout();
+    let mut sc = fight_rise();
+    let mut frames = Vec::new();
+    for k in 0..30 {
+        frames.push(frame(&mut sc, &l, |s| {
+            if k == 0 || k == 5 {
+                s.inputs().on_punch_scored(60.0, false, false, 1.0); // 150 ms apart at 30 fps
+            }
+        }));
+    }
+    // the second punch's frame has a flash again (lower part)
+    let low = |f: &Vec<[f32; 3]>| f[..30].iter().map(|p| p[0]).sum::<f32>() / 30.0;
+    assert!(low(&frames[5]) > low(&frames[4]) + 0.1, "flash at 150 ms: {} vs {}", low(&frames[5]), low(&frames[4]));
+    // no snap to the bottom: the lit height right before and after the second punch stays about the same
+    let (before, after) = (top_lit(&frames[4], 0.2), top_lit(&frames[6], 0.2));
+    assert!(after >= before - 10, "continues from the lit height: {before} -> {after}");
+    // exactly one rising front afterwards: one contiguous lit run, still climbing for a few frames
+    let runs = |f: &[[f32; 3]]| {
+        let on = |p: &[f32; 3]| p[0].max(p[1]).max(p[2]) > 0.2;
+        (0..f.len()).filter(|&i| on(&f[i]) && (i == 0 || !on(&f[i - 1]))).count()
+    };
+    for k in 9..14 {
+        assert_eq!(runs(&frames[k]), 1, "one front at frame {k}");
+    }
+    let tops: Vec<i32> = (8..11).map(|k| top_lit(&frames[k], 0.2)).collect();
+    assert!(tops[2] >= tops[0], "still rising: {tops:?}");
+}
+
+#[test]
+fn the_segment_direction_flips_in_one_place_and_defaults_to_falling_to_led0() {
+    let l = layout();
+    let head = |from_start: bool| {
+        let mut sc = fight();
+        sc.set_fight_fx(3, from_start, 80.0);
+        let mut track = Vec::new();
+        for k in 0..25 {
+            let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) });
+            if k < 4 { continue; } // the flash
+            // the segment is blue-white: the brightest LED of the bluest ones
+            let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
+            track.push(i);
+        }
+        track
+    };
+    let down = head(true);
+    assert!(down.first().unwrap() < &60 && down.last().unwrap() > &120, "falls from LED 0 toward the last LED: {down:?}");
+    assert!(down.windows(2).all(|w| w[1] >= w[0]), "monotonic: {down:?}");
+    let up = head(false);
+    assert!(up.first().unwrap() > &120 && up.last().unwrap() < &60, "flipped by one setting: {up:?}");
+}
+
+#[test]
+fn by_default_the_segment_starts_at_the_top_led_and_falls_to_led0() {
+    let l = layout();
+    let mut sc = fight(); // no set_fight_fx: the defaults
+    let mut track = Vec::new();
+    for k in 0..25 {
+        let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) });
+        if k < 4 { continue; }
+        let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
+        track.push(i);
+    }
+    assert!(track.first().unwrap() > &(N - 60), "starts near LED {}: {track:?}", N - 1);
+    assert!(track.last().unwrap() < &60, "ends near LED 0 (the bottom): {track:?}");
+}
+
+#[test]
+fn a_timing_hit_shows_its_cue_at_the_far_end() {
+    let l = layout();
+    let cue = |timed: bool| {
+        let mut sc = fight();
+        let mut best = 0.0f32;
+        for k in 0..12 {
+            let f = frame(&mut sc, &l, |s| {
+                if k == 0 { s.inputs().on_punch_scored(50.0, false, timed, 1.0) }
+            });
+            best = best.max(f[0][1] - f[0][0]); // green-ish at the far end: LED 0, the bottom (the default direction)
+        }
+        best
+    };
+    assert!(cue(true) > cue(false) + 0.1, "cue {} vs {}", cue(true), cue(false));
+}
+
+// ---- WARMING fill
+
+fn shout_scene(seed: u32, hue: f32) -> ArenaScene {
+    let mut sc = scene(Mode::Shout, Some(PresetId::Inferno));
+    sc.set_shout_fill(hue, seed, 0.75, 2.0);
+    sc
+}
+
+fn fill_at(sc: &mut ArenaScene, level: f32) -> Vec<[f32; 3]> {
+    let l = layout();
+    let mut f = Vec::new();
+    for _ in 0..40 {
+        f = frame(sc, &l, |s| s.inputs().on_energy(level * 1000.0, 1000.0));
+    }
+    f.truncate((level * N as f32) as usize);
+    f
+}
+
+fn hue(p: [f32; 3]) -> f32 {
+    let (mx, mn) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+    let d = mx - mn;
+    if d < 1e-4 { return 0.0; }
+    let h = if mx == p[0] { ((p[1] - p[2]) / d).rem_euclid(6.0) } else if mx == p[1] { (p[2] - p[0]) / d + 2.0 } else { (p[0] - p[1]) / d + 4.0 };
+    h * 60.0
+}
+
+/// The most colourful fill pixel (the bar's body, not its bright leading edge).
+fn body(f: &[[f32; 3]]) -> [f32; 3] {
+    *f.iter().take(f.len().saturating_sub(6)).max_by(|a, b| sat(**a).partial_cmp(&sat(**b)).unwrap()).unwrap()
+}
+
+fn sat(p: [f32; 3]) -> f32 {
+    let mx = p[0].max(p[1]).max(p[2]);
+    if mx <= 0.0 { 0.0 } else { (mx - p[0].min(p[1]).min(p[2])) / mx }
+}
+
+fn hue_gap(a: f32, b: f32) -> f32 {
+    ((a - b + 540.0).rem_euclid(360.0) - 180.0).abs()
+}
+
+#[test]
+fn the_fill_hue_differs_between_warming_sessions_and_avoids_white_and_purple() {
+    let seed = 1000;
+    let (a, b) = (fill_hue_for(seed), fill_hue_for(seed + 3));
+    assert!(hue_gap(a, b) > 20.0, "consecutive sessions: {a} then {b}");
+    for k in 0..8 {
+        let h = fill_hue_for(seed + 3 * k);
+        assert!(!(245.0..=305.0).contains(&h) && !(150.0..=200.0).contains(&h), "{h} is not the idle purple or the teal");
+    }
+    let mut s1 = shout_scene(seed, -1.0);
+    let mut s2 = shout_scene(seed + 3, -1.0);
+    let (h1, h2) = (hue(body(&fill_at(&mut s1, 0.5))), hue(body(&fill_at(&mut s2, 0.5))));
+    assert!(hue_gap(h1, h2) > 20.0, "the drawn fills differ: {h1} vs {h2}");
+    assert!(hue_gap(h1, a) < 40.0, "the fill is in the session's hue: drawn {h1}, picked {a}");
+    // a fixed hue wins over the session
+    let mut fixed = shout_scene(seed, 215.0);
+    assert!(hue_gap(hue(body(&fill_at(&mut fixed, 0.5))), 215.0) < 40.0);
+}
+
+#[test]
+fn half_full_is_still_colour_and_full_is_a_strong_white() {
+    let mut sc = shout_scene(7, -1.0);
+    let half = fill_at(&mut sc, 0.5);
+    let b = body(&half);
+    assert!(sat(b) > 0.5, "50% fill is still saturated: {b:?}");
+    let mut sc = shout_scene(7, -1.0);
+    let full = fill_at(&mut sc, 1.0);
+    let mid = &full[20..160];
+    let white = mid.iter().filter(|p| sat(**p) < 0.12 && p[0].min(p[1]).min(p[2]) > 0.5).count();
+    assert!(white as f32 > mid.len() as f32 * 0.9, "100% fill is near white: {white} of {}", mid.len());
+    assert!(mean(mid) > mean(&half[20..half.len() - 5]) * 1.3, "and brighter than at 50%: {} vs {}", mean(mid), mean(&half));
+    // mostly colour until the white point: 70% still saturated, 90% clearly whiter than 70%
+    let mut sc = shout_scene(7, -1.0);
+    let b70 = body(&fill_at(&mut sc, 0.7));
+    let mut sc = shout_scene(7, -1.0);
+    let f90 = fill_at(&mut sc, 0.9);
+    let b90 = body(&f90);
+    assert!(sat(b70) > 0.5 && sat(b90) < sat(b70) - 0.15, "ramps late: sat 70% {} 90% {}", sat(b70), sat(b90));
+}
+
+#[test]
+fn the_low_flame_is_always_there_and_speech_only_nudges_it() {
+    let l = layout();
+    let top = |level: f32, shout: f32| {
+        let mut sc = scene(Mode::Shout, Some(PresetId::Inferno));
+        sc.set_shout_fill(-1.0, 1, 1.0, 2.0);
+        let mut m = 0.0;
+        for _ in 0..40 {
+            let f = frame(&mut sc, &l, |s| {
+                s.inputs().on_energy(0.0, 1000.0);
+                s.inputs().on_shout_level(level);
+                if shout > 0.0 { s.inputs().on_shout(shout) }
+            });
+            m = mean(&f[..60]);
+        }
+        m
+    };
+    let (rest, speech, shout) = (top(0.0, 0.0), top(0.3, 0.0), top(0.0, 1.0));
+    assert!(rest > 0.01, "always visible at rest: {rest}");
+    assert!(speech < rest * 1.8 + 0.02, "ordinary speech is subtle: {speech} vs {rest}");
+    assert!(shout > speech * 1.5, "a detected shout is what lifts it: {shout} vs {speech}");
+}
+
+#[test]
+fn between_punches_the_fight_strip_is_dark_unless_the_ambient_look_is_on() {
+    let l = layout();
+    for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
+        let mut sc = scene(Mode::Fight, p);
+        let mut lit = 0usize;
+        for k in 0..240 {
+            // a fight at rest: nobody punches or shouts (the energy bar may hold anything: it draws nothing)
+            let f = frame(&mut sc, &l, |s| s.inputs().on_energy(if k > 100 { 700.0 } else { 0.0 }, 1000.0));
+            lit += f.iter().filter(|p| p[0].max(p[1]).max(p[2]) > 0.0).count();
+        }
+        assert_eq!(lit, 0, "{p:?}: the strip must stay dark between punches");
+        // the same fight with the ambient look switched on (led.fight_ambient) is not dark
+        let on = SceneStyle { fight_ambient: 1.0, ..SceneStyle::default() };
+        let mut sc = ArenaScene::new(Mode::Fight, &on, p);
+        let lit_on: usize = (0..240).map(|_| frame(&mut sc, &l, |_| {}).iter().filter(|p| p[0].max(p[1]).max(p[2]) > 0.02).count()).sum();
+        assert!(lit_on > 0, "{p:?}: ambient on shows the preset's look");
+    }
+    // a punch lights it (flash and the falling segment), and it goes dark again
+    let mut sc = scene(Mode::Fight, Some(PresetId::Inferno));
+    let lit_after = |sc: &mut ArenaScene, k: usize| frame(sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(40.0, false, false, 1.0) }).iter().filter(|p| p[0].max(p[1]).max(p[2]) > 0.01).count();
+    assert!(lit_after(&mut sc, 0) > 50, "the punch flash lights the column");
+    let tail: usize = (1..200).map(|k| lit_after(&mut sc, k)).sum::<usize>();
+    assert!(tail > 0, "the falling segment is lit for a while");
+    assert_eq!(lit_after(&mut sc, 1), 0, "and it is dark again afterwards");
+}

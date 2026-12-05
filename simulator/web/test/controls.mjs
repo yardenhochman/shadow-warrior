@@ -13,12 +13,12 @@ t('every item belongs to a group and has name, desc, tags', () => {
   for (const i of C.ITEMS) { assert(gids.has(i.group), i.id); assert(i.name && i.desc && i.tags.length, i.id); assert(C.TAGS.includes(i.tags[0]) || true); }
   assert.strictEqual(new Set(C.ITEM_IDS).size, C.ITEM_IDS.length);
 });
-t('Everything = all on (except default-off items) = default', () => { assert(C.ITEM_IDS.every((id) => C.allOn()[id] === !C.ITEM_BY_ID[id].defaultOff)); assert.deepStrictEqual(C.ITEM_IDS.filter((id) => C.ITEM_BY_ID[id].defaultOff), ['sound.heartwarm', 'leds.moments']); assert.strictEqual(C.activePreset(C.allOn()), 'everything'); });
+t('Everything = all on (except default-off items) = default', () => { assert(C.ITEM_IDS.every((id) => C.allOn()[id] === !C.ITEM_BY_ID[id].defaultOff)); assert.deepStrictEqual(C.ITEM_IDS.filter((id) => C.ITEM_BY_ID[id].defaultOff), ['sound.shout', 'light.fightlook', 'sound.heartwarm', 'leds.moments']); assert.strictEqual(C.activePreset(C.allOn()), 'everything'); });
 // the preset moments (idle look, fight start, victory) are opt-in until after the 9.12 event: no quick preset turns them on
 t('LED effect preset moments: off by default and in every quick preset', () => { for (const p of C.PRESETS) assert.strictEqual(!!p.state['leds.moments'], false, p.id); });
 t('Reactions only', () => {
   const s = C.presetState('reactions');
-  assert.deepStrictEqual(on(s).sort(), ['light.meter', 'light.punch', 'light.shout', 'sound.punch', 'sound.shout']);
+  assert.deepStrictEqual(on(s).sort(), ['light.barfull', 'light.meter', 'light.punch', 'light.punchflash', 'light.shout', 'light.strongpunch', 'light.timing', 'sound.punch']);
   for (const id of ['sound.music', 'sound.wind', 'sound.heart', 'sound.heartwarm', 'light.beat', 'light.drums', 'light.background', 'light.idle']) assert.strictEqual(s[id], false, id);
 });
 t('Music dance only', () => assert.deepStrictEqual(on(C.presetState('musicdance')).sort(), ['light.beat', 'light.drums', 'sound.music']));
@@ -28,7 +28,7 @@ t('Silent lights: all sound off, all light on', () => {
 });
 t('Sound only: all sound on, only base looks lit', () => {
   const s = C.presetState('soundonly');
-  for (const i of C.ITEMS.filter((x) => x.id.startsWith('sound.'))) assert(s[i.id]);
+  for (const i of C.ITEMS.filter((x) => x.id.startsWith('sound.'))) assert.strictEqual(s[i.id], i.id !== 'sound.shout', i.id);
   assert.deepStrictEqual(on(s).filter((id) => id.startsWith('light.')).sort(), ['light.background', 'light.cooldown', 'light.idle']);
 });
 t('activePreset names each preset, custom after a change', () => {

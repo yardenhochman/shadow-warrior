@@ -101,10 +101,11 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   check(await page.evaluate(() => document.querySelector('.planStep[data-step="music"] .planItem[data-id="light.beat"] .planSlider input[type=range]').value) === '0.6', 'All controls strength shows in Plan');
 
   // Restore everything
+  const OFF_BY_DEFAULT = ['sound.heartwarm', 'sound.shout', 'light.fightlook', 'leds.moments'];
   await page.click('#planRestore'); await sleep(100);
   const r = await ctlState(page);
-  check(Object.values(r).length >= 19 && Object.entries(r).every(([k, v]) => v === !['sound.heartwarm', 'leds.moments'].includes(k)), 'Restore everything: every layer on (the warm-up heartbeat and the preset moments are off by default)');
-  check(await page.evaluate(() => document.querySelectorAll('.planItem:not([data-id="sound.heartwarm"]) input[type=checkbox]:not(:checked)').length) === 0, 'Restore everything: every Plan toggle on');
+  check(Object.values(r).length >= 19 && Object.entries(r).every(([k, v]) => v === !OFF_BY_DEFAULT.includes(k)), 'Restore everything: every layer on (the warm-up heartbeat, the shout chime and the FIGHT background look are off by default)');
+  check(await page.evaluate(() => document.querySelectorAll('.planItem:not([data-id="sound.heartwarm"]):not([data-id="sound.shout"]):not([data-id="light.fightlook"]):not([data-id="leds.moments"]) input[type=checkbox]:not(:checked)').length) === 0, 'Restore everything: every Plan toggle on');
 
   // Copy my changes: only non-default values
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
