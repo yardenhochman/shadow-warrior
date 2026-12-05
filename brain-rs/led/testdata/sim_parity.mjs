@@ -20,13 +20,13 @@ const cfg = {
   energy_bar_size: 1000, energy_decay_per_sec: 200, shout_drain_grace_sec: 0.7, energy_curve: 0.35, talk_fill_min_db: 20,
   talk_points_per_sec: 20, talk_fill_cap: 0.15, shout_points_per_sec: 100, shout_strong_max_mult: 2, shout_strong_ref_db: 30,
   shout_strong_full_db: 65, punch_points: 1000 / 30, punch_strong_max_mult: 5, punch_ref_power: 20, strong_punch_power: 75,
-  timing_fall_sec: 1, timing_window_sec: 0.2, timing_max_mult: 1.5,
+  timing_fall_sec: 1, timing_window_sec: 0.2, timing_max_mult: 1.5, festive_from_power: 40,
 };
 const DT = 1 / 35, N = 180, FRAMES = 300;
 // frame -> events: punch power, bar full, shout intensity
 const SCRIPT = {
   20: { punch: 25 },
-  70: { punch: 60 }, 76: { punch: 60 }, // a combo: the second interrupts the first
+  70: { punch: 60 }, 76: { punch: 60 }, // a festive combo (power 60, festivity 0.57): the second interrupts the first
   140: { punch: 90, barfull: true },    // a strong punch that fills the bar
   230: { shout: 0.8 },
 };
@@ -41,7 +41,9 @@ function fight() {
     const e = SCRIPT[f];
     if (e?.punch != null) { // BrainLeds.punch(power, scored)
       const sc = scorePunch(cfg, e.punch, 1);
-      r.punch_scored(sc.intensity, false, sc.timing > 1, cfg.timing_fall_sec);
+      // below the strong tier a medium punch is festive (BrainLeds.punch, Yarden 5.12)
+      if (!sc.strong && sc.festive > 0) r.punch_festive(sc.intensity, sc.festive, sc.timing > 1, cfg.timing_fall_sec);
+      else r.punch_scored(sc.intensity, false, sc.timing > 1, cfg.timing_fall_sec);
       if (sc.strong) r.accent('strong', sc.intensity, 1); // the strong role's default accent
     }
     if (e?.barfull) r.accent('explosion', 90, 1); // BrainLeds.fightBarFull: the bar-full role's default accent

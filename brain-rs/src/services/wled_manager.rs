@@ -1392,9 +1392,15 @@ impl Scene {
                 // role, rotating (default: the strong punch's own colour, echo and sparks). As the sim's BrainLeds.punch().
                 // The `strong` accent itself is the renderer's own strong punch (same colour, echoes and sparks as its
                 // accent; only the spark pattern's seed differs), which keeps brain, crate and sim on one golden.
-                Some(Event::PunchScored { intensity, strong, timing, fall_sec, .. }) => {
+                Some(Event::PunchScored { intensity, strong, timing, fall_sec, festive, .. }) => {
                     let accent = if strong { fx.roles.next_strong() } else { None };
-                    inputs.on_punch_scored(intensity, accent == Some(Accent::Strong), timing > 1.0, fall_sec);
+                    // Below the strong tier a medium punch is festive (docs/GAME.md "Festive punch"): some echoes, sparks
+                    // and the strong colour, growing with its power, as the simulator's BrainLeds.punch.
+                    if !strong && festive > 0.0 {
+                        inputs.on_punch_festive(intensity, festive, timing > 1.0, fall_sec);
+                    } else {
+                        inputs.on_punch_scored(intensity, accent == Some(Accent::Strong), timing > 1.0, fall_sec);
+                    }
                     if let Some(a) = accent.filter(|a| *a != Accent::Strong) {
                         inputs.on_accent(a, intensity, 1.0);
                     }

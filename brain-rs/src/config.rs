@@ -403,6 +403,9 @@ pub struct ArenaConfig {
     /// Power (0..100) from which a punch is strong (own colour and echo on the strip; a timing bonus
     /// never lifts a weaker punch to it). Default 75, the heavy tier.
     pub strong_punch_power: f32,
+    /// Power from which a punch below the strong tier turns festive (docs/GAME.md "Festive punch", Yarden 5.12): its echoes,
+    /// sparks and rise colour ramp toward the strong look up to `strong_punch_power`. Default 40.
+    pub festive_from_power: f32,
     /// Timing mechanic: seconds the light segment takes to fall down the strip after a punch.
     pub timing_fall_sec: f32,
     /// A punch landing within this many seconds of the segment reaching the end gets the bonus.
@@ -452,6 +455,7 @@ struct ArenaConfigRaw {
     fight_inactivity_timeout_sec: u64,
     cooldown_duration_sec: u64,
     strong_punch_power: f32,
+    festive_from_power: f32,
     timing_fall_sec: f32,
     timing_window_sec: f32,
     timing_max_mult: f32,
@@ -486,6 +490,7 @@ impl Default for ArenaConfigRaw {
             fight_inactivity_timeout_sec: 12,
             cooldown_duration_sec: 30,
             strong_punch_power: 75.0,
+            festive_from_power: 40.0,
             timing_fall_sec: 1.0,
             timing_window_sec: 0.2,
             timing_max_mult: 1.5,
@@ -528,6 +533,7 @@ impl From<ArenaConfigRaw> for ArenaConfig {
             fight_inactivity_timeout_sec: r.fight_inactivity_timeout_sec,
             cooldown_duration_sec: r.cooldown_duration_sec,
             strong_punch_power: r.strong_punch_power,
+            festive_from_power: r.festive_from_power,
             timing_fall_sec: r.timing_fall_sec,
             timing_window_sec: r.timing_window_sec,
             timing_max_mult: r.timing_max_mult,

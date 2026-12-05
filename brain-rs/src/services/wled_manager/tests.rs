@@ -617,10 +617,10 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
         (peak, first)
     };
     drain(&rx);
-    bus.publish(Event::PunchScored { points: 0.0, intensity: 30.0, strong: 30.0 >= 75.0, timing: 1.0, fall_sec: 1.0 });
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 30.0, strong: 30.0 >= 75.0, timing: 1.0, fall_sec: 1.0, festive: 0.0 });
     let (jab, _) = capture(&rx);
     drain(&rx);
-    bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0, strong: 95.0 >= 75.0, timing: 1.0, fall_sec: 1.0 });
+    bus.publish(Event::PunchScored { points: 0.0, intensity: 95.0, strong: 95.0 >= 75.0, timing: 1.0, fall_sec: 1.0, festive: 0.0 });
     let (heavy, _) = capture(&rx);
     assert!(heavy[0] > jab[0], "heavy brighter than jab: {jab:?} {heavy:?}");
     // a hook has no whole-strip flash: its arrival time shows the per-column delay. Frames run
@@ -630,7 +630,7 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     for _ in 0..3 {
         tokio::time::sleep(Duration::from_millis(2200)).await; // the previous pulse has ended
         drain(&rx);
-        bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0, strong: 60.0 >= 75.0, timing: 1.0, fall_sec: 1.0 });
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 60.0, strong: 60.0 >= 75.0, timing: 1.0, fall_sec: 1.0, festive: 0.0 });
         let (_, first) = capture(&rx);
         seen.push(first);
         if let [Some(inner), Some(outer)] = first {

@@ -41,6 +41,8 @@ static PARAMS: &[Param<ArenaConfig>] = &[
         "PunchDetected power (0..100) of a normal punch: 1x here and below, up to the max at ref x max (capped at 100)"),
     param!(f32, strong_punch_power, "punch", "Strong punch from power", 1.0, 100.0, 1.0, "",
         "PunchDetected power from which a punch is strong: its own colour and echo flashes; the timing bonus never lifts a weaker punch to it"),
+    param!(f32, festive_from_power, "punch", "Festive punch from power", 1.0, 100.0, 1.0, "",
+        "from this power a punch below the strong tier gets some of the strong look (echoes, sparks, colour), growing to the full look at the strong power"),
     param!(f32, timing_fall_sec, "punch", "Timing: fall time", 0.2, 5.0, 0.05, "s",
         "after each punch a light segment falls down the strip in this time; a punch landing as it reaches the end gets the bonus"),
     param!(f32, timing_window_sec, "punch", "Timing: window", 0.0, 1.0, 0.05, "s",

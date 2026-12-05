@@ -92,6 +92,8 @@ pub struct ScoredPunch {
     pub strong: bool,
     /// The multiplier that applied (1 = none).
     pub timing: f32,
+    /// How festive it looks on the strip, 0..1 ([`punch_festivity`]).
+    pub festive: f32,
 }
 
 /// Points and intensity of a punch with the timing multiplier `timing`. The bonus strengthens the punch's score
@@ -103,7 +105,23 @@ pub fn score_punch(cfg: &ArenaConfig, power: f32, timing: f32) -> ScoredPunch {
     let strong = power.is_finite() && power >= cfg.strong_punch_power;
     let boosted = base * timing;
     let points = if strong { boosted } else { boosted.min(punch_points(cfg, cfg.strong_punch_power - 0.01).max(base)) };
-    ScoredPunch { points, intensity: punch_pulse_intensity(cfg, points), strong, timing }
+    ScoredPunch { points, intensity: punch_pulse_intensity(cfg, points), strong, timing, festive: punch_festivity(cfg, power) }
+}
+
+/// How festive a punch looks, 0..1 (docs/GAME.md "Festive punch"; the simulator's `punchFestivity`): 0 up to
+/// `festive_from_power`, rising linearly to 1 at `strong_punch_power`, 1 from there. Raw power, like the strong flag.
+pub fn punch_festivity(cfg: &ArenaConfig, power: f32) -> f32 {
+    if !power.is_finite() {
+        return 0.0;
+    }
+    let (from, strong) = (cfg.festive_from_power, cfg.strong_punch_power);
+    if power >= strong {
+        1.0
+    } else if power <= from || from >= strong {
+        0.0
+    } else {
+        (power - from) / (strong - from)
+    }
 }
 
 /// Float slack: 30 punches of 1000/30 points add up to 999.9998 in f32 and must still fill the bar.
@@ -244,6 +262,18 @@ pub const REGEN_AFTER_SEC: f32 = 1.0;
 
 #[cfg(test)]
 mod tests {
+
+    /// docs/GAME.md "Festive punch": 0 to 40, linear to 1 at 75, 1 above; the simulator's punchFestivity.
+    #[test]
+    fn festivity_ramps_from_40_to_the_strong_power() {
+        let c = ArenaConfig::default();
+        let f = |p: f32| punch_festivity(&c, p);
+        assert_eq!((f(0.0), f(40.0), f(75.0), f(100.0), f(f32::NAN)), (0.0, 0.0, 1.0, 1.0, 0.0));
+        assert!((f(57.5) - 0.5).abs() < 1e-6);
+        assert_eq!(score_punch(&c, 57.5, 1.5).festive, 0.5, "raw power: the timing bonus does not count");
+        let off = ArenaConfig { festive_from_power: 75.0, ..c };
+        assert_eq!(punch_festivity(&off, 74.0), 0.0, "from = strong: no ramp");
+    }
     use super::*;
 
     /// Rounds get harder: round 2 needs 1.3x the points of round 1, round 3 1.69x; round 1 never heals, round 2 heals

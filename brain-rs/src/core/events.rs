@@ -156,7 +156,7 @@ pub enum Event {
     /// `strong`: power >= `arena.strong_punch_power` (own colour and echo flashes). `timing`: the timing
     /// multiplier that applied (1 = none; the strip shows a cue above 1). `fall_sec`: the time the light
     /// segment now falling takes to reach the end (`arena.timing_fall_sec`).
-    PunchScored { points: f32, intensity: f32, strong: bool, timing: f32, fall_sec: f32 },
+    PunchScored { points: f32, intensity: f32, strong: bool, timing: f32, fall_sec: f32, festive: f32 },
 
     // LED effect presets (led/src/presets): the preset now showing in a mode. `mode` is
     // `shout` or `fight`, `preset` a registry name (`inferno`, `ice_ghost`, ...).

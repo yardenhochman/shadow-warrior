@@ -30,6 +30,7 @@ arena:
   punch_strong_max_mult: 5         # hardest punches, linear in power
   punch_ref_power: 20              # PunchDetected power (0..100) of a normal punch
   strong_punch_power: 75           # power from which a punch is strong: own colour + echo flashes; the timing bonus never lifts a weaker punch to it
+  festive_from_power: 40           # from this power a punch below the strong tier grows toward the strong look (echoes, sparks, colour)
   timing_fall_sec: 1               # after each punch a light segment falls down the strip in this time
   timing_window_sec: 0.2           # a punch landing within +/- this of the segment reaching the end gets the bonus
   timing_max_mult: 1.5             # bonus multiplier on that punch's score and flash at best timing (1 = off), linear to 1 at the window edge

@@ -29,9 +29,12 @@ fn punch_detected(power: f32) -> Event {
 
 /// `PunchScored` as the arena publishes it for a punch of `power` (scoring.rs with the defaults, no timing bonus).
 fn scored(power: f32) -> Event {
-    let cfg = crate::config::ArenaConfig::default();
-    let s = crate::services::scoring::score_punch(&cfg, power, 1.0);
-    Event::PunchScored { points: s.points, intensity: s.intensity, strong: s.strong, timing: s.timing, fall_sec: cfg.timing_fall_sec }
+    scored_with(&crate::config::ArenaConfig::default(), power)
+}
+
+fn scored_with(cfg: &crate::config::ArenaConfig, power: f32) -> Event {
+    let s = crate::services::scoring::score_punch(cfg, power, 1.0);
+    Event::PunchScored { points: s.points, intensity: s.intensity, strong: s.strong, timing: s.timing, fall_sec: cfg.timing_fall_sec, festive: s.festive }
 }
 
 impl Rig {
@@ -133,8 +136,8 @@ fn led() -> LedConfig {
 #[test]
 fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
     let mut peaks = Vec::new();
-    // 74 is the strongest punch that is not strong (no echoes over the shape); power 100 is checked for its height below
-    for power in [25.0, 55.0, 74.0] {
+    // plain punches (below festive_from_power 40: no echoes over the shape); 74 and 100 are checked for their height below
+    for power in [25.0, 38.0] {
         let mut r = Rig::fight(&led());
         assert!(r.run(3).iter().all(|f| mean(f) < 0.002), "dark between punches (led.fight_ambient off)");
         let fr = r.punch(power, 40);
@@ -153,8 +156,9 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         assert!(*tops.last().unwrap() < hi / 3, "power {power}: back down {tops:?}");
         peaks.push(hi);
     }
-    let top100 = Rig::fight(&led()).punch(100.0, 26)[2..].iter().map(|f| top_lit(f, 0.2)).max().unwrap();
-    peaks.push(top100);
+    for power in [74.0, 100.0] {
+        peaks.push(Rig::fight(&led()).punch(power, 26)[2..].iter().map(|f| top_lit(f, 0.2)).max().unwrap());
+    }
     let share = |p: i32| p as f32 / (N - 1) as f32;
     assert!((0.15..=0.5).contains(&share(peaks[0])), "weak jab: 15-45 % of the strip, got {:.2}", share(peaks[0]));
     assert!(share(peaks[3]) >= 0.85, "power 100: about 95 %, got {:.2}", share(peaks[3]));
@@ -187,7 +191,7 @@ fn a_strong_punch_has_its_colour_echoes_and_sparks() {
         (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
     };
     let strong = Rig::fight(&led()).punch(90.0, 45);
-    let weak = Rig::fight(&led()).punch(60.0, 45);
+    let weak = Rig::fight(&led()).punch(35.0, 45); // plain: below festive_from_power
     assert!(echo_peaks(&strong[..20]) >= 2, "echo flashes after the hit");
     assert_eq!(echo_peaks(&weak[..20]), 0, "a weak punch does not echo");
     assert!(strong.iter().map(|f| isolated(f)).max().unwrap() >= 3, "sparks at the top");
@@ -196,6 +200,38 @@ fn a_strong_punch_has_its_colour_echoes_and_sparks() {
     let rise = |fr: &[Frame]| fr[6][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
     let (s, w) = (rise(&strong), rise(&weak));
     assert!(s[2] > s[1] * 1.5 && s[2] / s[0].max(1e-3) > w[2] / w[0].max(1e-3), "strong rise is its own colour: {s:?} vs {w:?}");
+}
+
+/// Festive punch (docs/GAME.md, Yarden 5.12): from `festive_from_power` (40) to the strong tier a punch gets more echoes,
+/// sparks and the strong colour as its power grows; below 40 it is plain; the tunable moves the ramp.
+#[test]
+fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
+    let echo_peaks = |fr: &[Frame]| {
+        let m: Vec<f32> = fr.iter().map(|f| lower(f)).collect();
+        (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
+    };
+    let sparks = |fr: &[Frame]| fr.iter().map(|f| isolated(f)).max().unwrap();
+    let blue = |fr: &[Frame]| {
+        let s = fr[6][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
+        s[2] / (s[0] + s[1]).max(1e-3)
+    };
+    let at = |led: &LedConfig, p: f32| Rig::fight(led).punch(p, 45);
+    let d = led();
+    let (p35, p52, p70, p90) = (at(&d, 35.0), at(&d, 52.0), at(&d, 70.0), at(&d, 90.0));
+    let e: Vec<usize> = [&p35, &p52, &p70, &p90].iter().map(|f| echo_peaks(&f[..20])).collect();
+    assert_eq!(e[0], 0, "below 40: no echo {e:?}");
+    assert!(e[1] >= 1 && e[2] >= e[1] && e[3] >= e[2], "echoes grow with power {e:?}");
+    assert_eq!(sparks(&p35), 0, "below 40: no sparks");
+    assert!(sparks(&p70) >= 1, "power 70: sparks at the top");
+    let b: Vec<f32> = [&p35, &p52, &p70, &p90].iter().map(|f| blue(f)).collect();
+    assert!(b[0] < b[2] && b[2] < b[3] * 1.05, "the rise colour moves toward the strong one {b:?}");
+    // the tunable: festive_from_power 75 (= strong) turns the ramp off, power 70 is plain again
+    let cfg = crate::config::ArenaConfig { festive_from_power: 75.0, ..Default::default() };
+    let mut r = Rig::fight(&d);
+    let mut plain70 = vec![r.frame(&[punch_detected(70.0), scored_with(&cfg, 70.0)])];
+    plain70.extend(r.run(44));
+    assert_eq!(echo_peaks(&plain70[..20]), 0, "no ramp: power 70 is plain");
+    assert_eq!(sparks(&plain70), 0);
 }
 
 /// A full FIGHT bar right after a punch: the explosion waits for the top of the rise (no preset cut).
@@ -253,7 +289,7 @@ fn the_brain_plays_the_gallery_roles() {
     assert!((ratio(ha) - ratio(hc)).abs() < (ratio(ha) - ratio(hb)).abs(), "the third is the first again: {ha:?} {hb:?} {hc:?}");
     // base look: the white comet rises white
     let white = LedConfig { punch_base: "base_white".into(), ..d.clone() };
-    let fr = Rig::fight(&white).punch(60.0, 12);
+    let fr = Rig::fight(&white).punch(38.0, 12); // plain (a festive one mixes toward the strong colour)
     let p = fr[8].iter().copied().max_by(|a, b| lum(*a).total_cmp(&lum(*b))).unwrap();
     assert!(p[0].min(p[1]).min(p[2]) > 0.6 * lum(p), "white rise: {p:?}");
 }

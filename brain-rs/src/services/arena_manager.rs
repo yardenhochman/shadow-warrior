@@ -421,6 +421,7 @@ impl ArenaManager {
                 strong: scored.strong,
                 timing: scored.timing,
                 fall_sec: cfg.timing_fall_sec,
+                festive: scored.festive,
             });
             self.add_fight_points(&cfg, scored.points);
 

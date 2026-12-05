@@ -140,7 +140,9 @@ One energy bar, **1000 points**.
   in a colour mixed f^1.5 from the accent colour toward the strong colour (power 55 is a tint, 70 nearly the strong colour).
   At 75 and above nothing changes, the gallery's strong-accent roles included. The "Strong punch" toggle and strength gate and
   scale it. Curve: brain-rs `led` fight_fx `festive_echoes` / `festive_sparks` / `festive_mix`, festivity: js/scoring.js
-  `punchFestivity`. The brain does not ramp yet: it draws punches under the strong tier plain.
+  `punchFestivity`. The brain ramps the same way (5.12): `arena.festive_from_power` (40, tunable in the arena tuning UI), festivity
+  in brain-rs `scoring::punch_festivity`, sent with `PunchScored` to the strip; the simulator's Controls value is not saved to the
+  brain config, set it there.
 - **Punch effects gallery (5.12, simulator / PC engine):** Controls > "Punch effects gallery" lists every punch effect the renderer
   has (4 base looks, the strong accent, the explosion, the classic shockwave pulse, the six heavy signatures and the 35 preset jab /
   hook / heavy effects), each with weak / medium / strong test buttons (they play on the strip, even with nobody there) and a role:
@@ -215,7 +217,7 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |
 | talk fill | from 20 dB, 20 pts/s at 30 dB, cap 0.15 | `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap` |
 | strong punch | power 75 | `strong_punch_power` |
-| festive punch (simulator) | from power 40 | `festive_from_power` |
+| festive punch | from power 40 | `festive_from_power` |
 | timing | 1.0 s fall, +/-0.2 s window, x1.5 | `timing_fall_sec`, `timing_window_sec`, `timing_max_mult` |
 | shout meter start, SHOUT mode | about 12 to 15 dB | new |
 | shout meter start, FIGHT mode | 45 dB | existing |
