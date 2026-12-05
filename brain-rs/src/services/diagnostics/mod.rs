@@ -231,6 +231,9 @@ pub struct RuntimeReport {
     pub bus_control_skipped_window: Option<u64>,
     /// Which subscribers lagged, worst first (top 10).
     pub bus_lag_by_subscriber: Vec<crate::core::events::SubscriberLag>,
+    /// Log lines dropped since start because stdout/journald could not keep up (the log writer
+    /// never blocks the game threads, it drops).
+    pub log_dropped_total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -548,6 +551,7 @@ impl Diagnostics {
         let runtime = RuntimeReport { lateness, bus_skipped_total: live.bus_skipped, bus_skipped_window: delta(&|t| t.bus_skipped),
             bus_control_skipped_window: delta(&|t| t.bus_control_skipped),
             bus_lag_by_subscriber: crate::core::events::lag_by_subscriber(),
+            log_dropped_total: crate::core::log_stream::dropped_total(),
         };
 
         let mut report = Report {
