@@ -178,6 +178,13 @@ export class RemoteMode {
     else if (kind === 'mix') this.cmd({ cmd: 'volume', id: key, value });
   }
 
+  /** Several values of one kind changed here at once (Reset tunables): one command for all of them. */
+  localMany(kind, values) {
+    if (!this.on || kind !== 'cfg') return;
+    for (const k of Object.keys(values)) this.recent.set(`${kind}:${k}`, performance.now());
+    this.cmd({ cmd: 'tunables', values });
+  }
+
   /** The whole Controls state changed here (a toggle, a preset). */
   controls(st) {
     if (!this.on) return;

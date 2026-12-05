@@ -72,6 +72,13 @@ export function initEngine(api) {
     musiconly: (m) => mv.control.setMusicOnly(!!m.on),
     // a remote's tab is the engine's tab, but only while that remote keeps saying so (refreshed every 2 s): see viewLease below
     view: (m) => { const v = String(m.view || ''); api.views.show(v); viewUntil = api.views.current === 'arena' ? 0 : performance.now() + 6000; },
+    // several tunables in one command (a remote's Reset tunables): {values: {key: value}}
+    tunables: (m) => {
+      if (!m.values || typeof m.values !== 'object') throw new Error('no values');
+      const bad = Object.entries(m.values).filter(([k, v]) => !api.TUNABLES.some((t) => t.key === k) || !Number.isFinite(Number(v))).map(([k]) => k);
+      for (const [k, v] of Object.entries(m.values)) if (!bad.includes(k)) api.tunable(k, Number(v));
+      if (bad.length) throw new Error(`bad tunables ${bad.join(', ')} (the others were set)`);
+    },
     tunable: (m) => { if (!api.TUNABLES.some((t) => t.key === m.key) || !Number.isFinite(Number(m.value))) throw new Error(`bad tunable ${m.key}=${m.value}`); api.tunable(m.key, Number(m.value)); },
     controls: (m) => { if (!m.state || typeof m.state !== 'object') throw new Error('no state'); api.setControls({ ...api.controls(), ...m.state }); },
     strength: (m) => { if (!(m.id in api.strengths) || !Number.isFinite(Number(m.value))) throw new Error(`bad strength ${m.id}`); api.setStrength(m.id, Number(m.value)); },

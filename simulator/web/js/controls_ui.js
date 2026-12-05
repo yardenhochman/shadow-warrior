@@ -10,7 +10,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 /**
  * opts: { $, state, apply(state), sfx, MIX_MAX, tests{mixId->fn}, tunRow(key)->row, cfg, tunEls, TUNABLES, SECTIONS,
- *         brain, saveMix(), mic{on(), toggle()}, onVolume(mixId, v) }
+ *         brain, saveMix(), mic{on(), toggle()}, onVolume(mixId, v), canSave() -> false while a remote (no saving) }
  * Returns { setState(s), refresh() }.
  */
 export function initControls(opts) {
@@ -204,7 +204,7 @@ export function initControls(opts) {
   search.oninput = () => { query = search.value; render(); };
 
   function commit(next) {
-    state = next; saveState(state); opts.apply(state); render();
+    state = next; if (opts.canSave?.() !== false) saveState(state); opts.apply(state); render(); // a remote shows the engine's state: never saved as this page's own
   }
 
   function render() {

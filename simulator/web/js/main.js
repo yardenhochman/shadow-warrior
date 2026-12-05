@@ -752,7 +752,7 @@ function tunRow(t, over = {}) {
     if (src !== num) num.value = t.bool ? String(v) : formatValue(t, v);
     lab.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def));
     onTunable(t.key);
-    if (src !== 'engine') remote?.local('cfg', t.key, v); // remote: the change goes to the PC engine
+    if (src !== 'engine' && src !== 'batch') remote?.local('cfg', t.key, v); // remote: the change goes to the PC engine ('batch': the caller sends one command)
     if (!remote?.active) saveTunables(cfg);
   };
   rng.oninput = () => set(rng.value, rng);
@@ -836,6 +836,10 @@ const LIGHT_PREVIEWS = {
   'light.victory': () => { lightPreviewState(S.Fight, VICTORY.dur + 0.3, true); rig.victory(); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; },
 };
 const saveMix = () => { prefs.mix = sfx.mix; savePrefs(); };
+// A volume or strength slider moved on this page (Controls or Plan tab): applied here and, on a remote, sent to the
+// PC engine; a remote never writes the engine's values into its own saved settings (they are restored on disengage).
+function setVolumeUi(id, v) { sfx.setMix(id, { vol: v }); saveMix(); remote?.local('mix', id, v); }
+function setStrengthUi(id, v) { ctlStr[id] = v; if (!remote?.active) saveStrengths(ctlStr); applyControls(ctlState, true); remote?.local('str', id, v); }
 
 /** Push the Controls state onto the layers. Sounds: the Mixer channel's on flag; lights: the gates. */
 function applyControls(st, init = false) {
@@ -864,16 +868,17 @@ ctlUi = initControls({
   $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: MIX_TESTS,
   tunRow: (key, over) => tunRow(key, over),
   apply: (st) => { applyControls(st); musicView?.reapply(); remote?.controls(st); }, // the Music view's isolation stays on top
-  onVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); remote?.local('mix', id, v); },
+  onVolume: (id, v) => setVolumeUi(id, v),
   strengths: ctlStr,
-  onStrength: (id, v) => { ctlStr[id] = v; if (!remote?.active) saveStrengths(ctlStr); applyControls(ctlState, true); remote?.local('str', id, v); },
+  onStrength: (id, v) => setStrengthUi(id, v),
   previews: LIGHT_PREVIEWS,
   demoRow: () => padUi.demoRow('controls'),
+  canSave: () => !remote?.active,
   mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick() },
 });
 $('mixReset').onclick = () => {
-  for (const [id, m] of Object.entries(MIX_DEFAULT())) sfx.setMix(id, { vol: m.vol });
-  saveMix(); const d = defaults(); tunEls.hit_fx_intensity.set(d.hit_fx_intensity);
+  for (const [id, m] of Object.entries(MIX_DEFAULT())) setVolumeUi(id, m.vol); // on a remote each volume goes to the engine
+  const d = defaults(); tunEls.hit_fx_intensity.set(d.hit_fx_intensity);
   ctlUi.refresh(); log('Volumes reset to the approved levels', 'ignored');
 };
 $('exportBtn').onclick = () => { const box = $('yamlBox'); box.hidden = false; $('yamlOut').value = exportYaml(cfg); };
@@ -890,7 +895,12 @@ function updateShoutLoud() {
 }
 $('shoutLoud').oninput = () => tunEls.synth_shout_db.set($('shoutLoud').value, $('shoutLoud'));
 updateShoutLoud();
-$('resetBtn').onclick = () => { const d = defaults(); for (const t of TUNABLES) tunEls[t.key].set(d[t.key]); log('Tunables reset to config.yaml defaults', 'ignored'); };
+/** Set many tunables at once: on a remote one 'tunables' command carries them all (one engine publish, not one per key). */
+function setTunables(values) {
+  for (const [k, v] of Object.entries(values)) tunEls[k]?.set(v, 'batch');
+  if (remote?.active) remote.localMany('cfg', Object.fromEntries(Object.keys(values).filter((k) => tunEls[k]).map((k) => [k, cfg[k]])));
+}
+$('resetBtn').onclick = () => { setTunables(defaults()); log('Tunables reset to config.yaml defaults', 'ignored'); };
 
 // ------------------------------------------------------------------ strips canvas
 const strips = $('strips'); const sctx = strips.getContext('2d');
@@ -1158,7 +1168,7 @@ window.sim = {
   playlist, ambience,
   get state() { return BRAIN ? brain.info().currentState : sm.currentState; }, get info() { return BRAIN ? brain.info() : arena.getStateInfo(); }, get game() { return game; },
   get cfg() { return cfg; }, get errors() { return errors; }, get lastFeat() { return lastFeat; }, get detector() { return detector; }, get pad() { return padUi; },
-  rig, brainLeds, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm, jump: (s) => jumpTo(s), sfx,
+  rig, brainLeds, tunEls, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm, jump: (s) => jumpTo(s), sfx,
 };
 
 // Layout: one page, several views (views.js); the Music view owns the shared player (card 930).
@@ -1170,11 +1180,11 @@ if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
 const plan = initPlan({
   root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: MIX_TESTS, previews: LIGHT_PREVIEWS, arena, playlist, log,
   getState: () => ctlUi.getState(), commit: (st) => ctlUi.commit(st),
-  strength, setStrength: (id, v) => { ctlStr[id] = v; saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
-  setVolume: (id, v) => { sfx.setMix(id, { vol: v }); saveMix(); ctlUi.refresh(); },
+  strength, setStrength: (id, v) => { setStrengthUi(id, v); ctlUi.refresh(); },
+  setVolume: (id, v) => { setVolumeUi(id, v); ctlUi.refresh(); },
   setTunable: (k, v) => tunEls[k]?.set(v),
   jump: (s) => jumpTo(s), state: () => (BRAIN ? brain.info().currentState : remote?.active ? remote.info().currentState : sm.currentState),
-  remote: () => !!remote?.active, hold: (s) => remote?.cmd({ cmd: 'hold', state: s }),
+  remote: () => !!remote?.active, hold: (s) => remote?.cmd({ cmd: 'hold', state: s }), cmd: (c) => remote?.cmd(c),
   pin: (on) => (remote?.active ? remote.cmd({ cmd: 'planpin', on }) : planPin(on)),
   presence: (on) => { setSensor(on); if (!on && !BRAIN) presence.forcePresent(false); },
   punch: (p) => punch(p),
