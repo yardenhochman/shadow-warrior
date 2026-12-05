@@ -68,9 +68,17 @@ export function initSide(ctx) {
     const st = info.currentState, R = ctx.remote();
     let isStopped = !!ctx.stopped();
     if (stopOpt) { if (isStopped === stopOpt.on || performance.now() - stopOpt.at > 4000) stopOpt = null; else isStopped = stopOpt.on; }
+    // A Stop/Start the PC engine has not confirmed yet (connection down, command lost, refused): shown as such, never as done.
+    const wish = ctx.stopWish?.();
+    if (wish && !wish.failed) isStopped = wish.on;
     setText(H.state, isStopped ? 'STOPPED' : STATE_NAME[st] || st); H.state.dataset.s = isStopped ? 'SUSPENDED' : st;
-    $('stopBtn').hidden = isStopped || !ctx.canForce(); if (H.sb.hidden === isStopped) H.sb.hidden = !isStopped;
-    if (isStopped) banner(H.sbText, `INSTALLATION STOPPED${R ? ' on the PC engine' : ''}`, ': no sound, strip dark, presence and punches ignored until Start.');
+    const showSb = isStopped || !!wish;
+    $('stopBtn').hidden = isStopped || !ctx.canForce(); if (H.sb.hidden === showSb) H.sb.hidden = !showSb;
+    $('startBtn').hidden = !isStopped;
+    if (H.sb.dataset.pending !== String(!!wish)) H.sb.dataset.pending = String(!!wish);
+    if (wish) banner(H.sbText, wish.failed ? `${wish.on ? 'STOP' : 'START'} NOT DONE` : `${wish.on ? 'STOP' : 'START'} NOT CONFIRMED YET`,
+      wish.failed ? `: ${wish.error}. The PC may still be playing; press ${wish.on ? 'Stop' : 'Start'} again.` : `: ${R ? 'the PC engine has not answered, retrying' : 'not connected to the PC engine, it is sent when the connection is back'}. The PC may still be playing.`);
+    else if (isStopped) banner(H.sbText, `INSTALLATION STOPPED${R ? ' on the PC engine' : ''}`, ': no sound, strip dark, presence and punches ignored until Start.');
     for (const b of forceBtns) b.disabled = isStopped;
     const left = st === 'FIGHT' ? info.fightRemainingSec : st === 'COOLDOWN' ? info.cooldownRemainingSec : null;
     setText(H.time, left != null && Number.isFinite(left) ? `${fmtT(left)} left` : `${fmtT(info.timeInStateSec)} in`);

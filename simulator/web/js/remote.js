@@ -51,6 +51,27 @@ export class RemoteMode {
 
   get active() { return this.on; }
 
+  /** Stop installation / Start on the PC engine (Yarden 5.12 22:20: the press never reached it, the phone's socket was down and the
+   *  page stopped only itself). The wish is kept until engine_state.stopped says it happened: sent at once if this page controls the
+   *  engine, re-sent every 1.5 s (the command is idempotent) and on every reconnect, given up after 2 min or on a refusal. The panel
+   *  shows `stopWish` (side.js) so a press that did not arrive is never shown as done. */
+  requestStop(on) {
+    this.stopWish = { on: !!on, at: performance.now(), tries: 0, error: null, failed: false };
+    this.log(`Remote: ${on ? 'Stop' : 'Start'} requested${this.on ? '' : ' (not connected to the PC engine yet: it is sent when the connection is back)'}`, 'state');
+    this.pumpStop();
+    if (!this.stopTimer) this.stopTimer = setInterval(() => this.pumpStop(), 1500);
+  }
+
+  pumpStop() {
+    const w = this.stopWish;
+    if (!w) { clearInterval(this.stopTimer); this.stopTimer = null; return; }
+    if (this.on && this.state.stopped === w.on && w.tries > 0) { this.log(`Remote: the PC engine confirmed ${w.on ? 'Stop' : 'Start'}`, 'state'); this.stopWish = null; return; }
+    if (w.failed) return;
+    if (performance.now() - w.at > 120000) { w.failed = true; w.error = 'the PC engine did not answer for 2 minutes'; this.log(`Remote: ${w.on ? 'Stop' : 'Start'} NOT delivered (${w.error})`, 'ignored'); return; }
+    if (!this.on) return;
+    if (this.live.send({ type: 'cmd', cmd: 'installation', on: w.on })) w.tries++;
+  }
+
   makeTag() {
     const ref = document.getElementById('liveTag');
     const b = document.createElement('button');
@@ -85,6 +106,7 @@ export class RemoteMode {
     const want = this.engineUp && !this.optOut;
     if (want !== this.on) { if (want) this.engage(); else this.disengage(); }
     this.renderTag();
+    if (this.on && this.stopWish) this.pumpStop(); // a Stop pressed while the connection was down goes out as soon as it is back
   }
 
   engage() {
@@ -114,6 +136,7 @@ export class RemoteMode {
       if (m.music) this.musicAt = performance.now();
       if (this.on) this.applyAll(m, !!m.full);
     } else if (m.type === 'cmd_result' && !m.ok) {
+      if (m.cmd === 'installation' && this.stopWish) { this.stopWish.failed = true; this.stopWish.error = m.error || 'refused'; }
       console.warn('remote: command failed', m);
       this.log(`Remote: ${m.cmd} not done (${m.error})`, 'ignored');
       if (m.reload) this.reload(m.error);

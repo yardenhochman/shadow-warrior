@@ -1446,7 +1446,9 @@ if (force) { // while stopped no state change but OFF happens: presence, punches
 function setStopped(on) {
   on = !!on;
   if (BRAIN) return;
-  if (remote?.active) { remote.cmd({ cmd: 'installation', on }); return; }
+  // A live page always asks the PC engine, also while its socket is down (the wish is kept and re-sent: remote.js requestStop); only
+  // then does this page stop itself too, so a dead connection never leaves a button that looks done while the PC keeps playing.
+  if (remote) { remote.requestStop(on); if (remote.active) return; }
   if (on === stopped) return;
   stopped = on; try { localStorage.setItem(STOP_KEY, on ? '1' : '0'); } catch { /* not kept */ }
   sfx.ensure(); sfx.setStopped(on);
@@ -1584,7 +1586,7 @@ ui = initSide({
   layersOff: () => { const d = ctlAllOn(); return CTL_ITEMS.filter((i) => d[i.id] && !ctlState[i.id]).map((i) => i.name); },
   everythingOn: () => { const st = { ...ctlState }; const d = ctlAllOn(); for (const id of CTL_IDS) if (d[id]) st[id] = true; ctlUi.commit(st); },
   picks: () => (remote?.active ? remote.state.picks ?? null : picks && !BRAIN && !ENGINE_REQUESTED ? picks.status() : ENGINE_REQUESTED ? picks?.status() ?? null : null),
-  stopped: () => (remote?.active ? !!remote.state.stopped : stopped), setStopped: (on) => setStopped(on), force: () => forceStatus(), canForce: () => !BRAIN, setForce: (t) => setForceUi(t), forceMine: () => !!myForce,
+  stopped: () => (remote?.active ? !!remote.state.stopped : stopped), stopWish: () => remote?.stopWish ?? null, setStopped: (on) => setStopped(on), force: () => forceStatus(), canForce: () => !BRAIN, setForce: (t) => setForceUi(t), forceMine: () => !!myForce,
   music: () => { const t = playlist.current; if (!t) return null; const c = remote?.active ? remote.clock() : { t: playlist.audio.currentTime }; return { title: t.title, t: c.t, playing: !!playlist.playing }; },
   preset: () => { const l = remote?.active ? remote.state.leds : brainLeds.status(); if (!l) return 'preset ?'; const pin = l.pin ?? 'random'; return pin === 'random' ? `preset random${l.preset ? ` (${presetLabel(l.preset)})` : ''}` : `preset ${presetLabel(pin)} (pinned)`; },
   onMusicSection: (open) => musicSection(open),

@@ -255,6 +255,37 @@ try {
   engine = startEngine(profile);
   const es2 = await engineUp();
   check(!!es2 && es2.stopped === false && (await until(async () => (await engineState()).arena.currentState === 'IDLE', 5000)), `engine restart after Start: running (stopped ${es2?.stopped})`);
+
+  // ================= Phase C: a press that cannot reach the engine is never shown as done (Yarden 5.12 22:20: the phone's socket was
+  // down, the button flipped, the PC kept playing and nothing ever reached the engine). Uses the engine process of phase B.
+  const stopBanner = (p) => p.evaluate(() => ({ shown: !document.getElementById('stopBanner').hidden, pending: document.getElementById('stopBanner').dataset.pending === 'true', text: document.getElementById('stopText').textContent }));
+  const R3 = await remotePage('remote3');
+  // C1: the socket is down while the button is pressed (no reconnect until we allow it)
+  await R3.evaluate(() => { window.sim.live.connect = () => {}; window.sim.live.ws.close(); });
+  check(!!(await until(() => R3.evaluate(() => !window.sim.remote.active), 4000)), 'C1: the remote page lost its connection (local mode)');
+  await R3.click('#stopBtn');
+  await sleep(2500);
+  check((await engineState()).stopped === false, 'C1: while the socket is down the engine is (of course) not stopped');
+  const b1 = await stopBanner(R3);
+  check(b1.shown && b1.pending && /NOT CONFIRMED/.test(b1.text), `C1: the panel says the Stop is not confirmed instead of showing it as done (${b1.text.trim()})`);
+  await R3.evaluate(() => { delete window.sim.live.connect; window.sim.live.connect(); });
+  check(!!(await until(async () => (await engineState()).stopped === true, 8000)), 'C1: the connection is back: the kept Stop reaches the engine (engine_state.stopped)');
+  check(!!(await until(async () => { const b = await stopBanner(R3); return b.shown && !b.pending && /INSTALLATION STOPPED/.test(b.text); }, 4000)), 'C1: the panel then reads INSTALLATION STOPPED on the PC engine');
+  // C2: the socket is up but the command is lost on the way (first Start swallowed): it is re-sent
+  await R3.evaluate(() => { const l = window.sim.live, o = l.send.bind(l); let n = 0; l.send = (m) => { if (m.cmd === 'installation' && n++ < 1) return true; return o(m); }; });
+  await R3.click('#startBtn');
+  check(!!(await until(async () => (await engineState()).stopped === false, 8000)), 'C2: a Start lost on the way is re-sent and the engine starts');
+  await R3.evaluate(() => { delete window.sim.live.send; });
+  // C3: the engine refuses: the panel says so
+  await R3.evaluate(() => { const l = window.sim.live, o = l.send.bind(l); l.send = (m) => (m.cmd === 'installation' ? true : o(m)); });
+  await R3.click('#stopBtn');
+  await R3.evaluate(() => window.sim.remote.onMessage({ type: 'cmd_result', ok: false, cmd: 'installation', error: 'boom' }));
+  await sleep(300);
+  const b3 = await stopBanner(R3);
+  check(b3.shown && /NOT DONE/.test(b3.text) && /boom/.test(b3.text), `C3: a refused Stop shows why (${b3.text.trim()})`);
+  await R3.evaluate(() => { delete window.sim.live.send; });
+  check((await engineState()).stopped === false, 'C3: and the engine is untouched');
+  await R3.context().close();
 } catch (e) { problems.push(`exception: ${e.stack || e}`); }
 finally {
   console.log(results.join('\n'));
