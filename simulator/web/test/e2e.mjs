@@ -25,7 +25,7 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${tag}] console.${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`[${tag}] pageerror: ${e.message}`));
-  await page.goto(URL + '#arena'); // the whole game on the Arena view (More menu since the 3-tab layout, 5.12)
+  await page.goto(URL);
   await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE');
   const st = () => page.evaluate(() => window.sim.state);
   const waitState = async (s, ms = 15000) => { await page.waitForFunction((x) => window.sim.state === x, s, { timeout: ms }); };
@@ -113,7 +113,7 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   results.push(`[${tag}] after cooldown: ${await st()}`);
 
   await page.evaluate(() => { const el = document.getElementById('t_fight_duration_sec'); el.value = 120; el.dispatchEvent(new Event('input')); });
-  await page.evaluate(() => window.sim.view('controls')); // the full Controls panel lives in the All controls view
+  await page.evaluate(() => window.sim.section('controls'));
   await page.click('[data-group="tuning"] .ctlFold'); // Game tuning starts folded
   await page.click('#exportBtn');
   const yaml = await page.inputValue('#yamlOut');

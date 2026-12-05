@@ -78,7 +78,7 @@ try {
   await page.mouse.up(); await sleep(400);
 
   // the panel
-  await page.click('.shoutLoud [data-spl-open]'); await sleep(200);
+  await page.evaluate(() => window.sim.section('shout')); await page.click('.shoutLoud [data-spl-open]'); await sleep(200);
   check(await page.evaluate(() => !document.getElementById('splPanel').hidden) && /this device/.test(await page.textContent('#splOutput')), 'panel opens and names "this device"');
   check(await page.evaluate(() => document.getElementById('splDone').disabled), 'Done is disabled until the reference has been played');
   const nSrc = await page.evaluate(() => window.__src.length);
@@ -126,7 +126,7 @@ try {
   await page.mouse.up(); await sleep(400);
 
   // the Shout pad readout and a demo: calibrated play, "in your ear" shown
-  await page.evaluate(() => window.sim.view('shout')); await sleep(300);
+  await page.evaluate(() => window.sim.section('shout')); await sleep(300);
   await page.evaluate(() => window.sim.pad.runDemo('average'));
   await until(() => page.evaluate(() => window.sim.pad.engine?.spk), 3000); await sleep(1200);
   const demo = await page.evaluate(() => ({ ear: document.getElementById('padEar').textContent, g: window.sim.pad.engine.spk.gain.value }));
@@ -144,8 +144,8 @@ try {
   const rctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   page = await open(`${BASE}simulator/web/index.html?live=1`, 390, 844, 'remote', rctx);
   check(!!await until(() => page.evaluate(() => window.sim.remote?.active), 8000), 'remote mode engaged');
-  await page.evaluate(() => { window.sim.view('arena'); window.sim.jump('WARMING'); });
-  await page.click('.shoutLoud [data-spl-open]'); await sleep(200);
+  await page.evaluate(() => { window.sim.jump('WARMING'); });
+  await page.evaluate(() => window.sim.section('shout')); await page.click('.shoutLoud [data-spl-open]'); await sleep(200);
   check(/the PC engine speakers/.test(await page.textContent('#splOutput')), 'remote panel says it calibrates "the PC engine speakers"');
   await page.click('#splPlay');
   check(!!await until(async () => (await engineState()).spl?.ref === true, 4000), 'remote Play reference: the engine plays the reference noise');
@@ -165,14 +165,14 @@ try {
   check(/≈ 75 dBA in your ear \(calibrated\)/.test(rtip), `remote readout uses the engine calibration: "${rtip}"`);
   await page.mouse.up(); await sleep(500);
   // reference noise stops when the remote goes away
-  await page.click('.shoutLoud [data-spl-open]'); await page.click('#splPlay');
+  await page.evaluate(() => window.sim.section('shout')); await page.click('.shoutLoud [data-spl-open]'); await page.click('#splPlay');
   check(!!await until(async () => (await engineState()).spl?.ref === true, 4000), 'reference on again');
   await rctx.close();
   check(!!await until(async () => (await engineState()).spl?.ref === false, 6000, 100), 'remote closed with the reference on: the engine stops it by itself (3 s keep-alive)');
   // the engine page keeps the calibration in its own storage and reads it back after a reload (Chromium's profile flush is not under test)
   await new Promise((r) => { engine.once('exit', r); engine.kill('SIGTERM'); }); engine = null;
   const ectx = await browser.newContext({ viewport: { width: 900, height: 700 } });
-  const epage = await open(`${BASE}simulator/web/index.html?live=1&engine=1&focus=music`, 900, 700, 'engine-page', ectx);
+  const epage = await open(`${BASE}simulator/web/index.html?live=1&engine=1`, 900, 700, 'engine-page', ectx);
   const rctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const rpage = await open(`${BASE}simulator/web/index.html?live=1`, 390, 844, 'remote2', rctx2);
   check(!!await until(() => rpage.evaluate(() => window.sim.remote?.active), 8000), 'second remote engaged');

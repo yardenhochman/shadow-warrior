@@ -10,6 +10,8 @@
 const setText = (node, t) => { if (node && node.textContent !== t) node.textContent = t; };
 const fmtT = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '-:--');
 const SEC_KEY = 'sw-sim-sections-v1';
+/** A banner's text: the bold part always shows, the explanation hides on a phone (side.css) so the sticky header stays short. */
+const banner = (node, what, more) => { setText(node.querySelector('.ehWhat'), what); setText(node.querySelector('.ehMore'), more); };
 
 /** The game's state names as docs/GAME.md has them (the sim keeps brain-rs's internal names). */
 export const STATE_NAME = { SUSPENDED: 'OFF', IDLE: 'STANDBY', WARMING: 'SHOUT', FIGHT: 'FIGHT', COOLDOWN: 'COOLDOWN' };
@@ -50,7 +52,7 @@ export function initSide(ctx) {
     d.open = true;
     // scroll the panel only (scrollIntoView would also move the page and with it the arena)
     const side = $('side'), head = $('engHead');
-    side.scrollTo({ top: Math.max(0, d.offsetTop - side.offsetTop - head.offsetHeight - 8), behavior: 'smooth' });
+    side.scrollTo({ top: Math.max(0, side.scrollTop + d.getBoundingClientRect().top - side.getBoundingClientRect().top - head.offsetHeight - 8), behavior: 'smooth' });
   }
   const mp = $('mpTitle'); if (mp) { mp.onclick = () => openSection('music'); mp.title = 'Open the Music section'; }
 
@@ -68,11 +70,11 @@ export function initSide(ctx) {
     if (p) { setText(H.picks, p.dirtyN ? `${p.dirtyN} unsaved` : 'picks saved'); H.picks.dataset.dirty = String(!!p.dirtyN); }
     const mo = ctx.musicOnly();
     if (H.mo.hidden === mo) H.mo.hidden = !mo;
-    if (mo) setText(H.moText, `MUSIC ONLY${R ? ' on the PC engine' : ''}: only the music and its beat lights; no other sounds, shout or punch lights.`);
+    if (mo) banner(H.moText, `MUSIC ONLY${R ? ' on the PC engine' : ''}`, ': only the music and its beat lights; no other sounds, shout or punch lights.');
     const f = ctx.force(), target = f?.target ?? '';
     for (const b of forceBtns) { const on = (b.dataset.force || '') === target; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     if (H.fb.hidden === !!f) H.fb.hidden = !f;
-    if (f) setText(H.fbText, `FORCED ${STATE_NAME[f.target] || f.target}${R ? ' on the PC engine' : ''}: no timeouts, presence or time-up changes${ctx.forceMine() || !R ? '' : ' (set by another page)'}.`);
+    if (f) banner(H.fbText, `FORCED ${STATE_NAME[f.target] || f.target}${R ? ' on the PC engine' : ''}${ctx.forceMine() || !R ? '' : ' (set by another page)'}`, ': no timeouts, presence or time-up changes.');
     const m = ctx.music();
     setText(H.line, `${m?.title ? `♫ ${m.title}${m.playing ? ` ${fmtT(m.t)}` : ' (next fight)'}` : '♫ nothing playing'} · ${ctx.preset()}`);
   }

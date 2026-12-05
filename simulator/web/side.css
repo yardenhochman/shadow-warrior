@@ -6,7 +6,7 @@ body { display: flex; flex-direction: column; height: 100dvh; min-height: 0; ove
 .topbar { position: static; flex: none; }
 .layout { flex: 1 1 auto; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) var(--work-w); grid-template-rows: minmax(0, 1fr); gap: 14px; padding: 14px; align-items: stretch; }
 .stage { position: static; top: auto; max-height: none; min-height: 0; overflow-y: auto; }
-.side { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 0 4px 24px 0; scrollbar-width: thin; scrollbar-color: #33334d transparent; }
+.side { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 0 4px 24px 0; scrollbar-width: thin; scrollbar-color: #33334d transparent; }
 .sceneWrap { height: min(58vh, 620px); }
 
 /* engine header: sticky at the top of the panel */
@@ -87,5 +87,6 @@ button.ehChip { cursor: pointer; }
   .forceRow { gap: 3px; }
   .forceKey { font-size: 10px; letter-spacing: .06em; padding-right: 2px; }
   .forceBtn { font-size: 10.5px; letter-spacing: 0; min-height: 44px; }
-  .ehBanner { padding: 6px 8px; font-size: 12.5px; }
+  .ehBanner { padding: 4px 4px 4px 10px; font-size: 12.5px; }
+  .ehBanner .ehMore { display: none; }
 }

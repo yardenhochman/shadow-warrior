@@ -175,7 +175,7 @@ try {
     if (!check(!!es0, 'engine up')) throw new Error(`engine did not start:\n${elog.join('')}`);
     const page = await open(`${BASE}simulator/web/index.html?live=1`, 390, 844, 'remote');
     check(!!await until(() => page.evaluate(() => window.sim.remote?.active), 8000), 'remote mode engaged');
-    await page.evaluate(() => { window.__setLoud(40); window.sim.view('arena'); });
+    await page.evaluate(() => { window.__setLoud(40); });
     await page.evaluate(() => { window.sim.jump('WARMING'); });
     await page.evaluate(() => { window.__cmds = []; const r = window.sim.remote, o = r.cmd.bind(r); r.cmd = (m) => { if (m.cmd === 'pad' || m.cmd === 'shout') window.__cmds.push({ ...m, t: performance.now() }); return o(m); }; });
     const c = await center(page);

@@ -7,6 +7,9 @@
 // - a remote's Shout pad plays on the engine: its detector counts a shout and the SHOUT bar rises, a higher pad
 //   gives a higher engine dB, the remote shows that dB, a recorded clip plays, release or a remote closed
 //   mid-hold stops the voice within ~1 s, a bad pad command is logged;
+// - the page is one view (arena + side panel of <details> sections, no tabs): a remote's Force FIGHT / SHOUT holds the ENGINE's
+//   game, is renewed by the page and released by the engine 6 s after a remote that set it went away; Music only is off on a
+//   fresh engine and opening the Music section does not isolate;
 // - the frames the bridge sends to WLED (counted as UDP packets at a fake WLED) keep the engine's
 //   rate while remotes hide, close and connect;
 // - when the engine stops, the remotes fall back to local mode and the newest page drives the strip.
@@ -47,13 +50,15 @@ const wledFps = async (ms, during) => { const p0 = packets, t0 = Date.now(); awa
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env, args: ['--ozone-platform=headless', '--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
 const open = async (url, w = 1280, h = 860, tag = 'page') => {
   const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
-  // A 409 is GET /live/threshold under --no-ble (the Plan tab asks for the bag threshold): expected here.
+  // A 409 is GET /live/threshold under --no-ble (the Shout section asks for the bag threshold): expected here.
   page.on('console', (m) => { if (m.type() === 'error' && !/status of 409/.test(m.text())) problems.push(`[${tag}] console.error: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`[${tag}] pageerror: ${e.message}`));
   await page.goto(url);
   await page.waitForFunction(() => window.sim?.live?.connected && window.sim.live.status, null, { timeout: 10000 });
   return page;
 };
+/** Open (or close) a side-panel section: <details id="sec-<name>">. */
+const sec = (page, name, open = true) => page.evaluate(([n, o]) => { document.getElementById(`sec-${n}`).open = o; }, [name, open]);
 const owner = (p) => p.evaluate(() => window.sim.live.status?.owner);
 let engine = null, profile = null;
 
@@ -78,8 +83,8 @@ try {
     { env: { ...env, PLAYWRIGHT_CORE: PW, SW_ENGINE_PICKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
   const elog = []; engine.stdout.on('data', (d) => elog.push(String(d))); engine.stderr.on('data', (d) => elog.push(String(d)));
   const es0 = await until(async () => { const s = await engineState(); return s?.tracks?.length ? s : null; }, 20000);
-  if (!check(!!es0, `engine up with ${es0?.tracks?.length} tracks, view ${es0?.music?.view}`)) throw new Error(`engine did not start:\n${elog.join('')}`);
-  check(es0.music.view === 'arena' && !es0.music.isolated && !es0.music.playing, 'engine starts on the Arena view (unpinned) with nothing playing');
+  if (!check(!!es0, `engine up with ${es0?.tracks?.length} tracks`)) throw new Error(`engine did not start:\n${elog.join('')}`);
+  check(es0.music.musicOnly === false && !es0.music.isolated && !es0.music.playing && es0.force === null, 'engine starts with Music only off, no force and nothing playing');
   check((await status()).engine.owns_strip, 'the engine owns the strip');
 
   const r1 = await open(`${PAGE}&focus=music`, 1280, 860, 'r1');
@@ -93,6 +98,7 @@ try {
   const st1 = await status();
   check(st1.engine.owns_strip && await owner(r1) === false && await owner(r2) === false, 'a click or key on a remote does not move the strip off the engine');
 
+  await sec(r1, 'music'); await sec(r2, 'music'); await sleep(500);
   // play track 3 from r1's song list
   await r1.click('#songList .songBtn[data-idx="2"]');
   const playing = await until(async () => { const s = await engineState(); return s.music.idx === 2 && s.music.playing && !s.music.paused && s.music.t > 0.5 ? s : null; }, 8000);
@@ -120,24 +126,17 @@ try {
   check((await engineState()).strip?.layout === 'one', `engine strip layout defaults to one column (${(await engineState()).strip?.layout})`);
   const same = () => r1.evaluate(() => { const c = window.sim.rig.cols; return c.length === 4 && window.sim.rig.n === 180 && c.every((x) => x.every((v, i) => v === c[0][i])); });
   check(await until(same, 2000), 'r1 shows the one-column strip frame on every column (180 LEDs each)');
-  await r2.evaluate(() => window.sim.view('arena'));
   await r2.selectOption('#liveLayout', 'four');
   check(await until(async () => (await engineState()).strip.layout === 'four', 3000), 'r2 Strip layout 4 columns -> engine');
   check(await until(() => r1.evaluate(() => document.getElementById('liveLayout').value === 'four' && window.sim.rig.n === 45), 3000), 'r1 follows: 4 columns of 45 LEDs');
   await r2.selectOption('#liveLayout', 'one');
   check(await until(async () => (await engineState()).strip.layout === 'one', 3000), 'r2 Strip layout one column -> engine');
-  // r2 left the Music view, so the engine did too: the arena took the music back (5.12), the jukebox song stopped
-  const released = await engineState();
-  check(!released.music.jukebox && !released.music.playing, `the engine leaving the Music view ends the jukebox (jukebox ${released.music.jukebox}, playing ${released.music.playing})`);
-  await r2.evaluate(() => window.sim.view('music'));
-  await r1.click('#songList .songBtn[data-idx="3"]');
-  await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused ? s : null; }, 6000);
   // pause from r1's mini player / deck button
   await r1.click('#musicPlay');
   const paused = await until(async () => { const s = await engineState(); return s.music.paused ? s : null; }, 3000);
   check(!!paused, 'r1 pause -> engine paused');
   // Controls toggle and a tunable from r2
-  await r2.evaluate(() => window.sim.view('controls'));
+  await sec(r2, 'controls');
   await r2.evaluate(() => { const cb = document.querySelector('.ctlItem[data-id="light.drums"] input[type=checkbox]'); cb.click(); });
   check(await until(async () => (await engineState()).ctl['light.drums'] === false, 3000), 'r2 Controls: light.drums off -> engine');
   await r2.evaluate(() => { const cb = document.querySelector('.ctlItem[data-id="light.drums"] input[type=checkbox]'); cb.click(); });
@@ -160,24 +159,33 @@ try {
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_smooth'); r.value = String(v); r.dispatchEvent(new Event('input')); }, sm0);
   await r2.evaluate((v) => { const r = document.getElementById('t_beat_dance'); r.value = String(v); r.dispatchEvent(new Event('input')); }, bd0);
   await until(async () => (await engineState()).cfg.beat_dance === bd0, 3000);
-  // a remote's tab is the engine's tab: leaving the Music view ends its isolation (shout/punch lights back on, Meta 4.12)
-  await r2.evaluate(() => window.sim.view('arena'));
-  check(await until(async () => { const m = (await engineState()).music; return m.view === 'arena' && !m.isolated; }, 3000), 'r2 Arena tab -> engine on Arena, isolation off');
-  await r2.evaluate(() => window.sim.view('music'));
-  check(await until(async () => { const m = (await engineState()).music; return m.view === 'music' && m.isolated === m.musicOnly; }, 3000), 'r2 Music tab -> engine back on Music');
-  // A remote's Plan "Stay in this state" holds the ENGINE's game: one fight, not a re-jump every 2.5 s
+  // Music only is an explicit switch: both remotes have the Music section open and a song plays, nothing is isolated
+  check(await until(async () => { const m = (await engineState()).music; return !m.musicOnly && !m.isolated; }, 3000), 'both remotes on the Music section: the engine is not in Music only');
+  // A remote's Force FIGHT holds the ENGINE's game: one fight, not a re-jump every 2.5 s
   // (Meta 4.12: a remote compared its own idle state machine, so every 2.5 s it restarted the
   // engine's fight and the LED preset changed each time).
-  await r2.evaluate(() => { window.sim.view('plan'); window.sim.plan.start('punch'); });
-  check(await until(async () => (await engineState()).arena.currentState === 'FIGHT', 4000), 'r2 Plan step 3 Start -> engine in FIGHT');
+  await r2.click('#forceRow .forceBtn[data-force="FIGHT"]');
+  check(await until(async () => { const s = await engineState(); return s.arena.currentState === 'FIGHT' && s.force?.target === 'FIGHT'; }, 4000), 'r2 Force FIGHT -> engine in FIGHT, force set');
   const s0 = (await engineState()).arena;
   await sleep(7000);
-  const s1 = (await engineState()).arena;
-  check(s1.currentState === 'FIGHT' && s1.sessions === s0.sessions && s1.timeInStateSec > s0.timeInStateSec + 5,
-    `held fight runs on: sessions ${s0.sessions} -> ${s1.sessions}, ${s0.timeInStateSec.toFixed(1)} s -> ${s1.timeInStateSec.toFixed(1)} s in FIGHT`);
-  check(/FIGHT/.test(await r2.evaluate(() => document.querySelector('.planBar')?.textContent || document.getElementById('planRoot').textContent)), 'r2 Plan status shows the engine state FIGHT');
-  await r2.evaluate(() => { const cb = document.getElementById('planHold'); if (cb.checked) cb.click(); window.sim.plan.restore(); });
-  await r2.evaluate(() => window.sim.view('music'));
+  const es1 = await engineState(), s1 = es1.arena;
+  check(s1.currentState === 'FIGHT' && s1.sessions === s0.sessions && s1.timeInStateSec > s0.timeInStateSec + 5 && es1.force?.target === 'FIGHT',
+    `forced fight runs on and the page renews the force: sessions ${s0.sessions} -> ${s1.sessions}, ${s0.timeInStateSec.toFixed(1)} s -> ${s1.timeInStateSec.toFixed(1)} s in FIGHT`);
+  check(await r2.evaluate(() => document.getElementById('ehState').textContent) === 'FIGHT' && await r2.evaluate(() => !document.getElementById('forceBanner').hidden), 'r2 header shows the engine state FIGHT and the force banner');
+  await r2.click('#forceExit');
+  check(await until(async () => (await engineState()).force === null, 3000), 'r2 Stop forcing -> engine force off');
+  // a remote that sets Force and dies: the engine's 6 s lease ends it, the game runs on by itself
+  const r6 = await open(`${PAGE}`, 390, 844, 'r6');
+  await until(() => r6.evaluate(() => window.sim.remote?.active), 5000);
+  await r6.click('#forceRow .forceBtn[data-force="FIGHT"]');
+  check(await until(async () => (await engineState()).force?.target === 'FIGHT', 3000), 'r6 Force FIGHT -> engine forced');
+  const tDead = Date.now();
+  await r6.context().close();
+  const freed = await until(async () => (await engineState()).force === null, 10000, 100);
+  check(!!freed && Date.now() - tDead < 9000, `the forcing remote closed: the engine's force is off after ${Date.now() - tDead} ms (lease 6 s)`);
+  check(/\[force\] FIGHT: no renewal/.test(elog.join('')), 'the engine log notes the lapsed force lease');
+  const s2a = (await engineState()).arena; await sleep(1500); const s2b = (await engineState()).arena;
+  check(s2b.timeInStateSec !== s2a.timeInStateSec || s2b.currentState !== s2a.currentState, `the game runs on after the lease ended (${s2a.currentState} ${s2a.timeInStateSec.toFixed(1)} s -> ${s2b.currentState} ${s2b.timeInStateSec.toFixed(1)} s)`);
   await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
   check(await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused; }, 3000), 'r1 resume -> engine plays again');
 
@@ -186,8 +194,14 @@ try {
   // rises, the remote shows the engine's dB above the floor; release or a closed remote stops the voice.
   await r1.click('#musicPlay'); // pause: no music under the pad shouts
   await until(async () => (await engineState()).music.paused, 3000);
-  await r1.evaluate(() => window.sim.view('shout'));
-  const padBox = async (p) => { const el = p.locator('#padArea'); await el.scrollIntoViewIfNeeded(); return el.boundingBox(); };
+  await sec(r1, 'shout');
+  // the engine header is sticky inside the panel (taller still with a force banner on): scroll the pad clear below it
+  const padBox = async (p) => {
+    const el = p.locator('#padArea'); await el.scrollIntoViewIfNeeded();
+    await p.evaluate(() => { const side = document.getElementById('side'), head = document.getElementById('engHead').getBoundingClientRect(), pad = document.getElementById('padArea').getBoundingClientRect(); if (pad.top < head.bottom + 6) side.scrollTop -= head.bottom + 6 - pad.top; });
+    await sleep(150);
+    return el.boundingBox();
+  };
   const padAt = (b, x, y) => [b.x + b.width * x, b.y + b.height * (1 - y)];
   /** Hold r1's pad at (x, y) for `ms`; samples the engine's pad state and the remote's readout meanwhile. */
   const padHold = async (p, x, y, ms) => {
@@ -203,10 +217,10 @@ try {
   };
   const late = (seen) => seen.filter((s) => s.t > 700);
   const median = (xs) => { const v = xs.filter(Number.isFinite).sort((m, n) => m - n); return v.length ? v[v.length >> 1] : NaN; };
-  // the SHOUT bar only fills in WARMING: keep the engine there (Plan "Stay in this state" on a remote)
-  const keepWarming = setInterval(() => r1.evaluate(() => window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' })).catch(() => {}), 1500);
+  // the SHOUT bar only fills in WARMING: keep the engine there (Force SHOUT on a remote; the page renews it)
   try {
-    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); window.sim.jump('WARMING'); });
+    await r1.evaluate(() => { window.sim.force.set('WARMING'); window.sim.jump('WARMING'); });
+    check(await until(async () => (await engineState()).force?.target === 'WARMING', 3000), 'r1 Force SHOUT -> engine force WARMING');
     check(await until(async () => (await engineState()).arena.currentState === 'WARMING', 4000), 'engine in WARMING for the pad test');
     await sleep(800);
     const e0 = (await engineState()).arena.shoutEnergy ?? 0;
@@ -227,9 +241,9 @@ try {
     const r1Audio = await r1.evaluate(() => ({ ctx: window.sim.sfx.ctx?.state ?? 'none', padEngine: !!window.sim.pad.engine }));
     check(r1Audio.ctx !== 'running' && !r1Audio.padEngine, `r1 played the pad nowhere itself (AudioContext ${r1Audio.ctx}, pad audio graph ${r1Audio.padEngine ? 'built' : 'never built'})`);
     await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'pad', id: 'bad', on: true, db: 'loud' }));
-    check(await until(() => /command pad failed: pad: bad db loud/.test(elog.join('')), 2000), 'a bad pad command is logged by the engine');
+    check(await until(() => /command pad (from page \S+ )?failed: pad: bad db loud/.test(elog.join('')), 2000), 'a bad pad command is logged by the engine');
     await sleep(600);
-    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); window.sim.jump('WARMING'); });
+    await r1.evaluate(() => window.sim.jump('WARMING'));
     const quiet = await padHold(r1, 0.55, 0.45, 1600);
     await r1.mouse.up();
     const quietDb = median(late(quiet).map((s) => s.pad?.above));
@@ -252,7 +266,6 @@ try {
     await r1.click('.padBank button[data-source="synth"]');
     // the loudness demo buttons (js/shout_demo.js): a remote's tap plays a ~3 s shout on the engine at the target level
     const demoFor = async (kind) => {
-      await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }));
       const eStart = (await engineState()).arena.shoutEnergy ?? 0;
       await r1.click(`#padDemo .demoBtn[data-demo="${kind}"]`);
       const seenOn = await until(async () => (await engineState()).pad?.on, 3000, 50);
@@ -272,35 +285,40 @@ try {
       check(d.eEnd > d.eStart + 5 || (await engineState()).arena.currentState !== 'WARMING', `demo ${kind}: the SHOUT bar reacted for real (${d.eStart.toFixed(0)} -> ${d.eEnd.toFixed(0)}, +${st?.points?.toFixed?.(0)} pts reported)`);
       check(new RegExp(`Measured ${st?.db?.toFixed?.(1)} dB`).test(d.shownText) && /pts\/s/.test(d.shownText) && /full bar in/.test(d.shownText), `demo ${kind}: the remote's readout shows the measured dB and the fill rate (${d.shownText.slice(0, 90)}...)`);
     }
-    check(demos.counts.res?.result?.stats?.db < demos.average.res?.result?.stats?.db && demos.average.res?.result?.stats?.db < demos.strong.res?.result?.stats?.db, 'demo levels rise: just counts < average < strong');
+    // counts and average aim only 1 dB apart (margin + 2 vs strong-ref + 3), inside the measurement noise: judge them by their aimed levels and allow 1 dB of noise in the measured ones
+    const dbOf = (k) => demos[k].res?.result?.stats?.db, aim = (k) => demos[k].res?.target;
+    check(aim('counts') <= aim('average') && dbOf('counts') < dbOf('average') + 1 && dbOf('average') < dbOf('strong'), `demo levels rise: just counts < average < strong (aimed ${aim('counts')} / ${aim('average')} / ${aim('strong')}, measured ${dbOf('counts')?.toFixed?.(1)} / ${dbOf('average')?.toFixed?.(1)} / ${dbOf('strong')?.toFixed?.(1)})`);
     check(demos.average.res?.result?.stats?.secs_to_fill > 6 && demos.average.res?.result?.stats?.secs_to_fill < 10.6 && demos.strong.res?.result?.stats?.secs_to_fill < 5.6, `average fills in 6-10.5 s (7.6 s while music raises the detector margin; ${demos.average.res?.result?.stats?.secs_to_fill?.toFixed?.(1)}), strong in ~5 s (${demos.strong.res?.result?.stats?.secs_to_fill?.toFixed?.(1)})`);
     await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'padDemo', kind: 'loud' }));
-    check(await until(() => /command padDemo failed: bad demo loud/.test(elog.join('')), 2000), 'a bad demo kind is logged by the engine');
-    // the Arena screen's shout loudness slider on a remote reaches the engine, and its readout shows the fill rate
-    await r1.evaluate(() => window.sim.view('arena'));
+    check(await until(() => /command padDemo (from page \S+ )?failed: bad demo loud/.test(elog.join('')), 2000), 'a bad demo kind is logged by the engine');
+    // the Shout section's loudness slider on a remote reaches the engine, and its readout shows the fill rate
     await r1.evaluate(() => { const e = document.getElementById('shoutLoud'); e.value = 58; e.dispatchEvent(new Event('input')); });
-    check(!!await until(async () => (await engineState()).cfg?.synth_shout_db === 58, 3000, 100), 'a remote\'s Arena shout loudness slider sets synth_shout_db on the engine');
+    check(!!await until(async () => (await engineState()).cfg?.synth_shout_db === 58, 3000, 100), 'a remote\'s shout loudness slider sets synth_shout_db on the engine');
     const rateTxt = await r1.textContent('#shoutLoudRate');
     check(/pts\/s, bar full in/.test(rateTxt), `the remote's slider readout shows the fill rate ("${rateTxt}")`);
     await r1.evaluate(() => { const e = document.getElementById('shoutLoud'); e.value = 45; e.dispatchEvent(new Event('input')); });
-    // presence from a remote: sensor off drops WARMING at once; a jump to IDLE keeps the engine in IDLE
+    // presence from a remote: Force off first (a forced SHOUT would hold the engine in WARMING); sensor off drops WARMING at once; a jump to IDLE keeps the engine in IDLE
+    await r1.evaluate(() => window.sim.force.set(null));
+    check(await until(async () => (await engineState()).force === null, 3000), 'r1 Force off -> engine force off');
     await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'sensor', on: true }));
     await sleep(600);
     await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'sensor', on: false }));
     check(await until(async () => ['SUSPENDED'].includes((await engineState()).arena.currentState), 3000, 100), 'remote sensor off -> the engine leaves WARMING for SUSPENDED at once');
     await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'sensor', on: true }); });
     await until(async () => (await engineState()).arena.currentState === 'WARMING', 4000, 100);
-    clearInterval(keepWarming); await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'hold', state: null })); // the test's own hold would pull it back
     await r1.evaluate(() => window.sim.remote.cmd({ cmd: 'jump', state: 'IDLE' }));
     await sleep(2500);
     check((await engineState()).arena.currentState === 'IDLE', 'remote jump to IDLE: the engine stays in IDLE (sensor off, presence cleared)');
-    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'sensor', on: true }); window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); });
+    await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'sensor', on: true }); window.sim.force.set('WARMING'); });
     await until(async () => (await engineState()).arena.currentState === 'WARMING', 5000, 100);
     // a remote that closes mid-hold: the engine stops the voice by itself
     const r5 = await open(`${PAGE}&focus=shout`, 390, 844, 'r5');
     await until(() => r5.evaluate(() => window.sim.remote?.active), 5000);
-    await r5.evaluate(() => window.sim.view('shout'));
+    await sec(r5, 'shout');
+    await sleep(600);
     const b5 = await padBox(r5); const [x5, y5] = padAt(b5, 0.5, 0.9);
+    const hit5 = await r5.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? (e.id || e.className || e.tagName) : null; }, [x5, y5]);
+    check(hit5 === 'padArea', `r5 pad point is not covered by the sticky header (hit ${hit5})`);
     await r5.mouse.move(x5, y5); await r5.mouse.down();
     check(!!await until(async () => (await engineState()).pad?.on, 3000, 50), 'r5 (phone) pad hold -> engine voice on');
     const tClose = Date.now();
@@ -308,8 +326,8 @@ try {
     const lost = await until(async () => { const pd = (await engineState()).pad; return pd && !pd.on ? pd : null; }, 3000, 50);
     check(!!lost && Date.now() - tClose < 1300, `r5 closed mid-hold -> engine voice off after ${Date.now() - tClose} ms`);
     check(await until(() => /pad.*(no update|lost)/i.test(elog.join('')), 2000), 'the engine log notes the lost pad remote');
-  } finally { clearInterval(keepWarming); }
-  await r1.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: null }); window.sim.view('music'); });
+  } finally { /* the force is released below */ }
+  await r1.evaluate(() => window.sim.force.set(null));
   await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
 
   // ---- 3. WLED frames keep flowing while remotes hide, close and connect

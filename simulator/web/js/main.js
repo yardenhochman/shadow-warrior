@@ -1515,6 +1515,7 @@ ui = initSide({
   preset: () => { const l = remote?.active ? remote.state.leds : brainLeds.status(); if (!l) return 'preset ?'; const pin = l.pin ?? 'random'; return pin === 'random' ? `preset random${l.preset ? ` (${presetLabel(l.preset)})` : ''}` : `preset ${presetLabel(pin)} (pinned)`; },
   onMusicSection: (open) => musicSection(open),
 });
+window.sim.section = (id) => ui.openSection(id); // open a panel section (tests, the console)
 
 if (KIOSK && !BRAIN) {
   log('Kiosk mode: starting the mic; without one, punches in WARMING count as shouts', 'presence');
