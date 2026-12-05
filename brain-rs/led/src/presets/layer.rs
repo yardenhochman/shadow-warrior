@@ -140,6 +140,8 @@ fn hue_of(c: [f32; 3]) -> (f32, f32) {
 
 /// Largest gain the fill emphasis applies to a dim pixel (so a nearly black one is not turned into noise).
 const FILL_MAX_GAIN: f32 = 8.0;
+/// An LED inside the SHOUT fill darker than this (brightest channel) is a hole that [`PresetLayer::close_fill_holes`] fills.
+const FILL_HOLE: f32 = 0.02;
 /// LEDs under the bar edge that the bright leading edge covers.
 const EDGE_LEN: f32 = 4.0;
 /// How much of the live voice level the low flame follows (a detected shout drives it fully).
@@ -273,6 +275,7 @@ impl PresetLayer {
         // ---- fill emphasis
         let boost = look.fill_boost.clamp(0.0, 2.0);
         if boost > 0.0 && edge > 0.0 {
+            self.close_fill_holes(edge);
             let lift = boost.min(1.0);
             for (i, p) in self.frame.iter_mut().enumerate() {
                 let cover = (edge - i as f32).clamp(0.0, 1.0);
@@ -312,6 +315,39 @@ impl PresetLayer {
                     }
                 }
             }
+        }
+    }
+
+    /// The filled part reads as one continuous bar: a dark LED inside it (retro_arcade's gaps between its
+    /// pixel blocks) takes the colour of the nearest lit LEDs below and above, blended by distance (only the
+    /// one below near the fill top). On the screen those gaps are thin lines under the column glow; on the
+    /// 180-LED strip they were 4 black LEDs every 15 (Yarden 5.12: "empty parts").
+    fn close_fill_holes(&mut self, edge: f32) {
+        let top = (edge.ceil() as usize).min(self.frame.len());
+        let lit = |p: &[f32; 3]| p[0].max(p[1]).max(p[2]) >= FILL_HOLE;
+        let mut below: Option<usize> = None;
+        let mut i = 0;
+        while i < top {
+            if lit(&self.frame[i]) {
+                below = Some(i);
+                i += 1;
+                continue;
+            }
+            let end = (i..top).find(|&j| lit(&self.frame[j]));
+            let (a, b) = (below.map(|k| self.frame[k]), end.map(|k| self.frame[k]));
+            for j in i..end.unwrap_or(top) {
+                let c = match (a, b, below, end) {
+                    (Some(a), Some(b), Some(ka), Some(kb)) => {
+                        let t = (j - ka) as f32 / (kb - ka) as f32;
+                        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+                    }
+                    (Some(a), None, ..) => a,
+                    (None, Some(b), ..) => b,
+                    _ => continue,
+                };
+                self.frame[j] = c;
+            }
+            i = end.unwrap_or(top);
         }
     }
 

@@ -2,6 +2,7 @@
 //! through the same `ArenaScene` the brain and the simulator draw with.
 use crate::arena::{ArenaScene, SceneStyle};
 use crate::presets::{fill_hue_for, Mode, PresetId};
+use crate::math::DetMath;
 use crate::ColumnLayout;
 
 const DT: f32 = 1.0 / 30.0;
@@ -497,4 +498,56 @@ fn gallery_base_variants_keep_the_flash_and_accents_play_on_their_own() {
     let a = Accent::parse("inferno:eruption").expect("inferno eruption");
     let best = (0..40).map(|k| mean(&frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_accent(a, 90.0, 1.0) }))).fold(0.0f32, f32::max);
     assert!(best > 0.05, "inferno:eruption over ice / ghost ({best})");
+}
+
+/// LED duty (0..255) the home strip shows for a screen value `v` (0..1): the bridge's transfer (`--brightness 0.7`,
+/// `--gamma 2.2`, simulator/live/bridge.py) and WLED's realtime scaling `(byte * (bri + 1)) >> 8` with master brightness
+/// 128 gamma-corrected (`light.gc.bri` on, 2.8: WS2812FX::setBrightness) to 37. Dither left out: it only spreads levels.
+fn strip_duty(v: f32) -> u32 {
+    let byte = (255.0 * 0.7 * v.clamp(0.0, 1.0).powf_d(2.2)).round() as u32;
+    let bri = (255.0 * (128.0f32 / 255.0).powf_d(2.8) + 0.5) as u32;
+    (byte * (bri + 1)) >> 8
+}
+
+/// Yarden 5.12 ("empty parts" on the strip, retro_arcade): the SHOUT fill is one continuous bar on the real strip. Every LED
+/// inside it (bar edge excluded) is lit after the bridge and WLED, and none falls to a seam far below the bar's typical level
+/// (neon_dojo's ruler body sits at about 1/9 of its tick marks by design: 3 vs 26 duty levels).
+#[test]
+fn the_shout_fill_has_no_dark_holes_on_the_strip() {
+    let l = layout();
+    for p in PresetId::ALL {
+        for &e in &[0.1f32, 0.2, 0.35, 0.5, 0.64, 0.8] {
+            let mut sc = scene(Mode::Shout, Some(p));
+            sc.set_shout_look(1.0, 2.0); // the live picks: fill emphasis 1, low flame 2
+            sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
+            for k in 0..90 {
+                let f = frame(&mut sc, &l, |s| s.inputs().on_energy(e * 1000.0, 1000.0));
+                if k < 45 {
+                    continue; // the bar settles
+                }
+                let top = (e * N as f32) as usize - 2;
+                let duty: Vec<u32> = f[..top].iter().map(|px| strip_duty(px[0].max(px[1]).max(px[2]))).collect();
+                let mut sorted = duty.clone();
+                sorted.sort_unstable();
+                let median = sorted[sorted.len() / 2];
+                for (i, &d) in duty.iter().enumerate() {
+                    assert!(d >= 1, "{} at {e}: LED {i} inside the fill is black on the strip ({:?})", p.name(), f[i]);
+                    assert!(d * 10 >= median, "{} at {e}: LED {i} is a dark seam: duty {d} vs the bar's {median}", p.name());
+                }
+            }
+        }
+    }
+}
+
+/// The hole filling leaves the preset's own bar alone when the fill emphasis is off (`led.shout_fill_boost` 0).
+#[test]
+fn without_the_fill_emphasis_retro_keeps_its_block_gaps() {
+    let l = layout();
+    let mut sc = scene(Mode::Shout, Some(PresetId::RetroArcade));
+    sc.set_shout_look(0.0, 0.0);
+    let mut f = Vec::new();
+    for _ in 0..30 {
+        f = frame(&mut sc, &l, |s| s.inputs().on_energy(500.0, 1000.0));
+    }
+    assert!(f[..80].iter().any(|px| px[0].max(px[1]).max(px[2]) == 0.0), "retro's gaps between blocks");
 }
