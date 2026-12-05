@@ -37,40 +37,91 @@ pub trait CueOutput: Send {
     fn play(&mut self, path: &Path, gain: f32) -> Result<Box<dyn CueHandle>>;
 }
 
-/// Cue name for an event, or None when the event has no sound.
-/// Fight end falls back to `fight_ended` when the reason-specific cue is not configured.
-pub fn cue_for_event(event: &Event, cfg: &SoundConfig) -> Option<String> {
-    let name = match event {
-        Event::SessionStarted { .. } => "session_started".to_string(),
-        Event::EnergyFull => "energy_full".to_string(),
-        Event::FightStarted { .. } => "fight_started".to_string(),
+/// The cue names the brain triggers: the keys of `sound.cues` it looks up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundCue {
+    SessionStarted,
+    EnergyFull,
+    FightStarted,
+    /// Fallback for the reason-specific fight end cues below.
+    FightEnded,
+    FightEndedTimeElapsed,
+    FightEndedSong,
+    FightEndedInactivity,
+    FightEndedManual,
+    PunchJab,
+    PunchHook,
+    PunchHeavy,
+}
+
+impl SoundCue {
+    #[cfg(test)]
+    const ALL: [SoundCue; 11] = [
+        SoundCue::SessionStarted,
+        SoundCue::EnergyFull,
+        SoundCue::FightStarted,
+        SoundCue::FightEnded,
+        SoundCue::FightEndedTimeElapsed,
+        SoundCue::FightEndedSong,
+        SoundCue::FightEndedInactivity,
+        SoundCue::FightEndedManual,
+        SoundCue::PunchJab,
+        SoundCue::PunchHook,
+        SoundCue::PunchHeavy,
+    ];
+
+    /// The `sound.cues` key.
+    pub fn name(self) -> &'static str {
+        match self {
+            SoundCue::SessionStarted => "session_started",
+            SoundCue::EnergyFull => "energy_full",
+            SoundCue::FightStarted => "fight_started",
+            SoundCue::FightEnded => "fight_ended",
+            SoundCue::FightEndedTimeElapsed => "fight_ended_time_elapsed",
+            SoundCue::FightEndedSong => "fight_ended_song",
+            SoundCue::FightEndedInactivity => "fight_ended_inactivity",
+            SoundCue::FightEndedManual => "fight_ended_manual",
+            SoundCue::PunchJab => "punch_jab",
+            SoundCue::PunchHook => "punch_hook",
+            SoundCue::PunchHeavy => "punch_heavy",
+        }
+    }
+}
+
+/// Cue for an event, or None when the event has no sound.
+/// Fight end falls back to [`SoundCue::FightEnded`] when the reason-specific cue is not configured.
+pub fn cue_for_event(event: &Event, cfg: &SoundConfig) -> Option<SoundCue> {
+    let cue = match event {
+        Event::SessionStarted { .. } => SoundCue::SessionStarted,
+        Event::EnergyFull => SoundCue::EnergyFull,
+        Event::FightStarted { .. } => SoundCue::FightStarted,
         Event::FightEnded { reason, .. } => {
             let specific = match reason {
-                FightEndReason::TimeElapsed => "fight_ended_time_elapsed",
-                FightEndReason::SongFinished => "fight_ended_song",
-                FightEndReason::InactivityTimeout => "fight_ended_inactivity",
-                FightEndReason::ManualStop => "fight_ended_manual",
+                FightEndReason::TimeElapsed => SoundCue::FightEndedTimeElapsed,
+                FightEndReason::SongFinished => SoundCue::FightEndedSong,
+                FightEndReason::InactivityTimeout => SoundCue::FightEndedInactivity,
+                FightEndReason::ManualStop => SoundCue::FightEndedManual,
             };
-            if cfg.cues.contains_key(specific) {
-                specific.to_string()
+            if cfg.cues.contains_key(specific.name()) {
+                specific
             } else {
-                "fight_ended".to_string()
+                SoundCue::FightEnded
             }
         }
-        Event::PunchDetected { power, .. } => punch_cue(*power, cfg).to_string(),
+        Event::PunchDetected { power, .. } => punch_cue(*power, cfg),
         _ => return None,
     };
-    Some(name)
+    Some(cue)
 }
 
 /// Punch tier cue: jab below `hook_from`, heavy from `heavy_from`, hook in between.
-pub fn punch_cue(power: f32, cfg: &SoundConfig) -> &'static str {
+pub fn punch_cue(power: f32, cfg: &SoundConfig) -> SoundCue {
     if power >= cfg.heavy_from {
-        "punch_heavy"
+        SoundCue::PunchHeavy
     } else if power >= cfg.hook_from {
-        "punch_hook"
+        SoundCue::PunchHook
     } else {
-        "punch_jab"
+        SoundCue::PunchJab
     }
 }
 
@@ -159,7 +210,7 @@ impl<R: Rng> SoundEngine<R> {
     /// React to a game event. Returns a new music duck factor when it changed.
     pub fn on_event(&mut self, event: &Event, now: Instant) -> Option<f32> {
         if let Some(cue) = cue_for_event(event, &self.cfg) {
-            self.trigger(&cue, now);
+            self.trigger(cue.name(), now);
         }
         self.tick(now)
     }
@@ -384,32 +435,43 @@ mod tests {
     #[test]
     fn punch_tiers_follow_thresholds() {
         let cfg = SoundConfig::default();
-        assert_eq!(punch_cue(0.0, &cfg), "punch_jab");
-        assert_eq!(punch_cue(44.9, &cfg), "punch_jab");
-        assert_eq!(punch_cue(45.0, &cfg), "punch_hook");
-        assert_eq!(punch_cue(74.9, &cfg), "punch_hook");
-        assert_eq!(punch_cue(75.0, &cfg), "punch_heavy");
-        assert_eq!(punch_cue(100.0, &cfg), "punch_heavy");
+        assert_eq!(punch_cue(0.0, &cfg).name(), "punch_jab");
+        assert_eq!(punch_cue(44.9, &cfg).name(), "punch_jab");
+        assert_eq!(punch_cue(45.0, &cfg).name(), "punch_hook");
+        assert_eq!(punch_cue(74.9, &cfg).name(), "punch_hook");
+        assert_eq!(punch_cue(75.0, &cfg).name(), "punch_heavy");
+        assert_eq!(punch_cue(100.0, &cfg).name(), "punch_heavy");
         let custom = SoundConfig { hook_from: 20.0, heavy_from: 50.0, ..Default::default() };
-        assert_eq!(punch_cue(30.0, &custom), "punch_hook");
-        assert_eq!(punch_cue(50.0, &custom), "punch_heavy");
+        assert_eq!(punch_cue(30.0, &custom).name(), "punch_hook");
+        assert_eq!(punch_cue(50.0, &custom).name(), "punch_heavy");
+    }
+
+    #[test]
+    fn every_cue_name_is_documented() {
+        let root = env!("CARGO_MANIFEST_DIR");
+        for doc in ["docs/SOUND.md", "config.yaml"] {
+            let text = std::fs::read_to_string(format!("{root}/{doc}")).unwrap();
+            for c in SoundCue::ALL {
+                assert!(text.contains(c.name()), "{doc} does not mention the cue {}", c.name());
+            }
+        }
     }
 
     #[test]
     fn events_map_to_cues() {
         let mut cfg = SoundConfig::default();
         let now = Utc::now();
-        assert_eq!(cue_for_event(&Event::SessionStarted { timestamp: now }, &cfg).as_deref(), Some("session_started"));
-        assert_eq!(cue_for_event(&Event::EnergyFull, &cfg).as_deref(), Some("energy_full"));
-        assert_eq!(cue_for_event(&Event::FightStarted { timestamp: now }, &cfg).as_deref(), Some("fight_started"));
-        assert_eq!(cue_for_event(&punch(80.0), &cfg).as_deref(), Some("punch_heavy"));
+        assert_eq!(cue_for_event(&Event::SessionStarted { timestamp: now }, &cfg).map(SoundCue::name), Some("session_started"));
+        assert_eq!(cue_for_event(&Event::EnergyFull, &cfg).map(SoundCue::name), Some("energy_full"));
+        assert_eq!(cue_for_event(&Event::FightStarted { timestamp: now }, &cfg).map(SoundCue::name), Some("fight_started"));
+        assert_eq!(cue_for_event(&punch(80.0), &cfg).map(SoundCue::name), Some("punch_heavy"));
         assert_eq!(cue_for_event(&Event::MusicStopped, &cfg), None);
         assert_eq!(cue_for_event(&Event::AudioLevelChanged { level_db: -20.0 }, &cfg), None);
         // fight end: generic fallback, then the reason-specific cue once configured
-        assert_eq!(cue_for_event(&ended(FightEndReason::TimeElapsed), &cfg).as_deref(), Some("fight_ended"));
+        assert_eq!(cue_for_event(&ended(FightEndReason::TimeElapsed), &cfg).map(SoundCue::name), Some("fight_ended"));
         cfg.cues.insert("fight_ended_inactivity".into(), cue(&["x.wav"]));
-        assert_eq!(cue_for_event(&ended(FightEndReason::InactivityTimeout), &cfg).as_deref(), Some("fight_ended_inactivity"));
-        assert_eq!(cue_for_event(&ended(FightEndReason::TimeElapsed), &cfg).as_deref(), Some("fight_ended"));
+        assert_eq!(cue_for_event(&ended(FightEndReason::InactivityTimeout), &cfg).map(SoundCue::name), Some("fight_ended_inactivity"));
+        assert_eq!(cue_for_event(&ended(FightEndReason::TimeElapsed), &cfg).map(SoundCue::name), Some("fight_ended"));
     }
 
     #[test]

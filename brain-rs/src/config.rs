@@ -277,9 +277,7 @@ pub struct SoundConfig {
     /// Punch power below this is a jab; from `heavy_from` up is a heavy; between is a hook.
     pub hook_from: f32,
     pub heavy_from: f32,
-    /// Cue name -> files. Names: `session_started`, `energy_full`, `fight_started`,
-    /// `fight_ended` (fallback) / `fight_ended_time_elapsed` / `fight_ended_inactivity` /
-    /// `fight_ended_manual`, `punch_jab`, `punch_hook`, `punch_heavy`.
+    /// Cue name -> files. The names the brain triggers are `SoundCue::name` in services/sound_manager.rs.
     pub cues: std::collections::BTreeMap<String, CueConfig>,
     /// The FIGHT inactivity heartbeat (services/heartbeat.rs, synthesized, no file needed): on by default, independent of
     /// `enabled`. It plays in the last `arena.fight_inactivity_warn_sec` before the fight ends for inactivity.

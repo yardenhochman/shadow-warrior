@@ -180,7 +180,7 @@ music:
 
 # Event-triggered sound effects and voice lines from files (docs/SOUND.md). Off by default.
 # Cue names: session_started, energy_full, fight_started, fight_ended (or the per-reason
-# fight_ended_time_elapsed / fight_ended_inactivity / fight_ended_manual),
+# fight_ended_time_elapsed / fight_ended_song / fight_ended_inactivity / fight_ended_manual),
 # punch_jab / punch_hook / punch_heavy. Several files per cue = random pick, never the
 # same twice in a row. Missing files are logged once and skipped.
 sound:
