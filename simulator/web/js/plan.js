@@ -5,7 +5,7 @@
 // step's effects with the Controls state, force the game state, start the music) and inline controls.
 // Nothing here is a copy: toggles commit the Controls panel's own state (controls_ui.js), sliders write
 // the same strengths, mixer volumes and tunables as All controls (main.js passes the setters in).
-import { ITEM_BY_ID, ITEM_IDS, allOn, STRENGTH_IDS, STRENGTH_MAX, drainText } from './controls.js';
+import { ITEM_BY_ID, ITEM_IDS, allOn, STRENGTH_IDS, STRENGTH_MAX, drainText, gateNote, tunableShown } from './controls.js';
 import { TUNABLES, formatValue } from './config.js';
 
 const TUN = Object.fromEntries(TUNABLES.map((t) => [t.key, t]));
@@ -180,7 +180,12 @@ export function initPlan(api) {
       pv.append(b); row.append(pv);
     }
     if (unit.meter) for (const sl of it.sliders || []) row.append(tunRow(sl.key, sl));
-    refreshers.push(() => { const on = !!api.getState()[id]; cb.checked = on; row.classList.toggle('off', !on); });
+    const gate = el('small', 'planGate'); gate.hidden = true; gate.style.cssText = 'display:block;color:var(--gold);margin:2px 0 0'; row.append(gate);
+    refreshers.push(() => {
+      const st = api.getState(), on = !!st[id]; cb.checked = on; row.classList.toggle('off', !on);
+      const why = api.brain ? '' : gateNote(id, st, cfg, { sandbox: !!api.sandbox?.() }); // on, but doing nothing: why
+      if (gate.textContent !== why) gate.textContent = why; gate.hidden = !why;
+    });
     return row;
   }
 
@@ -204,7 +209,7 @@ export function initPlan(api) {
     const val = el('span', 'planVal');
     head.append(nm, val);
     const rng = document.createElement('input'); rng.type = 'range'; rng.id = `plan_t_${key}`; rng.min = t.min; rng.max = t.max; rng.step = t.step;
-    const show = () => { const v = cfg[key]; rng.value = v; val.textContent = `${formatValue(t, v)}${t.unit && !/\//.test(t.unit) ? ` ${t.unit}` : ''}`; val.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def)); };
+    const show = () => { r.hidden = !tunableShown(key, cfg); const v = cfg[key]; rng.value = v; val.textContent = `${formatValue(t, v)}${t.unit && !/\//.test(t.unit) ? ` ${t.unit}` : ''}`; val.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def)); };
     rng.oninput = () => { api.setTunable(key, Number(rng.value)); show(); render(); };
     r.append(head, rng);
     if (t.unit && /\//.test(t.unit)) r.append(el('small', 'planUnit', t.unit));

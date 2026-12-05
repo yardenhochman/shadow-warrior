@@ -465,6 +465,7 @@ function setSandbox(on) {
     if (!BRAIN) brainLeds.enter(sm.currentState, rig.n);
   }
   buildFxStages();
+  ctlUi?.refresh(); window.sim?.plan?.refresh(); // the victory finale's "does nothing now" note
 }
 $('ledSandbox').onchange = () => { setPrefUi('ledSandbox', $('ledSandbox').checked); log(prefs.ledSandbox ? 'LEDs: design sandbox (sim-only looks, not in the brain)' : 'LEDs: the brain\'s renderer (wasm)', 'ignored'); };
 $('ledSandbox').checked = prefs.ledSandbox;
@@ -970,6 +971,7 @@ ctlUi = initControls({
   previews: PREVIEWS_UI,
   demoRow: () => padUi.demoRow('controls'),
   canSave: () => !remote?.active,
+  sandbox: () => sandbox(),
   mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick(), remoteNote: () => (remote?.active ? MIC_REMOTE_NOTE : '') },
 });
 initPunchFxGallery({
@@ -1305,7 +1307,7 @@ if (musicView) mixForSave = () => musicView.mixForSave();
 if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
 // Plan tab (js/plan.js): guided steps over the same Controls state, strengths, mixer and tunables.
 const plan = initPlan({
-  root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: TESTS_UI, previews: PREVIEWS_UI, arena, playlist, log,
+  root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: TESTS_UI, previews: PREVIEWS_UI, arena, playlist, log, sandbox: () => sandbox(),
   getState: () => ctlUi.getState(), commit: (st) => ctlUi.commit(st),
   strength, setStrength: (id, v) => { setStrengthUi(id, v); ctlUi.refresh(); },
   setVolume: (id, v) => { setVolumeUi(id, v); ctlUi.refresh(); },

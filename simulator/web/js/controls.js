@@ -11,7 +11,8 @@
 //   light.beat/drums  BrainLeds.beatOn / beat.drums (together with the beat_dance / drum_hits tunables)
 //   light.background  masks the renderer frame (SHOUT bar / FIGHT look) except just after a shout or punch
 //   light.idle/cooldown  the IDLE glow and COOLDOWN fire (renderBrainWled) are blanked
-//   light.fightstart/victory  the fight-start explosion (brain renderer; the sandbox look keeps its own burst) and the design sandbox's victory finale (and, with leds.moments, the preset's)
+//   light.fightstart/victory  the fight-start explosion (brain renderer; the sandbox look keeps its own burst) and the victory finale:
+//                     the preset's (leds.moments) or the design sandbox's; with neither it does nothing (gateNote says so)
 //   light.punchflash/strongpunch/timing/barfull  the FIGHT stage effects of brain-rs led/layers/fight_fx.rs (BrainLeds.gate / strength -> set_fx_levels)
 //   leds.moments      BrainLeds.moments: the preset's idle look, fight start and victory (MomentRenderer); off by default
 
@@ -56,14 +57,14 @@ export const ITEMS = [
       { key: 'talk_fill_min_db', name: 'Talk fill from (dB over floor)', help: 'Ordinary talk this far above the room moves the SHOUT bar a little (first part only). Default 20.' },
       { key: 'talk_points_per_sec', name: 'Talk fill rate (pts/s at 30 dB)', help: 'Default 20 = 6% of the bar in 3 s of talk at 30 dB; linear down to 0 at the start level.' },
       { key: 'talk_fill_cap', name: 'Talk fill cap (share of bar)', help: 'Talk stops here and holds the bar against the drain; above it only shouts count. Default 0.15; 0 = off.' },
+      { key: 'shout_fill_boost', name: 'Points bar fill brightness', help: 'How bright the filled part of the points bar is, with a bright leading edge: 1 (default) = full brightness of the effect\'s own colour, 0 = the effect\'s dimmer bar, up to 2 = whiter and brighter edge. The voice level stays secondary.' },
+      { key: 'shout_low_flame', name: 'Low flame above the bar', help: 'The small flame above the points bar that follows any sound, speech included, and rises on a shout. 0 = off, 1 = default, 2 = stronger.' },
       { key: 'energy_curve', name: 'SHOUT bar fill curve', help: 'The bar fills fast at first and slower toward the end: shout points count 1+curve on an empty bar, falling to 1-curve on a full one. 0.35 (default); 0 = linear. A whole bar still takes about 10 s of normal shouting.' }],
     preview2: { id: 'fullbar', name: 'Full bar moment', title: 'Play the moment the points bar is full: the whole bar flashes white for 3 s (in the game the fight starts right then)' } },
   { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs (SHOUT, and FIGHT at half strength)', strengthLabel: 'Height',
     desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, over the points bar. Height stretches it (100% = the brain\'s).',
     tags: ['lights', 'shout'],
     sliders: [
-      { key: 'shout_fill_boost', name: 'Points bar fill brightness', help: 'How bright the filled part of the points bar is, with a bright leading edge: 1 (default) = full brightness of the effect\'s own colour, 0 = the effect\'s dimmer bar, up to 2 = whiter and brighter edge. The voice level stays secondary.' },
-      { key: 'shout_low_flame', name: 'Low flame above the bar', help: 'The small flame above the points bar that follows any sound, speech included, and rises on a shout. 0 = off, 1 = default, 2 = stronger.' },
       { key: 'shout_meter_shout_scale', name: 'Prominence over the points bar', help: 'How strongly the cyan voice level shows over the points bar. 0.4 (default) lets the points bar lead; 1 = full brightness; 0 = hidden.' },
       { key: 'shout_meter_shout_lo_db', name: 'Sensitivity: starts at', help: 'Loudness above the room noise where the voice level starts to rise. Lower = quieter voices show.' },
       { key: 'shout_meter_shout_hi_db', name: 'Sensitivity: full at', help: 'Loudness above the room noise where it reaches the top of the column. Lower = it fills more easily.' },
@@ -91,10 +92,10 @@ export const ITEMS = [
   { id: 'light.barfull', group: 'fightstage', name: 'Bar-full explosion', desc: 'Each time the FIGHT bar fills, the strip plays one peak explosion; the bar refills from 0 and play goes on. Filling has no other meaning yet.', tags: ['lights', 'flow'] },
 
   { id: 'sound.music', group: 'music', name: 'Fight music', desc: 'The playlist (or synth loop) that plays during a fight. Off keeps it running silently so the lights can still dance.', tags: ['sound', 'music'], mixId: 'music' },
-  { id: 'light.beat', group: 'music', name: 'Lights dance to the beat', desc: 'Lower lights pump with the music beat during a fight (card 930). Needs music playing, even muted.', tags: ['lights', 'music'], slider: 'beat_dance',
-    sliders: [{ key: 'beat_flash_mix', name: 'Mix: swell vs wave', help: 'For mode 5 (mix): 0 = only the pumping wave, 0.5 = both full, 1 = only the whole-strip swell.' },
-      { key: 'beat_smooth', name: 'Smoothness', help: 'For modes 5 (mix) and 6 (smooth): 0 = livelier swells, 1 = calm, slow swells and colour changes.' }] },
-  { id: 'light.drums', group: 'music', name: 'Lights hit with the drums', desc: 'Kicks flash the lower lights and snares shoot a streak up the outer columns. Needs the beat dance on.', tags: ['lights', 'music'], slider: 'drum_hits' },
+  { id: 'light.beat', group: 'music', name: 'Lights dance to the beat', desc: 'Lower lights pump with the music beat whenever a song plays: the fight music, and in any state a song started from the Music tab (card 930). Needs music playing, even muted.', tags: ['lights', 'music'], slider: 'beat_dance', gate: 'beat_dance',
+    sliders: [{ key: 'beat_flash_mix', name: 'Mode 5 (mix): swell vs wave', help: 'Balance of the two layers of mode 5: 0 = only the pumping wave at the bottom, 0.5 = both at full strength, 1 = only the soft whole-strip swell.', showIf: 'beat_mix' },
+      { key: 'beat_smooth', name: 'Smoothness (modes 5 and 6)', help: 'For modes 5 (mix) and 6 (smooth): 0 = livelier swells, 1 = calm, slow swells and colour changes.', showIf: 'beat_smooth' }] },
+  { id: 'light.drums', group: 'music', name: 'Lights hit with the drums', desc: 'Kicks flash the lower lights and snares shoot a streak up the outer columns, whenever a song plays (like the beat dance). Needs "Lights dance to the beat" on and above 0.', tags: ['lights', 'music'], slider: 'drum_hits', gate: 'drum_hits' },
 
   { id: 'sound.wind', group: 'ambience', name: 'Night wind', desc: 'Soft wind and crickets while the arena is idle and nobody is here.', tags: ['sound', 'ambience'], mixId: 'wind' },
   { id: 'sound.heart', group: 'ambience', name: 'Heartbeat before the fight times out', desc: 'A slow heartbeat when nobody has punched for a while and the fight is about to end. It starts at half volume and fades away by the moment the fight ends; a punch stops it.', tags: ['sound', 'ambience', 'punch'], mixId: 'heart' },
@@ -104,7 +105,7 @@ export const ITEMS = [
   { id: 'sound.victory', group: 'flow', name: 'Victory fanfare', desc: 'The fanfare after a knock-out.', tags: ['sound', 'flow'], mixId: 'victory' },
   { id: 'sound.defeat', group: 'flow', name: 'Defeat stinger', desc: 'Three sinking notes when a game ends with no knock-out.', tags: ['sound', 'flow'], mixId: 'defeat' },
   { id: 'light.fightstart', group: 'flow', name: 'Fight start explosion', desc: 'The peak explosion the strip plays when the fight starts (the same one the FIGHT bar plays when it fills). In the design sandbox it is the sandbox look\'s burst.', tags: ['lights', 'flow'] },
-  { id: 'light.victory', group: 'flow', name: 'Victory finale (sandbox)', desc: 'The sandbox look\'s LED finale after a knock-out. Only in the design sandbox.', tags: ['lights', 'flow'], sandbox: true },
+  { id: 'light.victory', group: 'flow', name: 'Victory finale', desc: 'The LED finale after a knock-out: the effect preset\'s own victory when "Preset idle, fight start and victory" is on, or the design sandbox\'s. With neither, the strip has no victory finale and this switch does nothing.', tags: ['lights', 'flow'], needs: 'moments' },
 
   { id: 'leds.moments', group: 'preset', name: 'Preset idle, fight start and victory', select: 'presetCtl', defaultOff: true, tags: ['lights', 'flow'], desc: 'Which effect preset the LEDs use (Random = the brain\'s rules; Always X keeps X, also when the FIGHT bar fills). Switch on to also show the preset\'s own idle look, fight start and victory finale (off: idle glow and cooldown fire as today). Sim and PC engine only: the brain has no idle, fight-start or victory effects.' },
   { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
@@ -114,6 +115,27 @@ export const ITEMS = [
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 /** The SHOUT meter's tunables (inside the Voice level item): brain config names for "Copy my changes". */
 export const SHOUT_METER_TUNABLES = ITEM_BY_ID['light.meter'].sliders.map((x) => x.key);
+
+/** Sliders that matter only in some modes (`showIf` on a slider spec): hidden otherwise, here and in the Plan tab. */
+export const SHOW_IF = { beat_mix: (cfg) => cfg.beat_dance === 5, beat_smooth: (cfg) => cfg.beat_dance === 5 || cfg.beat_dance === 6 };
+const SHOW_BY_KEY = Object.fromEntries(ITEMS.flatMap((i) => (i.sliders || []).filter((x) => x.showIf).map((x) => [x.key, SHOW_IF[x.showIf]])));
+/** Is tunable `key` worth showing with these values (false: its mode is off)? */
+export const tunableShown = (key, cfg) => !SHOW_BY_KEY[key] || SHOW_BY_KEY[key](cfg);
+
+/**
+ * Why a switched-on item does nothing right now ('' = it works): the beat dance and drum hits also need their tunable
+ * above 0 (and drums need the beat dance), the victory finale needs the preset moments or the design sandbox.
+ */
+export function gateNote(id, state, cfg, { sandbox = false } = {}) {
+  if (!state[id]) return '';
+  if (id === 'light.beat' && !(cfg.beat_dance >= 1)) return 'On, but "Lights dance to the beat" below is 0 (off): set 1-6 to see it.';
+  if (id === 'light.drums') {
+    if (!state['light.beat'] || !(cfg.beat_dance >= 1)) return 'On, but it needs "Lights dance to the beat" on and above 0.';
+    if (!(cfg.drum_hits >= 1)) return 'On, but "Lights hit with the drums" below is 0 (off): set 1-3 to see drum hits.';
+  }
+  if (ITEM_BY_ID[id]?.needs === 'moments' && !state['leds.moments'] && !sandbox) return 'Does nothing now: switch on "Preset idle, fight start and victory" (LED effect preset) or the design sandbox.';
+  return '';
+}
 export const ITEM_IDS = ITEMS.map((i) => i.id);
 
 /** Everything on, except the items that are off by default: today's behaviour. */

@@ -2,7 +2,7 @@
 // one row per layer (toggle, description, tags, its existing slider). The model is controls.js.
 import {
   GROUPS, ITEMS, TAGS, PRESETS, presetState, activePreset, groupItems, groupStatus, setGroup, solo, isSolo,
-  matches, saveState, allOn, drainText, STRENGTH_IDS, STRENGTH_MAX,
+  matches, saveState, allOn, drainText, STRENGTH_IDS, STRENGTH_MAX, gateNote, tunableShown,
 } from './controls.js';
 
 const OPEN_KEY = 'sw-sim-controls-open-v1';
@@ -99,7 +99,8 @@ export function initControls(opts) {
     const nm = el('div', 'ctlName'); nm.append(el('b', '', it.name), tags);
     const lightBrain = brain && it.id.startsWith('light.');
     const desc = el('small', '', lightBrain ? `${it.desc} (Brain mode: the brain draws the LEDs, this page cannot gate them.)` : it.desc);
-    txt.append(nm, desc);
+    const gate = el('small', 'ctlGate'); gate.hidden = true; gate.style.cssText = 'display:block;color:var(--gold);margin-top:2px';
+    txt.append(nm, desc, gate);
     row.append(lab, txt);
     const extra = el('div', 'ctlExtra');
     if (it.mixId) {
@@ -143,9 +144,10 @@ export function initControls(opts) {
       pr.append(bt); row.append(pr);
     }
     if (it.slider) { const tr = opts.tunRow(it.slider); tr.classList.add('ctlTun'); row.append(tr); }
-    for (const sl of it.sliders || []) { const tr = opts.tunRow(sl.key, { name: sl.name, help: sl.help }); tr.classList.add('ctlTunNamed'); row.append(tr); } // own name and help: several per item
+    const modeRows = [];
+    for (const sl of it.sliders || []) { const tr = opts.tunRow(sl.key, { name: sl.name, help: sl.help }); tr.classList.add('ctlTunNamed'); row.append(tr); if (sl.showIf) modeRows.push([sl.key, tr]); } // own name and help: several per item
     if (it.id === 'light.meter' && opts.demoRow) { const dr = opts.demoRow(); dr.classList.add('ctlDemo'); row.append(dr); } // the loudness demo buttons (shout_demo.js)
-    itemEls[it.id] = { row, cb, lightBrain };
+    itemEls[it.id] = { row, cb, lightBrain, gate, modeRows };
     if (lightBrain) { cb.disabled = true; row.classList.add('unavail'); }
     groupEls[it.group].body.append(row);
     records.push({ node: row, gid: it.group, rec: { name: it.name, desc: it.desc, tags: it.tags, extra: `${it.id} ${GROUPS.find((g) => g.id === it.group).name}` } });
@@ -246,6 +248,9 @@ export function initControls(opts) {
     noMatch.hidden = !filtering || anyVisible;
     for (const it of ITEMS) {
       const e = itemEls[it.id]; e.cb.checked = !!state[it.id]; e.row.classList.toggle('off', !state[it.id]);
+      const why = brain ? '' : gateNote(it.id, state, cfg, { sandbox: !!opts.sandbox?.() }); // switched on but doing nothing: say why
+      if (e.gate.textContent !== why) e.gate.textContent = why; e.gate.hidden = !why;
+      for (const [k, tr] of e.modeRows) tr.hidden = !tunableShown(k, cfg); // e.g. the mix balance only in beat mode 5
       it.show?.(); it.showStr?.();
     }
     for (const i of inputs) i.cb.checked = i.on();
@@ -260,6 +265,6 @@ export function initControls(opts) {
     getState: () => ({ ...state }),
     commit: (s) => commit({ ...s }), // the Plan tab (plan.js) toggles through here: one state, one save
     refresh: render,
-    onTunable: (k) => opts.onTunable?.(k),
+    onTunable: (k) => { opts.onTunable?.(k); if (k === 'beat_dance' || k === 'drum_hits') render(); }, // gate notes and mode-only sliders
   };
 }

@@ -136,13 +136,15 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
       on: st['light.background'] && st['light.meter'], gates: window.sim.brainLeds.gate.background && window.sim.brainLeds.gate.meter,
       bright: q('.planItem[data-id="light.background"] .planSLabel')?.textContent, height: q('.planItem[data-id="light.meter"] .planSLabel')?.textContent,
       tuns: [...document.querySelectorAll(`${c} .planItem[data-id="light.meter"] .planTun`)].map((r) => r.dataset.tkey),
+      bgTuns: [...document.querySelectorAll(`${c} .planItem[data-id="light.background"] .planTun`)].map((r) => r.dataset.tkey),
       prom: q('#plan_t_shout_meter_shout_scale')?.value, promName: q('label[for="plan_t_shout_meter_shout_scale"]')?.textContent,
       full: !!q('.planItem[data-id="light.background"] button[data-preview="fullbar"]'),
     };
   }, card);
   check(sm.on && sm.gates, `2b Start turns the points bar and the voice level on (${JSON.stringify(sm)})`);
   check(sm.bright === 'Brightness' && sm.height === 'Height', `2b: points bar Brightness, voice level Height (${sm.bright}, ${sm.height})`);
-  check(JSON.stringify(sm.tuns) === JSON.stringify(['shout_fill_boost', 'shout_low_flame', 'shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']), `2b: prominence, sensitivity start/full, fall speed under the voice level (${sm.tuns})`);
+  check(JSON.stringify(sm.tuns) === JSON.stringify(['shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']), `2b: prominence, sensitivity start/full, fall speed under the voice level (${sm.tuns})`);
+  check(sm.bgTuns.includes('shout_fill_boost') && sm.bgTuns.includes('shout_low_flame'), `2b: fill brightness and low flame under the points bar (${sm.bgTuns})`);
   check(sm.prom === '0.6' && /Prominence over the points bar/.test(sm.promName) && sm.full, `2b: prominence slider (${sm.prom}, ${sm.promName}) and ▶ Full bar moment (${sm.full})`);
   // prominence reaches the wasm renderer live: the voice level's light at the top of an empty bar scales with it
   const topBlue = (v) => page.evaluate((v) => {

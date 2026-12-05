@@ -175,11 +175,13 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   const rows = await page.evaluate((g) => ({
     items: [...document.querySelectorAll(`${g} .ctlItem`)].map((r) => r.dataset.id),
     tuns: [...document.querySelectorAll(`${g} .ctlItem[data-id="light.meter"] .tun`)].map((r) => `${r.dataset.tkey}:${r.querySelector('.nm').textContent}`),
+    bg: [...document.querySelectorAll(`${g} .ctlItem[data-id="light.background"] .tun`)].map((r) => `${r.dataset.tkey}:${r.querySelector('.nm').textContent}`),
     labels: [...document.querySelectorAll(`${g} .ctlStr span:first-child`)].map((s) => s.textContent),
     inTuning: !!document.querySelector('#tunables [data-tkey="shout_meter_shout_scale"]'),
   }), g);
   check(rows.items.join() === 'light.background,light.meter', `Shout meter group: points bar and voice level (${rows.items})`);
-  check(rows.tuns.length === 6 && /Points bar fill brightness/.test(rows.tuns[0]) && /Prominence over the points bar/.test(rows.tuns[2]) && /Fall speed/.test(rows.tuns[5]), `voice level sliders: ${rows.tuns.join(' | ')}`);
+  check(rows.tuns.length === 4 && /Prominence over the points bar/.test(rows.tuns[0]) && /Fall speed/.test(rows.tuns[3]), `voice level sliders: ${rows.tuns.join(' | ')}`);
+  check(rows.bg.some((t) => /Points bar fill brightness/.test(t)) && rows.bg.some((t) => /shout_low_flame/.test(t)), `points bar sliders hold fill brightness and low flame: ${rows.bg.join(' | ')}`);
   check(rows.labels.join() === 'Brightness,Height' && !rows.inTuning, `labels ${rows.labels}; prominence not repeated in Game tuning (${rows.inTuning})`);
   await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_scale'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
   const sc = await page.evaluate(() => ({ cfg: window.sim.cfg.shout_meter_shout_scale, r: window.sim.brainLeds.meterScale, saved: JSON.parse(localStorage.getItem('sw-sim-tunables-v1') || '{}').shout_meter_shout_scale }));
