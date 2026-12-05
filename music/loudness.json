@@ -215,6 +215,15 @@
    "start": 31.4
   }
  },
+ "25-5678s-woo-hoo-kill-bill.mp3": {
+  "gain_db": 0.02,
+  "lufs": -14.02,
+  "peak_dbtp": -2.95,
+  "section": {
+   "end": null,
+   "start": 0.0
+  }
+ },
  "26-le-castle-vania-shots-fired.mp3": {
   "gain_db": -0.13,
   "lufs": -13.87,
