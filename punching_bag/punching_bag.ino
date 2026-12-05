@@ -32,6 +32,11 @@ BLECharacteristic fightModeCharacteristic =
 const int BLE_TX_POWER = 0;
 const char *BLE_DEVICE_NAME = "ShadowWarriorPunchingBag";
 
+// Standard Battery Service (0x180F / 0x2A19, percent). Read/notify.
+BLEBas batteryService;
+const uint32_t BATTERY_UPDATE_MS = 30000;
+uint32_t lastBatteryMs = 0;
+
 // IMU Instance
 LSM6DS3 imu(I2C_MODE, 0x6A);
 const float G_TO_MS2 = 9.80665f;      // keep m/s^2 units for accel
@@ -48,6 +53,57 @@ float emaAcceleration = 0.0f;
 // XIAO nRF52840 Sense: the LSM6DS3TR-C sits on the internal Wire1 bus (0x6A)
 // and is only powered while PIN_LSM6DS3TR_C_POWER is driven high.
 const int IMU_PWR_PIN = PIN_LSM6DS3TR_C_POWER;
+
+// XIAO nRF52840: BAT+ feeds a 1M/510k divider (ADC sees Vbat * 510/1510),
+// switched in only while VBAT_ENABLE is LOW so it does not drain the cell.
+uint16_t readBatteryMv() {
+  pinMode(VBAT_ENABLE, OUTPUT);
+  digitalWrite(VBAT_ENABLE, LOW);
+  analogReference(AR_INTERNAL_3_0); // 0..3.0 V
+  analogReadResolution(12);
+  delay(5); // let the divider settle
+  uint32_t sum = 0;
+  const int N = 8;
+  for (int i = 0; i < N; i++) {
+    sum += analogRead(PIN_VBAT);
+  }
+  digitalWrite(VBAT_ENABLE, HIGH); // divider off
+  float adcMv = (sum / (float)N) * 3000.0f / 4095.0f;
+  return (uint16_t)(adcMv * 1510.0f / 510.0f);
+}
+
+// Single Li-ion/18650 resting-voltage curve (mV -> %), linearly interpolated.
+uint8_t batteryPercent(uint16_t mv) {
+  static const uint16_t curve[][2] = {
+      {3000, 0},  {3300, 5},  {3600, 20}, {3700, 40},
+      {3800, 60}, {3900, 75}, {4000, 88}, {4200, 100},
+  };
+  const int n = sizeof(curve) / sizeof(curve[0]);
+  if (mv <= curve[0][0]) return 0;
+  if (mv >= curve[n - 1][0]) return 100;
+  for (int i = 1; i < n; i++) {
+    if (mv <= curve[i][0]) {
+      uint32_t span = curve[i][0] - curve[i - 1][0];
+      uint32_t pct = curve[i][1] - curve[i - 1][1];
+      return curve[i - 1][1] + (uint32_t)(mv - curve[i - 1][0]) * pct / span;
+    }
+  }
+  return 100;
+}
+
+void updateBattery(bool force) {
+  if (!force && millis() - lastBatteryMs < BATTERY_UPDATE_MS) {
+    return;
+  }
+  lastBatteryMs = millis();
+  uint16_t mv = readBatteryMv();
+  uint8_t pct = batteryPercent(mv);
+  batteryService.write(pct);
+  if (Bluefruit.connected()) {
+    batteryService.notify(pct);
+  }
+  Serial.printf("Battery: %u mV, %u%%\n", mv, pct);
+}
 
 void connectCallback(uint16_t connHandle) {
   BLEConnection *connection = Bluefruit.Connection(connHandle);
@@ -168,6 +224,9 @@ void setup() {
   Bluefruit.Periph.setConnectCallback(connectCallback);
   Bluefruit.Periph.setDisconnectCallback(disconnectCallback);
 
+  batteryService.begin();
+  updateBattery(true);
+
   shadowWarriorService.begin();
 
   accelCharacteristic.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
@@ -209,6 +268,7 @@ void setup() {
 }
 
 void loop() {
+  updateBattery(false);
   int8_t req = pendingFightMode;
   if (req >= 0) {
     pendingFightMode = -1;

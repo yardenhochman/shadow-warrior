@@ -11,7 +11,7 @@ by step. It covers the browser simulator driving the real hardware (sim mode) an
 | --- | --- |
 | Laptop on the same Wi-Fi as the strip | Linux (BlueZ) or macOS, with Bluetooth on. |
 | WLED strip | Running WLED, on your LAN. You need its IP (step 2). |
-| Bag sensor (XIAO nRF52840 Sense, `punching_bag` firmware) | Powered over USB (it has no battery). It advertises as `ShadowWarriorPunchingBag`. |
+| Bag sensor (XIAO nRF52840 Sense, `punching_bag` firmware) | Powered over USB or an 18650 on BAT+/BAT-. Reports charge via the standard BLE Battery Service (0x180F), updated every 30 s. It advertises as `ShadowWarriorPunchingBag`. |
 | `git`, [uv](https://docs.astral.sh/uv/) | `curl -LsSf https://astral.sh/uv/install.sh \| sh`. uv fetches the bridge's Python packages itself. |
 | Rust (`cargo`) | Brain mode only, for the first build: <https://rustup.rs>. |
 | `yt-dlp` + `ffmpeg` | Optional, for the fight music (step 3). |
