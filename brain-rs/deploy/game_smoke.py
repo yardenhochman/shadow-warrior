@@ -166,6 +166,7 @@ class Game:
 
     def expect_stream(self, label, on):
         if not (self.bridge or self.fake):
+            self.note(f"SKIP {label}: realtime frames NOT checked (no --bridge or --fake-wled)")
             return
         time.sleep(1.5)
         rt = self.realtime()
@@ -192,6 +193,9 @@ def main():
         host, _, port = a.fake_wled.rpartition(":")
         fake = FakeWled(host, int(port))
     g = Game(a.brain, a.bridge, fake)
+    if not (fake or a.bridge):
+        print("WARNING: no --bridge or --fake-wled: the realtime frame checks are SKIPPED, only the game flow is checked",
+              file=sys.stderr, flush=True)
 
     before = g.tuning()["values"]
     saved = {k: before[k] for k in TIMERS if k in before}
@@ -243,12 +247,14 @@ def main():
         g.expect_stream("COOLDOWN (brain-drawn fade)", True)
         g.check(g.wait_state("Shout", a.cooldown + 10), f"cooldown ends after {a.cooldown}s -> SHOUT (player still there)")
         g.note("player leaves")
+        n0 = len(fake.posts) if fake else 0
         call(g.b + "/api/arena/presence", {"detected": False})
         g.check(g.wait_state("Standby", 8), "presence lost -> STANDBY")
         g.expect_stream("STANDBY", False)
         if fake:
-            g.check(any(p.get("seg") or p.get("on") is not None for p in fake.posts[-5:]),
-                    f"STANDBY sets WLED's own effect over /json/state ({len(fake.posts)} posts)")
+            new = fake.posts[n0:]
+            g.check(any(p.get("seg") or p.get("on") is not None for p in new),
+                    f"STANDBY sets WLED's own effect over /json/state ({len(new)} new posts)")
     finally:
         try:
             back = g.tuning(saved)["values"]
