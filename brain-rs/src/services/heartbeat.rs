@@ -294,4 +294,81 @@ mod tests {
         assert!(rms(0.2, 0.28) < 0.02 && rms(0.55, 0.65) < 0.01, "silence between and after");
         assert!(s.iter().all(|x| x.abs() <= 1.0));
     }
+
+    // ------------------------------------------------------------ edge cases (independent verification, 5.12)
+
+    fn punch() -> Event {
+        Event::PunchDetected { power: 40.0, acceleration: crate::core::events::AccelerationData { x: 0.0, y: 0.0, z: 0.0, magnitude: 0.0, timestamp: chrono::Utc::now() } }
+    }
+
+    /// Everything that ends the warning stops the beat at once (a shout, a state change, the fight's end, a punch), and the
+    /// next warning starts it again right away.
+    #[test]
+    fn every_end_of_the_warning_stops_the_beat_and_a_new_warning_restarts_it() {
+        let enders = [
+            punch(),
+            Event::shout_detected(0.8, 0.5, -20.0),
+            Event::StateChanged { from: "FIGHT".into(), to: "COOLDOWN".into(), timestamp: chrono::Utc::now() },
+            Event::FightEnded { reason: crate::core::events::FightEndReason::InactivityTimeout, timestamp: chrono::Utc::now() },
+        ];
+        for end in enders {
+            let fake = Fake::default();
+            let mut hb = Heartbeat::new(1.0, Box::new(fake.clone()));
+            let t0 = Instant::now();
+            let at = |s: f32| t0 + Duration::from_secs_f32(s);
+            assert!(hb.step(Some(&warn(4.0)), at(0.0)).is_some(), "first beat at once");
+            hb.step(Some(&end), at(0.2));
+            for k in 1..30 {
+                hb.step(None, at(0.2 + k as f32 * 0.05));
+            }
+            assert_eq!(fake.0.lock().unwrap().len(), 1, "{}: stops it", end.event_type());
+            // a fresh warning (the clock ran out again) beats at once, not a second after the stopped beat
+            assert!(hb.step(Some(&warn(3.0)), at(2.0)).is_some(), "{}: a new warning beats again", end.event_type());
+            assert_eq!(fake.0.lock().unwrap().len(), 2);
+        }
+    }
+
+    /// Malformed warnings (NaN, infinite or negative time left, a zero, negative or NaN window, time left beyond the window)
+    /// play nothing and never panic.
+    #[test]
+    fn malformed_warnings_play_nothing() {
+        let bad = [
+            (f32::NAN, 5.0),
+            (f32::INFINITY, 5.0),
+            (-1.0, 5.0),
+            (0.0, 5.0),
+            (6.0, 5.0),
+            (2.0, 0.0),
+            (2.0, -5.0),
+            (2.0, f32::NAN),
+            (f32::NEG_INFINITY, f32::INFINITY),
+        ];
+        for (left, window) in bad {
+            let fake = Fake::default();
+            let mut hb = Heartbeat::new(1.0, Box::new(fake.clone()));
+            let t0 = Instant::now();
+            let ev = Event::FightInactivityWarning { left_sec: left, window_sec: window };
+            for k in 0..20 {
+                hb.step(if k % 5 == 0 { Some(&ev) } else { None }, t0 + Duration::from_millis(k * 50));
+            }
+            assert!(fake.0.lock().unwrap().is_empty(), "left {left} window {window}: silent");
+        }
+        // a NaN or negative volume plays at gain 0, an output error is survived
+        let fake = Fake::default();
+        let mut hb = Heartbeat::new(f32::NAN, Box::new(fake.clone()));
+        hb.step(Some(&warn(4.0)), Instant::now());
+        assert_eq!(fake.0.lock().unwrap().clone(), vec![0.0]);
+        struct Broken;
+        impl BeatOutput for Broken {
+            fn play(&mut self, _s: &Arc<[f32]>, _g: f32) -> Result<()> {
+                anyhow::bail!("no device")
+            }
+        }
+        let mut hb = Heartbeat::new(1.0, Box::new(Broken));
+        let t0 = Instant::now();
+        for k in 0..60 {
+            hb.step(Some(&warn(4.5 - k as f32 * 0.05)), t0 + Duration::from_millis(k * 50));
+        }
+    }
 }
+

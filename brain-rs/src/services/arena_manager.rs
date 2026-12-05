@@ -1469,4 +1469,139 @@ mod tests {
         let r = rig(|_| {}).await;
         assert!(r.arena.tuning(TuningOp::Save).await.is_err());
     }
+
+    // ------------------------------------------------------------ edge cases (independent verification, 5.12)
+
+    fn warnings(evs: &[Event]) -> Vec<(f32, f32)> {
+        evs.iter()
+            .filter_map(|e| if let Event::FightInactivityWarning { left_sec, window_sec } = e { Some((*left_sec, *window_sec)) } else { None })
+            .collect()
+    }
+
+    /// A heartbeat window longer than the inactivity timeout (warn 5 s, timeout 2 s): the warning runs from the start of the
+    /// fight with the true time left (never more than the timeout), and the fight still ends on time.
+    #[tokio::test]
+    async fn a_warning_window_longer_than_the_timeout_warns_at_once_and_ends_on_time() {
+        let r = rig(|c| {
+            c.arena.fight_inactivity_timeout_sec = 2;
+            c.arena.fight_inactivity_warn_sec = 5.0;
+            c.arena.cooldown_duration_sec = 60;
+        })
+        .await;
+        into_shout(&r).await;
+        let mut rx = r.bus.subscribe();
+        let t0 = std::time::Instant::now();
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await);
+        let took = t0.elapsed().as_secs_f32();
+        assert!((2.0..2.45).contains(&took), "ends 2 s after the last activity: {took}");
+        let w = warnings(&drain(&mut rx));
+        assert!(w.len() >= 6, "warns from the first ticks: {w:?}");
+        assert!(w[0].0 > 1.5, "the first warning comes right at the start: {w:?}");
+        assert!(w.iter().all(|(l, win)| *l > 0.0 && *l <= 2.0 && *win == 5.0), "{w:?}");
+        assert!(crate::services::heartbeat::warn_level(w[0].0, w[0].1) <= 0.2 + 1e-3, "so the beat starts below half level");
+    }
+
+    /// A punch inside the warning ends it at once (no warning until the window comes round again) and restarts the
+    /// inactivity clock: the fight outlives the old deadline and ends a full timeout after the punch.
+    #[tokio::test]
+    async fn a_punch_stops_the_warning_and_restarts_the_clock() {
+        let r = rig(|c| {
+            c.arena.fight_inactivity_timeout_sec = 2;
+            c.arena.fight_inactivity_warn_sec = 1.0;
+            c.arena.cooldown_duration_sec = 60;
+        })
+        .await;
+        into_shout(&r).await;
+        let mut rx = r.bus.subscribe();
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!warnings(&drain(&mut rx)).is_empty(), "in the window: warnings");
+        let punched = std::time::Instant::now();
+        r.bus.publish(Event::punch_detected(30.0, 0.0, 0.0, 3.0));
+        tokio::time::sleep(Duration::from_millis(850)).await;
+        let w = warnings(&drain(&mut rx));
+        assert!(w.is_empty(), "no warning within 0.85 s of the punch (the window opens 1 s after it): {w:?}");
+        assert_eq!(r.sm.current_state().await, ArenaState::Fight, "past the old deadline: still FIGHT");
+        assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 3000).await);
+        let took = punched.elapsed().as_secs_f32();
+        assert!((1.95..2.5).contains(&took), "ends a timeout after the punch: {took}");
+    }
+
+    /// After the fight ends (COOLDOWN, then SHOUT/STANDBY) punches score nothing: no PunchScored, no bar, no count; with the
+    /// emergency switch on a punch in COOLDOWN or STANDBY does not start a fight either.
+    #[tokio::test]
+    async fn punches_after_the_fight_score_nothing() {
+        for switch in [false, true] {
+            let r = rig(|c| {
+                c.arena.cooldown_duration_sec = 60;
+                c.arena.punch_starts_fight = switch;
+            })
+            .await;
+            into_fight(&r).await;
+            r.bus.publish(Event::punch_detected(50.0, 0.0, 0.0, 3.0));
+            settle().await;
+            let counted = r.arena.get_statistics().await.current_session_punches;
+            assert_eq!(counted, 1);
+            r.arena.end_fight(FightEndReason::ManualStop).await;
+            assert!(wait_state(&r.sm, ArenaState::Cooldown).await);
+            let mut rx = r.bus.subscribe();
+            for p in [10.0, 60.0, 100.0] {
+                r.bus.publish(Event::punch_detected(p, 0.0, 0.0, 3.0));
+            }
+            settle().await;
+            let evs = drain(&mut rx);
+            assert!(
+                !evs.iter().any(|e| matches!(e, Event::PunchScored { .. } | Event::FightBarFull { .. } | Event::EnergyFull | Event::EnergyChanged { .. })),
+                "switch {switch}: COOLDOWN ignores punches: {:?}",
+                evs.iter().map(|e| e.event_type()).collect::<Vec<_>>()
+            );
+            assert_eq!(r.arena.get_statistics().await.current_session_punches, counted, "not counted");
+            assert_eq!(r.sm.current_state().await, ArenaState::Cooldown);
+            // STANDBY (presence gone)
+            present(&r.bus, false);
+            r.sm.transition(ArenaState::Off).await.unwrap();
+            r.sm.transition(ArenaState::Standby).await.unwrap();
+            settle().await;
+            let mut rx = r.bus.subscribe();
+            r.bus.publish(Event::punch_detected(90.0, 0.0, 0.0, 3.0));
+            settle().await;
+            let evs = drain(&mut rx);
+            assert!(!evs.iter().any(|e| matches!(e, Event::PunchScored { .. } | Event::EnergyFull)), "switch {switch}: STANDBY ignores punches");
+            assert_eq!(r.sm.current_state().await, ArenaState::Standby);
+        }
+    }
+
+    /// 50 punches at once (every power 0..100): each is scored once, the bar fills exactly as the scoring rules say (no
+    /// timing bonus: they land together), the FIGHT bar stays inside its round's size and the statistics count all 50.
+    #[tokio::test]
+    async fn punch_spam_is_counted_once_each_and_the_bar_stays_bounded() {
+        let r = rig(|c| c.arena.cooldown_duration_sec = 60).await;
+        into_fight(&r).await;
+        let cfg = r.arena.config.read().await.clone();
+        let mut rx = r.bus.subscribe();
+        let powers: Vec<f32> = (0..50).map(|k| (k * 37 % 101) as f32).collect();
+        for p in &powers {
+            r.bus.publish(Event::punch_detected(*p, 0.0, 0.0, 3.0));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let evs = drain(&mut rx);
+        let scored = evs.iter().filter(|e| matches!(e, Event::PunchScored { .. })).count();
+        assert_eq!(scored, 50, "one PunchScored per punch");
+        // the same punches through the scoring rules (timing 1: < 0.8 s apart is outside the 1 +- 0.2 s window)
+        let mut bars = scoring::Bars::default();
+        bars.enter_fight();
+        let mut want = Vec::new();
+        for p in &powers {
+            if bars.add_fight(&cfg, scoring::score_punch(&cfg, *p, 1.0).points).filled {
+                want.push(bars.fills());
+            }
+        }
+        assert_eq!(fills(&evs), want, "knock-outs as the rules say");
+        let i = r.arena.get_state_info().await;
+        let (v, max) = (i.fight_energy.unwrap(), i.max_energy.unwrap());
+        assert!(v >= 0.0 && v < max && (v - bars.fight()).abs() < 1.0, "bar {v} of {max} (rules: {})", bars.fight());
+        assert_eq!(r.arena.get_statistics().await.current_session_punches, 50);
+        assert_eq!(r.sm.current_state().await, ArenaState::Fight);
+    }
 }

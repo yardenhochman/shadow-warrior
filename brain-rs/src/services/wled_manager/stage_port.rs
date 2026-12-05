@@ -557,3 +557,156 @@ fn filmstrip() {
     }
     write("shout_fill", &rows);
 }
+
+// ---------------------------------------------------------------- edge cases (independent verification, 5.12)
+
+/// Re-flashes of the lower part in the first 13 frames (0.37 s: after that the falling timing piece reaches the bottom and
+/// would count as a peak).
+fn echo_peaks(fr: &[Frame]) -> usize {
+    let m: Vec<f32> = fr[..fr.len().min(13)].iter().map(|f| lower(f)).collect();
+    (1..m.len() - 1).filter(|&i| m[i] > m[i - 1] + 0.01 && m[i] >= m[i + 1]).count()
+}
+
+fn max_sparks(fr: &[Frame]) -> usize {
+    fr.iter().map(|f| isolated(f)).max().unwrap_or(0)
+}
+
+/// The tier edges and nonsense powers through scoring -> PunchScored -> Scene: exactly 40 is still plain (festivity starts
+/// above it), exactly 75 is strong (echoes and sparks), just under 75 is festive but never the strong accent; negative,
+/// NaN and infinite powers draw a normal punch (the score of the weakest punch); anything past 100 draws as 100.
+#[test]
+fn edge_powers_draw_their_tier() {
+    let at = |p: f32| Rig::fight(&led()).punch(p, 45);
+    assert_eq!(at(55.0), at(55.0), "the scene is deterministic (the comparisons below rely on it)");
+    let p40 = at(40.0);
+    assert_eq!(echo_peaks(&p40[..20]), 0, "power 40: no echo (festivity is 0 at festive_from_power)");
+    assert_eq!(max_sparks(&p40), 0, "power 40: no sparks");
+    let p75 = at(75.0);
+    assert!(echo_peaks(&p75[..20]) >= 2, "power 75 is strong: echoes");
+    assert!(max_sparks(&p75) >= 3, "power 75 is strong: sparks");
+    let p7499 = at(74.99);
+    assert_ne!(p7499, p75, "74.99 is festive, not the strong punch");
+    assert!(echo_peaks(&p7499[..20]) >= 1, "74.99: nearly full festivity echoes");
+    let normal = at(20.0);
+    for p in [-50.0, 0.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(at(p), normal, "power {p} draws a normal punch");
+    }
+    assert_eq!(at(1000.0), at(100.0), "past 100 draws as 100");
+}
+
+/// PunchScored as a broken publisher could send it (the fields are plain f32s): NaN, negative and huge intensity, festivity
+/// and fall time never panic, every frame stays a frame, and with a normal fall time the strip goes dark again.
+#[test]
+fn out_of_range_punch_scored_fields_never_panic_and_fade_out() {
+    let weird = [f32::NAN, -10.0, 0.0, 0.5, 1.0, 5.0, 150.0, 1.0e9, f32::INFINITY];
+    for &intensity in &weird {
+        for &festive in &weird {
+            for strong in [false, true] {
+                let mut r = Rig::fight(&led());
+                let ev = Event::PunchScored { points: 10.0, intensity, strong, timing: 1.0, fall_sec: 1.0, festive };
+                let f0 = r.frame(&[punch_detected(intensity), ev]);
+                assert_eq!(f0.len(), N);
+                let tail = r.run(35 * 4).pop().unwrap();
+                assert!(mean(&tail) < 0.01, "intensity {intensity} festive {festive} strong {strong}: dark after 4 s ({})", mean(&tail));
+            }
+        }
+    }
+    // odd timing and fall values: no panic
+    for &timing in &[f32::NAN, 0.0, -1.0, 2.0, f32::INFINITY] {
+        for &fall_sec in &[f32::NAN, 0.0, -1.0, 0.001, 1.0e6, f32::INFINITY] {
+            let mut r = Rig::fight(&led());
+            let ev = Event::PunchScored { points: 10.0, intensity: 50.0, strong: false, timing, fall_sec, festive: 0.3 };
+            r.frame(&[punch_detected(50.0), ev]);
+            r.run(70);
+        }
+    }
+}
+
+/// festive_from_power at or above strong_punch_power: no ramp (just under strong is plain), strong stays strong; a negative
+/// festive_from_power makes even a power-0 punch slightly festive and still draws.
+#[test]
+fn festive_from_above_strong_disables_the_ramp_in_the_scene() {
+    let cfg = crate::config::ArenaConfig { festive_from_power: 90.0, ..Default::default() };
+    let draw = |cfg: &crate::config::ArenaConfig, p: f32| {
+        let mut r = Rig::fight(&led());
+        let mut fr = vec![r.frame(&[punch_detected(p), scored_with(cfg, p)])];
+        fr.extend(r.run(44));
+        fr
+    };
+    let p74 = draw(&cfg, 74.0);
+    assert_eq!(echo_peaks(&p74[..20]), 0, "from 90 > strong 75: power 74 is plain");
+    assert_eq!(max_sparks(&p74), 0);
+    let p80 = draw(&cfg, 80.0);
+    assert!(echo_peaks(&p80[..20]) >= 2 && max_sparks(&p80) >= 3, "power 80 is still strong");
+    let neg = crate::config::ArenaConfig { festive_from_power: -10.0, ..Default::default() };
+    assert!(crate::services::scoring::punch_festivity(&neg, 0.0) > 0.0);
+    let f = draw(&neg, 0.0);
+    assert!(lower(&f[0]) > 0.3, "still flashes");
+}
+
+/// COOLDOWN ignores punches: the fade is the same frame for frame with punches, bar-full and shouts thrown at it.
+#[test]
+fn punches_in_cooldown_draw_nothing() {
+    let mut quiet = Rig::new(ArenaState::Cooldown, &led(), false);
+    let mut noisy = Rig::new(ArenaState::Cooldown, &led(), false);
+    for k in 0..70 {
+        let ev: Vec<Event> = if k % 5 == 0 {
+            vec![punch_detected(90.0), scored(90.0), Event::FightBarFull { n: 1 }, Event::shout_detected(0.9, 0.5, -20.0)]
+        } else {
+            vec![]
+        };
+        assert_eq!(noisy.frame(&ev), quiet.frame(&[]), "frame {k}");
+    }
+}
+
+/// 50 punches in one second (every power 0..100, strong ones rotating through two accents, a bar full in the middle), with
+/// the beat on: no panic, and once it stops the punches fade out (nothing piles up: dark again without the beat).
+#[test]
+fn punch_spam_fifty_in_a_second_stays_bounded() {
+    let two = LedConfig { punch_strong: "sig:thunder,pulse".into(), ..led() };
+    for beat in [false, true] {
+        let mut r = Rig::new(ArenaState::Fight, &two, beat);
+        r.run(20);
+        let mut k = 0;
+        for f in 0..35 {
+            let mut ev = Vec::new();
+            while k * 35 < (f + 1) * 50 {
+                let p = (k * 37 % 101) as f32;
+                ev.push(punch_detected(p));
+                ev.push(scored(p));
+                k += 1;
+            }
+            if f == 17 {
+                ev.push(Event::FightBarFull { n: 1 });
+            }
+            assert_eq!(r.frame(&ev).len(), N);
+        }
+        assert_eq!(k, 50);
+        let after = r.run(35 * 5);
+        if !beat {
+            assert!(mean(after.last().unwrap()) < 0.002, "dark 5 s after the spam: {}", mean(after.last().unwrap()));
+        }
+    }
+}
+
+/// beat_dance / drum_hits values the brain does not port fall back as documented (dance 2; drums off) and draw exactly
+/// like the fallback.
+#[test]
+fn unported_beat_modes_fall_back() {
+    let frames = |led: &LedConfig| {
+        let mut r = Rig::new(ArenaState::Fight, led, true);
+        let mut v = r.run(60);
+        v.extend(r.punch(60.0, 30));
+        v
+    };
+    let base = frames(&led());
+    for dance in [0u8, 4, 9, 255] {
+        assert_eq!(frames(&LedConfig { beat_dance: dance, ..led() }), base, "beat_dance {dance} draws as 2");
+    }
+    let off = frames(&LedConfig { drum_hits: 0, ..led() });
+    for drums in [3u8, 9] {
+        assert_eq!(frames(&LedConfig { drum_hits: drums, ..led() }), off, "drum_hits {drums} draws as 0");
+    }
+    let wave = frames(&LedConfig { beat_dance: 1, ..led() });
+    assert_ne!(wave, base, "mode 1 is its own dance");
+}

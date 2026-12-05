@@ -605,4 +605,59 @@ mod tests {
         b.add_talk(&c, 50.0);
         assert_eq!(b.shout(), 0.0);
     }
+
+    // ------------------------------------------------------------ edge cases (independent verification, 5.12)
+
+    /// Whatever the round tunables (negative, zero, NaN, infinite, huge) and whatever points arrive (NaN, negative,
+    /// infinite), the FIGHT bar stays finite, never below 0 and always under its round's size; the size stays finite and
+    /// positive; healing never adds points.
+    #[test]
+    fn the_fight_bar_stays_in_range_whatever_the_round_config() {
+        let weird = [-5.0, 0.0, 0.3, 4.4, 1.0e6, f32::NAN, f32::INFINITY];
+        let points = [33.3, 500.0, 1.0e7, -40.0, f32::NAN, f32::INFINITY, 0.0];
+        for &bar in &[0.0, -10.0, 1.0, 1000.0, f32::NAN] {
+            for &growth in &weird {
+                for &regen in &weird {
+                    let c = ArenaConfig { energy_bar_size: bar, round_hp_growth: growth, round_regen_per_sec: regen, ..ArenaConfig::default() };
+                    let mut b = Bars::default();
+                    b.enter_fight();
+                    for (k, &p) in points.iter().cycle().take(60).enumerate() {
+                        let before = b.fight();
+                        let u = b.add_fight(&c, p);
+                        let size = b.fight_size(&c);
+                        assert!(size.is_finite() && size >= 1.0, "size {size} (bar {bar} growth {growth})");
+                        assert!(u.value.is_finite() && u.value >= 0.0 && u.value < size, "value {} of {size} after +{p} (bar {bar} growth {growth} regen {regen})", u.value);
+                        let healed = b.regen_fight(&c, 0.25, if k % 3 == 0 { None } else { Some(k as f32) });
+                        assert!(healed.is_finite() && healed >= 0.0 && healed <= u.value, "healing {before}->{} -> {healed} (regen {regen})", u.value);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Festivity is always in 0..1 for finite tunables in any order (festive_from at, above or below strong, negative),
+    /// and it never lifts a punch to strong.
+    #[test]
+    fn festivity_is_bounded_for_any_finite_tunables() {
+        for &from in &[-50.0, 0.0, 40.0, 74.99, 75.0, 90.0, 200.0] {
+            for &strong in &[-10.0, 0.0, 40.0, 75.0, 100.0] {
+                let c = ArenaConfig { festive_from_power: from, strong_punch_power: strong, ..ArenaConfig::default() };
+                for &p in &[-100.0, 0.0, 39.9, 40.0, 40.1, 57.5, 74.9, 75.0, 75.1, 100.0, 1.0e9, f32::NAN, f32::INFINITY] {
+                    let f = punch_festivity(&c, p);
+                    assert!((0.0..=1.0).contains(&f), "from {from} strong {strong} power {p}: {f}");
+                    let s = score_punch(&c, p, 1.5);
+                    assert_eq!(s.festive, f);
+                    if p.is_finite() && p >= strong {
+                        assert_eq!(f, 1.0, "strong is full festivity");
+                    }
+                }
+            }
+        }
+        let c = ArenaConfig::default();
+        assert_eq!(punch_festivity(&c, 40.0), 0.0, "exactly 40: not yet");
+        assert!(punch_festivity(&c, 40.01) > 0.0);
+        assert!(punch_festivity(&c, 74.999) < 1.0 && !score_punch(&c, 74.999, 1.5).strong, "just under strong: festive, never strong");
+        assert_eq!(punch_festivity(&c, f32::INFINITY), 0.0, "infinite power is no punch at all");
+    }
 }
+

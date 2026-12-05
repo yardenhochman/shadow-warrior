@@ -112,4 +112,44 @@ mod tests {
         let none = PunchRoles { strong: vec![], ..r };
         assert_eq!(none.next_strong(), None);
     }
+
+    // ------------------------------------------------------------ edge cases (independent verification, 5.12)
+
+    /// Whitespace around ids and the separators (spaces, tabs, newlines, empty items), duplicates and case: ids are trimmed,
+    /// duplicates dropped (catalogue order), ids are case sensitive (an upper-case id is unknown and skipped).
+    #[test]
+    fn whitespace_duplicates_and_case_in_role_lists() {
+        let led = LedConfig {
+            punch_base: "  base_white\t".into(),
+            punch_strong: " pulse ,\t\tsig:thunder\n,pulse,, ,PULSE,sig:thunder ".into(),
+            punch_barfull: "explosion,explosion, ,".into(),
+            ..LedConfig::default()
+        };
+        let r = PunchRoles::from_config(&led);
+        assert_eq!(r.base, BaseLook::White, "the base id is trimmed");
+        assert_eq!(r.strong.iter().map(Accent::id).collect::<Vec<_>>(), ["pulse", "sig:thunder"]);
+        assert_eq!(r.barfull, vec![Accent::Explosion]);
+        for blank in ["", " ", ",,,", "\n\t"] {
+            let r = PunchRoles::from_config(&LedConfig { punch_strong: blank.into(), punch_barfull: blank.into(), ..LedConfig::default() });
+            assert!(r.strong.is_empty() && r.barfull.is_empty() && r.next_strong().is_none(), "{blank:?}: no accents");
+        }
+        let r = PunchRoles::from_config(&LedConfig { punch_base: "".into(), ..LedConfig::default() });
+        assert_eq!(r.base, BaseLook::Comet, "an empty base is the comet");
+    }
+
+    /// The strong rotation is shared by the clones every scene gets (the sim keeps one turn), runs in the catalogue's order
+    /// whatever the list's order, and survives many punches.
+    #[test]
+    fn the_strong_rotation_is_shared_across_scenes() {
+        let r = PunchRoles::from_config(&LedConfig { punch_strong: "pulse,sig:thunder,explosion".into(), ..LedConfig::default() });
+        let scene_a = r.clone();
+        let scene_b = r.clone();
+        let seq: Vec<String> = [&scene_a, &scene_b, &scene_a, &scene_b].iter().map(|s| s.next_strong().unwrap().id()).collect();
+        assert_eq!(seq, ["explosion", "pulse", "sig:thunder", "explosion"], "catalogue order, one turn for all scenes");
+        for _ in 0..10_000 {
+            r.next_strong();
+        }
+        assert!(r.next_strong().is_some());
+    }
 }
+
