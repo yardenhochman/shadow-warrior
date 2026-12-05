@@ -61,7 +61,7 @@ await block('isolation', async () => {
 
   // toggle Music only off and on: the mixer follows
   await page.click('.onlyToggle'); await sleep(200);
-  check(offOnes(await mixOn(page)).length === 0, 'Music only off: every channel back on');
+  check(mutedBeyondDefaults(await mixOn(page)).length === 0, 'Music only off: every channel back on (but the default-off ones)');
   await page.click('.onlyToggle'); await sleep(200);
   check(offOnes(await mixOn(page)).length === Object.keys(first).length - 1, 'Music only on again: other channels off again');
 
@@ -74,10 +74,10 @@ await block('isolation', async () => {
   await toggleItem(page, 'sound.music'); await sleep(200);
   check((await mixOn(page)).music, 'Controls: music switched back on while isolated');
 
-  // leaving the view: the mixer equals the Controls state (shout was switched off, the rest on)
+  // leaving the view: the mixer equals the Controls state (the shout chime, off by default, was switched on; the warm-up heartbeat stays default-off)
   await page.evaluate(() => window.sim.view('arena')); await sleep(300);
   m = await mixOn(page);
-  check(offOnes(m).join() === 'shout', `after leaving: only the Controls-off channel (shout) is off (${offOnes(m)} off)`);
+  check(m.shout && offOnes(m).join() === 'heartwarm', `after leaving: the mixer follows Controls: shout (switched on) on, only the default-off warm-up heartbeat off (${offOnes(m)} off)`);
   await toggleItem(page, 'sound.shout'); await sleep(100);
 
   // nothing muted by the isolation is saved: any savePrefs() while isolated writes sfx.mix by reference
@@ -85,7 +85,7 @@ await block('isolation', async () => {
   await page.evaluate(() => document.getElementById('soundBtn').click()); await sleep(50);
   await page.evaluate(() => document.getElementById('soundBtn').click()); await sleep(100); // savePrefs() runs on each click
   const s1 = await savedMix(page);
-  check(offOnes(s1).length === 0, `localStorage prefs.mix has no isolation-muted channel after soundBtn in the Music view (${offOnes(s1)} off)`);
+  check(mutedBeyondDefaults(s1).length === 0, `localStorage prefs.mix has no isolation-muted channel after soundBtn in the Music view (${offOnes(s1)} off)`);
   // the volume slider and "Reset volumes" also save the mix
   await page.evaluate(() => { const r = document.querySelector('.ctlItem[data-id="sound.music"] input[type=range]'); if (r) { r.value = '0.8'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); } });
   await sleep(100);
