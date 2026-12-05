@@ -263,7 +263,7 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   and drum previews use a made-up 120 bpm track. Sound items have volume and ▶ (music plays 8 s, wind 5 s).
   Strengths are kept in this browser; in brain mode (`?brain`) the light sliders and ▶ are disabled.
   The *Music only* mode draws its own LEDs and ignores the strengths.
-- **Heartbeat** (sim only: the brain has no heartbeat cue): two switches on one *Heartbeat* channel. *Heartbeat before the fight
+- **Heartbeat** (the brain plays the FIGHT one too: a synthesized lub-dub, `sound.heartbeat`, brain-rs/src/services/heartbeat.rs; it has no warming heartbeat): two switches on one *Heartbeat* channel. *Heartbeat before the fight
   times out* (default on): in FIGHT, when the no-punch countdown drops below `fight_inactivity_warn_sec` (5 s), a 1 beat/s
   heartbeat starts at 50 % and fades to silence as the fight ends; a punch stops it. *Heartbeat while warming up*
   (default off): the WARMING one that grows with the shout bar. Only a sound exists (the LEDs have no heartbeat, their pulses are the FIGHT red throb

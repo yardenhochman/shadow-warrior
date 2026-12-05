@@ -91,7 +91,9 @@ Yarden's choices survive a wiped profile, a new machine or the station sim, they
   `deploy.py --config` (`config import`, which replaces whole sections), so an overlay would have needed a brain loader and a merge
   in the import; an in-place edit works with the existing deploy and the file stays readable. Each picked line ends with
   `# my pick (default X)` (the original comment follows after `; `); a pick that goes back to its default is restored exactly
-  (lines the edit added are removed). Sim-only keys (`beat_dance`, `drum_hits`, ...) are not exported.
+  (lines the edit added are removed). Sim-section keys the brain also has are derived by picks.py itself
+  (`brain_pick_entries`): the gallery roles, `beat_dance` and `drum_hits` into `led:`, `festive_from_power` into `arena:`;
+  other sim-only keys are not exported.
 - Seed or refresh from a running engine without sending it commands:
   `node simulator/web/tools/picks_from_engine.mjs [--set cfg.key=value] [--dry]`.
 - Tests: `python3 simulator/live/test_picks.py` (YAML edit, commit safety) and `simulator/web/test/picks_e2e.mjs` (engine + remote + local page).
