@@ -201,7 +201,12 @@ Everything stays one page, so music and the game keep running when you switch (`
     a drifted game is brought back; a full SHOUT bar may still start its fight). **Restore
     everything** = preset Everything. **Copy my changes** copies a JSON of every switch, strength,
     volume and tunable that differs from the defaults, to paste to the agent. On a phone the steps
-    come first and the arena follows.
+    come first and the arena follows. **Plan pins only while the tab is open**: the first Start
+    snapshots the Controls switches and the sensor on the engine; leaving the tab, **Exit plan** or a closed
+    page puts them back, drops the hold and sends an empty arena to its breath. The pin is a 6 s lease
+    the Plan tab refreshes every 2 s (a dead phone releases itself); any non-Arena view a remote
+    shows on the engine (Music isolation) is leased the same way, and the engine boots on the Arena
+    view. `test/plan_exit.mjs` covers it, including the strip's red breath after an engine start.
   - **Music:** every song (playlist and candidates), a player with a waveform and seek bar, the
     fight section of each song, Keep / Skip for candidates, and the Music group of the Controls
     panel (beat dance, drum hits). See "Fight music" below.

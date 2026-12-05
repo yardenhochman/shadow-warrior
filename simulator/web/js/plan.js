@@ -144,6 +144,7 @@ export function initPlan(api) {
   let active = null;     // the unit last started
   let hold = !api.brain; // keep the game in the unit's state (sim only)
   let lastRejump = 0;
+  let pinned = false, pinAt = 0; // the main.js pin (Controls snapshot, 6 s lease) is held while a step is active
 
   // ---- global bar: status, hold, restore, copy
   const bar = el('div', 'panel planBar');
@@ -161,7 +162,10 @@ export function initPlan(api) {
   copyBtn.onclick = () => copy();
   const copyOut = el('textarea', 'planCopyOut'); copyOut.id = 'planCopyOut'; copyOut.readOnly = true; copyOut.rows = 3; copyOut.hidden = true;
   copyOut.setAttribute('aria-label', 'Your changes from the defaults');
-  const btns = el('div', 'planBtns'); btns.append(restoreBtn, copyBtn);
+  const exitBtn = el('button', 'btn planBig ghost', 'Exit plan'); exitBtn.type = 'button'; exitBtn.id = 'planExit';
+  exitBtn.title = 'Release everything a step pinned: the Controls switches go back as they were before the first step and the arena runs on its own';
+  exitBtn.onclick = () => exit();
+  const btns = el('div', 'planBtns'); btns.append(restoreBtn, exitBtn, copyBtn);
   bar.append(status, holdLab, btns, copyOut);
   root.append(bar);
 
@@ -342,6 +346,7 @@ export function initPlan(api) {
   async function start(id) {
     const u = UNITS[id]; if (!u) return;
     api.soundOn();
+    pinned = true; pinAt = Date.now(); api.pin?.(true); // snapshot first, then the overrides
     api.commit(isolate(u.items));
     active = id;
     // nobody in the arena for IDLE (else presence walks it on to WARMING); someone there for the rest
@@ -362,6 +367,15 @@ export function initPlan(api) {
     render();
   }
 
+  /** Leave Plan: release the pin (Controls switches, sensor back as before; the state machine runs on). */
+  function exit() {
+    if (!pinned && !active) return;
+    pinned = false; active = null; sentHold = null;
+    api.pin?.(false);
+    api.log('Plan: left, everything Plan pinned is released', 'ignored');
+    render();
+  }
+
   async function copy() {
     const text = JSON.stringify(changesFrom({ state: api.getState(), strengths: Object.fromEntries(STRENGTH_IDS.map((id) => [id, api.strength(id)])), mix: api.sfx.mix, cfg }));
     copyOut.value = text === '{}' ? '{} (nothing differs from the defaults)' : text;
@@ -379,6 +393,7 @@ export function initPlan(api) {
   // 2.5 s and so picked a new random preset each time (Yarden 4.12).
   let sentHold;
   setInterval(() => {
+    if (pinned && Date.now() - pinAt > 2000) { pinAt = Date.now(); api.pin?.(true); }
     if (api.brain) return;
     const target = hold && active ? UNITS[active].state : null;
     if (api.remote?.()) {
@@ -400,11 +415,12 @@ export function initPlan(api) {
     status.dir = 'auto';
   }
   let timer = null;
+  addEventListener('pagehide', () => exit()); // best effort on a closed remote; the engine's 6 s lease covers the rest
   render();
   return {
-    setActive(open) { clearInterval(timer); timer = null; if (open) { render(); timer = setInterval(render, 500); } },
+    setActive(open) { clearInterval(timer); timer = null; if (open) { render(); timer = setInterval(render, 500); } else exit(); },
     refresh: render,
-    start, restore, copy,
+    start, restore, copy, exit,
     get active() { return active; },
   };
 }

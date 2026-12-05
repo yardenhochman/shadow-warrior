@@ -79,7 +79,7 @@ try {
   const elog = []; engine.stdout.on('data', (d) => elog.push(String(d))); engine.stderr.on('data', (d) => elog.push(String(d)));
   const es0 = await until(async () => { const s = await engineState(); return s?.tracks?.length ? s : null; }, 20000);
   if (!check(!!es0, `engine up with ${es0?.tracks?.length} tracks, view ${es0?.music?.view}`)) throw new Error(`engine did not start:\n${elog.join('')}`);
-  check(es0.music.view === 'music' && !es0.music.playing, 'engine starts on the Music view with nothing playing');
+  check(es0.music.view === 'arena' && !es0.music.isolated && !es0.music.playing, 'engine starts on the Arena view (unpinned) with nothing playing');
   check((await status()).engine.owns_strip, 'the engine owns the strip');
 
   const r1 = await open(`${PAGE}&focus=music`, 1280, 860, 'r1');

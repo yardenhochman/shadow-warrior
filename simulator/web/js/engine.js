@@ -52,6 +52,14 @@ export function initEngine(api) {
 
   // ---- commands from remotes
   const n = () => playlist.tracks.length;
+  // A non-Arena view (Music isolation, Plan) lives only while a remote refreshes it; a closed or crashed remote must not leave the engine pinned.
+  let viewUntil = 0;
+  setInterval(() => {
+    if (!viewUntil || performance.now() < viewUntil) return;
+    viewUntil = 0;
+    elog('warn', `no remote refreshed the ${api.views.current} view for 6 s: back to the Arena view (isolation released)`);
+    try { api.views.show('arena'); } catch (e) { elog('error', `view release failed: ${e?.message || e}`); }
+  }, 500);
   const CMDS = {
     play: (m) => { const i = Number(m.idx); if (!Number.isInteger(i) || i < 0 || i >= n()) throw new Error(`no track ${m.idx}`); userPaused = false; mv.control.play(i); checkSound(); },
     resume: () => { userPaused = false; mv.control.play(); checkSound(); },
@@ -62,7 +70,8 @@ export function initEngine(api) {
     prev: () => CMDS.step({ d: -1 }),
     seek: (m) => { const t = Number(m.t); if (!Number.isFinite(t)) throw new Error(`bad position ${m.t}`); mv.control.seek(t); },
     musiconly: (m) => mv.control.setMusicOnly(!!m.on),
-    view: (m) => api.views.show(String(m.view || '')),
+    // a remote's tab is the engine's tab, but only while that remote keeps saying so (refreshed every 2 s): see viewLease below
+    view: (m) => { const v = String(m.view || ''); api.views.show(v); viewUntil = api.views.current === 'arena' ? 0 : performance.now() + 6000; },
     tunable: (m) => { if (!api.TUNABLES.some((t) => t.key === m.key) || !Number.isFinite(Number(m.value))) throw new Error(`bad tunable ${m.key}=${m.value}`); api.tunable(m.key, Number(m.value)); },
     controls: (m) => { if (!m.state || typeof m.state !== 'object') throw new Error('no state'); api.setControls({ ...api.controls(), ...m.state }); },
     strength: (m) => { if (!(m.id in api.strengths) || !Number.isFinite(Number(m.value))) throw new Error(`bad strength ${m.id}`); api.setStrength(m.id, Number(m.value)); },
@@ -71,6 +80,8 @@ export function initEngine(api) {
     jump: (m) => api.jump(String(m.state)),
     // a remote's Plan "Stay in this state": keep this state (null = stop); refreshed every 2 s, dropped after 6 s
     hold: (m) => { const s = m.state == null ? null : String(m.state); if (s && !['IDLE', 'WARMING', 'FIGHT', 'COOLDOWN'].includes(s)) throw new Error(`bad hold state ${m.state}`); api.hold(s); },
+    // a remote's Plan tab pins the engine (Controls isolation, state, sensor): on = take/refresh the 6 s pin, off = release everything
+    planpin: (m) => api.pin(!!m.on),
     sensor: (m) => api.sensor(!!m.on),
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),

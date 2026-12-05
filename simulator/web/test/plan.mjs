@@ -85,7 +85,8 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   await page.click('#controlsPanel .ctlItem[data-id="light.drums"] label.toggle');
   await page.evaluate(() => window.sim.view('plan')); await sleep(200);
   const a2 = await page.evaluate((s) => ({ plan: document.querySelector(s[0]).checked, all: document.querySelector(s[1]).checked }), [planCb, allCb]);
-  check(a2.plan && a2.all, `All controls toggle on = Plan toggle on (${JSON.stringify(a2)})`);
+  // Leaving the Plan tab released the step's pin (Yarden 5.12): light.drums is back on, so this click turns it off, in both views
+  check(a2.plan === a2.all && a2.all === false, `All controls toggle = Plan toggle, after the leave-Plan restore (${JSON.stringify(a2)})`);
   // strength: Plan -> All controls; tunable: Plan -> cfg and All controls row
   await page.evaluate(() => { const r = document.querySelector('.planStep[data-step="music"] .planItem[data-id="light.beat"] .planSlider input[type=range]'); r.value = '1.4'; r.dispatchEvent(new Event('input')); });
   const s1 = await page.evaluate(() => ({ all: document.querySelector('#controlsPanel .ctlItem[data-id="light.beat"] .ctlStr input[type=range]').value, saved: JSON.parse(localStorage.getItem('sw-sim-strengths-v1'))['light.beat'], gate: window.sim.brainLeds.strength.beat }));

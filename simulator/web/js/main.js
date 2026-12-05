@@ -1157,6 +1157,7 @@ const plan = initPlan({
   setTunable: (k, v) => tunEls[k]?.set(v),
   jump: (s) => jumpTo(s), state: () => (BRAIN ? brain.info().currentState : remote?.active ? remote.info().currentState : sm.currentState),
   remote: () => !!remote?.active, hold: (s) => remote?.cmd({ cmd: 'hold', state: s }),
+  pin: (on) => (remote?.active ? remote.cmd({ cmd: 'planpin', on }) : planPin(on)),
   presence: (on) => { setSensor(on); if (!on && !BRAIN) presence.forcePresent(false); },
   punch: (p) => punch(p),
   soundOn: () => { if (!sfx.enabled) $('soundBtn').onclick(); sfx.ensure(); sfx.ctx?.resume?.(); },
@@ -1169,6 +1170,8 @@ let viewNow = null;
 const views = initViews({ onChange: (v) => { viewNow = v; musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); if (remote?.active) remote.cmd({ cmd: 'view', view: v }); } });
 window.sim.view = (v) => views.show(v);
 window.sim.remote = remote;
+// A remote keeps its non-Arena view alive on the engine (engine.js viewLease): a closed phone must not leave Music isolation on.
+setInterval(() => { if (remote?.active && viewNow && viewNow !== 'arena') remote.cmd({ cmd: 'view', view: viewNow }); }, 2000);
 // Engine: the state a remote's Plan tab asked to keep (cmd 'hold'); dropped when not refreshed for 6 s.
 let engineHold = null, engineRejump = 0;
 setInterval(() => {
@@ -1176,6 +1179,27 @@ setInterval(() => {
   if (performance.now() > engineHold.until) { engineHold = null; return; }
   engineRejump = keepState(engineHold.target, { state: sm.currentState, arena, cfg, jump: jumpTo }, engineRejump);
 }, 500);
+
+// Plan pin (Yarden 5.12): a Plan step isolates layers (Controls switches), forces a state and the sensor. The first pin takes a
+// snapshot of the Controls switches and the sensor; leaving Plan (tab, Exit plan, page closed) puts them back and lets the state
+// machine run on. A pin lives 6 s and the Plan tab refreshes it every 2 s, so a closed or crashed remote releases itself.
+let planLease = null;
+function releasePlan(why) {
+  const l = planLease; planLease = null; engineHold = null;
+  if (!l) return;
+  try {
+    saveControls(l.snap.ctl); applyControls(l.snap.ctl); ctlUi.setState(l.snap.ctl); musicView?.reapply();
+    setSensor(l.snap.sensor);
+    if (!l.snap.sensor) jumpTo('SUSPENDED'); // nobody there: the arena goes back to its breath instead of a pinned FIGHT
+    log(`Plan pin released (${why}): Controls switches and sensor (${l.snap.sensor ? 'on' : 'off'}) back as before`, 'state');
+  } catch (e) { console.error(`[plan] release (${why}) failed: ${e?.message || e}`); log(`Plan pin release (${why}) FAILED: ${e?.message || e}`, 'ignored'); }
+}
+function planPin(on) {
+  if (!on) { releasePlan('Plan left'); return; }
+  if (!planLease) planLease = { snap: { ctl: { ...ctlState }, sensor: sensorOn }, until: 0 };
+  planLease.until = performance.now() + 6000;
+}
+setInterval(() => { if (planLease && performance.now() > planLease.until) releasePlan('lease ran out: the Plan page went away'); }, 500);
 
 // "My picks" (js/picks.js, Yarden 5.12): the tuned values saved to picks.json through the bridge. This page's own settings
 // are the picks' source when it is the engine or a local page; on a remote the bar shows the engine's state and sends commands.
@@ -1235,6 +1259,7 @@ if (ENGINE_REQUESTED && live) {
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
     pad: padUi, spl,
+    pin: planPin,
     hold: (s) => { engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {
