@@ -287,6 +287,11 @@ music) on port 18671 and drives the dashboard in headless Chromium: pending stat
 reverts, tuning save, SSE drop and reconnect, the stale marker. Set `PLAYWRIGHT_CORE` to a
 playwright-core directory and `CHROMIUM` to the browser binary; `WIDTH=390` checks phone width.
 
+`uv run deploy/game_smoke.py --brain URL [--fake-wled 127.0.0.29:18732 | --bridge URL]` plays one whole game over the
+API (OFF -> STANDBY -> SHOUT -> FIGHT -> COOLDOWN -> SHOUT -> STANDBY) with short live timers, restored afterwards.
+`--fake-wled` serves a minimal WLED (HTTP on that address, UDP realtime on its port 21324) and checks which states
+stream; point the brain's `wled.controllers` at `{ip: "127.0.0.29:18732"}`. Never against a brain people are playing on.
+
 ### Recording raw audio for detector tuning
 Do not use Voice Memos or similar apps: they apply noise suppression/AGC and lossy compression,
 which makes the clips useless for tuning the shout detector. Use the recorder (needs `ffmpeg`):
