@@ -79,7 +79,7 @@ export const ITEMS = [
   { id: 'light.victory', group: 'flow', name: 'Victory finale (sandbox)', desc: 'The sandbox look\'s LED finale after a knock-out. Only in the design sandbox.', tags: ['lights', 'flow'], sandbox: true },
 
   { id: 'leds.moments', group: 'preset', name: 'Preset idle, fight start and victory', select: 'presetCtl', defaultOff: true, tags: ['lights', 'flow'], desc: 'Which effect preset the LEDs use (Random = the brain\'s rules; Always X keeps X, also when the FIGHT bar fills). Switch on to also show the preset\'s own idle look, fight start and victory finale (off: idle glow and cooldown fire as today). Sim and PC engine only: the brain has no idle, fight-start or victory effects.' },
-  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow purple breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
+  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
   { id: 'light.cooldown', group: 'base', name: 'Cooldown fire', desc: 'The embers on the LEDs after a fight.', tags: ['lights', 'flow'] },
 ];
 

@@ -140,7 +140,7 @@ class Wled:
 
     def dither(self, rgb: bytes) -> bytes:
         """Page frame -> output bytes. WLED scales each byte to duty (byte * (bri + 1)) >> 8, so at
-        bri 128 a dim purple has only a handful of duty levels (the IDLE breath: red 1-5, blue 2-16)
+        bri 128 a dim red has only a handful of duty levels (the IDLE breath: red 1-5, blue 2-16)
         and plain rounding shows stairs of up to 50-100 %. Each channel keeps its rounding error and
         adds it to the next frame (first-order sigma-delta), so its average over a few frames is the
         exact duty; the accumulators start spread over the strip (golden ratio), so at any moment

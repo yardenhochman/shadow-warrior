@@ -6,7 +6,7 @@
 """Hardware-free test of the bridge's dithering (Wled.dither): `uv run simulator/live/test_dither.py`.
 
 WLED scales realtime bytes to LED duty as (byte * (bri + 1)) >> 8. With master brightness 128 the
-IDLE purple breath has only a handful of duty levels; the bridge must reproduce the exact duty on
+IDLE red breath has only a handful of duty levels; the bridge must reproduce the exact duty on
 average over time and across the strip, so a slow breath shows no stairs.
 """
 import math

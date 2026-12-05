@@ -1,9 +1,9 @@
 // Headless check of "nobody there" (empty-arena, 2026-12-04), in the real page:
-//  - SUSPENDED and IDLE: the strip is purple (blue > red > 0, no green) and breathes (varies over a few s,
+//  - SUSPENDED and IDLE: the strip is red (red > 0, no green, no blue) and breathes (varies over a few s,
 //    never dark: min >= 30% of max, peak > 0.182), the night wind's gain target is up; the light.idle switch blanks both looks;
 //  - IDLE, every rendered frame for 7.5 s: no frame-to-frame change above 2/255 (smooth), and within 0.25 s of the
-//    peak the blue moves under 8/255 per s on each side (a smooth turn; the old triangle's corner gave ~21/255 per s);
-//  - WARMING / FIGHT / COOLDOWN: the wind target is down and the strip is not the purple breath.
+//    peak the red moves under 8/255 per s on each side (a smooth turn; the old triangle's corner gave ~21/255 per s);
+//  - WARMING / FIGHT / COOLDOWN: the wind target is down and the strip is not the red breath.
 // Needs the bridge without hardware (it serves the page):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.3
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/empty_arena.mjs
@@ -29,10 +29,10 @@ const sample = (ms) => page.evaluate(async (ms) => {
 }, ms);
 const go = async (s) => { await page.evaluate((s) => { window.sim.setSensor?.(false); window.sim.jump(s); }, s); await sleep(300); };
 for (const s of ['SUSPENDED', 'IDLE']) {
-  await go(s); const r = await sample(7500), b = r.px.map((p) => p[2]);
+  await go(s); const r = await sample(7500), b = r.px.map((p) => p[0]);
   check(r.state === s, `${s}: state is ${r.state}`);
   check(r.wind > 0.001, `${s}: wind target up (${r.wind})`);
-  check(Math.max(...b) > 0.02 && r.px.every((p) => p[1] === 0 || p[1] < p[2] * 0.2) && r.px.every((p) => p[2] >= p[0]), `${s}: purple (peak b ${Math.max(...b).toFixed(3)})`);
+  check(Math.max(...b) > 0.02 && r.px.every((p) => p[1] === 0 && p[2] === 0), `${s}: red (peak r ${Math.max(...b).toFixed(3)})`);
   check(Math.max(...b) - Math.min(...b) > 0.02, `${s}: breathes (min ${Math.min(...b).toFixed(3)} max ${Math.max(...b).toFixed(3)} over 7.5 s)`);
   check(Math.min(...b) >= 0.3 * Math.max(...b), `${s}: never dark (min ${Math.min(...b).toFixed(3)} >= 30% of max ${Math.max(...b).toFixed(3)})`);
   check(Math.max(...b) > 0.3, `${s}: peak brighter than the old 0.182 (max ${Math.max(...b).toFixed(3)}, expect ~0.45)`);
@@ -41,7 +41,7 @@ for (const s of ['SUSPENDED', 'IDLE']) {
   await go('IDLE');
   const f = await page.evaluate(async () => {
     const out = [], t0 = performance.now();
-    await new Promise((done) => { const step = (t) => { const c = window.sim.rig.cols[0], i = Math.floor(c.length / 3 / 2) * 3; out.push([(t - t0) / 1000, c[i] * 255, c[i + 2] * 255]); if (t - t0 < 7500) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); });
+    await new Promise((done) => { const step = (t) => { const c = window.sim.rig.cols[0], i = Math.floor(c.length / 3 / 2) * 3; out.push([(t - t0) / 1000, c[i] * 255, c[i] * 255]); if (t - t0 < 7500) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); });
     return out;
   });
   let jump = 0; for (let j = 1; j < f.length; j++) jump = Math.max(jump, Math.abs(f[j][1] - f[j - 1][1]), Math.abs(f[j][2] - f[j - 1][2]));
@@ -49,7 +49,7 @@ for (const s of ['SUSPENDED', 'IDLE']) {
   const inner = f.filter((p) => p[0] > 0.3 && p[0] < f[f.length - 1][0] - 0.3), pk = inner.reduce((a, p) => (p[2] > a[2] ? p : a), inner[0]);
   const at = (dt) => f.reduce((a, p) => (Math.abs(p[0] - pk[0] - dt) < Math.abs(a[0] - pk[0] - dt) ? p : a));
   const rise = (pk[2] - at(-0.25)[2]) / 0.25, fall = (pk[2] - at(0.25)[2]) / 0.25;
-  check(rise < 8 && fall < 8, `IDLE: smooth turn at the peak (blue ${pk[2].toFixed(1)}/255 at ${pk[0].toFixed(2)} s; ${rise.toFixed(1)}/255 per s before, ${fall.toFixed(1)} after)`);
+  check(rise < 8 && fall < 8, `IDLE: smooth turn at the peak (red ${pk[2].toFixed(1)}/255 at ${pk[0].toFixed(2)} s; ${rise.toFixed(1)}/255 per s before, ${fall.toFixed(1)} after)`);
 }
 for (const s of ['WARMING', 'FIGHT', 'COOLDOWN']) { await go(s); const r = await sample(500); check(r.wind <= 0.0001, `${s}: wind target down (${r.wind})`); }
 console.log(results.join('\n'));

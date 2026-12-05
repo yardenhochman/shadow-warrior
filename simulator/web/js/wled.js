@@ -609,7 +609,7 @@ export class LedRig {
   /**
    * What the brain asks WLED for outside SHOUT / FIGHT (brain-rs/config.yaml `wled.effects`,
    * docs/LEDS.md), approximated in screen colours. OFF: power off (the fault light is not
-   * simulated in the brain, but the sim shows the STANDBY breath in SUSPENDED too: nobody there). STANDBY: the two-segment look of WLED 16, a Solid purple [140,0,255] at segment
+   * simulated in the brain, but the sim shows the STANDBY breath in SUSPENDED too: nobody there). STANDBY: the two-segment look of WLED 16, a Solid red [255,0,0] at segment
    * brightness 160 multiplied by a white-to-grey Fade at speed 0 (a 6.55 s triangle down to 35 %, never dark; the sim eases
    * it into a raised cosine: WLED has no eased Fade, and Breathe keeps a corner at its peak), master
    * brightness `standby_brightness` 110, through the controller's gamma 1.8. COOLDOWN: Fire 2012,
@@ -617,7 +617,7 @@ export class LedRig {
    */
   renderBrainWled(state, t, frameScale) {
     const n = this.n, k = this.cols.length;
-    if (state === ArenaState.Idle || state === ArenaState.Suspended) { // nobody there: the same purple breath in both (empty-arena, 2026-12-04)
+    if (state === ArenaState.Idle || state === ArenaState.Suspended) { // nobody there: the same red breath in both (empty-arena, 2026-12-04)
       // The station's WLED Fade is a triangle (triwave16, 6.55 s); here a raised cosine with the same period, floor
       // and peak, so the turn at the bright end is smooth instead of a corner (Yarden 5.12: choppy bright -> dim).
       const ph = (t * 1000 / 6553.6) % 1, wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);
@@ -801,15 +801,15 @@ export class LedRig {
 }
 
 /** The STANDBY Solid colour (brain-rs/config.yaml wled.effects.standby, segment 0). */
-export const STANDBY_RGB = [140, 0, 255];
+export const STANDBY_RGB = [255, 0, 0];
 /** STANDBY segment brightness, master `standby_brightness` and the Fade's grey floor (config.yaml, 2026-12-05). */
 const STANDBY_SEG_BRI = 160, STANDBY_MASTER = 110, STANDBY_FLOOR = 90 / 255;
 
 export const EFFECT_LABELS = {
   brain: {
     SUSPENDED: 'off (set_power false)',
-    SUSPENDED: 'same purple breath as IDLE in the sim (nobody there)',
-    IDLE: 'WLED Solid purple x Fade (multiply), brightness 110',
+    SUSPENDED: 'same red breath as IDLE in the sim (nobody there)',
+    IDLE: 'WLED Solid red x Fade (multiply), brightness 110',
     COOLDOWN: 'WLED Fire 2012 / Lava / sx 150',
   },
   'brain-rs': {

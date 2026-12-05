@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(seg[0]["id"], 0);
         assert_eq!((seg[0]["start"].as_u64(), seg[0]["stop"].as_u64()), (Some(0), Some(180)));
         assert_eq!((seg[0]["fx"].as_u64(), seg[0]["bri"].as_u64(), seg[0]["bm"].as_u64()), (Some(0), Some(160), Some(0)));
-        assert_eq!(seg[0]["col"], json!([[140, 0, 255], [0, 0, 0], [0, 0, 0]]));
+        assert_eq!(seg[0]["col"], json!([[255, 0, 0], [0, 0, 0], [0, 0, 0]]));
         assert_eq!(seg[1]["id"], 1);
         assert_eq!((seg[1]["fx"].as_u64(), seg[1]["sx"].as_u64(), seg[1]["bm"].as_u64()), (Some(12), Some(0), Some(6)));
         assert_eq!(seg[1]["on"], true);
