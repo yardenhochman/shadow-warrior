@@ -73,7 +73,7 @@ async fn reapply_after_add_resolves_effect_by_device_list() {
     config.wled.effects.cooldown = WledEffect { effect: "Fire 2012".into(), ..Default::default() };
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
-    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus));
     let (addr, _routes, seen) = mock_http(&[
         ("*", 200, "{}"),
         ("GET /json/effects", 200, r#"["Solid","Blink","Fire 2012"]"#),
@@ -81,8 +81,10 @@ async fn reapply_after_add_resolves_effect_by_device_list() {
     .await;
     wled.set_controllers_for_test(&[&addr]).await;
     *wled.current_state.write().await = ArenaState::Cooldown;
+    wled.effect_cache.write().await.extend(["Solid", "Blink", "Fire 2012"].map(String::from));
 
-    wled.reapply_state_effect().await;
+    wled.apply_desired().await;
+    wait_for_post(&seen).await;
 
     let seen = seen.lock().await;
     let post = seen.iter().find(|r| r.starts_with("POST /json/state")).expect("state posted");
@@ -104,6 +106,9 @@ async fn idle_manager(info: &str, strips: usize) -> (WledManager, crate::test_ut
     ])
     .await;
     wled.set_controllers_for_test(&[&addr]).await;
+    if let Some(ver) = serde_json::from_str::<serde_json::Value>(info).ok().and_then(|v| v["ver"].as_str().map(String::from)) {
+        wled.versions.lock().unwrap().insert(addr.clone(), ver);
+    }
     if strips > 0 {
         let mut c = wled.controllers.write().await;
         c[0].strips = (0..strips).map(|i| StripConfig { column: i, leds: 180, reverse: false }).collect();
@@ -1306,4 +1311,135 @@ async fn fight_beat_layer_lights_the_floor_while_music_plays() {
     eprintln!("beat floor: playing {playing}, stopped {stopped}");
     assert!(playing > stopped * 3 / 2, "beat glow on the floor: playing {playing}, stopped {stopped}");
     wled.stop_realtime_mode().await;
+}
+
+// ---- the event loop never waits for a controller ----
+
+async fn wait_for_post(seen: &crate::test_util::Seen) {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !seen.lock().await.iter().any(|r| r.starts_with("POST /json/state")) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("no state posted");
+}
+
+/// A running manager with SHOUT as a realtime scene and the given controllers.
+async fn looping_manager(ips: &[&str]) -> (Arc<WledManager>, SharedEventBus) {
+    let mut config = Config::default();
+    config.wled.effects.shout.effect = "realtime".into();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()));
+    wled.set_controllers_for_test(ips).await;
+    wled.rebuild_sockets().await.unwrap();
+    wled.clone().start_event_loop();
+    (wled, bus)
+}
+
+/// With a controller that never answers, SHOUT after STANDBY starts streaming at once: the
+/// realtime scene does not wait behind the STANDBY push.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shout_realtime_starts_at_once_with_a_blackholed_controller() {
+    let (hole, _) = crate::test_util::blackhole_addr().await;
+    let (wled, bus) = looping_manager(&[&hole]).await;
+    bus.publish(Event::state_changed("OFF", "STANDBY"));
+    tokio::time::sleep(Duration::from_millis(50)).await; // the STANDBY push is now stuck on the hole
+    let started = Instant::now();
+    bus.publish(Event::state_changed("STANDBY", "SHOUT"));
+    let stats = wled.loop_stats();
+    while !stats.report(Duration::from_secs(1)).running {
+        assert!(started.elapsed() < Duration::from_millis(300), "SHOUT realtime started late");
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    while stats.frames_total() == 0 {
+        assert!(started.elapsed() < Duration::from_millis(300), "first SHOUT frame late");
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let latency = stats.report(Duration::from_secs(1)).start_latency_ms.expect("start latency recorded");
+    assert!(latency < 100.0, "start to first frame {latency} ms");
+}
+
+/// The HTTP states still reach a live controller next to a dead one, and the latest wins.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http_states_reach_a_live_controller_and_the_latest_wins() {
+    let (hole, _) = crate::test_util::blackhole_addr().await;
+    let (live, _, seen) = mock_http(&[("*", 200, "{}")]).await;
+    let (wled, bus) = looping_manager(&[&hole, &live]).await;
+    bus.publish(Event::state_changed("OFF", "STANDBY"));
+    bus.publish(Event::state_changed("STANDBY", "OFF"));
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let off = seen.lock().await.iter().any(|r| r.starts_with("POST /json/state") && r.ends_with(r#"{"on":false}"#));
+            if off {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("OFF never reached the live controller");
+    // Nothing newer than OFF follows it.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let last = last_state_post(&seen).await;
+    assert_eq!(last, json!({"on": false}));
+    drop(wled);
+}
+
+/// Adopting a controller returns at once (its probe and flash run later), and the green flash
+/// goes out through the gate.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn add_controller_returns_at_once_and_flashes_through_the_gate() {
+    let (hole, accepted) = crate::test_util::blackhole_addr().await;
+    let wled = Arc::new(manager().await);
+    let started = Instant::now();
+    wled.add_controller(hole.clone()).await.unwrap();
+    assert!(started.elapsed() < Duration::from_millis(200), "add_controller took {:?}", started.elapsed());
+    assert_eq!(wled.controllers.read().await.len(), 1);
+    assert_eq!(wled.udp_sockets.read().await.len(), 1, "realtime socket exists at once");
+    // The probe (a health-client GET) and the flash are made in the background.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while accepted.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("background probe/flash never connected");
+
+    let (live, _, seen) = mock_http(&[("*", 200, "{}")]).await;
+    wled.add_controller(live).await.unwrap();
+    wait_for_post(&seen).await;
+    let green = last_state_post(&seen).await;
+    assert_eq!(green["seg"][0]["col"][0], json!([0, 255, 0]));
+}
+
+/// Building the push payload reads the version cache only: an unknown version means the
+/// fallback effect and no request, and the first version the poll learns re-applies the state.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn payload_building_makes_no_request_for_an_unknown_version() {
+    let (wled, seen) = idle_manager(INFO_16, 0).await;
+    wled.versions.lock().unwrap().clear();
+    let wled = Arc::new(wled);
+    let state = ArenaState::Standby;
+    let pushes = wled.desired_pushes(state).await;
+    assert_eq!(pushes.len(), 1);
+    assert!(seen.lock().await.is_empty(), "no request while building: {:?}", seen.lock().await);
+    assert!(pushes[0].1["seg"].as_array().unwrap().iter().all(|s| s["bm"] != 6), "fallback effect: no multiply layer");
+
+    // The poll learns the version and wakes the applier, which now builds the overlay.
+    wled.clone().spawn_applier();
+    *wled.current_state.write().await = state;
+    wled.poll_health_once().await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let overlaid = seen.lock().await.iter().any(|r| r.starts_with("POST /json/state") && r.contains(r#""bm":6"#));
+            if overlaid {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("applier did not re-apply after the version was learned");
 }
