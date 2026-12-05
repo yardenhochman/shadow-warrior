@@ -6,7 +6,7 @@
 //! `PresetSelector`, the sim's picker) and handed in with [`ArenaScene::set_preset`].
 use std::collections::HashMap;
 
-use crate::layers::{FightFxStyle, ShoutMeterStyle};
+use crate::layers::{fight_fx::punch_flash_sec, FightFxStyle, ShoutMeterStyle};
 use crate::layout::append_strip;
 use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
@@ -113,7 +113,7 @@ impl ArenaScene {
                     shout_meter: Some(ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_fight_scale)),
                     preset,
                     signatures: style.heavy_signatures,
-                    fx: FightFxStyle { echoes: style.strong_echoes, fall_from_start: style.timing_fall_from_led0, flash_sec: style.punch_flash_ms.clamp(20.0, 300.0) / 1000.0, ..FightFxStyle::default() },
+                    fx: FightFxStyle { echoes: style.strong_echoes, fall_from_start: style.timing_fall_from_led0, flash_sec: punch_flash_sec(style.punch_flash_ms), ..FightFxStyle::default() },
                     ..FightStyle::default()
                 },
             },

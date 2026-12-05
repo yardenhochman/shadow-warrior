@@ -15,6 +15,7 @@ use crate::led::layout::controller_strips;
 use crate::led::presets::{Mode as PresetMode, PresetSelector};
 use crate::led::beat::{BeatGrids, BeatLayer, BeatStyle};
 use crate::led::roles::PunchRoles;
+use shadow_warrior_led::layers::fight_fx::{base_punch_sec, punch_flash_sec};
 use shadow_warrior_led::presets::accent::Accent;
 use crate::led::{ColumnLayout, Inputs};
 use crate::services::music_manager::MusicClock;
@@ -1215,7 +1216,7 @@ fn realtime_addr(ip: &str, port: u16) -> String {
 /// `drain_events`/`begin_frame`, draw it in `render`.
 enum Scene {
     /// SHOUT or FIGHT: one compositor per strip, keyed by (controller, strip) index.
-    Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>>, beat: Option<Box<BeatState>>, fx: Box<FightFx> },
+    Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>>, beat: Option<Box<BeatState>>, extras: Box<FightPunchExtras> },
     /// COOLDOWN: the strip fades out in the colour of the fight's preset (`led::cooldown`).
     Cooldown { colour: [f32; 3], fade_sec: f32, elapsed: f32, frame: Vec<u8> },
     Dark,
@@ -1242,7 +1243,7 @@ fn next_fill_seed() -> u32 {
 
 /// What the FIGHT scene adds to the renderer's punches: the gallery roles and the beat duck.
 #[derive(Default)]
-struct FightFx {
+struct FightPunchExtras {
     roles: PunchRoles,
     /// Scene time, seconds (advanced by `begin_frame`).
     clock: f32,
@@ -1252,7 +1253,7 @@ struct FightFx {
     flash_ms: f32,
 }
 
-impl FightFx {
+impl FightPunchExtras {
     /// The sim's `punchDuck`: 0.1 while a punch plays, back to 1 over 0.25 s after it.
     fn duck(&self) -> f32 {
         let left = self.punch_until - self.clock;
@@ -1266,8 +1267,7 @@ impl FightFx {
     /// A punch with pulse intensity 0..100 landed: the beat ducks for its flash, rise and fall (the sim's punch()).
     fn on_punch(&mut self, intensity: f32) {
         let k = intensity.clamp(0.0, 100.0) / 100.0;
-        let rise = 0.30 - 0.14 * k;
-        self.punch_until = self.clock + 0.6 * self.flash_ms.clamp(20.0, 300.0) / 1000.0 + 2.0 * rise + 0.08;
+        self.punch_until = self.clock + base_punch_sec(k, punch_flash_sec(self.flash_ms)) + 0.08;
     }
 }
 
@@ -1314,8 +1314,8 @@ impl Scene {
             }
             _ => return Scene::Dark,
         };
-        let fx = Box::new(FightFx { flash_ms: led.punch_flash_ms, ..FightFx::default() });
-        Scene::Live { scene: ArenaScene::new(mode, &scene_style(led), None), presets: None, beat: None, fx }
+        let extras = Box::new(FightPunchExtras { flash_ms: led.punch_flash_ms, ..FightPunchExtras::default() });
+        Scene::Live { scene: ArenaScene::new(mode, &scene_style(led), None), presets: None, beat: None, extras }
     }
 
     /// Like [`Scene::new`], with effect presets: entering SHOUT / FIGHT picks a random one.
@@ -1346,11 +1346,11 @@ impl Scene {
 
     /// The punch effects gallery's roles: the base look now, the accents on the next punches and full bars.
     fn set_roles(&mut self, roles: PunchRoles) {
-        if let Scene::Live { scene, fx, .. } = self {
+        if let Scene::Live { scene, extras, .. } = self {
             if scene.mode() == PresetMode::Fight && roles.base != shadow_warrior_led::layers::BaseLook::Comet {
                 scene.set_base_look(roles.base);
             }
-            fx.roles = roles;
+            extras.roles = roles;
         }
     }
 
@@ -1383,11 +1383,11 @@ impl Scene {
     /// Advance the beat layer one frame: read the music clock (no async lock), switch grids on a
     /// track change. `columns` (the arena's column count) is only computed when the layer is on.
     fn begin_beat(&mut self, dt: f32, columns: impl FnOnce() -> usize) {
-        let Scene::Live { beat: Some(b), fx, .. } = self else {
+        let Scene::Live { beat: Some(b), extras, .. } = self else {
             return;
         };
         // the beat and drum lights duck while a punch plays: the punch must read clean (Yarden 5.12)
-        b.layer.set_gain(fx.duck() as f64);
+        b.layer.set_gain(extras.duck() as f64);
         let now = b.source.clock.now();
         let file = now.as_ref().map(|(f, _)| f.clone());
         if file != b.file {
@@ -1419,7 +1419,7 @@ impl Scene {
 
     /// Fold queued bus events into the scene's inputs without blocking.
     fn drain_events(&mut self, rx: &mut Subscription) {
-        let Scene::Live { scene, beat, fx, .. } = self else {
+        let Scene::Live { scene, beat, extras, .. } = self else {
             return;
         };
         let fight = scene.mode() == PresetMode::Fight;
@@ -1431,7 +1431,7 @@ impl Scene {
                 // The explosion goes through the renderer's own burst (the same drawing as its accent).
                 Some(Event::FightBarFull { .. }) => {
                     if fight {
-                        for a in &fx.roles.barfull {
+                        for a in &extras.roles.barfull {
                             if *a == Accent::Explosion {
                                 inputs.on_burst(1.0);
                             } else {
@@ -1452,7 +1452,7 @@ impl Scene {
                 // The `strong` accent itself is the renderer's own strong punch (same colour, echoes and sparks as its
                 // accent; only the spark pattern's seed differs), which keeps brain, crate and sim on one golden.
                 Some(Event::PunchScored { intensity, strong, timing, fall_sec, festive, .. }) => {
-                    let accent = if strong { fx.roles.next_strong() } else { None };
+                    let accent = if strong { extras.roles.next_strong() } else { None };
                     // Below the strong tier a medium punch is festive (docs/GAME.md "Festive punch"): some echoes, sparks
                     // and the strong colour, growing with its power, as the simulator's BrainLeds.punch.
                     if !strong && festive > 0.0 {
@@ -1463,7 +1463,7 @@ impl Scene {
                     if let Some(a) = accent.filter(|a| *a != Accent::Strong) {
                         inputs.on_accent(a, intensity, 1.0);
                     }
-                    fx.on_punch(intensity);
+                    extras.on_punch(intensity);
                 }
                 // The beat layer gets bigger with the punch's power, as in the sim (every punch
                 // in FIGHT counts).
@@ -1482,8 +1482,8 @@ impl Scene {
     fn begin_frame(&mut self, dt: f32) -> Inputs {
         self.sync_preset();
         match self {
-            Scene::Live { scene, fx, .. } => {
-                fx.clock += dt;
+            Scene::Live { scene, extras, .. } => {
+                extras.clock += dt;
                 scene.begin_frame(dt)
             }
             Scene::Cooldown { elapsed, .. } => {

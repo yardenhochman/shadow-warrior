@@ -65,6 +65,17 @@ impl BaseLook {
     }
 }
 
+/// `led.punch_flash_ms` clamped to its accepted 20..300 ms, in seconds ([`FightFxStyle::flash_sec`]).
+pub fn punch_flash_sec(flash_ms: f32) -> f32 {
+    flash_ms.clamp(20.0, 300.0) / 1000.0
+}
+
+/// Seconds from the hit until the base punch is over: the flash's lead (60 % of `flash_sec`), the rise of
+/// power `k` and the equally long fall. The brain's beat duck (services/wled_manager.rs) waits for it too.
+pub fn base_punch_sec(k: f32, flash_sec: f32) -> f32 {
+    0.6 * flash_sec + 2.0 * rise_up_sec(k)
+}
+
 /// Seconds from the hit to the top of the base punch's rise (power `k` 0..1, flash length `flash_sec`): where accents start.
 pub fn peak_after_hit(k: f32, flash_sec: f32) -> f32 {
     0.6 * flash_sec + rise_up_sec(k.clamp(0.0, 1.0))
@@ -325,7 +336,7 @@ impl Layer for FightFx {
                 let fall = if p.fall_sec > 0.0 { p.fall_sec } else { st.fall_sec };
                 // nothing falls right after the hit: the segment enters at the top once the base punch is over (at the latest
                 // 60 % into its fall time) and still reaches the far end exactly `fall` seconds after the hit
-                let base_total = 0.6 * st.flash_sec + 2.0 * rise_up_sec(k) + 0.03;
+                let base_total = base_punch_sec(k, st.flash_sec) + 0.03;
                 self.segment = Some((t, fall, t + base_total.min(0.6 * fall)));
                 if p.timed {
                     self.cue = Some(t);
