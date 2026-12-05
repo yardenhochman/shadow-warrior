@@ -20,7 +20,7 @@ body { display: flex; flex-direction: column; height: 100dvh; min-height: 0; ove
 .ehTime { font: 700 13px ui-monospace, monospace; color: var(--text); font-variant-numeric: tabular-nums; }
 .ehChip { appearance: none; font: 700 12.5px system-ui; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); min-height: 32px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 button.ehChip { cursor: pointer; }
-.ehChip[hidden], .ehBanner[hidden], .forceRow[hidden] { display: none; }
+.ehChip[hidden], .ehBanner[hidden], .forceRow[hidden], .stopBtn[hidden] { display: none; }
 .ehConn[data-ok="ok"] { color: var(--ok); border-color: #1f6b44; }
 .ehConn[data-ok="warn"] { color: var(--gold); border-color: #6b5420; }
 .ehConn[data-ok="bad"] { color: var(--bad); border-color: #6b1f2a; }
@@ -37,6 +37,12 @@ button.ehChip { cursor: pointer; }
 .ehForce .ehBtn { border: 1px solid #8a2a34; background: #4a141c; }
 
 /* Force: off / STANDBY / SHOUT / FIGHT / COOL */
+.stopBtn { appearance: none; width: 100%; min-height: 48px; border-radius: 10px; border: 2px solid #b3262f; background: #5a1219; color: #fff; font: 800 15px system-ui; letter-spacing: .03em; cursor: pointer; }
+.stopBtn:active { background: #7a1822; }
+.stopBtn:focus-visible, .ehStopped .ehBtn:focus-visible { outline: 2px solid #8af; outline-offset: 2px; }
+.ehStopped { background: #3a0e12; border: 2px solid #b3262f; }
+.ehStopped .ehBtn { border: 2px solid #2f9e5a; background: #14502c; min-height: 48px; font-size: 15px; }
+.forceBtn:disabled { opacity: .4; cursor: not-allowed; }
 .forceRow { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
 .forceKey { align-self: center; font: 800 11px system-ui; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); padding-right: 4px; }
 .forceBtn { appearance: none; min-height: 44px; padding: 4px 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); font: 800 11.5px system-ui; letter-spacing: .02em; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

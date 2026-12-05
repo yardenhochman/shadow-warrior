@@ -3,7 +3,8 @@
 // on a phone) stays on screen; this panel scrolls on its own.
 // - Engine header (top of the panel, always visible while it scrolls): the game state (OFF / STANDBY / SHOUT / FIGHT /
 //   COOLDOWN) and its time, the connection, layers switched off ("Everything on"), unsaved picks, the song and the preset.
-// - Force: off / STANDBY / SHOUT / FIGHT / COOL (js/force.js), with a banner and "Stop forcing" while a force is on.
+// - Stop installation / Start: all sound off, strip dark, presence and punches ignored (main.js setStopped); the engine keeps it across restarts.
+// - Force state: Auto / STANDBY / SHOUT / FIGHT / COOL (js/force.js), with a banner and "Back to Auto" while a force is on.
 // - Music only: a banner with its exit while on (the switch itself is in the Music section).
 // - Sections (<details class="sec">): Strip and LED preset, Controls (with picks and the punch effects gallery), Shout, Music,
 //   Arena status, Event log. Each remembers whether it is open. Closing Music stops a jukebox song (main.js).
@@ -18,16 +19,22 @@ export const STATE_NAME = { SUSPENDED: 'OFF', IDLE: 'STANDBY', WARMING: 'SHOUT',
 
 /**
  * ctx: { $, brain, remote() -> RemoteMode|null, conn() -> {ok, text}, musicOnly(), setMusicOnly(on), layersOff() -> [names],
- *        everythingOn(), picks() -> status|null, force() -> {target, token, leftMs}|null, canForce(), setForce(state|null),
+ *        stopped() -> bool, setStopped(on), everythingOn(), picks() -> status|null, force() -> {target, token, leftMs}|null, canForce(), setForce(state|null),
  *        forceMine() -> bool, music() -> {title, t, playing}|null, preset() -> text, onMusicSection(open) }
  */
 export function initSide(ctx) {
   const { $ } = ctx;
   const H = { state: $('ehState'), time: $('ehTime'), conn: $('ehConn'), layers: $('ehLayers'), picks: $('ehPicks'), line: $('ehLine'),
-    mo: $('musicOnlyBanner'), moText: $('musicOnlyText'), fb: $('forceBanner'), fbText: $('forceText') };
+    sb: $('stopBanner'), sbText: $('stopText'), mo: $('musicOnlyBanner'), moText: $('musicOnlyText'), fb: $('forceBanner'), fbText: $('forceText') };
   H.layers.onclick = () => ctx.everythingOn();
   $('musicOnlyExit').onclick = () => ctx.setMusicOnly(false);
   $('forceExit').onclick = () => ctx.setForce(null);
+  // Stop installation / Start: optimistic (the button flips at once; the engine's answer takes over, or it flips back after 4 s)
+  let stopOpt = null; // { on, at }
+  const setStop = (on) => { stopOpt = { on, at: performance.now() }; ctx.setStopped(on); tick.last && tick(tick.last); };
+  $('stopBtn').onclick = () => setStop(true);
+  $('startBtn').onclick = () => setStop(false);
+  if (!ctx.canForce()) { $('stopBtn').hidden = true; }
   const forceBtns = [...document.querySelectorAll('#forceRow .forceBtn')];
   for (const b of forceBtns) b.onclick = () => ctx.setForce(b.dataset.force || null);
   if (!ctx.canForce()) $('forceRow').hidden = true;
@@ -57,8 +64,14 @@ export function initSide(ctx) {
   const mp = $('mpTitle'); if (mp) { mp.onclick = () => openSection('music'); mp.title = 'Open the Music section'; }
 
   function tick(info) {
+    tick.last = info;
     const st = info.currentState, R = ctx.remote();
-    setText(H.state, STATE_NAME[st] || st); H.state.dataset.s = st;
+    let isStopped = !!ctx.stopped();
+    if (stopOpt) { if (isStopped === stopOpt.on || performance.now() - stopOpt.at > 4000) stopOpt = null; else isStopped = stopOpt.on; }
+    setText(H.state, isStopped ? 'STOPPED' : STATE_NAME[st] || st); H.state.dataset.s = isStopped ? 'SUSPENDED' : st;
+    $('stopBtn').hidden = isStopped || !ctx.canForce(); if (H.sb.hidden === isStopped) H.sb.hidden = !isStopped;
+    if (isStopped) banner(H.sbText, `INSTALLATION STOPPED${R ? ' on the PC engine' : ''}`, ': no sound, strip dark, presence and punches ignored until Start.');
+    for (const b of forceBtns) b.disabled = isStopped;
     const left = st === 'FIGHT' ? info.fightRemainingSec : st === 'COOLDOWN' ? info.cooldownRemainingSec : null;
     setText(H.time, left != null && Number.isFinite(left) ? `${fmtT(left)} left` : `${fmtT(info.timeInStateSec)} in`);
     const c = ctx.conn(); setText(H.conn, c.text); H.conn.dataset.ok = c.ok;

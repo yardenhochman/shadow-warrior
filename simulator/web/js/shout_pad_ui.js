@@ -73,7 +73,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
       const spk = ctx.createGain(); spk.gain.value = state.speaker;      // speaker volume
       const det = ctx.createGain(); det.gain.value = lin(state.offsetDb); // detector level offset
       const tap = ctx.createGain();                                      // what the front-end hears
-      node.connect(spk, 0); spk.connect(ctx.destination);
+      node.connect(spk, 0); spk.connect(ctx.swOut || ctx.destination); // swOut: the Stop installation gate (sfx.js)
       node.connect(det, 0); det.connect(tap);
       node.connect(tap, 1);                                              // quiet-room bed, detector path only
       engine = { ctx, node, spk, det, tap, tapOn: false };

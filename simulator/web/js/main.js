@@ -75,6 +75,12 @@ const arena = new ArenaManager(cfg, sm, bus, now, fixes);
 const presence = new PresenceService(cfg, bus, now);
 const detector = new ShoutDetector();
 const sfx = new Sfx(); sfx.enabled = prefs.sound;
+// Stop installation (Yarden 5.12): kept in this browser profile (the engine's own state), not in prefs or the picks, so it survives an
+// engine restart until Start is pressed. While it is set: every sound is cut at the output gate (sfx.js), the strip is dark, the game
+// sits in OFF and ignores presence, punches and shouts. setStopped() below.
+const STOP_KEY = 'sw-sim-stopped-v1';
+let stopped = false; try { stopped = localStorage.getItem(STOP_KEY) === '1'; } catch { /* not kept */ }
+sfx.stopped = stopped;
 for (const [id, v] of Object.entries(PICKS.vol)) if (sfx.mix[id]) sfx.mix[id].vol = v;
 for (const [id, m] of Object.entries(prefs.mix || {})) if (sfx.mix[id] && m) sfx.mix[id] = { on: m.on !== false, vol: Number.isFinite(m.vol) ? m.vol : 1 };
 const ambience = new LiveAmbience(sfx);
@@ -163,6 +169,7 @@ bus.subscribe((e) => {
       break;
     case 'PresenceDetected': log(`PresenceDetected { detected: ${e.detected} }`, 'presence'); break;
     case 'ShoutDetected': {
+      if (stopped) { log('ShoutDetected ignored: installation stopped', 'ignored'); break; }
       game.shouts++; game.lastShout = e;
       const st = sm.currentState;
       log(`ShoutDetected intensity=${e.intensity.toFixed(2)} dur=${e.duration_sec.toFixed(2)}s level=${e.level_db.toFixed(1)}dB${st === S.Warming ? ` (+${arena.lastShoutPoints.toFixed(1)} SHOUT bar, ${e.db_above_floor.toFixed(0)} dB over floor)` : st === S.Fight ? ` (+${arena.lastShoutPoints.toFixed(1)} FIGHT bar)` : ` (ignored: ${st})`}`, st === S.Warming ? 'shout' : 'ignored');
@@ -361,6 +368,7 @@ let pendingHit = null;
 // a punch while WARMING also counts as a 1 s shout, louder with power (100-200 points, so 5-10 punches wake the shadow).
 const KIOSK = new URLSearchParams(location.search).has('kiosk');
 function punch(power, info) {
+  if (stopped && !remote?.active) { log('Punch ignored: installation stopped (press Start)', 'ignored'); return; }
   sfx.ensure();
   power = Math.max(1, Math.min(100, power));
   if (remote?.active) { remote.cmd({ cmd: 'punch', power: Math.round(power) }); return; } // the PC engine counts it
@@ -1113,6 +1121,7 @@ function statePath(from, to) {
 }
 async function jumpTo(target, { force: byForce = false } = {}) {
   if (remote?.active) { remote.cmd({ cmd: 'jump', state: target }); return; }
+  if (stopped) { log(`Jump to ${target} refused: installation stopped (press Start)`, 'ignored'); return; }
   if (force?.target && !byForce && target !== force.target) { log(`Jump to ${target} refused: the game is forced to ${force.target} (stop forcing first)`, 'ignored'); return; }
   const from = BRAIN ? (brain?.info().currentState || S.Idle) : sm.currentState;
   if (target === S.Idle || target === S.Suspended) releasePresence();
@@ -1364,6 +1373,7 @@ function frame(tms) {
     }, dt);
     ambience.warnSec = cfg.fight_inactivity_warn_sec; ambience.coolInSec = cfg.wind_return_sec;
     ambience.update(st, info.energyPercentage, st === S.Fight && info.timeSinceLastActivitySec != null ? (info.inactivityRemainingSec ?? Math.max(0, (BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 12 : cfg.fight_inactivity_timeout_sec) - info.timeSinceLastActivitySec)) : null);
+    if (stopped && !BRAIN && !R) for (const c of rig.cols) c.fill(0); // Stop installation: the strip stays dark (black frames, so WLED does not fall back to its own effect)
     drawStrips();
     if (!BRAIN && !R) live?.frame(rig, tms);
     if (tms - lastPanel > 66) { lastPanel = tms; updatePanels(info); }
@@ -1424,9 +1434,39 @@ addEventListener('pagehide', () => { if (remote?.active && remote.state.music?.j
 
 // Force (js/force.js): keep the game in one state. The page that runs the game owns it (a local page, or the engine with a
 // lease); a remote sends cmd 'force' and renews it every 2 s while it holds it.
-force = BRAIN ? null : createForce({ sm, arena, cfg, jump: (s) => jumpTo(s, { force: true }), log, now: () => performance.now() });
+force = BRAIN ? null : createForce({ sm, arena, cfg, jump: (s) => jumpTo(s, { force: true }), log, now: () => performance.now(),
+  // Force auto: a SHOUT left with nobody there would never end (only a presence change ends it), so it goes OFF like a presence loss
+  settle: () => { if (sm.currentState === S.Warming && !presence.fusion.present && !sensorOn) { log('Force auto: nobody is here, SHOUT ends (OFF)', 'state'); sm.transition(S.Suspended); } } });
+if (force) { // while stopped no state change but OFF happens: presence, punches, shouts and timers change nothing
+  const forceTransition = sm.transition.bind(sm);
+  sm.transition = (to) => (stopped && to !== S.Suspended ? false : forceTransition(to));
+}
+/** Stop installation / Start (Yarden 5.12). On a remote it commands the engine (the button already shows the new state). */
+function setStopped(on) {
+  on = !!on;
+  if (BRAIN) return;
+  if (remote?.active) { remote.cmd({ cmd: 'installation', on }); return; }
+  if (on === stopped) return;
+  stopped = on; try { localStorage.setItem(STOP_KEY, on ? '1' : '0'); } catch { /* not kept */ }
+  sfx.ensure(); sfx.setStopped(on);
+  if (on) {
+    force?.clear('installation stopped'); myForce = null; fxWin = null; lightPv = null;
+    try { musicView?.release('installation stopped'); } catch { /* before the Music view exists */ }
+    sfx.stopMusic(); try { musicView?.control.stop(); } catch { /* none */ } playlist.audio.pause(); feats.setHeld(false);
+    releasePresence();
+    sm.transition(S.Suspended);
+    console.log(`[game] run ${runId()} installation STOPPED: sound cut, strip dark, presence and punches ignored`);
+    log('Installation STOPPED: no sound, strip dark, presence and punches ignored until Start', 'state');
+  } else {
+    sm.transition(S.Idle); // OFF -> STANDBY; presence (a player already there) takes it on from there
+    console.log(`[game] run ${runId()} installation STARTED`);
+    log('Installation STARTED: the normal game flow', 'state');
+  }
+}
+if (stopped && !BRAIN) { sm.transition(S.Suspended); console.log('[game] installation is STOPPED (kept from before the restart): press Start'); }
 let myForce = null; // { target, token, at }: the force this page asked the engine for (remote)
 function setForceUi(target) {
+  if (stopped && target && !remote?.active) { log('Force refused: installation stopped (press Start)', 'ignored'); return; }
   target = target || null;
   if (remote?.active) {
     if (!target) { myForce = null; remote.cmd({ cmd: 'force', state: null }); return; }
@@ -1445,7 +1485,7 @@ setInterval(() => {
   remote.cmd({ cmd: 'force', state: myForce.target, token: myForce.token });
 }, FORCE_RENEW_MS);
 const forceStatus = () => (remote?.active ? remote.state.force ?? null : force?.status() ?? null);
-window.sim.force = { set: (t) => setForceUi(t), get status() { return forceStatus(); }, get mine() { return myForce; } };
+window.sim.setStopped = (on) => setStopped(on); window.sim.force = { set: (t) => setForceUi(t), get status() { return forceStatus(); }, get mine() { return myForce; } };
 
 window.sim.remote = remote;
 
@@ -1511,7 +1551,8 @@ if (ENGINE_REQUESTED && live) {
     setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
-    preview: (m) => runPreview(m), det: detSnapshot, force: () => force.status(), setForce: (m) => force.set(m.state, { token: m.token ?? null, lease: true }),
+    preview: (m) => runPreview(m), det: detSnapshot, force: () => force.status(), setForce: (m) => { if (stopped && m.state) throw new Error('the installation is stopped (press Start)'); force.set(m.state, { token: m.token ?? null, lease: true }); },
+    stopped: () => stopped, stop: (on) => setStopped(on),
     prefs: prefValues, setPref: (k, v, o) => { if (!PREF_KEYS.includes(k)) throw new Error(`unknown setting ${k}`); setPref(k, v, o); },
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     fx: () => brainLeds.fx.status(), fxTest, fxRole: setFxRole,
@@ -1542,7 +1583,7 @@ ui = initSide({
   layersOff: () => { const d = ctlAllOn(); return CTL_ITEMS.filter((i) => d[i.id] && !ctlState[i.id]).map((i) => i.name); },
   everythingOn: () => { const st = { ...ctlState }; const d = ctlAllOn(); for (const id of CTL_IDS) if (d[id]) st[id] = true; ctlUi.commit(st); },
   picks: () => (remote?.active ? remote.state.picks ?? null : picks && !BRAIN && !ENGINE_REQUESTED ? picks.status() : ENGINE_REQUESTED ? picks?.status() ?? null : null),
-  force: () => forceStatus(), canForce: () => !BRAIN, setForce: (t) => setForceUi(t), forceMine: () => !!myForce,
+  stopped: () => (remote?.active ? !!remote.state.stopped : stopped), setStopped: (on) => setStopped(on), force: () => forceStatus(), canForce: () => !BRAIN, setForce: (t) => setForceUi(t), forceMine: () => !!myForce,
   music: () => { const t = playlist.current; if (!t) return null; const c = remote?.active ? remote.clock() : { t: playlist.audio.currentTime }; return { title: t.title, t: c.t, playing: !!playlist.playing }; },
   preset: () => { const l = remote?.active ? remote.state.leds : brainLeds.status(); if (!l) return 'preset ?'; const pin = l.pin ?? 'random'; return pin === 'random' ? `preset random${l.preset ? ` (${presetLabel(l.preset)})` : ''}` : `preset ${presetLabel(pin)} (pinned)`; },
   onMusicSection: (open) => musicSection(open),

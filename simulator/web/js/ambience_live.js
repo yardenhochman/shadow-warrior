@@ -60,7 +60,7 @@ export class LiveAmbience {
     const c = this.sfx.ctx;
     if (!c || c.state !== 'running') return;
     this.setup();
-    const on = this.sfx.enabled, t = c.currentTime;
+    const on = this.sfx.enabled && !this.sfx.stopped, t = c.currentTime; // Stop installation: no wind, no heartbeat
     // wind: while nobody is there (SUSPENDED = presence false, IDLE = present-less standby) and back in during COOLDOWN; off from WARMING on
     const wantWind = on && (state === 'IDLE' || state === 'SUSPENDED' || state === 'COOLDOWN' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
     if (this.windTarget !== wantWind) {

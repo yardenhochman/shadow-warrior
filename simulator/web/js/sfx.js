@@ -42,13 +42,17 @@ export function cooldownGain(remainingSec, totalSec, fadeSec = COOLDOWN_MUSIC_FA
 }
 
 export class Sfx {
-  constructor() { this.mix = MIX_DEFAULT(); this.buses = {}; this.ctx = null; this.enabled = true; this.music = null; this.noise = null; this.playlist = null; this.openId = 'blast'; this.impactId = 'current'; this.impactSeed = 1; this.musicFade = 1; }
+  constructor() { this.mix = MIX_DEFAULT(); this.buses = {}; this.ctx = null; this.enabled = true; this.music = null; this.noise = null; this.playlist = null; this.openId = 'blast'; this.impactId = 'current'; this.impactSeed = 1; this.musicFade = 1; this.stopped = false; }
 
   ensure() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
-      this.master = this.ctx.createGain(); this.master.gain.value = 0.7; this.master.connect(this.ctx.destination);
+      // Stop installation (5.12): every sound of the game reaches the speakers through this one gate (ctx.swOut for the pad voice
+      // and the calibration noise), so closing it silences all of them at once; `meter` reads what is really sent out.
+      this.gate = this.ctx.createGain(); this.gate.gain.value = this.stopped ? 0 : 1; this.ctx.swOut = this.gate; this.gate.connect(this.ctx.destination);
+      this.meter = this.ctx.createAnalyser(); this.meter.fftSize = 1024; this.gate.connect(this.meter);
+      this.master = this.ctx.createGain(); this.master.gain.value = 0.7; this.master.connect(this.gate);
       const len = this.ctx.sampleRate;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -61,8 +65,21 @@ export class Sfx {
   /** The channel's gain node (made on first use); loud = straight to the output, past the master. */
   bus(id, loud = false) {
     const c = this.ensure(), key = loud ? `${id}!` : id;
-    if (!this.buses[key]) { const g = c.createGain(); g.gain.value = this.busGain(id); g.connect(loud ? c.destination : this.master); this.buses[key] = g; }
+    if (!this.buses[key]) { const g = c.createGain(); g.gain.value = this.busGain(id); g.connect(loud ? this.gate : this.master); this.buses[key] = g; }
     return this.buses[key];
+  }
+  /** Stop installation: close (or reopen) the output gate; a 20 ms ramp, no click. */
+  setStopped(on) {
+    this.stopped = !!on;
+    if (!this.gate) return;
+    const t = this.ctx.currentTime, g = this.gate.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(this.stopped ? 0 : 1, t + 0.02);
+  }
+  /** RMS of what the output gate sends to the speakers right now (0 = silence); null before the audio exists. */
+  outLevel() {
+    if (!this.meter) return null;
+    const b = new Float32Array(this.meter.fftSize); this.meter.getFloatTimeDomainData(b);
+    let s = 0; for (const v of b) s += v * v;
+    return Math.sqrt(s / b.length);
   }
   level(id) { const m = this.mix[id]; return m && m.on ? Math.max(0, Math.min(MIX_MAX, m.vol)) : 0; }
   /** What the channel's gain node is set to: the mixer level, times the COOLDOWN fade for the music. */
@@ -179,7 +196,7 @@ export class Sfx {
   }
 
   startMusic() {
-    if (!this.enabled) return;
+    if (!this.enabled || this.stopped) return; // stopped: Stop installation
     if (this.playlist && this.playlist.available) {
       if (this.playlist.playing) return;
       this.playlist.toGameTrack?.(); this.playlist.play();   // today's tracks only (music/schedule.json, kept fresh by the playlist)

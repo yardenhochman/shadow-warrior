@@ -1,11 +1,11 @@
 // Force mode (Yarden 5.12, replaces the Plan tab's step pinning): "a force mode that forces the game to stay in a given
 // state". Force STANDBY / SHOUT / FIGHT / COOLDOWN keeps the game in that state: no timeout, inactivity, presence or time-up
 // transition happens while it is set; punches and shouts still play and draw normally, so the state can be tuned live.
-// Nothing is isolated and nothing is saved: Force off is the normal game flow again.
+// Nothing is isolated and nothing is saved: Force Auto is the normal game flow again.
 // - On a local page the force lives as long as the page sets it.
 // - On the PC engine (js/engine.js cmd 'force') it is a lease: the page that set it renews it every 2 s (FORCE_RENEW_MS) and
 //   the engine drops it FORCE_LEASE_MS after the last renewal, so a closed or crashed phone never leaves the game forced.
-//   Each force carries a token: another page's "Stop forcing" clears it, and the page that set it stops renewing.
+//   Each force carries a token: another page's "Back to Auto" clears it, and the page that set it stops renewing.
 
 export const FORCE_STATES = ['IDLE', 'WARMING', 'FIGHT', 'COOLDOWN'];
 export const FORCE_LEASE_MS = 6000;
@@ -68,6 +68,7 @@ export function createForce(api) {
     if (!force) return;
     const t = force.target; force = null;
     api.log(`Force ${t} released (${why}): the game runs on its own again`, 'state');
+    api.settle?.(); // the page's chance to end a stage that only a presence change would end (SHOUT with nobody there)
   }
   function tick() {
     if (!force) return;

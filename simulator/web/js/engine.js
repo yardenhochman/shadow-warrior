@@ -18,6 +18,7 @@ const ALWAYS = new Set(['music', 'arena']);
  * api: { live, log, musicView, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
  *        fx() -> gallery roles, fxTest(id, power), fxRole(id, role),
+ *        stopped() -> bool, stop(on) (Stop installation, main.js setStopped),
  *        punch(p), jump(state), force() -> status, setForce({state, token}) (js/force.js lease), sensor(on), forcePresence(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
  *        prefs() -> mirrored settings, setPref(key, v, {play}),
  *        picks: the picks manager (js/picks.js), spl: SplCal (js/spl_cal.js),
@@ -61,12 +62,16 @@ export function initEngine(api) {
 
   // ---- commands from remotes
   const n = () => playlist.tracks.length;
+  // Stop installation (5.12): no music starts while it is on (the sound gate is closed anyway), the pages are told why
+  const notStopped = () => { if (api.stopped?.()) throw new Error('the installation is stopped (press Start)'); };
   const CMDS = {
-    play: (m) => { const i = Number(m.idx); if (!Number.isInteger(i) || i < 0 || i >= n()) throw new Error(`no track ${m.idx}`); userPaused = false; mv.control.play(i); checkSound(); },
-    resume: () => { userPaused = false; mv.control.play(); checkSound(); },
+    // Stop installation / Start: {on: bool}. Kept by the engine across restarts (main.js setStopped); engine_state.stopped is the result
+    installation: (m) => { if (typeof m.on !== 'boolean') throw new Error(`bad stop ${m.on}`); api.stop(m.on); },
+    play: (m) => { notStopped(); const i = Number(m.idx); if (!Number.isInteger(i) || i < 0 || i >= n()) throw new Error(`no track ${m.idx}`); userPaused = false; mv.control.play(i); checkSound(); },
+    resume: () => { notStopped(); userPaused = false; mv.control.play(); checkSound(); },
     pause: () => { userPaused = true; mv.control.pause(); },
     stop: () => { mv.control.stop(); },
-    step: (m) => { userPaused = false; mv.control.step(Number(m.d) < 0 ? -1 : 1); checkSound(); },
+    step: (m) => { notStopped(); userPaused = false; mv.control.step(Number(m.d) < 0 ? -1 : 1); checkSound(); },
     next: () => CMDS.step({ d: 1 }),
     prev: () => CMDS.step({ d: -1 }),
     seek: (m) => { const t = Number(m.t); if (!Number.isFinite(t)) throw new Error(`bad position ${m.t}`); mv.control.seek(t); },
@@ -147,6 +152,7 @@ export function initEngine(api) {
       leds: api.leds?.() ?? null,
       prefs: api.prefs?.() ?? null,
       force: api.force?.() ?? null,
+      stopped: !!api.stopped?.(),
       fx: api.fx?.() ?? null,
       det: api.det?.() ?? null,
       picks: api.picks?.status() ?? null,

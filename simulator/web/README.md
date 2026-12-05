@@ -192,11 +192,18 @@ One page, one view (Yarden 5.12: the Plan, Music, Punch, Shout, Heartbeat, Game 
   - **Header** (sticky): the game state (OFF / STANDBY / SHOUT / FIGHT / COOLDOWN) and its time, the
     connection, a chip for layers switched off (tap: everything on), unsaved picks, the song and the
     LED preset.
-  - **Force** off / STANDBY / SHOUT / FIGHT / COOL (`js/force.js`): the game stays in that state, with no
-    timeout, inactivity, presence or time-up transition; punches and shouts play and draw as usual. A
-    red banner with **Stop forcing** shows while it is on, on every page. Nothing is isolated or
-    saved. On the PC engine it is a 6 s lease the page renews every 2 s, so a closed phone never
-    leaves the game forced; another page's Stop forcing ends it for good.
+  - **Stop installation** (big red button; `main.js setStopped`, cmd `installation {on}`, `engine_state.stopped`): every
+    sound is cut at one output gate (`sfx.gate`, also the Shout pad voice and the calibration noise), the strip
+    is sent black frames (so WLED does not fall back to its own effect), the game sits in OFF and presence, punches,
+    shouts, jumps, force and music commands change nothing, until **Start**. It is kept in the engine browser
+    profile (`sw-sim-stopped-v1`), not in prefs or the picks, so it survives an engine restart. The button flips
+    at once on the page; the engine catches up. Not on a brain page.
+  - **Force** Auto / STANDBY / SHOUT / FIGHT / COOL (`js/force.js`): the game stays in that state, with no
+    timeout, inactivity, presence or time-up transition; punches and shouts play and draw as usual. **Auto**
+    is the game running by itself (it is not a power switch). A red banner with **Back to Auto** shows while a
+    state is forced, on every page. Nothing is isolated or saved. Back to Auto ends a SHOUT that nobody is
+    there for (OFF, as a presence loss would). On the PC engine the force is a 6 s lease the page renews
+    every 2 s, so a closed phone never leaves the game forced; another page's Back to Auto ends it for good.
   - **Music only** banner with its exit while the switch is on (see "Music section").
   - Sections that fold and remember it: **Strip** (LED columns, preset), **Controls** (presets,
     search, every switch, strength, volume and tunable, Save my picks, the punch effects gallery),
@@ -651,6 +658,10 @@ drives a running brain through the page in brain mode (presence and SHOUT to FIG
 equal to the brain's UDP frames, a page punch counted by the brain, state buttons).
 `test/force_unit.mjs` (plain node) checks Force on the real state machine (each state held past its
 timers, punches and shouts still count, the lease).
+`test/stop_e2e.mjs` (own bridge + fake WLED, see its header) checks Stop installation during FIGHT, IDLE and SHOUT
+(output analyser silent within 500 ms while every sound is still being generated, LED frames dark, presence and punches
+ignored, Start resumes, one audio context and every destination connection through the gate), Force Auto, and Stop /
+Start across a real engine restart.
 `test/force_engine.mjs` checks Force on the PC engine from remotes (the banner on a second page, Stop
 forcing, the lease after a closed page), that opening Music never isolates, that closing it stops a
 jukebox song, that an old page is told to reload, and that a deliberate switch solo stays when the last

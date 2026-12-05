@@ -191,7 +191,7 @@ export class SplCal {
     const ctx = this.ensureCtx(); if (ctx.state === 'suspended') await ctx.resume?.();
     const { x } = this.reference(ctx.sampleRate);
     const buf = ctx.createBuffer(1, x.length, ctx.sampleRate); buf.copyToChannel(x, 0);
-    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(ctx.destination); src.start();
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(ctx.swOut || ctx.destination); src.start();
     this.src = src; clearTimeout(this.refTimer); this.refTimer = setTimeout(() => this.refStop(), 120000); // never forgotten for long
     this.log('Calibration: reference noise on', 'state'); this.changed();
   }

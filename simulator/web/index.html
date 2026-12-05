@@ -64,9 +64,15 @@
           <span class="ehChip ehPicks" id="ehPicks" hidden title="Your saved picks (Save my picks: Controls section)">picks</span>
         </div>
         <div class="ehLine" id="ehLine"></div>
-        <div class="forceRow" role="group" aria-label="Force the game to stay in a state" id="forceRow">
-          <span class="forceKey" title="While set, the game stays in that state: no timeout, inactivity, presence or time-up changes. Punches and shouts still show.">Force</span>
-          <button type="button" class="forceBtn" data-force="" aria-pressed="true">off</button>
+        <!-- Stop installation (js/side.js, main.js setStopped): all sound off, strip dark, presence and punches ignored, kept across an engine restart until Start -->
+        <button type="button" class="stopBtn" id="stopBtn" aria-pressed="false" title="Silence every sound, turn the strip dark and ignore presence and punches until you press Start">■ Stop installation</button>
+        <div class="ehBanner ehStopped" id="stopBanner" role="status" hidden>
+          <span id="stopText"><b class="ehWhat">INSTALLATION STOPPED</b><span class="ehMore"></span></span>
+          <button type="button" class="ehBtn" id="startBtn" title="Start the installation again: the normal game flow">▶ Start</button>
+        </div>
+        <div class="forceRow" role="group" aria-label="Force the game to stay in a state (Auto = the game runs by itself)" id="forceRow">
+          <span class="forceKey" title="Force state: pin the game in one state (no timeout, inactivity, presence or time-up changes; punches and shouts still show). Auto = the game runs by itself. This is not a power switch: use Stop installation.">Force</span>
+          <button type="button" class="forceBtn" data-force="" aria-pressed="true" title="Auto: the game runs by itself (no forced state)">Auto</button>
           <button type="button" class="forceBtn st-IDLE" data-force="IDLE" aria-pressed="false">STANDBY</button>
           <button type="button" class="forceBtn st-WARMING" data-force="WARMING" aria-pressed="false">SHOUT</button>
           <button type="button" class="forceBtn st-FIGHT" data-force="FIGHT" aria-pressed="false">FIGHT</button>
@@ -74,7 +80,7 @@
         </div>
         <div class="ehBanner ehForce" id="forceBanner" role="status" hidden>
           <span id="forceText"><b class="ehWhat">FORCED</b><span class="ehMore"></span></span>
-          <button type="button" class="ehBtn" id="forceExit" title="Back to the normal game flow">Stop forcing</button>
+          <button type="button" class="ehBtn" id="forceExit" title="Back to Auto: the game runs by itself again">Back to Auto</button>
         </div>
         <div class="ehBanner ehMusicOnly" id="musicOnlyBanner" role="status" hidden>
           <span id="musicOnlyText"><b class="ehWhat">MUSIC ONLY</b><span class="ehMore"></span></span>
