@@ -222,7 +222,12 @@ export function loadState(storage) {
     if (o && typeof o === 'object') for (const id of ITEM_IDS) if (typeof o[id] === 'boolean') s[id] = o[id];
     // One-off (Yarden 5.12): the shout chime became default-off, but saved states hold the old default (on): reset it once per browser profile.
     const store = storage ?? globalThis.localStorage;
-    if (o && store && !store.getItem('sw.migrate.shoutchime-off')) { s['sound.shout'] = false; store.setItem('sw.migrate.shoutchime-off', '1'); saveState(s, store); }
+    // A profile without a saved state starts from the new default already: mark it done, or the next load would turn a
+    // shout chime switched on since then off again (5.12: a fresh engine profile lost it at its first restart).
+    if (store && !store.getItem('sw.migrate.shoutchime-off')) {
+      if (o) { s['sound.shout'] = false; saveState(s, store); }
+      store.setItem('sw.migrate.shoutchime-off', '1');
+    }
   } catch { /* no storage, or bad JSON: everything on */ }
   return s;
 }

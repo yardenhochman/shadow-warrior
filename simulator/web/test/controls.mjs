@@ -73,6 +73,13 @@ t('persistence round trip, unknown ids dropped, new ids default on', () => {
   st.setItem(C.STORAGE_KEY, JSON.stringify({ 'sound.punch': false, bogus: false, 'sound.wind': 'no' }));
   const l = C.loadState(st); assert.strictEqual(l['sound.punch'], false); assert.strictEqual(l['sound.wind'], true); assert(!('bogus' in l));
 });
+t('shout chime migration: a fresh profile keeps a chime switched on after its first save (5.12)', () => {
+  const st = store();
+  const s = C.loadState(st); s['sound.shout'] = true; C.saveState(s, st);
+  assert.strictEqual(C.loadState(st)['sound.shout'], true);
+  const old = store(); old.setItem(C.STORAGE_KEY, JSON.stringify({ ...C.allOn(), 'sound.shout': true })); // a state saved before the migration
+  assert.strictEqual(C.loadState(old)['sound.shout'], false); assert.strictEqual(C.loadState(old)['sound.shout'], false);
+});
 t('storage throws: loads everything on, save returns false, no exception', () => {
   assert.deepStrictEqual(C.loadState(broken), C.allOn()); assert.strictEqual(C.saveState(C.allOn(), broken), false);
 });
