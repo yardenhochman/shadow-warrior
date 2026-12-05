@@ -25,7 +25,7 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${tag}] console.${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`[${tag}] pageerror: ${e.message}`));
-  await page.goto(URL);
+  await page.goto(URL + '#arena'); // the whole game on the Arena view (More menu since the 3-tab layout, 5.12)
   await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE');
   const st = () => page.evaluate(() => window.sim.state);
   const waitState = async (s, ms = 15000) => { await page.waitForFunction((x) => window.sim.state === x, s, { timeout: ms }); };
@@ -60,7 +60,10 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   for (let i = 0; i < 4; i++) { await page.mouse.click(sc.x + sc.width * (0.45 + 0.1 * (i % 2)), sc.y + sc.height * 0.5); await sleep(180); }
   if (tag === 'desktop') { for (const k of ['j', 'k', 'j', 'k']) { await page.keyboard.press(k); await sleep(150); } }
   else { for (const sel of ['.btn.punch[data-power="25"]', '.btn.punch[data-power="55"]']) { await page.tap(sel); await sleep(150); } }
-  await page.mouse.move(sc.x + sc.width * 0.42, sc.y + sc.height * 0.5); await page.mouse.down(); await sleep(650); await page.mouse.up();
+  // the taps may have scrolled the page (the sticky engine header, 5.12): measure the scene again for the charged punch
+  await page.evaluate(() => document.getElementById('scene').scrollIntoView({ block: 'end' }));
+  const sc2 = await (await page.$('#scene')).boundingBox();
+  await page.mouse.move(sc2.x + sc2.width * 0.42, sc2.y + sc2.height * 0.5); await page.mouse.down(); await sleep(650); await page.mouse.up();
   await sleep(70);
   await page.screenshot({ path: `${OUT}/${tag}-3-fight-hit.png` });
   const fightStats = await page.evaluate(() => ({ punches: window.sim.arena.currentSessionPunches, max: window.sim.arena.currentSessionMaxPower, hp: window.sim.game.hp }));

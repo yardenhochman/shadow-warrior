@@ -263,7 +263,7 @@ export function initControls(opts) {
   return {
     setState(s) { state = { ...s }; render(); },
     getState: () => ({ ...state }),
-    commit: (s) => commit({ ...s }), // the Plan tab (plan.js) toggles through here: one state, one save
+    commit: (s) => commit({ ...s }), // the header's "Everything on" (js/side.js) toggles through here: one state, one save
     refresh: render,
     onTunable: (k) => { opts.onTunable?.(k); if (k === 'beat_dance' || k === 'drum_hits') render(); }, // gate notes and mode-only sliders
   };

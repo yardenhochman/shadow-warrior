@@ -1,10 +1,10 @@
 // Music view (card 930; Yarden 4.12): every song in one list, a player that keeps playing while you
 // switch views, a seek bar, the fight section of each song, and the lights that dance to it.
 // - One player for the whole page: the game's own Playlist (music.js). Pressing play here starts
-//   "jukebox" playback: the playlist plays nonstop, track after track, while the view is open.
-//   The arena owns the music otherwise (5.12): leaving the view, or the arena's WARMING / FIGHT,
+//   "jukebox" playback: the playlist plays nonstop, track after track, while the Music section is open.
+//   The arena owns the music otherwise (5.12): closing the section, or the arena's WARMING / FIGHT,
 //   ends the jukebox (release()), and the fight plays its own track. Stop hands the music back too.
-// - Music only (on by default, remembered): while the Music view is open, every other sound is
+// - Music only (off by default, an explicit switch since 5.12, see main.js setMusicOnly): while on, every other sound is
 //   silent and the LEDs show only the beat layer (js/beatlayer.js) on black, in every state. The
 //   "Lights dance to the beat" and "Lights hit with the drums" tunables apply live. Leaving the
 //   view brings the whole game back.
@@ -30,7 +30,7 @@ const fmt1 = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${(s % 60).toFi
 export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix, remote = () => null }) {
   const root = document.getElementById('musicView');
   let viewOpen = false, jukebox = false, freed = null;
-  let musicOnly = true; try { musicOnly = localStorage.getItem(ONLY_KEY) !== '0'; } catch { /* default on */ }
+  let musicOnly = false; try { musicOnly = localStorage.getItem(ONLY_KEY) === '1'; } catch { /* default off */ } // off unless switched on (5.12; main.js setMusicOnly owns it)
   const isolated = () => viewOpen && musicOnly;
 
   // ---- isolation: wrap once, decide per call (reversible, unlike a one-way patch)

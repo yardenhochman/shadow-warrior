@@ -601,6 +601,14 @@ class Hub:
         self.joined = {}  # ws -> connect time, to hand the strip to the newest page when the engine leaves
         self.cmds = 0
         self.cmd_errors = 0
+        # Remote protocol (5.12): every page says its version in the ws URL (?proto=N, js/live.js REMOTE_PROTO). Commands from a
+        # page whose version differs from the engine's are refused with "reload this page": a stale Plan page kept isolating
+        # the engine's switches for hours. ids: ws -> short id, so the engine can answer one page (cmd_reply).
+        self.proto = {}
+        self.ids = {}
+        self.by_id = {}
+        self.next_id = 0
+        self.stale_warned = set()
 
     def status(self):
         off = {"state": "disabled", "detail": "the brain holds the bag" if self.brain else "--no-ble", "fight": False, "punches": 0}
@@ -683,6 +691,12 @@ class Hub:
             if ws is self.engine:
                 lvl = {"error": logging.ERROR, "warn": logging.WARNING}.get(m.get("level"), logging.INFO)
                 log.log(lvl, "engine: %s", str(m.get("msg"))[:500])
+        elif kind == "cmd_reply":  # the engine refused a page's command: tell that page (and maybe to reload)
+            if ws is not self.engine:
+                return
+            dst = self.by_id.get(m.get("to"))
+            if dst is not None and not dst.closed:
+                self._send_json(dst, {"type": "cmd_result", "ok": False, "cmd": str(m.get("cmd"))[:40], "error": str(m.get("error"))[:300], "reload": bool(m.get("reload"))})
         elif kind == "cmd":
             what = str(m.get("cmd"))[:40]
             if self.engine is None or self.engine.closed:
@@ -690,10 +704,20 @@ class Hub:
                 log.warning("command %s from a remote dropped: no engine connected", what)
                 self._send_json(ws, {"type": "cmd_result", "ok": False, "cmd": what, "error": "no engine connected"})
                 return
+            mine, eng = self.proto.get(ws), self.proto.get(self.engine)
+            if eng is not None and mine != eng:
+                self.cmd_errors += 1
+                if ws not in self.stale_warned:  # once per page: an old Plan page sends a hold every 0.5 s
+                    self.stale_warned.add(ws)
+                    log.warning("commands from page %s refused: old page version (protocol %s, engine %s); it is told to reload", self.ids.get(ws), mine, eng)
+                self._send_json(ws, {"type": "cmd_result", "ok": False, "cmd": what, "reload": True,
+                                     "error": f"this page is an old version (protocol {mine}, engine {eng}): reload it"})
+                return
             self.cmds += 1
             # the Shout pad streams ~25 commands per second while held: not one log line each
             log.log(logging.DEBUG if what == "pad" else logging.INFO, "command %s -> engine", what)
-            asyncio.ensure_future(self._forward_cmd(ws, data, what))
+            m["from"] = self.ids.get(ws)
+            asyncio.ensure_future(self._forward_cmd(ws, json.dumps(m), what))
 
     async def _forward_cmd(self, src, data, what):
         eng = self.engine
@@ -710,6 +734,13 @@ class Hub:
         is_engine = request.query.get("role") == "engine" and not self.brain
         self.clients.add(ws)
         self.joined[ws] = time.monotonic()
+        try:
+            self.proto[ws] = int(request.query["proto"]) if "proto" in request.query else None
+        except ValueError:
+            self.proto[ws] = None
+        self.next_id += 1
+        self.ids[ws] = f"p{self.next_id}"
+        self.by_id[self.ids[ws]] = ws
         if is_engine:
             if self.engine is not None and not self.engine.closed:
                 log.warning("a second engine connected: it replaces the first (now a plain page)")
@@ -719,7 +750,7 @@ class Hub:
         elif self.engine is None:
             self.owner = ws
         self._update_fight()
-        log.info("page connected (%d)", len(self.clients))
+        log.info("page %s connected (%d, protocol %s)", self.ids[ws], len(self.clients), self.proto[ws])
         self.broadcast_status()
         if not is_engine and self.engine is not None and self.engine_state:
             self._send_json(ws, {"type": "engine_state", "full": True, **self.engine_state})
@@ -735,6 +766,9 @@ class Hub:
         finally:
             self.clients.discard(ws)
             self.joined.pop(ws, None)
+            self.proto.pop(ws, None)
+            self.by_id.pop(self.ids.pop(ws, None), None)
+            self.stale_warned.discard(ws)
             self.relay_busy.discard(ws)
             if self.engine is ws:
                 log.warning("engine disconnected after %.0f s (close code %s); the newest page drives the strip until it is back",

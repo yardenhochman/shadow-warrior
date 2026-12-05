@@ -5,6 +5,10 @@
 import { COLUMNS } from './wled.js';
 
 const QS = new URLSearchParams(location.search);
+/** The remote <-> engine protocol version, sent in the ws URL. Bump it whenever the commands or their meaning change: the
+ * bridge refuses commands from a page whose version differs from the engine's and tells it to reload (5.12: a stale Plan
+ * page kept the engine isolated for hours). 2 = 5.12: no Plan tab (hold / planpin / view / song gone), Force (cmd 'force'), Music only an explicit switch. */
+export const REMOTE_PROTO = 2;
 /** Brain mode (bridge.py --brain): the real brain-rs runs the game; the page shows and drives it. */
 export const BRAIN_REQUESTED = QS.has('brain');
 /** Engine (?engine=1, the headless sw-sim-engine service): this page always drives the strip; other pages remote-control it. */
@@ -112,7 +116,7 @@ export class LiveLink {
   }
 
   connect() {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws${ENGINE_REQUESTED ? '?role=engine' : ''}`);
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws?proto=${REMOTE_PROTO}${ENGINE_REQUESTED ? '&role=engine' : ''}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => { this.connected = true; this.log?.(BRAIN_REQUESTED ? 'Live bridge connected: showing the brain\'s LED frames' : 'Live bridge connected: LED frames go to the real strip', 'state'); this.onStatus?.(this); };

@@ -113,7 +113,19 @@ export class RemoteMode {
     } else if (m.type === 'cmd_result' && !m.ok) {
       console.warn('remote: command failed', m);
       this.log(`Remote: ${m.cmd} not done (${m.error})`, 'ignored');
+      if (m.reload) this.reload(m.error);
     }
+  }
+
+  /** The bridge or the engine says this page is stale (old version, or a Plan step the engine no longer knows): reload,
+   *  at most once a minute (a page that comes back stale again keeps its error in the log instead of looping). */
+  reload(why) {
+    let last = 0; try { last = Number(sessionStorage.getItem('sw-remote-reload-at')) || 0; } catch { /* no storage */ }
+    if (Date.now() - last < 60000) return;
+    try { sessionStorage.setItem('sw-remote-reload-at', String(Date.now())); } catch { /* no storage */ }
+    console.warn(`remote: reloading this page: ${why}`);
+    this.log(`Remote: reloading this page (${why})`, 'ignored');
+    setTimeout(() => location.reload(), 300);
   }
 
   /** Engine strip frames: shown on the arena and the LED columns instead of the local render. */
@@ -165,7 +177,7 @@ export class RemoteMode {
     return { t, dur, paused: !run };
   }
 
-  get musicOnly() { return this.state.music?.musicOnly ?? true; }
+  get musicOnly() { return this.state.music?.musicOnly ?? false; } // explicit switch, off by default (5.12)
 
   /** The engine's arena state for the scene and panels (IDLE until the first update). */
   info() { return this.state.arena || { currentState: 'IDLE', timeInStateSec: 0 }; }

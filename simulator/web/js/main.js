@@ -18,10 +18,10 @@ import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
 import { LiveAmbience, warnLevel } from './ambience_live.js';
 import { initMusicView } from './focus_music.js';
-import { initViews } from './views.js';
+import { initSide } from './side.js';
 import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, COOLDOWN_MUSIC_FADE_SEC, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
-import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
+import { LiveLink, REMOTE_PROTO, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
 import { RemoteMode } from './remote.js';
 import { initEngine } from './engine.js';
 import { PICKS } from './picks_load.js';
@@ -34,10 +34,10 @@ import { initShoutDrag } from './shout_drag.js';
 import { SplCal, outputDeviceName } from './spl_cal.js';
 import { initSplCalUi } from './spl_cal_ui.js';
 import { beatStyle } from './beatlayer.js';
-import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls, ITEM_IDS as CTL_IDS, allOn as ctlAllOn, STRENGTH_IDS, defaultStrengths } from './controls.js';
+import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls, ITEM_IDS as CTL_IDS, allOn as ctlAllOn, STRENGTH_IDS, defaultStrengths, activePreset as ctlPresetOf, STRENGTH_MAX } from './controls.js';
 import { loadSegments } from './segments.js';
 import { initControls } from './controls_ui.js';
-import { initPlan, keepState } from './plan.js';
+import { createForce, looksLikePlanIsolation, FORCE_RENEW_MS } from './force.js';
 
 const $ = (id) => document.getElementById(id);
 const S = ArenaState;
@@ -49,12 +49,14 @@ let brain = null;
 const cfg = loadTunables();
 const PREFS_KEY = 'sw-sim-prefs-v1';
 // ledSandbox: the design sandbox (sim-only JS looks, not in the brain); off = the brain's own LED renderer.
-const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, liveMirror: true, liveSerp: false, liveLayout: DEFAULT_STRIP_LAYOUT },
+const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, musicOnly: false, liveMirror: true, liveSerp: false, liveLayout: DEFAULT_STRIP_LAYOUT },
   PICKS.prefs, // Yarden's saved picks (picks.json) over the defaults, this browser's own saved prefs over both
   (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
 let mixForSave = null; // set by the Music view: the mixer without its temporary "Music only" mutes
 // Remote mode (remote.js) shows the PC engine's settings: this page's own are restored afterwards, never overwritten.
 let remote = null, engine = null;
+let force = null; // js/force.js: keep the game in one state (null in brain mode)
+let ui = null; // js/side.js: the controls panel (engine header, Force, sections)
 const savePrefs = () => { if (remote?.active) return; try { localStorage.setItem(PREFS_KEY, JSON.stringify(mixForSave && prefs.mix ? { ...prefs, mix: mixForSave() } : prefs)); } catch { /* not kept */ } };
 
 const lightOn = (id) => ctlState[id] !== false; // Controls panel: is this light layer on
@@ -485,7 +487,7 @@ function setSandbox(on) {
     if (!BRAIN) brainLeds.enter(sm.currentState, rig.n);
   }
   buildFxStages();
-  ctlUi?.refresh(); window.sim?.plan?.refresh(); // the victory finale's "does nothing now" note
+  ctlUi?.refresh(); // the victory finale's "does nothing now" note
 }
 $('ledSandbox').onchange = () => { setPrefUi('ledSandbox', $('ledSandbox').checked); log(prefs.ledSandbox ? 'LEDs: design sandbox (sim-only looks, not in the brain)' : 'LEDs: the brain\'s renderer (wasm)', 'ignored'); };
 $('ledSandbox').checked = prefs.ledSandbox;
@@ -984,7 +986,7 @@ applyControls(ctlState, true);
 ctlUi = initControls({
   $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: TESTS_UI,
   tunRow: (key, over) => tunRow(key, over),
-  apply: (st) => { applyControls(st); musicView?.reapply(); remote?.controls(st); }, // the Music view's isolation stays on top
+  apply: (st) => { applyControls(st); musicView?.reapply(); remote?.controls(st); }, // the Music only isolation stays on top
   onVolume: (id, v) => setVolumeUi(id, v),
   strengths: ctlStr,
   onStrength: (id, v) => setStrengthUi(id, v),
@@ -1068,8 +1070,9 @@ function statePath(from, to) {
   const path = []; for (let x = to; x && x !== from; x = prev.get(x)) path.unshift(x);
   return path;
 }
-async function jumpTo(target) {
+async function jumpTo(target, { force: byForce = false } = {}) {
   if (remote?.active) { remote.cmd({ cmd: 'jump', state: target }); return; }
+  if (force?.target && !byForce && target !== force.target) { log(`Jump to ${target} refused: the game is forced to ${force.target} (stop forcing first)`, 'ignored'); return; }
   const from = BRAIN ? (brain?.info().currentState || S.Idle) : sm.currentState;
   if (target === S.Idle || target === S.Suspended) releasePresence();
   const path = statePath(from, target);
@@ -1093,6 +1096,7 @@ const dbPos = (db) => (Math.min(Math.max(db, DB_MIN), DB_MAX) - DB_MIN) / (DB_MA
 
 function updatePanels(info) {
   const st = info.currentState;
+  ui?.tick(info);
   chips.forEach((c) => { const on = c.dataset.s === st; c.classList.toggle('on', on); c.style.setProperty('--c', STATE_COLOR[c.dataset.s]); });
   const tag = $('stateTag'); tag.textContent = st; tag.style.setProperty('--c', STATE_COLOR[st]);
   $('stState').textContent = st;
@@ -1117,15 +1121,6 @@ function updatePanels(info) {
 
   drawDetector({ f: lastFeat, d: detector.last, score: detector.score, run: detector.runFrames * FRAME_SECS });
 }
-
-/** Remote: a banner on every tab but Music while the engine is in Music only (any remote's Music tab isolates it). */
-function renderMusicOnly() {
-  const mu = remote?.active ? remote.state.music : null, show = !!mu?.isolated && views.current !== 'music';
-  const b = $('musicOnlyBanner');
-  if (b.hidden === show) b.hidden = !show;
-  if (show) { const t = `Music only on the PC engine (its tab: ${mu.view}): only the music and its beat lights play; other sounds and the shout and punch lights are off.`; if ($('musicOnlyText').textContent !== t) $('musicOnlyText').textContent = t; }
-}
-$('musicOnlyExit').onclick = () => { if (remote?.active) { remote.cmd({ cmd: 'musiconly', on: false }); log('Music only switched off on the PC engine', 'state'); } };
 
 /** The Shout tab's detector meters: this page's detector, or on a remote the engine's (engine_state.det). */
 function drawDetector({ f, d, score, run }) {
@@ -1167,7 +1162,6 @@ function updateRemotePanels(info) {
   $('kos').textContent = info.kos ?? '-';
   const fresh = performance.now() - remote.frameAt < 1500;
   $('effectLabel').textContent = `${st}: the PC engine's strip${fresh ? '' : ' (no frames)'}`;
-  renderMusicOnly();
   if (remote.state.det) drawDetector(remote.state.det); // the engine's detector (engine_state.det), not this page's
   const line = engineLine(remote.state);
   if ($('engineStatus').textContent !== line) $('engineStatus').textContent = line;
@@ -1175,7 +1169,7 @@ function updateRemotePanels(info) {
 
 /** Remote: one line with the PC engine's own settings that no panel shows (audit 5.12 item 20). */
 function engineLine(es) {
-  const p = es.prefs, l = es.leds, pl = es.plan, mu = es.music, parts = [];
+  const p = es.prefs, l = es.leds, fo = es.force, mu = es.music, parts = [];
   if (p) {
     parts.push(p.sound ? 'sound on' : 'SOUND OFF', p.ledSandbox ? 'design sandbox LEDs' : 'brain renderer');
     const off = ['fixInactivity', 'fixRearm', 'musicPlayback'].filter((k) => !p[k]);
@@ -1183,8 +1177,9 @@ function engineLine(es) {
     if (p.koEnds) parts.push('a KO ends the fight');
   }
   if (l) parts.push(`preset ${l.pin === 'random' ? `random${l.preset ? ` (now ${presetLabel(l.preset)})` : ''}` : `${presetLabel(l.pin)} (pinned)`}`);
-  if (pl) parts.push(pl.pinned ? `Plan holds ${pl.hold || 'its switches'}` : 'no Plan hold');
-  if (mu?.view) parts.push(`tab ${mu.view}${mu.isolated ? ' (music only)' : ''}`);
+  parts.push(fo ? `forced ${fo.target}` : 'not forced');
+  if (mu?.isolated) parts.push('MUSIC ONLY');
+  if (mu?.jukebox) parts.push('jukebox song');
   return parts.length ? `PC engine: ${parts.join(' · ')}` : 'PC engine: waiting for its state';
 }
 
@@ -1237,7 +1232,7 @@ function remoteHooks() {
       }
       else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; $('liveLayout').value = v.layout ? stripLayout(v.layout) : 'four'; showLayout(); }
     },
-    onEngage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = false; $('fxRemoteNote').hidden = false; clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
+    onEngage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = false; $('fxRemoteNote').hidden = false; clearInterval(remoteShoutTimer); remoteShoutTimer = null; },
     onDisengage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = true; $('musicOnlyBanner').hidden = true; $('fxRemoteNote').hidden = true; presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
   };
 }
@@ -1351,67 +1346,80 @@ window.sim = {
   rig, brainLeds, tunEls, get sandbox() { return sandbox(); }, setSandbox: (on) => setSandbox(on), scene, hitPicker, punch: (p) => punch(p), previewStage, setOverride, setFxParam, nextRound, setSensor, get live() { return live; }, get brain() { return brain; }, brainFrame, shoutDown, shoutUp, shoutFor: (ms) => feats.pulse(ms), skip: (sec) => { simNow += sec; presence.tick(simNow, sensorOn); arena.tick(simNow); }, arena, presence, sm, jump: (s) => jumpTo(s), sfx,
 };
 
-// Layout: one page, several views (views.js); the Music view owns the shared player (card 930).
+// Layout (Yarden 5.12): one view, the arena on the left (on top on a phone) and every control in the panel on the right with
+// its own scroll (js/side.js). The Music section owns the shared player (card 930).
 const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true), remote: () => (remote?.active ? remote : null) });
 if (remote) remote.musicView = musicView;
 if (musicView) mixForSave = () => musicView.mixForSave();
-if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
-// Plan tab (js/plan.js): guided steps over the same Controls state, strengths, mixer and tunables.
-const plan = initPlan({
-  root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: TESTS_UI, previews: PREVIEWS_UI, arena, playlist, log, sandbox: () => sandbox(),
-  getState: () => ctlUi.getState(), commit: (st) => ctlUi.commit(st),
-  strength, setStrength: (id, v) => { setStrengthUi(id, v); ctlUi.refresh(); },
-  setVolume: (id, v) => { setVolumeUi(id, v); ctlUi.refresh(); },
-  setTunable: (k, v) => tunEls[k]?.set(v),
-  jump: (s) => jumpTo(s), state: () => (BRAIN ? brain.info().currentState : remote?.active ? remote.info().currentState : sm.currentState),
-  remote: () => !!remote?.active, hold: (s) => remote?.cmd({ cmd: 'hold', state: s }), cmd: (c) => remote?.cmd(c),
-  pin: (on) => (remote?.active ? remote.cmd({ cmd: 'planpin', on }) : planPin(on)),
-  presence: (on) => { setSensor(on); if (!on && !BRAIN) presence.forcePresent(false); },
-  punch: (p) => punch(p),
-  soundOn: () => { if (!sfx.enabled) $('soundBtn').onclick(); sfx.ensure(); sfx.ctx?.resume?.(); },
-  showView: (v) => views.show(v),
-});
-window.sim.plan = plan;
-// A remote's tab is the engine's tab too: the Music view's isolation (music only, no shout/punch lights) must not
-// stay on in the engine while Yarden fights from the Arena or Plan tab (Meta 4.12). Last remote to switch wins.
-let viewNow = null;
-const views = initViews({ onChange: (v) => { viewNow = v; musicView?.setActive(v === 'music'); plan.setActive(v === 'plan'); if (remote?.active) remote.cmd({ cmd: 'view', view: v }); } });
-window.sim.view = (v) => views.show(v);
-window.sim.remote = remote;
-// A remote keeps its non-Arena view alive on the engine (engine.js viewLease): a closed phone must not leave Music isolation on.
-setInterval(() => { if (remote?.active && viewNow && viewNow !== 'arena') remote.cmd({ cmd: 'view', view: viewNow }); }, 2000);
-// Engine: the state a remote's Plan tab asked to keep (cmd 'hold'); dropped when not refreshed for 6 s.
-let engineHold = null, engineRejump = 0, holdWarnAt = -1e9;
-setInterval(() => {
-  if (!engine || !engineHold) return;
-  if (performance.now() > engineHold.until) { engineHold = null; return; }
-  engineRejump = keepState(engineHold.target, { state: sm.currentState, arena, cfg, jump: jumpTo }, engineRejump);
-}, 500);
+let musicOpen = false; // the Music section is open: focus_music.js draws its waveform only while its "view" is open
+// Music only (Yarden 5.12): an explicit switch, off by default, kept in prefs (this browser / the engine profile) and in the
+// picks. On, it isolates until switched off (the header shows it with its exit); opening the Music section never does.
+// focus_music.js isolates while "its view is open" and its own flag is on, so both follow the switch here.
+function setMusicOnly(on) {
+  on = !!on;
+  const was = !!prefs.musicOnly;
+  prefs.musicOnly = on; savePrefs();
+  if (musicView) { musicView.control.setMusicOnly(on); musicView.setActive(on || musicOpen); }
+  if (on !== was) log(on ? 'Music only ON: only the music and its beat lights (switch it off in the header or the Music section)' : 'Music only off: the whole game is back', 'state');
+}
+if (musicView) {
+  musicView.control.setMusicOnly(!!prefs.musicOnly); // whatever focus_music.js found in its own storage key
+  musicView.setActive(!!prefs.musicOnly);
+  const cb = $('musicOnly'), txt = cb?.closest('label')?.querySelector('small');
+  if (txt) txt.textContent = 'Off by default. On: only the music and its beat lights, until you switch it off (also from the header).';
+  cb?.addEventListener('change', () => { if (!remote?.active) setMusicOnly(cb.checked); }); // a remote's change goes to the engine (focus_music.js)
+}
+/** The Music section opened or closed. Closing it (or leaving the page) never leaves the music in jukebox: the song stops
+ *  and the game plays its own fight music again. */
+function musicSection(open) {
+  musicOpen = open;
+  musicView?.setActive(open || !!prefs.musicOnly);
+  if (!open && (remote?.active ? remote.state.music?.jukebox : musicView?.jukebox)) { musicView.control.stop(); log('Music section closed: the song stops, the game plays its own fight music', 'state'); }
+}
+addEventListener('pagehide', () => { if (remote?.active && remote.state.music?.jukebox && musicOpen) remote.cmd({ cmd: 'stop' }); });
 
-// Plan pin (Yarden 5.12): a Plan step isolates layers (Controls switches), forces a state and the sensor. The first pin takes a
-// snapshot of the Controls switches and the sensor; leaving Plan (tab, Exit plan, page closed) puts them back and lets the state
-// machine run on. A pin lives 6 s and the Plan tab refreshes it every 2 s, so a closed or crashed remote releases itself.
-let planLease = null;
-function releasePlan(why) {
-  const l = planLease; planLease = null; engineHold = null;
-  if (!l) return;
-  try {
-    saveControls(l.snap.ctl); applyControls(l.snap.ctl); ctlUi.setState(l.snap.ctl); musicView?.reapply();
-    setSensor(l.snap.sensor);
-    if (!l.snap.sensor) jumpTo('SUSPENDED'); // nobody there: the arena goes back to its breath instead of a pinned FIGHT
-    log(`Plan pin released (${why}): Controls switches and sensor (${l.snap.sensor ? 'on' : 'off'}) back as before`, 'state');
-  } catch (e) { console.error(`[plan] release (${why}) failed: ${e?.message || e}`); log(`Plan pin release (${why}) FAILED: ${e?.message || e}`, 'ignored'); }
+// Force (js/force.js): keep the game in one state. The page that runs the game owns it (a local page, or the engine with a
+// lease); a remote sends cmd 'force' and renews it every 2 s while it holds it.
+force = BRAIN ? null : createForce({ sm, arena, cfg, jump: (s) => jumpTo(s, { force: true }), log, now: () => performance.now() });
+let myForce = null; // { target, token, at }: the force this page asked the engine for (remote)
+function setForceUi(target) {
+  target = target || null;
+  if (remote?.active) {
+    if (!target) { myForce = null; remote.cmd({ cmd: 'force', state: null }); return; }
+    myForce = { target, token: Math.random().toString(36).slice(2, 10), at: performance.now() };
+    remote.cmd({ cmd: 'force', state: target, token: myForce.token });
+    return;
+  }
+  try { force?.set(target); } catch (e) { log(e.message, 'ignored'); }
 }
-function planPin(on) {
-  if (!on) { releasePlan('Plan left'); return; }
-  if (!planLease) planLease = { snap: { ctl: { ...ctlState }, sensor: sensorOn }, until: 0 };
-  planLease.until = performance.now() + 6000;
+// a remote renews its force while the engine still has it (another page's Stop forcing ends it for this page too)
+setInterval(() => {
+  if (!myForce) return;
+  if (!remote?.active) { myForce = null; return; }
+  const f = remote.state.force;
+  if (f?.token !== myForce.token && performance.now() - myForce.at > 3000) { myForce = null; return; }
+  remote.cmd({ cmd: 'force', state: myForce.target, token: myForce.token });
+}, FORCE_RENEW_MS);
+const forceStatus = () => (remote?.active ? remote.state.force ?? null : force?.status() ?? null);
+window.sim.force = { set: (t) => setForceUi(t), get status() { return forceStatus(); }, get mine() { return myForce; } };
+
+// A switch state the old Plan tab saved (only one step's layers on) is put back to the Arena defaults when the engine boots
+// and when its last remote leaves (5.12: a stale Plan page left the music muted for hours).
+function repairIsolation(why) {
+  if (!looksLikePlanIsolation(ctlState, CTL_IDS, ctlPresetOf)) return false;
+  const was = CTL_IDS.filter((id) => ctlState[id]), d = ctlAllOn();
+  for (const id of CTL_IDS) if (typeof PICKS.ctl[id] === 'boolean') d[id] = PICKS.ctl[id];
+  saveControls(d); applyControls(d); ctlUi.setState(d); musicView?.reapply();
+  console.warn(`[controls] ${why}: the switches looked like a leftover Plan step (only ${was.join(', ') || 'nothing'} on): back to the Arena defaults`);
+  log(`Switches back to the Arena defaults (${why}): they looked like a leftover Plan step`, 'state');
+  return true;
 }
-setInterval(() => { if (planLease && performance.now() > planLease.until) releasePlan('lease ran out: the Plan page went away'); }, 500);
+window.sim.repairIsolation = repairIsolation;
+window.sim.remote = remote;
 
 // "My picks" (js/picks.js, Yarden 5.12): the tuned values saved to picks.json through the bridge. This page's own settings
 // are the picks' source when it is the engine or a local page; on a remote the bar shows the engine's state and sends commands.
-const PICK_PREF_DEFAULTS = { brainPreset: 'random', impact: 'current', fightOpen: 'blast' };
+const PICK_PREF_DEFAULTS = { brainPreset: 'random', impact: 'current', fightOpen: 'blast', musicOnly: false };
 const picksApi = {
   who: ENGINE_REQUESTED ? 'engine' : 'page',
   TUNABLES, fmt: formatValue,
@@ -1420,7 +1428,7 @@ const picksApi = {
     ctl: Object.fromEntries(CTL_IDS.map((id) => [id, !!ctlState[id]])),
     str: Object.fromEntries(STRENGTH_IDS.map((id) => [id, ctlStr[id] ?? 1])),
     vol: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, m.vol])),
-    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId, ...brainLeds.fx.toPrefs() },
+    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId, musicOnly: !!prefs.musicOnly, ...brainLeds.fx.toPrefs() },
   }),
   defaults: () => ({
     cfg: defaults(), ctl: ctlAllOn(), str: defaultStrengths(),
@@ -1437,6 +1445,7 @@ const picksApi = {
     try { presetSel.engineCmd({ pin: t.prefs.brainPreset }); } catch (e) { log(`picks: preset ${t.prefs.brainPreset} not applied (${e.message})`, 'ignored'); }
     if (IMPACT_CHOICES.some((o) => o.id === t.prefs.impact)) { sfx.impactId = prefs.impact = impactSel.value = t.prefs.impact; }
     if (OPEN_CHOICES.some((o) => o.id === t.prefs.fightOpen)) { sfx.openId = prefs.fightOpen = openSel.value = t.prefs.fightOpen; }
+    if (typeof t.prefs.musicOnly === 'boolean' && t.prefs.musicOnly !== !!prefs.musicOnly) setMusicOnly(t.prefs.musicOnly);
     brainLeds.fx.fromPrefs(t.prefs); brainLeds.updateRoles(); // the punch effects gallery's roles
     for (const [k, v] of Object.entries(brainLeds.fx.toPrefs())) { if (v === FX_PREF_DEFAULTS[k]) delete prefs[k]; else prefs[k] = v; }
     savePrefs();
@@ -1450,7 +1459,7 @@ if (picks) {
   // The bar: Controls tab and Plan tab. A remote shows the engine's picks status and sends commands; a local page works directly.
   const rem = () => (remote?.active ? remote : null);
   initPicksUi({
-    roots: [$('controlsRoot'), $('planRoot')], tab: document.querySelector('.viewTab[data-view="controls"]'),
+    roots: [$('controlsRoot')], tab: null,
     status: () => (rem() ? rem().state.picks ?? null : ENGINE_REQUESTED ? null : picks.status()),
     save: () => { if (rem()) { rem().cmd({ cmd: 'picks_save' }); return null; } return picks.save(); },
     revert: () => { if (rem()) rem().cmd({ cmd: 'picks_revert' }); else picks.revert(); },
@@ -1458,24 +1467,21 @@ if (picks) {
 }
 if (ENGINE_REQUESTED && live) {
   engine = initEngine({
-    live, log, musicView, views, playlist, sfx, cfg, TUNABLES, picks,
+    live, log, musicView, playlist, sfx, cfg, TUNABLES, picks,
     tunable: (k, v) => tunEls[k].set(v),
     controls: () => ({ ...ctlState }),
     setControls: (st) => { saveControls(st); applyControls(st); ctlUi.setState(st); musicView.reapply(); },
+    setMusicOnly: (on) => setMusicOnly(on),
     strengths: ctlStr,
     setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
-    preview: (m) => runPreview(m), det: detSnapshot, plan: () => ({ pinned: !!planLease, hold: engineHold?.target ?? null }),
+    preview: (m) => runPreview(m), det: detSnapshot, force: () => force.status(), setForce: (m) => force.set(m.state, { token: m.token ?? null, lease: true }),
     prefs: prefValues, setPref: (k, v, o) => { if (!PREF_KEYS.includes(k)) throw new Error(`unknown setting ${k}`); setPref(k, v, o); },
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     fx: () => brainLeds.fx.status(), fxTest, fxRole: setFxRole,
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), forcePresence: (on) => forcePresence(on), shout: (ms) => feats.pulse(ms),
-    song: (m) => plan.song(m),
     pad: padUi, spl,
-    pin: planPin,
-    // a hold only counts inside a Plan pin (a page that still runs the old Plan code holds without one and would pin the arena for good)
-    hold: (s) => { if (s && !planLease) { if (performance.now() - holdWarnAt > 60000) { holdWarnAt = performance.now(); console.warn('[plan] hold ignored: no Plan pin (stale Plan page?) (said once a minute)'); } return; } engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {
       if ('serpentine' in m) { live.serpentine = prefs.liveSerp = $('liveSerp').checked = !!m.serpentine; savePrefs(); }
@@ -1484,9 +1490,31 @@ if (ENGINE_REQUESTED && live) {
     },
   });
   window.sim.engine = engine;
+  repairIsolation('engine boot');
+  let remotesWere = 0;
+  setInterval(() => { const n = live.connected ? live.status?.engine?.remotes ?? 0 : remotesWere; if (remotesWere > 0 && n === 0) repairIsolation('the last remote left'); remotesWere = n; }, 1000);
   document.querySelector('.brand small').textContent = 'PC engine';
 }
-Object.defineProperty(window.sim, 'currentView', { get: () => views.current });
+ui = initSide({
+  $, brain: !!BRAIN,
+  remote: () => (remote?.active ? remote : null),
+  conn: () => {
+    if (remote?.active) { const fresh = performance.now() - remote.frameAt < 1500; return { ok: fresh ? 'ok' : 'warn', text: fresh ? 'PC engine ✓' : 'PC engine: no strip frames' }; }
+    if (BRAIN) return { ok: brain?.ok === false ? 'bad' : 'ok', text: brain?.ok === false ? 'brain unreachable' : 'brain' };
+    if (!live) return { ok: 'warn', text: 'local simulator' };
+    if (!live.connected) return { ok: 'bad', text: 'bridge lost' };
+    return { ok: ENGINE_REQUESTED ? 'ok' : live.status?.engine?.connected ? 'warn' : 'ok', text: ENGINE_REQUESTED ? 'engine' : live.status?.engine?.connected ? 'local (engine on)' : 'local · strip' };
+  },
+  musicOnly: () => (remote?.active ? remote.musicOnly : !!prefs.musicOnly),
+  setMusicOnly: (on) => { if (remote?.active) remote.cmd({ cmd: 'musiconly', on }); else setMusicOnly(on); },
+  layersOff: () => { const d = ctlAllOn(); return CTL_ITEMS.filter((i) => d[i.id] && !ctlState[i.id]).map((i) => i.name); },
+  everythingOn: () => { const st = { ...ctlState }; const d = ctlAllOn(); for (const id of CTL_IDS) if (d[id]) st[id] = true; ctlUi.commit(st); },
+  picks: () => (remote?.active ? remote.state.picks ?? null : picks && !BRAIN && !ENGINE_REQUESTED ? picks.status() : ENGINE_REQUESTED ? picks?.status() ?? null : null),
+  force: () => forceStatus(), canForce: () => !BRAIN, setForce: (t) => setForceUi(t), forceMine: () => !!myForce,
+  music: () => { const t = playlist.current; if (!t) return null; const c = remote?.active ? remote.clock() : { t: playlist.audio.currentTime }; return { title: t.title, t: c.t, playing: !!playlist.playing }; },
+  preset: () => { const l = remote?.active ? remote.state.leds : brainLeds.status(); if (!l) return 'preset ?'; const pin = l.pin ?? 'random'; return pin === 'random' ? `preset random${l.preset ? ` (${presetLabel(l.preset)})` : ''}` : `preset ${presetLabel(pin)} (pinned)`; },
+  onMusicSection: (open) => musicSection(open),
+});
 
 if (KIOSK && !BRAIN) {
   log('Kiosk mode: starting the mic; without one, punches in WARMING count as shouts', 'presence');
