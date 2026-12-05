@@ -80,7 +80,8 @@ try {
   const warm = samples.filter((s) => s.state === 'WARMING');
   check(warm.length >= 2, `shouting kept WARMING for ${warm.length} samples`);
   check(warm.every((s) => s.first <= 3 || s.on === 0), 'the lit part starts at LED 0 (the bar fills from the strip base, LED 0)');
-  check(warm.every((s) => s.on <= (s.pct / 100) * 180 + 0.3 * 180), 'lit LEDs track the bar fill + the low flame, never the whole strip');
+  // the sparks off the fill line (led.shout_sparks, from 25 %) add a few lit LEDs well above the bar: slack 0.4 of the strip
+  check(warm.every((s) => s.on <= (s.pct / 100) * 180 + 0.4 * 180), 'lit LEDs track the bar fill + the low flame and sparks, never the whole strip');
   check(warm.length > 1 && warm.at(-1).on > warm[0].on, 'the lit part grows as the bar fills');
   await page.evaluate(() => window.sim.jump('WARMING'));
   await (await page.$('.view[data-view="arena"], body')).screenshot({ path: `${OUT}/arena-screen.png` });

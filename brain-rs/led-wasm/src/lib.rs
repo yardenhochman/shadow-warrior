@@ -96,6 +96,12 @@ impl LedRenderer {
         self.scene.set_shout_look(fill_boost, low_flame);
     }
 
+    /// `led.shout_alive` / `led.shout_sparks` / `led.shout_charge` (0..1, brain defaults 1, 1, 1): the alive fill, the sparks
+    /// and crackle, the charge-up near the top. A change rebuilds the shout strips (an instant cut).
+    pub fn set_shout_fx(&mut self, alive: f32, sparks: f32, charge: f32) {
+        self.scene.set_shout_fx(alive, sparks, charge);
+    }
+
     /// `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
     /// 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.65: the fill whitens from this bar level,
     /// 1 = never) and `led.shout_white_exp` (1). A change rebuilds the shout strips (an instant cut).

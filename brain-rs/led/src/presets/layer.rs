@@ -93,16 +93,23 @@ pub struct ShoutLook {
     pub white_point: f32,
     /// Exponent of the whitening ramp above `white_point` (1 = linear; higher = later and steeper).
     pub white_exp: f32,
+    /// Strength 0..1 of the alive fill (`led.shout_alive`): the emphasis gain follows a slow average so the preset's own
+    /// flicker shows, plus a flicker that grows with the fill. See [`super::shoutfx`].
+    pub alive: f32,
+    /// Strength 0..1 of the sparks off the fill line and the crackling line (`led.shout_sparks`).
+    pub sparks: f32,
+    /// Strength 0..1 of the charge-up near the top: arcs, the faster pulse, the strobe at full (`led.shout_charge`).
+    pub charge: f32,
 }
 
 impl ShoutLook {
     /// Neither: the preset exactly as it draws itself.
-    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0, fill_hue: None, white_point: 1.0, white_exp: 1.0 };
+    pub const OFF: ShoutLook = ShoutLook { fill_boost: 0.0, low_flame: 0.0, fill_hue: None, white_point: 1.0, white_exp: 1.0, alive: 0.0, sparks: 0.0, charge: 0.0 };
 }
 
 impl Default for ShoutLook {
     fn default() -> Self {
-        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.65, white_exp: 1.0 }
+        ShoutLook { fill_boost: 1.0, low_flame: 1.0, fill_hue: None, white_point: 0.65, white_exp: 1.0, alive: 1.0, sparks: 1.0, charge: 1.0 }
     }
 }
 
@@ -175,6 +182,8 @@ pub struct PresetLayer {
     /// Smoothed voice level / shout glow driving the low flame, 0..1.
     flame: f32,
     flame_phase: f32,
+    /// The SHOUT fill's alive / sparks / charge-up state.
+    fx: super::shoutfx::ShoutFx,
 }
 
 impl PresetLayer {
@@ -199,6 +208,7 @@ impl PresetLayer {
             shout_look: ShoutLook::OFF,
             flame: 0.0,
             flame_phase: 0.0,
+            fx: super::shoutfx::ShoutFx::new(leds, column as u32 * 31 + id as u32),
         }
     }
 
@@ -214,7 +224,8 @@ impl PresetLayer {
         let n = self.frame.len();
         let look = self.shout_look;
         let whitening = look.white_point < 1.0;
-        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0 && look.fill_hue.is_none() && !whitening) {
+        let fx_on = look.alive > 0.0 || look.sparks > 0.0 || look.charge > 0.0;
+        if n == 0 || (look.fill_boost <= 0.0 && look.low_flame <= 0.0 && look.fill_hue.is_none() && !whitening && !fx_on) {
             return;
         }
         let level = inp.energy.clamp(0.0, 1.0);
@@ -273,6 +284,8 @@ impl PresetLayer {
             }
         }
         // ---- fill emphasis
+        self.fx.track(&self.frame, dt);
+        let alive = look.alive.clamp(0.0, 1.0);
         let boost = look.fill_boost.clamp(0.0, 2.0);
         if boost > 0.0 && edge > 0.0 {
             self.close_fill_holes(edge);
@@ -284,8 +297,20 @@ impl PresetLayer {
                 }
                 let m = p[0].max(p[1]).max(p[2]);
                 if m > 0.02 {
-                    let gain = (1.0 / m).clamp(1.0, FILL_MAX_GAIN);
-                    let g = 1.0 + (gain - 1.0) * lift * cover;
+                    // alive: the gain comes from the LED's slow average, so its own flicker is kept; a dip never goes
+                    // below FLOOR of that average
+                    let avg = self.fx.avg(i);
+                    let reference = m + (avg - m) * alive;
+                    let gain = (1.0 / reference.max(0.02)).clamp(1.0, FILL_MAX_GAIN);
+                    let mut g = 1.0 + (gain - 1.0) * lift * cover;
+                    if alive > 0.0 {
+                        g = g.min(1.0 / m);
+                        // the emphasised fill is at full level: a dip of the preset's own animation stays above FLOOR of that
+                        let floor = super::shoutfx::FLOOR * alive * lift * cover;
+                        if m * g < floor {
+                            g = floor / m;
+                        }
+                    }
                     for c in p.iter_mut() {
                         *c *= g;
                     }
@@ -315,6 +340,10 @@ impl PresetLayer {
                     }
                 }
             }
+        }
+        // ---- life that grows with the bar: flicker, sparks and crackle, arcs, pulse and strobe
+        if fx_on {
+            self.fx.finish(&mut self.frame, level, dt, look.alive, look.sparks, look.charge);
         }
     }
 

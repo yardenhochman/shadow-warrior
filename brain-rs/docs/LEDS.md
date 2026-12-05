@@ -370,6 +370,19 @@ are the default roles. Wasm: `accent(id, power, gain)`, `set_base_look(id)`, `ac
 With the fill emphasis on, the filled part is one continuous bar: a dark LED inside it (retro_arcade's gaps between its
 pixel blocks, 4 black LEDs every 15 on a 180-LED strip) takes the colour of the lit LEDs around it (`close_fill_holes`, 5.12).
 
+**SHOUT fill life** (`presets/shoutfx.rs`, drawn by `shout_look_pass` on the finished fill; Yarden 5.12: "the SHOUT lighting is a bit boring"). The
+fill emphasis alone flattened every preset's own SHOUT animation (storm's in-fill frame-to-frame change fell from about 0.04 to 0.002), so three layers
+bring life back, each with a 0..1 strength (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, default 1, live through the wasm
+`set_shout_fx`; 0 = the layer's code does not run) and all in the session's fill colour. *Alive*: the emphasis gain comes from a slow (about 0.6 s)
+average of each LED instead of the LED itself, so the preset's own flicker shows, plus a flicker of 3-LED cells re-rolled 14 times a second, 0 deep at 35 %
+of the bar and about 38 % at full. It only dims: never below 35 % of the full level (the strobe excepted), so no LED inside the bar is black, on the screen or
+on the strip (WLED runs at an effective 37/255, about 26 duty steps per channel: a 38 % dip is 26 -> 9 steps, `stage_tests` checks the swing through the bridge's scaling).
+*Sparks*: from 25 % sparks leave the fill line (rate about 4 per second at 60 %, 16 at 85 %, rising speed and height; up to 70 LEDs high near the top), from 50 % the 7 LEDs above the line
+crackle. *Charge*: from 70 % short jagged arcs run through the top 18-58 LEDs of the bar; from 90 % the fill pulses 4 to 10 times a second (up to
+30 % dips), and at a full bar the first 0.6 s strobe (50 ms halves, dark phase 12 %). At 30 % only the alive fill is on (the preset's own movement, no flicker yet); at 50 % light
+flicker, a few sparks and the crackling line; at 70 % arcs start and the flicker is at about 22 %; at 90 % arcs and sparks are dense and the pulse starts; at 100 % the strobe. All the noise is integer-hash noise
+and a small LCG over the input sequence, so the wasm build and the brain draw the same bytes (`golden.txt`, `led_parity.mjs`). Only the SHOUT path changed: timing and the detector are as before.
+
 | Preset (`name`) | SHOUT (energy bar look) | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
 |---|---|---|---|---|
 | Neon dojo (`neon_dojo`) | tick meter, colour shift, chasers, double line | chasers, more and faster with rage | blip, dash / slash, bracket / katana, overdrive, neon burst | thin teal lines |

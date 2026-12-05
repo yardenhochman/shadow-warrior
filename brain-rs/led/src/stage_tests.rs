@@ -581,3 +581,212 @@ fn without_the_fill_emphasis_retro_keeps_its_block_gaps() {
     }
     assert!(f[..80].iter().any(|px| px[0].max(px[1]).max(px[2]) == 0.0), "retro's gaps between blocks");
 }
+
+// ---- SHOUT fill life (alive fill, sparks and crackle, charge-up; Yarden 5.12 "the SHOUT lighting is a bit boring")
+
+/// A SHOUT scene with the three life layers at the given strengths, the live picks otherwise (emphasis 1, low flame 2).
+fn life_scene(p: PresetId, alive: f32, sparks: f32, charge: f32) -> ArenaScene {
+    let mut sc = scene(Mode::Shout, Some(p));
+    sc.set_shout_look(1.0, 2.0);
+    sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
+    sc.set_shout_fx(alive, sparks, charge);
+    sc
+}
+
+/// `frames` frames at a steady bar level, after 45 settling frames.
+fn hold(sc: &mut ArenaScene, level: f32, frames: usize) -> Vec<Vec<[f32; 3]>> {
+    let l = layout();
+    (0..45 + frames).map(|_| frame(sc, &l, |s| s.inputs().on_energy(level * 1000.0, 1000.0))).skip(45).collect()
+}
+
+fn lum(p: &[f32; 3]) -> f32 {
+    p[0].max(p[1]).max(p[2])
+}
+
+/// Mean frame-to-frame change of the brightest channel of the LEDs well inside the fill.
+fn in_fill_change(frames: &[Vec<[f32; 3]>], level: f32) -> f32 {
+    let top = (level * N as f32) as usize - 8;
+    let (mut sum, mut cnt) = (0.0, 0);
+    for w in frames.windows(2) {
+        for i in 4..top {
+            sum += (lum(&w[1][i]) - lum(&w[0][i])).abs();
+            cnt += 1;
+        }
+    }
+    sum / cnt as f32
+}
+
+/// The emphasis used to flatten every preset's own SHOUT animation (storm 0.04 -> 0.002 per frame in the fill). With the
+/// alive fill the in-fill change is there again and grows with the bar.
+#[test]
+fn the_fill_is_alive_and_more_so_the_fuller_it_gets() {
+    let change = |p: PresetId, alive: f32, level: f32| {
+        let mut sc = life_scene(p, alive, 0.0, 0.0);
+        in_fill_change(&hold(&mut sc, level, 90), level)
+    };
+    let (c30, c60, c90) = (change(PresetId::Storm, 1.0, 0.3), change(PresetId::Storm, 1.0, 0.6), change(PresetId::Storm, 1.0, 0.9));
+    let flat = change(PresetId::Storm, 0.0, 0.6);
+    assert!(c60 > 0.01, "storm at 60% changes {c60} per frame inside the fill");
+    assert!(c60 > flat * 3.0, "alive {c60} vs flattened {flat}");
+    assert!(c30 < c60 && c60 < c90, "rises with the fill: {c30} < {c60} < {c90}");
+    for p in PresetId::ALL {
+        assert!(change(p, 1.0, 0.6) > 0.004, "{} is alive at 60%: {}", p.name(), change(p, 1.0, 0.6));
+    }
+}
+
+/// Differences between two renders of the same inputs, per frame: the LED indices where they differ by more than 0.03 (a bright
+/// addition can move the whole frame's mean past `FRAME_CAP`, which rescales every LED by a hair).
+fn differing(a: &[Vec<[f32; 3]>], b: &[Vec<[f32; 3]>]) -> Vec<Vec<usize>> {
+    a.iter().zip(b).map(|(x, y)| (0..N).filter(|&i| x[i].iter().zip(&y[i]).any(|(p, q)| (p - q).abs() > 0.03)).collect()).collect()
+}
+
+/// LEDs where `a` is brighter than `b` by more than 0.06: what an added spark or arc looks like (not the hair-thin rescale a
+/// frame-mean cap puts on everything else).
+fn brighter(a: &[Vec<[f32; 3]>], b: &[Vec<[f32; 3]>]) -> Vec<Vec<usize>> {
+    a.iter().zip(b).map(|(x, y)| (0..N).filter(|&i| x[i].iter().zip(&y[i]).any(|(p, q)| p - q > 0.06)).collect()).collect()
+}
+
+#[test]
+fn sparks_leave_the_fill_line_only_at_the_higher_levels() {
+    for p in PresetId::ALL {
+        for (level, want) in [(0.15f32, false), (0.2, false), (0.6, true), (0.85, true)] {
+            let on = hold(&mut life_scene(p, 0.0, 1.0, 0.0), level, 90);
+            let off = hold(&mut life_scene(p, 0.0, 0.0, 0.0), level, 90);
+            let line = (level * N as f32) as usize + 1;
+            let above: usize = brighter(&on, &off).iter().map(|d| d.iter().filter(|&&i| i > line + 8).count()).sum();
+            assert_eq!(above > 0, want, "{} at {level}: {above} LED-frames of sparks above the line", p.name());
+            if !want {
+                assert!(brighter(&on, &off).iter().all(|d| d.is_empty()), "{} at {level}: nothing differs", p.name());
+            }
+        }
+    }
+    // the line crackles from 50 % (sparks alone rise from 25 %)
+    let (on, off) = (hold(&mut life_scene(PresetId::Storm, 0.0, 1.0, 0.0), 0.55, 60), hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), 0.55, 60));
+    let line = (0.55 * N as f32) as usize;
+    assert!(brighter(&on, &off).iter().any(|d| d.iter().any(|&i| (line..line + 7).contains(&i))), "the line crackles at 55%");
+}
+
+#[test]
+fn arcs_flicker_through_the_top_of_the_bar_from_70_percent() {
+    for p in PresetId::ALL {
+        for (level, want) in [(0.5f32, false), (0.6, false), (0.69, false), (0.8, true), (0.88, true)] {
+            let on = hold(&mut life_scene(p, 0.0, 0.0, 1.0), level, 120);
+            let off = hold(&mut life_scene(p, 0.0, 0.0, 0.0), level, 120);
+            let d = brighter(&on, &off);
+            let hit: usize = d.iter().map(Vec::len).sum();
+            assert_eq!(hit > 0, want, "{} at {level}: {hit} LED-frames of arcs", p.name());
+            // the arcs stay in the bar's upper part: nothing in its bottom third, nothing far above the line
+            let edge = (level * N as f32) as usize;
+            let bad: Vec<usize> = d.iter().flatten().copied().filter(|&i| !(i + 70 > edge && i <= edge + 6)).collect();
+            assert!(bad.is_empty(), "{} at {level}: arc outside the top of the bar {:?} edge {edge}", p.name(), &bad[..bad.len().min(6)]);
+        }
+    }
+}
+
+/// The pulse from 90 %: the fill dims and brightens in turn, faster the fuller it is; a full bar opens with a strobe.
+#[test]
+fn from_90_percent_the_fill_pulses_and_a_full_bar_strobes() {
+    let l = layout();
+    let series = |level: f32, frames: usize| -> Vec<f32> {
+        let mut sc = life_scene(PresetId::Inferno, 0.0, 0.0, 1.0);
+        (0..frames).map(|_| mean(&frame(&mut sc, &l, |s| s.inputs().on_energy(level * 1000.0, 1000.0))[..100])).collect()
+    };
+    let swing = |v: &[f32]| v[45..].iter().cloned().fold(0.0f32, f32::max) - v[45..].iter().cloned().fold(1.0f32, f32::min);
+    assert!(swing(&series(0.8, 120)) < 0.02, "no pulse at 80%");
+    assert!(swing(&series(0.97, 120)) > 0.03, "pulse at 97%");
+    // full: the first 0.6 s alternate, with the dark frames well below the lit ones, then it settles
+    let full = series(1.0, 60);
+    let dark = full[..16].iter().filter(|&&m| m < 0.5 * full[..16].iter().cloned().fold(0.0f32, f32::max)).count();
+    assert!(dark >= 4, "strobe at 100%: {dark} dark frames in the first 16 ({:?})", &full[..16]);
+    assert!(full[30..].iter().all(|&m| m > 0.2), "after the strobe the bar stays lit");
+    // charge 0 = no pulse, no strobe
+    let mut sc = life_scene(PresetId::Inferno, 0.0, 0.0, 0.0);
+    let calm: Vec<f32> = (0..60).map(|_| mean(&frame(&mut sc, &l, |s| s.inputs().on_energy(1000.0, 1000.0))[..100])).collect();
+    assert!(swing(&calm) < 0.02, "charge 0 is steady at full");
+}
+
+/// Flicker only dims: no LED inside the fill goes black or far below its steady level (the strobe at a full bar excepted), at any
+/// level the bar passes through, in every preset, with the real strip's scaling.
+#[test]
+fn the_living_fill_has_no_black_led_inside_it() {
+    let l = layout();
+    for p in PresetId::ALL {
+        let mut sc = life_scene(p, 1.0, 1.0, 1.0);
+        for k in 0..420 {
+            let e = (k as f32 / 400.0).min(0.99); // a slow climb through every level, up to just under full
+            let f = frame(&mut sc, &l, |s| s.inputs().on_energy(e * 1000.0, 1000.0));
+            if k < 30 {
+                continue;
+            }
+            let top = (e * N as f32) as usize;
+            for (i, px) in f[..top.saturating_sub(2)].iter().enumerate() {
+                assert!(strip_duty(lum(px)) >= 1, "{} at {e:.2}: LED {i} inside the fill is black on the strip ({px:?})", p.name());
+                assert!(lum(px) > 0.05, "{} at {e:.2}: LED {i} dark inside the fill ({px:?})", p.name());
+            }
+        }
+    }
+}
+
+/// The flicker is visible on the real strip, not only on the screen: through the bridge's transfer and WLED's bus brightness
+/// (37/255, about 26 steps per channel) the LEDs of a 85 % bar swing by several duty levels, where the flattened bar barely moved.
+#[test]
+fn the_flicker_is_visible_on_the_real_strip() {
+    let swing = |alive: f32| {
+        let mut sc = life_scene(PresetId::Inferno, alive, 0.0, 0.0);
+        let frames = hold(&mut sc, 0.85, 90);
+        let mut total = 0u32;
+        for i in 10..120 {
+            let d: Vec<u32> = frames.iter().map(|f| strip_duty(lum(&f[i]))).collect();
+            total += d.iter().max().unwrap() - d.iter().min().unwrap();
+        }
+        total as f32 / 110.0
+    };
+    let (on, off) = (swing(1.0), swing(0.0));
+    assert!(on >= 4.0, "mean duty swing per LED with the alive fill: {on} levels (of ~26)");
+    assert!(on > off + 2.0, "alive {on} vs flattened {off}");
+}
+
+/// The climb is a pure function of the inputs: replaying it gives the same bytes (the wasm build and the brain run the same code;
+/// `golden.txt` pins the bytes for every preset and `simulator/web/test/led_parity.mjs` checks the wasm against them).
+#[test]
+fn the_charge_up_climb_replays_byte_for_byte_in_every_preset() {
+    let l = layout();
+    for p in PresetId::ALL {
+        let run = || {
+            let mut sc = life_scene(p, 1.0, 1.0, 1.0);
+            let mut bytes = Vec::new();
+            for k in 0..360 {
+                let e = (k as f32 / 330.0).min(1.0);
+                f(&mut sc, &l, e, &mut bytes);
+            }
+            bytes
+        };
+        fn f(sc: &mut ArenaScene, l: &ColumnLayout, e: f32, out: &mut Vec<u8>) {
+            sc.inputs().on_energy(e * 1000.0, 1000.0);
+            let inputs = sc.begin_frame(DT);
+            out.extend(sc.render_strip(0, 0, l, &inputs, DT));
+        }
+        assert!(run() == run(), "{}: two replays differ", p.name());
+    }
+}
+
+/// Switching a layer off gives back what it added: with all three at 0 the fill is the plain emphasised bar.
+#[test]
+fn each_layer_has_its_own_switch() {
+    let l = layout();
+    let all_off = hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), 0.8, 30);
+    let plain = {
+        let mut sc = scene(Mode::Shout, Some(PresetId::Storm));
+        sc.set_shout_look(1.0, 2.0);
+        sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
+        sc.set_shout_fx(0.0, 0.0, 0.0);
+        hold(&mut sc, 0.8, 30)
+    };
+    assert!(all_off == plain);
+    let _ = l;
+    for (a, s, c) in [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)] {
+        let got = hold(&mut life_scene(PresetId::Storm, a, s, c), 0.8, 60);
+        let base = hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), 0.8, 60);
+        assert!(differing(&got, &base).iter().any(|d| !d.is_empty()), "layer ({a}, {s}, {c}) draws something at 80%");
+    }
+}

@@ -51,6 +51,12 @@ pub struct LedConfig {
     pub shout_white_point: f32,
     /// SHOUT: exponent of that whitening ramp (1 = linear, higher = later and steeper). Default 1.
     pub shout_white_exp: f32,
+    /// SHOUT: strength 0..1 of the alive fill (the preset's own flicker shows through the emphasis, plus a flicker that grows with the bar). 0 = off. Default 1.
+    pub shout_alive: f32,
+    /// SHOUT: strength 0..1 of the sparks off the fill line and the crackling line. 0 = off. Default 1.
+    pub shout_sparks: f32,
+    /// SHOUT: strength 0..1 of the charge-up near the top (arcs from 70 %, a faster pulse from 90 %, a strobe at full). 0 = off. Default 1.
+    pub shout_charge: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
     /// energy-bar look.
@@ -109,6 +115,9 @@ impl Default for LedConfig {
             shout_fill_hue: -1.0,
             shout_white_point: 0.65,
             shout_white_exp: 1.0,
+            shout_alive: 1.0,
+            shout_sparks: 1.0,
+            shout_charge: 1.0,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,

@@ -39,6 +39,12 @@ pub struct SceneStyle {
     pub shout_white_point: f32,
     /// SHOUT: exponent of the whitening ramp (`led.shout_white_exp`, 1).
     pub shout_white_exp: f32,
+    /// SHOUT: strength 0..1 of the alive fill (`led.shout_alive`, 1): the preset's own flicker shows through the fill emphasis and a flicker grows with the bar.
+    pub shout_alive: f32,
+    /// SHOUT: strength 0..1 of the sparks off the fill line and the crackling line (`led.shout_sparks`, 1).
+    pub shout_sparks: f32,
+    /// SHOUT: strength 0..1 of the charge-up near the top: arcs from 70 %, the pulse from 90 %, a strobe at full (`led.shout_charge`, 1).
+    pub shout_charge: f32,
     /// FIGHT: brightness of the preset's ambient look between punches, 0 = dark (`led.fight_ambient`, default off: between
     /// punches the strip shows only music and beat), 1 = as the preset draws it.
     pub fight_ambient: f32,
@@ -63,6 +69,9 @@ impl Default for SceneStyle {
             shout_fill_seed: 0,
             shout_white_point: 0.65,
             shout_white_exp: 1.0,
+            shout_alive: 1.0,
+            shout_sparks: 1.0,
+            shout_charge: 1.0,
             fight_ambient: 0.0,
             strong_echoes: 3,
             punch_flash_ms: 80.0,
@@ -79,6 +88,9 @@ fn shout_look_of(style: &SceneStyle) -> ShoutLook {
         fill_hue: Some(if style.shout_fill_hue >= 0.0 { style.shout_fill_hue.rem_euclid(360.0) } else { fill_hue_for(style.shout_fill_seed) }),
         white_point: style.shout_white_point.clamp(0.0, 1.0),
         white_exp: style.shout_white_exp.clamp(0.1, 8.0),
+        alive: style.shout_alive.clamp(0.0, 1.0),
+        sparks: style.shout_sparks.clamp(0.0, 1.0),
+        charge: style.shout_charge.clamp(0.0, 1.0),
     }
 }
 
@@ -204,12 +216,24 @@ impl ArenaScene {
         }
     }
 
+    /// `led.shout_alive` / `led.shout_sparks` / `led.shout_charge` (0..1): the three SHOUT fill life layers. A change
+    /// rebuilds the shout strips (an instant cut); no effect in FIGHT.
+    pub fn set_shout_fx(&mut self, alive: f32, sparks: f32, charge: f32) {
+        if let Strips::Shout { comps, look, .. } = &mut self.strips {
+            let new = ShoutLook { alive: alive.clamp(0.0, 1.0), sparks: sparks.clamp(0.0, 1.0), charge: charge.clamp(0.0, 1.0), ..*look };
+            if *look != new {
+                *look = new;
+                comps.clear();
+            }
+        }
+    }
+
     /// `led.shout_fill_hue` (negative = random per session), the session seed, `led.shout_white_point`,
     /// `led.shout_white_exp`. A change rebuilds the shout strips (an instant cut); no effect in FIGHT.
     pub fn set_shout_fill(&mut self, hue: f32, seed: u32, white_point: f32, white_exp: f32) {
         if let Strips::Shout { comps, look, .. } = &mut self.strips {
             let style = SceneStyle { shout_fill_hue: hue, shout_fill_seed: seed, shout_white_point: white_point, shout_white_exp: white_exp, ..SceneStyle::default() };
-            let new = ShoutLook { fill_boost: look.fill_boost, low_flame: look.low_flame, ..shout_look_of(&style) };
+            let new = ShoutLook { fill_boost: look.fill_boost, low_flame: look.low_flame, alive: look.alive, sparks: look.sparks, charge: look.charge, ..shout_look_of(&style) };
             if *look != new {
                 *look = new;
                 comps.clear();

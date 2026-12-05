@@ -53,10 +53,14 @@ export const BRAIN_DEFAULTS = {
   'led.shout_fill_hue': -1,
   'led.shout_white_point': 0.65,
   'led.shout_white_exp': 1,
+  'led.shout_alive': 1,
+  'led.shout_sparks': 1,
+  'led.shout_charge': 1,
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
+const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
 /** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
 const live = (cfg, k) => { const v = cfg?.[k.slice(k.indexOf('.') + 1)]; return Number.isFinite(v) ? v : D(k); };
 /** The brain's test and filmstrip layout: 5 columns of one 180-LED strip (docs/LEDS.md: 4-5 columns). */
@@ -149,6 +153,8 @@ export class BrainLeds {
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
     this.look = this.lookNow();
     if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
+    this.fxLife = this.lifeNow();
+    if (this.fxLife.some((v, i) => v !== D(LIFE_KEYS[i]))) r.set_shout_fx(...this.fxLife);
     // a new fill hue per WARMING session: the next entry of the palette (brain-rs FILL_HUES is ordered so that list neighbours
     // differ by 72 deg or more; the old step of 3 gave pairs only 17-40 deg apart, e.g. amber 48 -> orange 28; rehearsal_e2e.mjs 5.12)
     if (mode === 'shout') { this.fillSession = (this.fillSession + 1) >>> 0; this.pushFill(r); }
@@ -206,6 +212,17 @@ export class BrainLeds {
     if (this.look && v[0] === this.look[0] && v[1] === this.look[1]) return;
     this.look = v;
     this.r?.set_shout_look(v[0], v[1]); this.pv?.r.set_shout_look(v[0], v[1]);
+  }
+
+  /** The three SHOUT fill life layers (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, 0..1). */
+  lifeNow() { return LIFE_KEYS.map((k) => clamp(live(this.cfg, k), 0, 1)); }
+
+  /** One of the three layers changed (Controls: alive fill, sparks and crackle, charge-up): SHOUT cuts to it now. */
+  updateLife() {
+    const v = this.lifeNow();
+    if (this.fxLife && v.every((x, i) => x === this.fxLife[i])) return;
+    this.fxLife = v;
+    this.r?.set_shout_fx(...v); this.pv?.r.set_shout_fx(...v);
   }
 
   meterScaleNow() { return clamp(live(this.cfg, 'led.shout_meter_shout_scale'), 0, 1); }

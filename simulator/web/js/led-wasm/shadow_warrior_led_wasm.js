@@ -276,6 +276,16 @@ export class LedRenderer {
         wasm.ledrenderer_set_shout_fill(this.__wbg_ptr, hue, seed, white_point, white_exp);
     }
     /**
+     * `led.shout_alive` / `led.shout_sparks` / `led.shout_charge` (0..1, brain defaults 1, 1, 1): the alive fill, the sparks
+     * and crackle, the charge-up near the top. A change rebuilds the shout strips (an instant cut).
+     * @param {number} alive
+     * @param {number} sparks
+     * @param {number} charge
+     */
+    set_shout_fx(alive, sparks, charge) {
+        wasm.ledrenderer_set_shout_fx(this.__wbg_ptr, alive, sparks, charge);
+    }
+    /**
      * `led.shout_fill_boost` / `led.shout_low_flame` (0..2, brain defaults 1 and 1): the SHOUT points-bar
      * emphasis and the low flame. A change rebuilds the shout strips (an instant cut).
      * @param {number} fill_boost
