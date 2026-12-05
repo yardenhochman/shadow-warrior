@@ -15,6 +15,10 @@ pub struct Punch {
     pub timed: bool,
     /// Seconds the timing segment takes to fall after this punch (arena `timing_fall_sec`); 0 = the layer's default.
     pub fall_sec: f32,
+    /// How festive a punch below the strong tier is, 0..1 (Yarden 5.12): 0 = plain flash, rise and fall; up to 1 its echoes,
+    /// sparks and rise colour ramp toward the strong punch's (`layers::fight_fx::festive_*`). The simulator sets it from
+    /// its `festive_from_power` tunable; the brain leaves it 0. A strong punch ignores it (always the full accents).
+    pub festive: f32,
 }
 
 /// Power from which a punch is strong when only the power is known (`arena.strong_punch_power`, the heavy tier).
@@ -23,7 +27,7 @@ pub const STRONG_PUNCH_POWER: f32 = 75.0;
 impl Punch {
     /// A punch known only by its power: strong from [`STRONG_PUNCH_POWER`], no timing hit.
     pub fn new(power: f32, id: u64) -> Self {
-        Punch { power, id, strong: power >= STRONG_PUNCH_POWER, timed: false, fall_sec: 0.0 }
+        Punch { power, id, strong: power >= STRONG_PUNCH_POWER, timed: false, fall_sec: 0.0, festive: 0.0 }
     }
 }
 

@@ -96,6 +96,42 @@ t('punch accents: strong punches (colour, echoes, dissolve) and bar-full only; n
   const fr = punchFrames('classic', 30, false, 40, (rr) => rr.burst(1)).map(mean);
   const first = fr.findIndex((m) => m > 0.5); assert.ok(first >= 4, `bar-full explosion after the rise started: frame ${first}`);
 });
+t('festive ramp (Yarden 5.12): power 30 plain, 55 one echo and a few sparks, 70 two echoes and more, 80+ the strong look exactly as before', 'a ramp whose counts are right but whose colour blend reads ugly on the real strip (counts and hue distance only, no camera)', () => {
+  const c = defaults();
+  assert.equal(c.festive_from_power, 40, 'default');
+  // the sim's dispatch (brainleds.js punch): festive below the strong tier, the strong accent from it
+  const sim = (preset, power, frames = 60) => {
+    const sc = scorePunch(c, power, 1);
+    const r = fight(preset, [1, 1, 0, 1, 0]); run(r, 20);
+    return run(r, frames, (k, rr) => {
+      if (k) return;
+      if (!sc.strong && sc.festive > 0) rr.punch_festive(sc.intensity, sc.festive, false, 1); else rr.punch_scored(sc.intensity, false, false, 1);
+      if (sc.strong) rr.accent('strong', sc.intensity, 1);
+    });
+  };
+  const sparks = (fr) => Math.max(...fr.map(isolated));
+  const flashes = (fr) => peaks([0, ...fr.slice(0, 26).map(lowMean)], 0.15); // echoes are 0.11 s apart; later the rise falls back through the low part
+  for (const preset of ['classic', ...PRESETS]) {
+    const [f30, f55, f70, f80] = [30, 55, 70, 80].map((p) => sim(preset, p));
+    assert.equal(sparks(f30), 0, `${preset} 30: no sparks`); assert.equal(flashes(f30), 1, `${preset} 30: one flash, no echo`);
+    assert.equal(flashes(f55), 2, `${preset} 55: the flash and one echo`);
+    assert.ok(sparks(f55) >= 1 && sparks(f55) <= 4, `${preset} 55: a few sparks (${sparks(f55)})`);
+    assert.equal(flashes(f70), 3, `${preset} 70: two echoes`);
+    assert.ok(sparks(f70) > sparks(f55), `${preset} 70: more sparks than 55 (${sparks(f70)} vs ${sparks(f55)})`);
+    assert.ok(flashes(f80) >= 4 && sparks(f80) >= sparks(f70), `${preset} 80: the strong look (${flashes(f80)} flashes, ${sparks(f80)} sparks)`);
+  }
+  // power 30 = the plain punch, byte for byte; the timing bonus never makes a punch more festive
+  const plain = (() => { const r = fight('classic', [1, 1, 0, 1, 0]); run(r, 20); return run(r, 60, (k, rr) => { if (!k) rr.punch_scored(scorePunch(c, 30, 1).intensity, false, false, 1); }); })();
+  assert.deepEqual(sim('classic', 30).map((f) => Array.from(f)), plain.map((f) => Array.from(f)));
+  assert.equal(scorePunch(c, 55, 1.5).festive, scorePunch(c, 55, 1).festive);
+  // the rise colour moves toward the strong colour with power (classic: amber base, magenta strong)
+  const riseHue = (fr) => { const f = fr[12]; const top = topRun(f); return hue(led(f, Math.max(0, top - 2))); };
+  const [h30, h55, h70, h80] = [30, 55, 70, 80].map((p) => riseHue(sim('classic', p)));
+  assert.ok(hdist(h55, h30) > 2 && hdist(h70, h80) < hdist(h55, h80) && hdist(h55, h80) < hdist(h30, h80), `hues 30 ${h30} 55 ${h55} 70 ${h70} 80 ${h80}`);
+  // the start is a tunable: from 60, a 55 punch is plain again
+  assert.equal(scorePunch({ ...c, festive_from_power: 60 }, 55, 1).festive, 0);
+  assert.equal(scorePunch({ ...c, festive_from_power: 90 }, 70, 1).festive, 0, 'a start above the strong power: no ramp');
+});
 t('punch: a second punch 150 ms later interrupts the first: one front, a fresh flash, no snap to the bottom', 'interrupts across strips of a multi-strip layout (one strip here)', () => {
   const r = fight('classic', [1, 1, 0, 1, 0]); run(r, 20);
   const fr = run(r, 30, (k, rr) => { if (k === 0 || k === 9) rr.punch_scored(60, false, false, 1); }); // 9 frames at 60 fps = 150 ms

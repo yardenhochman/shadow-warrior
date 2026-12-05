@@ -77,9 +77,10 @@ export const ITEMS = [
     sliders: [
       { key: 'punch_flash_ms', name: 'Flash length (ms)', help: 'How long the impact flash lasts before the rise begins. Default 80.' },
     ] },
-  { id: 'light.strongpunch', group: 'fightstage', name: 'Strong punch: colour and echo', desc: 'A strong punch flashes in its own colour, then echoes as 2-3 decaying flashes, like a stutter.', tags: ['lights', 'punch'],
+  { id: 'light.strongpunch', group: 'fightstage', name: 'Strong punch: colour and echo', desc: 'A strong punch flashes in its own colour, then echoes as 2-3 decaying flashes, like a stutter, with sparks at the top. From a medium punch ("Festive from punch power") a little of it grows in with power: echoes, then sparks, the rise colour moving toward the strong colour.', tags: ['lights', 'punch'],
     sliders: [
       { key: 'strong_punch_power', name: 'Strong from punch power', help: 'Punch power (0-100) from which a punch is strong. Default 75, the heavy tier. The timing bonus never lifts a weaker punch to it.' },
+      { key: 'festive_from_power', name: 'Festive from punch power', help: 'Punch power from which a punch starts getting a little of the strong look, growing with power up to the strong power: 1 echo from about 51, sparks from about 55, 2 echoes from about 63, the rise colour moving toward the strong colour. Default 40; below it a punch is plain.' },
       { key: 'strong_echoes', name: 'Echo flashes', help: 'How many decaying echo flashes follow a strong punch. Default 3; 0 = none.' },
     ] },
   { id: 'light.timing', group: 'fightstage', name: 'Timing segment and bonus', desc: 'After each punch one short segment of light falls down the strip, from LED 0 (the end the SHOUT bar fills from) to the other end. A punch that lands as it reaches the end gets a bonus on its score and flash (never enough to make a weak punch look strong) and a small green cue shows there. The slider is the segment\'s brightness.', tags: ['lights', 'punch'],

@@ -176,6 +176,17 @@ export class LedRenderer {
         wasm.ledrenderer_punch(this.__wbg_ptr, intensity);
     }
     /**
+     * A scored punch below the strong tier with its festivity 0..1 (Yarden 5.12): from a medium punch its echoes, sparks and
+     * rise colour ramp toward the strong punch's look (0 = the plain base, as `punch_scored` with `strong` false).
+     * @param {number} intensity
+     * @param {number} festive
+     * @param {boolean} timed
+     * @param {number} fall_sec
+     */
+    punch_festive(intensity, festive, timed, fall_sec) {
+        wasm.ledrenderer_punch_festive(this.__wbg_ptr, intensity, festive, timed, fall_sec);
+    }
+    /**
      * `PunchScored { intensity, strong, timing > 1, fall_sec }`: a punch with the scoring's verdict (strong tier,
      * timing hit) and the fall time of the timing segment that follows it.
      * @param {number} intensity

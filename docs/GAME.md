@@ -121,6 +121,15 @@ One energy bar, **1000 points**.
 - **Strong punch** (`strong_punch_power`, default 75): the rise is in a colour of its own, the flash echoes as `strong_echoes`
   (3) decaying flashes, and a dissolve of sparks follows at the top of the rise. A bar-full punch's explosion also waits for the top
   of the rise. Accents never follow a weak punch.
+- **Festive punch (5.12, simulator / PC engine):** festivity grows gradually from a medium punch instead of jumping at 75. Below
+  `festive_from_power` (40, Controls next to the strong-punch power) a punch is plain: flash, rise, fall. From there to
+  `strong_punch_power` its festivity f = (power - 40) / (75 - 40) (raw power; the timing bonus does not count) adds a little of the
+  strong look: echo flashes floor(f x `strong_echoes` + 0.05) (1 from about power 51, 2 from about 63, 3 at 75); sparks at the top
+  from f 0.42 (about power 55: 4 close ones, growing to 16 over 0.28 of the strip at 75, brighter too); the rise, echoes and sparks
+  in a colour mixed f^1.5 from the accent colour toward the strong colour (power 55 is a tint, 70 nearly the strong colour).
+  At 75 and above nothing changes, the gallery's strong-accent roles included. The "Strong punch" toggle and strength gate and
+  scale it. Curve: brain-rs `led` fight_fx `festive_echoes` / `festive_sparks` / `festive_mix`, festivity: js/scoring.js
+  `punchFestivity`. The brain does not ramp yet: it draws punches under the strong tier plain.
 - **Punch effects gallery (5.12, simulator / PC engine):** Controls > "Punch effects gallery" lists every punch effect the renderer
   has (4 base looks, the strong accent, the explosion, the classic shockwave pulse, the six heavy signatures and the 35 preset jab /
   hook / heavy effects), each with weak / medium / strong test buttons (they play on the strip, even with nobody there) and a role:
@@ -187,6 +196,7 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |
 | talk fill | from 20 dB, 20 pts/s at 30 dB, cap 0.15 | `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap` |
 | strong punch | power 75 | `strong_punch_power` |
+| festive punch (simulator) | from power 40 | `festive_from_power` |
 | timing | 1.0 s fall, +/-0.2 s window, x1.5 | `timing_fall_sec`, `timing_window_sec`, `timing_max_mult` |
 | shout meter start, SHOUT mode | about 12 to 15 dB | new |
 | shout meter start, FIGHT mode | 45 dB | existing |

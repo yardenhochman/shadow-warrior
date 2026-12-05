@@ -90,6 +90,17 @@ impl LiveInputs {
         }
     }
 
+    /// A scored punch below the strong tier with its festivity 0..1 (`Punch::festive`; the simulator's `festive_from_power` ramp).
+    pub fn on_punch_festive(&mut self, intensity: f32, festive: f32, timed: bool, fall_sec: f32) {
+        if !intensity.is_finite() {
+            return;
+        }
+        self.on_punch_scored(intensity, false, timed, fall_sec);
+        if let Some(p) = self.pending.last_mut().filter(|p| p.id == self.next_punch_id) {
+            p.festive = if festive.is_finite() { festive.clamp(0.0, 1.0) } else { 0.0 };
+        }
+    }
+
     /// An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
     pub fn on_burst(&mut self, strength: f32) {
         self.burst += 1;

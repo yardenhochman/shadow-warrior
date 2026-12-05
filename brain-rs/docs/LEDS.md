@@ -342,7 +342,9 @@ the response to every punch in every preset and in the classic look, so the pres
 `ArenaScene`/`FightScene` style). Per punch: an instant flash of the lower part of the strip (`led.punch_flash_ms`), then a
 light rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
 a new punch interrupting the old and starting from the lit height. A strong punch (`Punch::strong`, decided by the scoring)
-adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top; the bar-full explosion
+adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top. Below it `Punch::festive` (0..1, set
+only by the simulator, `LiveInputs::on_punch_festive`) ramps those in: `festive_echoes`, `festive_sparks`, `festive_mix` in
+`layers/fight_fx.rs` (docs/GAME.md "Festive punch"). The bar-full explosion
 (`Inputs::burst`, also at the start of FIGHT) waits for the top of the rise. The timing segment falls from the top (LED n-1)
 to LED 0 (`led.timing_fall_from_led0`, false) with a green cue at the end on a timed punch. The preset's FIGHT ambient look is
 off unless `led.fight_ambient` (the Controls "FIGHT background look"). The levels per effect come from the simulator's

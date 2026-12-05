@@ -9,6 +9,8 @@
 //!   it: a harder punch rises higher, faster and brighter. A **strong** punch (decided by the scoring: power >=
 //!   `arena.strong_punch_power`) rides on it with its own colour, 2-3 decaying **echo** flashes and a dissolve
 //!   of sparks at the top of the rise. The explosion of a bar-full punch also waits for the top of the rise.
+//!   Below the strong tier a punch can be **festive** ([`crate::Punch::festive`] 0..1, Yarden 5.12): from a medium punch the
+//!   strong punch's accents grow in gradually ([`festive_echoes`], [`festive_sparks`], [`festive_mix`]); 0 = plain.
 //! * **timing**: after each punch one short segment of light falls down the strip. The arena grants a
 //!   multiplier to the punch that lands when it reaches the far end (`services/scoring.rs`,
 //!   `timing_multiplier`); a punch that got it ([`crate::Punch::timed`]) shows a small cue at that end.
@@ -68,6 +70,43 @@ pub fn peak_after_hit(k: f32, flash_sec: f32) -> f32 {
     0.6 * flash_sec + rise_up_sec(k.clamp(0.0, 1.0))
 }
 
+/// Echo flashes of a punch of festivity `f` (0..1; 1 = strong) with `echoes` for a strong punch: the count grows in steps,
+/// the first at f 0.32, the second at 0.65, all at 0.98 (with the sim's 40..75 ramp: about power 51, 63 and 75).
+pub fn festive_echoes(f: f32, echoes: u32) -> u32 {
+    let f = if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 };
+    ((f * echoes as f32 + 0.05).floor() as u32).min(echoes)
+}
+
+/// Festivity from which the sparks at the top of the rise start (power 54.7 on the sim's 40..75 ramp).
+pub const FESTIVE_SPARKS_FROM: f32 = 0.42;
+/// Sparks of a strong punch and how far they spread (fraction of the strip).
+const STRONG_SPARKS: u32 = 16;
+const STRONG_SPREAD: f32 = 0.28;
+
+/// The dissolve at the top of a punch of festivity `f`: (sparks, spread as a fraction of the strip, brightness 0..1), none
+/// below [`FESTIVE_SPARKS_FROM`]. 4 small close sparks there, growing to the strong punch's 16 over 0.28 of the strip at 1.
+pub fn festive_sparks(f: f32) -> Option<(u32, f32, f32)> {
+    if !f.is_finite() || f < FESTIVE_SPARKS_FROM {
+        return None;
+    }
+    if f >= 1.0 {
+        return Some((STRONG_SPARKS, STRONG_SPREAD, 1.0));
+    }
+    let s = (f - FESTIVE_SPARKS_FROM) / (1.0 - FESTIVE_SPARKS_FROM);
+    let count = 4 + (12.0 * s.powf_d(1.5)).round() as u32;
+    Some((count.min(STRONG_SPARKS), STRONG_SPREAD * (0.4 + 0.6 * s), 0.6 + 0.4 * s))
+}
+
+/// How far a punch of festivity `f` moves the rise (and its echoes and sparks) from the base colour toward the strong
+/// colour: f^1.5, so a medium punch is tinted and only a near-strong one looks almost strong.
+pub fn festive_mix(f: f32) -> f32 {
+    if f.is_finite() { f.clamp(0.0, 1.0).powf_d(1.5) } else { 0.0 }
+}
+
+fn mix3(a: [f32; 3], b: [f32; 3], m: f32) -> [f32; 3] {
+    [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m]
+}
+
 /// Look and timing of the FIGHT stage effects. The levels (0 = off .. 2) come per frame with the inputs.
 #[derive(Clone, Debug)]
 pub struct FightFxStyle {
@@ -124,6 +163,8 @@ struct Rise {
     t0: f32,
     k: f32,
     strong: bool,
+    /// Festivity of a punch below the strong tier, 0..1 (its colour moves toward the strong colour).
+    festive: f32,
     /// Height (LEDs) the rise starts from: 0, or the lit height of the rise a quick follow-up punch interrupted.
     h0: f32,
     /// Height (LEDs) at the top.
@@ -138,6 +179,10 @@ struct Dissolve {
     seed: u32,
     /// Strength 0..2 (the strong level, or the accent's gain).
     gain: f32,
+    /// How many sparks, how far they spread (fraction of the strip) and their colour.
+    count: u32,
+    spread: f32,
+    color: [f32; 3],
 }
 
 impl Rise {
@@ -237,6 +282,9 @@ impl Layer for FightFx {
             let k = (p.power / 100.0).clamp(0.0, 1.0);
             let t = t + st.bag_distance.clamp(0.0, 1.0) * 0.08;
             let strong = p.strong && lv.strong > 0.0;
+            // below the strong tier: how festive (0 = plain); the strong level gates and scales it like the strong accents
+            let festive = if strong || lv.strong <= 0.0 { 0.0 } else { p.festive.clamp(0.0, 1.0) };
+            let fcol = mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(festive));
             if lv.flash > 0.0 {
                 // a new punch interrupts the last one: its flashes, rise and not yet started accents stop; the strip shows this punch
                 self.flashes.clear();
@@ -256,13 +304,19 @@ impl Layer for FightFx {
                     for e in 1..=st.echoes.min(6) {
                         self.push(Flash { t0: t + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color });
                     }
+                } else if festive > 0.0 {
+                    for e in 1..=festive_echoes(festive, st.echoes.min(6)) {
+                        self.push(Flash { t0: t + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32) * lv.strong.min(1.0), color: fcol });
+                    }
                 }
                 // the rise begins as the flash decays; from the height already lit (a combo reads as one motion)
                 let start = t + 0.6 * st.flash_sec;
                 let hmax = (rise_height(k) * (n as f32 - 1.0)).max(lit);
-                self.rise = Some(Rise { t0: start, k, strong, h0: lit, hmax });
+                self.rise = Some(Rise { t0: start, k, strong, festive, h0: lit, hmax });
                 if strong {
-                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong });
+                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong, count: STRONG_SPARKS, spread: STRONG_SPREAD, color: st.strong_color });
+                } else if let Some((count, spread, b)) = festive_sparks(festive) {
+                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong * b, count, spread, color: fcol });
                 }
                 self.last_hit = t;
                 self.last_peak = start + rise_up_sec(k);
@@ -302,6 +356,8 @@ impl Layer for FightFx {
                         if let Some(r) = self.rise.as_mut() {
                             r.strong = true;
                         }
+                        // the accent replaces a festive punch's own echoes (its fresh flash and rise just took the strong colour)
+                        self.flashes.retain(|f| f.t0 <= hit + 1e-4);
                     } else {
                         self.push(Flash { t0: t, amp, color: st.strong_color });
                     }
@@ -312,7 +368,7 @@ impl Layer for FightFx {
                         Some(r) if after => (self.last_peak, r.hmax),
                         _ => (t + 0.6 * st.flash_sec, rise_height(k) * (n as f32 - 1.0)),
                     };
-                    self.dissolve = Some(Dissolve { t0, hmax, k, seed: (t0 * 1000.0) as u32 ^ c.id as u32, gain: c.gain.min(2.0) });
+                    self.dissolve = Some(Dissolve { t0, hmax, k, seed: (t0 * 1000.0) as u32 ^ c.id as u32, gain: c.gain.min(2.0), count: STRONG_SPARKS, spread: STRONG_SPREAD, color: st.strong_color });
                 }
                 Accent::Explosion if c.gain > 0.0 => {
                     let t0 = if t - self.last_hit < 0.3 { self.last_peak.max(t) } else { t };
@@ -355,7 +411,7 @@ impl Layer for FightFx {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
                 let (head, up) = r.head(t);
                 let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else { 1.0 };
-                let col = if r.strong { st.strong_color } else { st.base.colour().unwrap_or(st.base_color) };
+                let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive)) };
                 let fill = st.base == BaseLook::Fill;
                 let bright = (0.5 + 0.5 * r.k) * lv.flash * fade;
                 let tail = (0.12 * nf).max(4.0);
@@ -381,23 +437,23 @@ impl Layer for FightFx {
                 }
             }
         }
-        // ---- the dissolve at the top of a strong punch's rise
+        // ---- the dissolve at the top of a strong (or festive) punch's rise
         if let Some(d) = &self.dissolve {
             let at = t - d.t0;
             if at > 0.55 {
                 self.dissolve = None;
             } else if at > 0.0 && d.gain > 0.0 {
-                for j in 0..16u32 {
+                for j in 0..d.count.min(STRONG_SPARKS) {
                     let born = hash01(d.seed, j) * 0.18;
                     if at < born {
                         continue;
                     }
                     let life = (1.0 - (at - born) / 0.4).clamp(0.0, 1.0);
-                    let pos = d.hmax + (hash01(j, d.seed ^ 7) - 0.5) * 0.28 * nf + (at - born) * 0.1 * nf;
+                    let pos = d.hmax + (hash01(j, d.seed ^ 7) - 0.5) * d.spread * nf + (at - born) * 0.1 * nf;
                     let i = pos.round();
                     if i >= 0.0 && (i as usize) < n {
                         for c in 0..3 {
-                            acc[i as usize][c] += (0.6 * st.strong_color[c] + 0.4) * life * d.gain * (0.5 + 0.5 * d.k);
+                            acc[i as usize][c] += (0.6 * d.color[c] + 0.4) * life * d.gain * (0.5 + 0.5 * d.k);
                         }
                     }
                 }

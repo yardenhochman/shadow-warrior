@@ -25,7 +25,7 @@ import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
 import { ReactionMask, scaleColumns, scaleLayer } from './controls.js';
-import { scorePunch } from './scoring.js';
+import { scorePunch, punchFestivity } from './scoring.js';
 import { defaults } from './config.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
@@ -332,8 +332,10 @@ export class BrainLeds {
     if (this.gate.punch && this.strength.punch > 0) {
       const sc = scored || scorePunch(this.cfg, power, 1);
       const pw = clamp(sc.intensity * this.strength.punch, 0, 100);
-      // the base punch, always; a strong punch then gets the next effect in the gallery's strong role (none = no accent)
-      this.r.punch_scored(pw, false, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
+      // the base punch, always; a strong punch then gets the next effect in the gallery's strong role (none = no accent);
+      // below it a medium punch is festive (Yarden 5.12): some echoes, sparks and the strong colour, growing with power
+      if (!sc.strong && sc.festive > 0) this.r.punch_festive(pw, sc.festive, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
+      else this.r.punch_scored(pw, false, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
       const acc = sc.strong && this.level('strong') > 0 ? this.fx.nextStrong() : null;
       if (acc) this.fireAccent(this.r, acc, pw, this.level('strong'));
       this.lastAccent = acc;
@@ -489,6 +491,12 @@ export class BrainLeds {
     return true;
   }
 
+  /** A base-look test: the punch as the fight draws it at that power, festive between `festive_from_power` and the strong tier. */
+  previewBase(pv) {
+    const f = punchFestivity(this.cfg, pv.power);
+    if (f > 0 && f < 1) pv.r.punch_festive(pv.power, f, false, 1); else pv.r.punch_scored(pv.power, false, false, 1);
+  }
+
   /** The scripted inputs of a preview at `age` seconds. */
   stepPreview(pv, age) {
     const s = this.strength;
@@ -497,7 +505,7 @@ export class BrainLeds {
     else if (pv.kind === 'flash' && !pv.fired) { pv.fired = true; pv.r.punch_scored(50, false, false, this.cfg.timing_fall_sec ?? 1); }
     else if (pv.kind === 'strong' && !pv.fired) { pv.fired = true; pv.r.punch_scored(90, true, false, this.cfg.timing_fall_sec ?? 1); }
     else if (pv.kind === 'explosion' && !pv.fired) { pv.fired = true; pv.r.burst(1); }
-    else if (pv.kind === 'effect' && !pv.fired) { pv.fired = true; if (pv.base) pv.r.punch_scored(pv.power, false, false, 1); else this.fireAccent(pv.r, pv.id, pv.power, 1); }
+    else if (pv.kind === 'effect' && !pv.fired) { pv.fired = true; if (pv.base) this.previewBase(pv); else this.fireAccent(pv.r, pv.id, pv.power, 1); }
     else if (pv.kind === 'timing') { // a punch, then a second one exactly as its segment reaches the end: the cue
       const fall = this.cfg.timing_fall_sec ?? 1;
       if (!pv.fired) { pv.fired = true; pv.r.punch_scored(40, false, false, fall); }

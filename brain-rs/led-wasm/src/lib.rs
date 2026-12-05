@@ -135,6 +135,12 @@ impl LedRenderer {
         self.scene.inputs().on_punch_scored(intensity, strong, timed, fall_sec);
     }
 
+    /// A scored punch below the strong tier with its festivity 0..1 (Yarden 5.12): from a medium punch its echoes, sparks and
+    /// rise colour ramp toward the strong punch's look (0 = the plain base, as `punch_scored` with `strong` false).
+    pub fn punch_festive(&mut self, intensity: f32, festive: f32, timed: bool, fall_sec: f32) {
+        self.scene.inputs().on_punch_festive(intensity, festive, timed, fall_sec);
+    }
+
     /// An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
     pub fn burst(&mut self, strength: f32) {
         self.scene.inputs().on_burst(strength);

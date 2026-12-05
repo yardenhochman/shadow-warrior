@@ -16,7 +16,7 @@ export function initPunchFxGallery(opts) {
   const { root, effects } = opts;
   const box = el('details', 'fxGallery'); box.id = 'fxGallery';
   const sum = el('summary', null); sum.append(el('b', null, 'Punch effects gallery'), el('small', 'fxGalNote', ` ${effects.length} effects`));
-  const intro = el('p', 'fxGalIntro', 'Every punch gets the base: a flash at the hit, a rise from the bottom, the fall. Accents come after it: a strong accent after a punch of 75 or more (several rotate), a bar-full accent when the FIGHT bar fills. ▶ plays one effect on the strip, even with nobody there.');
+  const intro = el('p', 'fxGalIntro', 'Every punch gets the base: a flash at the hit, a rise from the bottom, the fall. From a medium punch (40) it grows festive with power: echoes, sparks and the strong colour come in gradually. Accents come after it: a strong accent after a punch of 75 or more (several rotate), a bar-full accent when the FIGHT bar fills. ▶ plays one effect on the strip, even with nobody there.');
   box.append(sum, intro);
   if (opts.brain) intro.textContent += ' Brain mode: the brain draws the LEDs, the gallery cannot play or assign here.';
   const rows = {};

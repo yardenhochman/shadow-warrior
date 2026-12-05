@@ -76,7 +76,21 @@ export function scorePunch(cfg, power, timing) {
   const strong = Number.isFinite(power) && power >= cfg.strong_punch_power;
   const boosted = base * mult;
   const points = strong ? boosted : Math.min(boosted, Math.max(punchPoints(cfg, cfg.strong_punch_power - 0.01), base));
-  return { points, intensity: punchPulseIntensity(cfg, points), strong, timing: mult };
+  return { points, intensity: punchPulseIntensity(cfg, points), strong, timing: mult, festive: punchFestivity(cfg, power) };
+}
+
+/**
+ * How festive a punch looks, 0..1 (Yarden 5.12: festivity grows gradually from a medium punch, no jump at the strong tier):
+ * 0 below festive_from_power, rising linearly to 1 at strong_punch_power, 1 from there. Judged on the raw power, like the
+ * strong flag. The LED renderer turns it into echoes, sparks and the rise colour (brain-rs led fight_fx `festive_*`).
+ * Simulator only: the brain draws punches below the strong tier plain.
+ */
+export function punchFestivity(cfg, power) {
+  if (!Number.isFinite(power)) return 0;
+  const strong = cfg.strong_punch_power, from = Number.isFinite(cfg.festive_from_power) ? cfg.festive_from_power : 40;
+  if (power >= strong) return 1;
+  if (power <= from || from >= strong) return 0;
+  return (power - from) / (strong - from);
 }
 
 /** Float slack: 30 punches of 1000/30 points must still fill the bar. */

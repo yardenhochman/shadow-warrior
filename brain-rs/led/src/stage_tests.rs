@@ -158,6 +158,50 @@ fn accents_follow_strong_punches_and_bar_full_only() {
 }
 
 #[test]
+fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
+    use crate::layers::fight_fx::{festive_echoes, festive_mix, festive_sparks};
+    // the simulator's ramp (js/scoring.js punchFestivity, festive_from_power 40, strong 75)
+    let fest = |power: f32| ((power - 40.0) / 35.0).clamp(0.0, 1.0);
+    // the curve: echoes 0 / 1 from ~51 / 2 from ~63 / 3 at 75; sparks from ~55, more with power; colour mixes in
+    assert_eq!([30.0, 50.0, 52.0, 62.0, 64.0, 74.0].map(|p| festive_echoes(fest(p), 3)), [0, 0, 1, 1, 2, 2]);
+    assert_eq!(festive_echoes(1.0, 3), 3);
+    assert!(festive_sparks(fest(54.0)).is_none() && festive_sparks(fest(30.0)).is_none());
+    let (c55, s55, _) = festive_sparks(fest(55.0)).unwrap();
+    let (c70, s70, _) = festive_sparks(fest(70.0)).unwrap();
+    assert!(c55 >= 4 && c55 < c70 && c70 < 16 && s55 < s70 && s70 < 0.28, "sparks 55: {c55} {s55}, 70: {c70} {s70}");
+    assert_eq!(festive_sparks(1.0).unwrap().0, 16);
+    assert!(festive_mix(0.0) == 0.0 && festive_mix(fest(55.0)) < 0.35 && festive_mix(1.0) == 1.0);
+
+    // on the strip: sparks and flash peaks after one punch
+    let l = layout();
+    let run = |power: f32| {
+        let mut sc = fight_rise();
+        let frames: Vec<Vec<[f32; 3]>> = (0..60)
+            .map(|k| frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_festive(power, fest(power), false, 1.0) }))
+            .collect();
+        let sparks = frames.iter().map(|f| isolated(f)).max().unwrap();
+        let low: Vec<f32> = frames.iter().map(|f| f[..54].iter().map(|p| p[0].max(p[1]).max(p[2])).sum::<f32>() / 54.0).collect();
+        let flashes = (1..low.len() - 1).filter(|&i| low[i] > low[i - 1] + 0.01 && low[i] >= low[i + 1] && low[i] > 0.1).count() + usize::from(low[0] > 0.1);
+        (sparks, flashes, frames)
+    };
+    let (sp30, fl30, f30) = run(30.0);
+    assert_eq!((sp30, fl30), (0, 1), "power 30: plain");
+    // festivity 0 draws exactly what a plain scored punch draws
+    let mut plain = fight_rise();
+    let p30: Vec<Vec<[f32; 3]>> = (0..60).map(|k| frame(&mut plain, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) })).collect();
+    assert_eq!(f30, p30, "power 30 = the plain punch, frame for frame");
+    let (sp55, fl55, _) = run(55.0);
+    assert!(sp55 >= 1 && fl55 == 2, "power 55: one echo and a few sparks, got {fl55} flashes, {sp55} sparks");
+    let (sp70, fl70, _) = run(70.0);
+    assert!(sp70 > sp55 && fl70 == 3, "power 70: two echoes and more sparks, got {fl70} flashes, {sp70} sparks");
+    // the strong toggle off: no festivity either
+    let mut off = fight();
+    off.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, strong: 0.0, ..crate::layer::FxLevels::ON });
+    let sp = (0..60).map(|k| isolated(&frame(&mut off, &l, |s| if k == 0 { s.inputs().on_punch_festive(70.0, fest(70.0), false, 1.0) }))).max().unwrap();
+    assert_eq!(sp, 0, "strong level 0: no festive sparks");
+}
+
+#[test]
 fn a_new_punch_interrupts_the_last_and_the_rise_continues_from_the_lit_height() {
     let l = layout();
     let mut sc = fight_rise();
