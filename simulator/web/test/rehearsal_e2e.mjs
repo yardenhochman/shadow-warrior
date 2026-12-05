@@ -26,7 +26,7 @@
 // audio buses and the frames it sends to the bridge are measured.
 import { createRequire } from 'module';
 import { spawn } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { createServer } from 'net';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
@@ -107,7 +107,7 @@ await page.evaluate(() => {
     window.__log.push({ t: performance.now(), sim: s.arena.now(), raf: window.__raf, st: s.state, ctx: sfx.ctx?.state ?? 'none', a, e: i.energyPercentage ?? null, shoutE: i.shoutEnergy ?? null,
       left: i.cooldownRemainingSec ?? null, kos: g.kos, round: g.round, punches: s.arena.currentSessionPunches, reason: s.arena.lastEndReason,
       playing: !!s.playlist.playing, paused: s.playlist.audio.paused, file: s.playlist.current?.file ?? null, candidate: !!s.playlist.current?.candidate,
-      jukebox: snap.music.jukebox, musicOnly: snap.music.musicOnly, isolated: snap.music.isolated, view: snap.music.view, plan: snap.plan, accent: s.brainLeds.lastAccent ?? null, summary: g.summary ?? null });
+      jukebox: snap.music.jukebox, musicOnly: snap.music.musicOnly, isolated: snap.music.isolated, force: snap.force ?? null, accent: s.brainLeds.lastAccent ?? null, summary: g.summary ?? null });
     if (window.__log.length > 20000) window.__log.splice(0, 5000);
   }, 100);
 });
@@ -144,14 +144,19 @@ const p90 = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor
 const hueDist = (a, b) => (a == null || b == null ? null : Math.min(Math.abs(a - b), 360 - Math.abs(a - b)));
 
 // ---------------------------------------------------------------- the phone: commands through the bridge, as the panel sends them
-const phone = new WebSocket(`${BASE.replace(/^http/, 'ws')}live/ws`);
+// the page protocol the bridge expects from remotes (js/live.js REMOTE_PROTO): an old phone page is refused
+const PROTO = Number(/export const REMOTE_PROTO = (\d+)/.exec(readFileSync(`${REPO}simulator/web/js/live.js`, 'utf8'))?.[1] ?? 0);
+const phone = new WebSocket(`${BASE.replace(/^http/, 'ws')}live/ws${PROTO ? `?proto=${PROTO}` : ''}`);
 const phoneErrors = []; let engineState = {};
 phone.onmessage = (ev) => {
   if (typeof ev.data !== 'string') return;
   try { const m = JSON.parse(ev.data); if (m.type === 'cmd_result' && !m.ok) phoneErrors.push(`${m.cmd}: ${m.error}`); if (m.type === 'engine_state') Object.assign(engineState, m); } catch { /* not JSON */ }
 };
 await new Promise((res, rej) => { phone.onopen = res; phone.onerror = () => rej(new Error('phone socket did not open')); });
-const cmd = async (m) => { phone.send(JSON.stringify({ type: 'cmd', ...m })); await sleep(120); };
+const cmd = async (m) => {
+  phone.send(JSON.stringify({ type: 'cmd', ...m })); await sleep(120);
+  if (phoneErrors.length) throw new Error(`a phone command was refused: ${phoneErrors[0]}`); // nothing after it would mean anything
+};
 let shoutTimer = null;
 /** Hold a voice at `db` over the noise floor (the SHOUT button / pad: synthetic frames at that level), or stop (null). */
 async function voice(db) {
@@ -297,13 +302,18 @@ async function cooldownStage(round, tC0, { expectKo, presentAfter = true }) {
   const tC = all.find((x) => x.st === 'COOLDOWN')?.t ?? tC0, tA = all.find((x) => x.t > tC && x.st !== 'COOLDOWN')?.t ?? (await now());
   await sleep(1500);
   const log = await logSince(tC, tA + 1500), cool = log.filter((x) => x.st === 'COOLDOWN');
-  const dur = (tA - tC) / 1000, cfgCool = await page.evaluate(() => window.sim.cfg.cooldown_duration_sec);
-  check(Math.abs(dur - cfgCool) < 1.6, `round ${round}: cooldown lasts ${dur.toFixed(1)} s (setting ${cfgCool} s)`);
+  // in game time (the sim clock: a slow page under PC load stretches real time, the game clock check below reports that)
+  const simAt = (t) => all.reduce((a, x) => (Math.abs(x.t - t) < Math.abs(a.t - t) ? x : a), all[0]).sim;
+  const dur = (tA - tC) / 1000, simDur = simAt(tA) - simAt(tC), cfgCool = await page.evaluate(() => window.sim.cfg.cooldown_duration_sec);
+  check(Math.abs(simDur - cfgCool) < 1.0, `round ${round}: cooldown lasts ${simDur.toFixed(1)} s of game time, ${dur.toFixed(1)} s real (setting ${cfgCool} s)`);
   const late = cool.filter((x) => x.t > tC + 6000);
   check(late.length && mx(late, 'music') < SILENT && late.every((x) => !x.playing), `round ${round}: music silent and stopped from 6 s into the cooldown (RMS ${f4(mx(late, 'music'))}, playing ${late.at(-1)?.playing})`);
-  if (expectKo) {
-    const at1 = cool.filter((x) => x.t > tC + 800 && x.t < tC + 1500), at5 = cool.filter((x) => x.t > tC + 4500 && x.t < tC + 5500);
-    check(mx(at1, 'music') > AUDIBLE && mx(at5, 'music') < mx(at1, 'music') * 0.3, `round ${round}: after a K.O. the music fades out over the first 4 s (RMS at 1 s ${f4(mx(at1, 'music'))}, at 5 s ${f4(mx(at5, 'music'))})`);
+  if (expectKo) { // the fade time and the wind's way back are the phone's tunables (cooldown_music_fade_sec, wind_return_sec)
+    const fade = await page.evaluate(() => window.sim.cfg.cooldown_music_fade_sec), back = await page.evaluate(() => window.sim.cfg.wind_return_sec);
+    const at1 = cool.filter((x) => x.t > tC + 300 && x.t < tC + 1000 * fade * 0.5), atEnd = cool.filter((x) => x.t > tC + 1000 * (fade + 0.7) && x.t < tC + 1000 * (fade + 1.5));
+    check(mx(at1, 'music') > AUDIBLE && mx(atEnd, 'music') < SILENT, `round ${round}: after a K.O. the music fades out over the fade-out setting (${fade} s: RMS in its first half ${f4(mx(at1, 'music'))}, just after it ${f4(mx(atEnd, 'music'))})`);
+    const wind = cool.filter((x) => x.t > tC + 1000 * (back + 0.5) && x.t < tC + 1000 * (back + 2));
+    check(mn(wind, 'wind') > AUDIBLE, `round ${round}: the wind is back after its setting (${back} s; RMS min ${f4(mn(wind, 'wind'))} from ${back + 0.5} s)`);
   }
   const end = cool.filter((x) => x.left != null && x.left <= 3);
   check(end.length && mn(end, 'wind') > AUDIBLE, `round ${round}: the wind is back by the end of the cooldown (last 3 s RMS min ${f4(mn(end, 'wind'))})`);
@@ -323,8 +333,7 @@ try {
   const boot = await last();
   check(boot.ctx !== 'none', `the engine has an AudioContext right after boot (${boot.ctx})`);
   check(['IDLE', 'SUSPENDED'].includes(boot.st), `the engine boots into the empty arena (${boot.st})`);
-  check(!boot.jukebox && !boot.isolated && (boot.view ?? 'arena') === 'arena' && !boot.plan?.pinned, `no isolation at boot (jukebox ${boot.jukebox}, isolated ${boot.isolated}, view ${boot.view}, plan pin ${boot.plan?.pinned})`);
-  note('the Music view\'s "Music only" switch at boot', `${boot.musicOnly} (it only acts while the Music view is open; focus_music.js defaults it on in a fresh profile)`);
+  check(!boot.jukebox && !boot.isolated && !boot.musicOnly && !boot.force, `no isolation at boot (jukebox ${boot.jukebox}, Music only ${boot.musicOnly}, isolated ${boot.isolated}, force ${JSON.stringify(boot.force)})`);
 
   stage = '1 empty arena';
   await cmd({ cmd: 'sensor', on: false });
@@ -343,8 +352,8 @@ try {
 
   stage = '11 round 2';
   const r2 = await last();
-  check(r2.st === 'WARMING' && (r2.shoutE ?? 0) < 160 && r2.kos === 0 && !r2.playing && !r2.jukebox && !r2.plan?.pinned && r2.plan?.hold == null,
-    `the second round starts clean (state ${r2.st}, bar ${((r2.shoutE ?? 0) / 10).toFixed(0)} %, K.O.s ${r2.kos}, music ${r2.playing}, jukebox ${r2.jukebox}, pin ${r2.plan?.pinned}, hold ${r2.plan?.hold})`);
+  check(r2.st === 'WARMING' && (r2.shoutE ?? 0) < 160 && r2.kos === 0 && !r2.playing && !r2.jukebox && !r2.musicOnly && !r2.force,
+    `the second round starts clean (state ${r2.st}, bar ${((r2.shoutE ?? 0) / 10).toFixed(0)} %, K.O.s ${r2.kos}, music ${r2.playing}, jukebox ${r2.jukebox}, Music only ${r2.musicOnly}, force ${JSON.stringify(r2.force)})`);
   await cmd({ cmd: 'tunable', key: 'shadow_hp', value: 60 }); // a quick K.O. (the phone's Shadow health)
   const tF2 = await shoutStage(2, { talk: false });
   check(hueDist(hues[0], hues[1]) >= 60, `round 2 has a clearly new fill hue (${hues.map((h) => h?.toFixed(0)).join(' -> ')} deg)`);
@@ -365,8 +374,11 @@ try {
   check(lk.at(-1).kos >= 1 && mx(lk, 'victory') > AUDIBLE, `a K.O.: the victory fanfare (K.O.s ${lk.at(-1).kos}, victory bus peak ${f4(mx(lk, 'victory'))})`);
   await page.waitForFunction(() => window.sim.game.respawnAt == null, null, { timeout: 15000 }).catch(() => {});
   await cmd({ cmd: 'tunable', key: 'shadow_hp', value: 900 });
+  // the cooldown's own timings from the phone (defaults 4 s and 8 s): checked in this round's cooldown
+  await cmd({ cmd: 'tunables', values: { cooldown_music_fade_sec: 2, wind_return_sec: 3 } });
   const tC2 = await burstAndInactivity(2, { expectKo: true, burst: false }); // no burst: the round-2 shadow (78 HP) would fall again and the finale pauses the clock
   await cooldownStage(2, tC2, { expectKo: true });
+  await cmd({ cmd: 'tunables', values: { cooldown_music_fade_sec: 4, wind_return_sec: 8 } });
 
   stage = '12 time up';
   await cmd({ cmd: 'tunable', key: 'fight_duration_sec', value: 10 });
@@ -381,11 +393,25 @@ try {
   await cmd({ cmd: 'tunable', key: 'synth_shout_db', value: 45 });
   await cooldownStage(3, tC3, { expectKo: false });
 
+  stage = '12b picks';
+  { // every flow switch is a pick: a change shows as unsaved, the phone's Revert puts the saved picks back
+    await cmd({ cmd: 'prefs', set: { koEnds: true, fixRearm: false } });
+    await cmd({ cmd: 'tunables', values: { cooldown_music_fade_sec: 6, wind_return_sec: 5 } });
+    await sleep(400);
+    const d = await page.evaluate(() => window.sim.engine.snapshot().picks.dirty.map((x) => x.key));
+    check(['koEnds', 'fixRearm', 'cooldown_music_fade_sec', 'wind_return_sec'].every((k) => d.includes(k)), `game-flow switches and cooldown timings are tracked by the picks (unsaved: ${d.join(', ')})`);
+    await cmd({ cmd: 'picks_revert' });
+    await sleep(400);
+    const after = await page.evaluate(() => ({ d: window.sim.engine.snapshot().picks.dirty.map((x) => x.key), p: window.sim.engine.snapshot().prefs, fade: window.sim.cfg.cooldown_music_fade_sec }));
+    check(after.d.length === 0 && after.p.koEnds === false && after.p.fixRearm === true && after.fade === 4, `Revert puts them back (unsaved now: ${after.d.join(', ') || 'none'}; K.O. ends ${after.p.koEnds}, re-arm ${after.p.fixRearm}, fade ${after.fade} s)`);
+  }
+
   stage = '13 player leaves';
   await cmd({ cmd: 'sensor', on: false });
   await emptyArena('end');
-  const fin = await page.evaluate(() => ({ cfg: { fight_duration_sec: window.sim.cfg.fight_duration_sec, shadow_hp: window.sim.cfg.shadow_hp }, mix: window.sim.sfx.mix.music.on }));
+  const fin = await page.evaluate(() => ({ cfg: { fight_duration_sec: window.sim.cfg.fight_duration_sec, shadow_hp: window.sim.cfg.shadow_hp }, picks: window.sim.engine.snapshot().picks }));
   check(fin.cfg.fight_duration_sec === 180 && fin.cfg.shadow_hp === 900, `the rehearsal's own changes are undone (fight ${fin.cfg.fight_duration_sec} s, shadow ${fin.cfg.shadow_hp} HP)`);
+  note('values that differ from the picks after the rehearsal', `${fin.picks?.dirtyN ?? '?'}: ${(fin.picks?.dirty ?? []).map((d) => `${d.key} ${d.from} -> ${d.to}`).join(', ') || 'none'} (synth_shout_db is the SHOUT button's loudness)`);
 } catch (e) {
   check(false, `the script stopped: ${e.message.split('\n')[0]}`);
 }
