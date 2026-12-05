@@ -390,7 +390,7 @@ async fn shutdown_signal(stop: Arc<tokio::sync::Notify>) {
 /// plus presence (tracked from events) and the schedule gate.
 fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::SnapshotFn {
     use crate::services::arena_manager::ArenaCommand;
-    use crate::services::ble_status::{DeviceFlag, DeviceKind, StatusSnapshot};
+    use crate::services::ble_status::{state_label, DeviceFlag, DeviceKind, StatusSnapshot, UNKNOWN_STATE_LABEL};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let presence = Arc::new(AtomicBool::new(false));
@@ -439,8 +439,8 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
             StatusSnapshot {
                 state: arena
                     .as_ref()
-                    .map(|a| ble_state_label(a.current_state))
-                    .unwrap_or_else(|| "unknown".into()),
+                    .map(|a| state_label(a.current_state))
+                    .unwrap_or_else(|| UNKNOWN_STATE_LABEL.into()),
                 energy_pct: arena.as_ref().and_then(|a| a.energy_percentage),
                 fight_remaining_sec: arena.as_ref().and_then(|a| a.fight_remaining_sec),
                 punches: stats.current_session_punches,
@@ -453,16 +453,6 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
             }
         })
     })
-}
-
-/// Arena state as the BLE status label. OFF keeps its pre-rework wire word `suspended`
-/// (the only exact state that is public with `expose_activity: false`); the rest are the
-/// lowercase state names.
-fn ble_state_label(state: core::ArenaState) -> String {
-    match state {
-        core::ArenaState::Off => "suspended".to_string(),
-        s => s.to_string().to_ascii_lowercase(),
-    }
 }
 
 /// Build the HTTP router: web UI, static files and all `/api` routes.
@@ -552,18 +542,5 @@ impl StartFlags {
             }
         }
         Ok(f)
-    }
-}
-
-#[cfg(test)]
-mod ble_label_tests {
-    use super::*;
-
-    #[test]
-    fn off_is_reported_as_suspended_on_the_wire() {
-        assert_eq!(ble_state_label(core::ArenaState::Off), "suspended");
-        assert_eq!(ble_state_label(core::ArenaState::Standby), "standby");
-        assert_eq!(ble_state_label(core::ArenaState::Shout), "shout");
-        assert_eq!(ble_state_label(core::ArenaState::Fight), "fight");
     }
 }

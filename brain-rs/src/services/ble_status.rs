@@ -28,6 +28,7 @@
 // The encoding layer is only consumed by the Linux BlueZ glue (and tests).
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
+use crate::core::ArenaState;
 use serde::Serialize;
 use std::future::Future;
 use std::pin::Pin;
@@ -170,14 +171,29 @@ pub fn diff(prev: Option<&Encoded>, new: &Encoded) -> Changed {
     }
 }
 
+/// BLE wire word for OFF: the pre-rework name, kept for compatibility. It is the only exact
+/// state that stays public with `expose_activity: false` (see [`public_state`]).
+pub const OFF_STATE_LABEL: &str = "suspended";
+/// BLE state when the arena state is not known.
+pub const UNKNOWN_STATE_LABEL: &str = "unknown";
+
+/// Arena state as the BLE status label ([`StatusSnapshot::state`]): [`OFF_STATE_LABEL`] for OFF,
+/// the lowercase state name otherwise.
+pub fn state_label(state: ArenaState) -> String {
+    match state {
+        ArenaState::Off => OFF_STATE_LABEL.to_string(),
+        s => s.to_string().to_ascii_lowercase(),
+    }
+}
+
 /// The state label that may go over BLE. The exact arena state (shout, fight,
 /// cooldown) reveals whether someone is in the arena, so unless `expose_activity`
-/// is set everything except `suspended` and `unknown` collapses to `on`.
+/// is set everything except OFF and unknown collapses to `on`.
 fn public_state(s: &StatusSnapshot, expose_activity: bool) -> &str {
     if s.state.is_empty() {
-        return "unknown";
+        return UNKNOWN_STATE_LABEL;
     }
-    if expose_activity || s.state.eq_ignore_ascii_case("suspended") {
+    if expose_activity || s.state.eq_ignore_ascii_case(OFF_STATE_LABEL) {
         return s.state.as_str();
     }
     "on"
@@ -416,6 +432,21 @@ mod tests {
         x.state = "suspended".into();
         assert_eq!(encode_state(&x, false), b"suspended");
         assert_eq!(encode_state(&x, true), b"suspended");
+    }
+
+    #[test]
+    fn state_labels_and_privacy_agree() {
+        assert_eq!(state_label(ArenaState::Off), "suspended");
+        assert_eq!(state_label(ArenaState::Standby), "standby");
+        assert_eq!(state_label(ArenaState::Shout), "shout");
+        assert_eq!(state_label(ArenaState::Fight), "fight");
+        assert_eq!(state_label(ArenaState::Cooldown), "cooldown");
+        // OFF is the one exact state that stays public in privacy mode; the rest collapse to "on".
+        for st in [ArenaState::Off, ArenaState::Standby, ArenaState::Shout, ArenaState::Fight, ArenaState::Cooldown] {
+            let x = StatusSnapshot { state: state_label(st), ..snap() };
+            let want: &[u8] = if st == ArenaState::Off { b"suspended" } else { b"on" };
+            assert_eq!(encode_state(&x, false), want, "{st:?}");
+        }
     }
 
     #[test]
