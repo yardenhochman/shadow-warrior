@@ -10,6 +10,7 @@ use crate::layers::{fight_fx::punch_flash_sec, FightFxStyle, ShoutMeterStyle};
 use crate::layout::append_strip;
 use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
+use crate::meter::{ActivityMeter, MeterStyle};
 use crate::{ColumnLayout, Compositor, FxLevels, Inputs, LiveInputs};
 
 /// The tunable look of the scenes: the brain's `led:` config section (`LedConfig`). The
@@ -60,6 +61,8 @@ pub struct SceneStyle {
     pub punch_flash_ms: f32,
     /// Which end the timing segment starts from (`led.timing_fall_from_led0`, default false: it starts at the top, LED n-1, and falls to LED 0, the bottom the SHOUT bar fills from).
     pub timing_fall_from_led0: bool,
+    /// FIGHT activity meter (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`; `meter`).
+    pub meter: MeterStyle,
 }
 
 impl Default for SceneStyle {
@@ -85,6 +88,7 @@ impl Default for SceneStyle {
             strong_echoes: 3,
             punch_flash_ms: 80.0,
             timing_fall_from_led0: false,
+            meter: MeterStyle::default(),
         }
     }
 }
@@ -121,6 +125,8 @@ pub struct ArenaScene {
     /// Preset the strips are drawn with; `None` = the classic look.
     preset: Option<PresetId>,
     strips: Strips,
+    /// FIGHT only: the activity meter (tier effects and palette over the base punch).
+    meter: Option<ActivityMeter>,
 }
 
 impl ArenaScene {
@@ -144,7 +150,8 @@ impl ArenaScene {
         };
         let mut inputs = LiveInputs::default();
         inputs.set_fx_levels(FxLevels { ambient: style.fight_ambient.clamp(0.0, 2.0), ..FxLevels::ON });
-        ArenaScene { mode, inputs, preset, strips }
+        let meter = (mode == Mode::Fight).then(|| ActivityMeter::new(style.meter));
+        ArenaScene { mode, inputs, preset, strips, meter }
     }
 
     pub fn mode(&self) -> Mode {
@@ -286,9 +293,35 @@ impl ArenaScene {
         }
     }
 
-    /// Advance the shared inputs by `dt` seconds and return this frame's inputs.
+    /// `led.meter_max_tier` / `led.meter_fill_sec` / `led.meter_drain_sec` from now on (FIGHT; the level is kept).
+    pub fn set_meter(&mut self, style: MeterStyle) {
+        if let Some(m) = self.meter.as_mut() {
+            m.set_style(style);
+        }
+    }
+
+    /// The FIGHT activity meter (`None` in SHOUT).
+    pub fn meter(&self) -> Option<&ActivityMeter> {
+        self.meter.as_ref()
+    }
+
+    /// Advance the shared inputs by `dt` seconds and return this frame's inputs. In FIGHT the activity meter first
+    /// takes this frame's punches (queuing its tier's accents after them), then advances and sets the palette.
     pub fn begin_frame(&mut self, dt: f32) -> Inputs {
-        self.inputs.frame(dt)
+        if let Some(m) = self.meter.as_mut() {
+            let punches: Vec<(f32, bool)> = self.inputs.pending_punches().iter().map(|p| (p.power, p.strong)).collect();
+            for (power, strong) in punches {
+                for (a, gain) in m.punch(power, strong) {
+                    self.inputs.on_accent(a, power, gain);
+                }
+            }
+            m.advance(dt);
+        }
+        let mut inputs = self.inputs.frame(dt);
+        if let Some(m) = &self.meter {
+            inputs.palette = m.palette();
+        }
+        inputs
     }
 
     /// A punch flash holds on strip `j` of controller `idx` (its last frame is one colour on every LED): the beat layer is kept off it.

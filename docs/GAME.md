@@ -20,7 +20,7 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
 | 0 | **OFF** | Disconnected, turned off (schedule), or error | off, or an error light (see *Error indication*) | nothing |
 | 1 | **STANDBY** | No user detected | minor light so the installation can be found | presence only. Shouts and punches are ignored. |
 | 2 | **SHOUT** | User detected; the user shouts to charge the energy bar | shout meter, energy bar, shout glow | shouts (sound) |
-| 3 | **FIGHT** | SHOUT succeeded; punches and shouts both score | random fight effect, punch effects, shout effects, music | punches and shouts |
+| 3 | **FIGHT** | SHOUT succeeded; punches and shouts both score | fire fight look with the activity meter's tiers, punch effects, shout effects, music | punches and shouts |
 | 4 | **COOLDOWN** | Fight is over | cooldown look | nothing, for the cooldown time |
 
 ## Transitions
@@ -213,8 +213,27 @@ One energy bar, **1000 points**.
   drains `arena.round_regen_per_sec` (4.4 points/s, the sim's 4 HP/s on its 900 HP) x (round - 1) after 1 s without a punch.
   Brain only: `arena.fight_decay_per_sec` (default 0 = off) drains the FIGHT bar from round 1 as well, after the same 1 s
   without a punch, and adds to the round healing, so the player has to keep hitting.
-- **Effects:** when SHOUT starts and when FIGHT starts, the brain picks a **random effect** from the list for that
-  mode. Presets come from the simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**.
+- **Effects:** when SHOUT starts, the brain picks a **random effect** from the list for that mode. Presets come from the
+  simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**. FIGHT starts in **inferno** (fire), the activity meter's
+  base, instead of a random preset (Yarden 5.12; random only when the fight list leaves inferno out).
+- **Activity meter (Yarden 5.12, brain and simulator, `led/src/meter.rs`):** a hidden meter like the SHOUT bar, big and hard to
+  fill. It fills with sustained punch intensity (power squared times rate: one lucky hit does not move it, medium punches stay
+  in tier 1 however long they go on) and drains within a few seconds without punches. The fuller it is, the more effects play
+  over the normal flash and rise, added a tier at a time, and the punch colours (rise, strong punch, its echoes and sparks)
+  change per tier, crossfading over 1 s both ways (no hard cuts; draining eases back to fire):
+
+  | Tier | From | Colours | Adds |
+  |------|------|---------|------|
+  | 0 | start | fire (inferno red rise, magenta strong punch) | flash, rise and beat dance as before |
+  | 1 | 20 % | fire | beat dance taller and brighter; a small heat ring on strong punches |
+  | 2 | 50 % | arcade (green rise, yellow strong) | a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) on punches of power 75+ |
+  | 3 | 80 % | storm / neon (blue rise, violet strong) | a storm heavy (LIGHTNING, THUNDERCLAP, HAIL) on 75+, a storm hook (GUST, RUMBLE) on 45+ |
+
+  Tunables (`led:` config, simulator Controls > "Punch: flash, rise and fall", saved with "Save my picks"):
+  `meter_max_tier` (**1**: tiers roll out gradually; 0 = fire only, nothing added), `meter_fill_sec` (20: seconds of sustained
+  full-intensity punching to fill it), `meter_drain_sec` (3: seconds a full meter takes to empty). With the defaults, punching
+  at power 85-90 twice a second reaches tier 1 after 4 s, tier 2 after 10 s and tier 3 after 16 s; tier 0 is back about 2.8 s
+  after the last punch. Mechanics: brain-rs/docs/LEDS.md "Activity meter".
 
 ## Error indication
 

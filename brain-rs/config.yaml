@@ -173,6 +173,9 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   punch_base: "base"               # punch effects gallery: the base look (base = comet, base_fill, base_white, base_amber)
   punch_strong: "strong"           # accent ids after a strong punch, comma separated, rotating ("" = none); ids: docs/GAME.md
   punch_barfull: "explosion"       # accent ids that all play when the FIGHT bar fills ("" = none)
+  meter_max_tier: 1                # FIGHT activity meter: highest tier (0 fire only, 1 taller beat + small strong accent, 2 arcade, 3 storm/neon); docs/GAME.md
+  meter_fill_sec: 20               # FIGHT activity meter: s of sustained full-intensity punching to fill it (2..120)
+  meter_drain_sec: 3               # FIGHT activity meter: s a full meter takes to empty without punches (0.5..30)
   beat_latency: 0.0                # s the speaker lags the player; Bluetooth ~0.15-0.25, measure on the station
 
 music:

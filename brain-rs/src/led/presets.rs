@@ -63,9 +63,12 @@ impl PresetSelector {
         }
     }
 
-    /// A mode starts: pick a random enabled preset (not the one that ran last time, when there is a choice).
+    /// A mode starts: SHOUT picks a random enabled preset (not the one that ran last time, when there is a choice);
+    /// FIGHT starts in the activity meter's fire base (inferno) when it is enabled (`PresetPicker::enter`).
     pub fn enter(&self, mode: Mode) -> Option<PresetId> {
-        self.change(mode)
+        let p = self.inner.lock().unwrap().enter(mode);
+        self.publish(mode, p);
+        p
     }
 
     /// Mid-mode change (fight bar full): a different random preset, an instant cut.

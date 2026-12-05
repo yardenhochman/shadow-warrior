@@ -1,0 +1,207 @@
+//! The FIGHT activity meter through the brain's realtime path (docs/GAME.md "Activity meter"): bus events in, the
+//! realtime loop's [`Scene`] with presets (fights start in inferno) and the beat layer, LED frames out.
+//!
+//! * `meter_climbs_tiers_changes_palette_and_drains_back`: sustained strong punching climbs to tier 3, the rise colour
+//!   moves from fire to arcade green to storm blue, and after the punching stops the tier falls to 0 and a probe punch is
+//!   fire again; the max tier (default 1) keeps it all fire.
+//! * `render_meter_time_strips` (ignored, `METER_STRIP_OUT=<dir>`): time strips for the docs / review (x = time, y = the
+//!   strip, LED 0 at the bottom; a band under it shows the meter level in the tier's colour).
+use super::*;
+use crate::core::events::AccelerationData;
+use crate::core::EventBus;
+use crate::led::beat::BeatGrid;
+use crate::led::presets::{PresetId, PresetSelector};
+
+const DT: f32 = 1.0 / 30.0;
+const N: usize = 180;
+
+struct Run {
+    scene: Scene,
+    bus: Arc<EventBus>,
+    rx: Subscription,
+    strips: Vec<ColumnLayout>,
+    pos: Arc<crate::services::music_manager::FixedPosition>,
+    t: f64,
+}
+
+fn punch_events(power: f32) -> [Event; 2] {
+    let cfg = crate::config::ArenaConfig::default();
+    let s = crate::services::scoring::score_punch(&cfg, power, 1.0);
+    [
+        Event::PunchDetected { power, acceleration: AccelerationData { x: 0.0, y: 0.0, z: 0.0, magnitude: 0.0, timestamp: chrono::Utc::now() } },
+        Event::PunchScored { points: s.points, intensity: s.intensity, strong: s.strong, timing: s.timing, fall_sec: cfg.timing_fall_sec, festive: s.festive },
+    ]
+}
+
+impl Run {
+    /// FIGHT with every preset enabled (so it starts in inferno), a 120 bpm beat, one 180-LED column.
+    fn new(led: &LedConfig) -> Run {
+        let bus = Arc::new(EventBus::new(256));
+        let rx = bus.subscribe();
+        let sel = Arc::new(PresetSelector::from_config(led, None));
+        let mut scene = Scene::with_presets(ArenaState::Fight, led, sel);
+        let (clock, pos) = crate::services::music_manager::MusicClock::fixed("song.mp3", 0.0);
+        let grid = BeatGrid { beats: (0..400).map(|i| i as f64 * 0.5).collect(), accent: vec![0.8; 400], ..Default::default() };
+        let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
+        scene.set_beat(BeatSource { clock, grids: Arc::new(grids) }, led);
+        Run { scene, bus, rx, strips: vec![ColumnLayout::new(0, 1, N, false)], pos, t: 1.0 }
+    }
+
+    fn frame(&mut self, punch: Option<f32>) -> Vec<u8> {
+        if let Some(p) = punch {
+            for e in punch_events(p) {
+                self.bus.publish(e);
+            }
+        }
+        self.scene.drain_events(&mut self.rx);
+        self.pos.set(Some(self.t));
+        self.t += DT as f64;
+        let inputs = self.scene.begin_frame(DT);
+        self.scene.begin_beat(DT, || 1);
+        self.scene.render(0, &self.strips, &inputs, DT)
+    }
+
+    fn meter(&self) -> (f32, u32, [f32; 2]) {
+        match &self.scene {
+            Scene::Live { scene, .. } => scene.meter().map_or((0.0, 0, [0.0; 2]), |m| (m.level(), m.tier(), m.palette())),
+            _ => (0.0, 0, [0.0; 2]),
+        }
+    }
+
+    /// `secs` seconds, a punch of `power` every `every` seconds from the first frame (`power` 0 = idle). Frames with
+    /// the meter's (level, tier, palette) after each.
+    fn play(&mut self, power: f32, every: f32, secs: f32) -> Vec<(Vec<u8>, (f32, u32, [f32; 2]))> {
+        let frames = (secs / DT).round() as usize;
+        let step = ((every / DT).round() as usize).max(1);
+        (0..frames)
+            .map(|i| {
+                let f = self.frame((power > 0.0 && i % step == 0).then_some(power));
+                (f, self.meter())
+            })
+            .collect()
+    }
+}
+
+/// Mean colour (normalised to its brightest channel) of the lit LEDs of the frames, ignoring near-white ones (flashes).
+fn rise_colour(frames: &[Vec<u8>]) -> [f32; 3] {
+    let mut acc = [0.0f32; 3];
+    for f in frames {
+        for p in f.chunks(3) {
+            let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+            let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+            if mx > 120.0 && mn < 0.6 * mx {
+                acc[0] += r;
+                acc[1] += g;
+                acc[2] += b;
+            }
+        }
+    }
+    let m = acc[0].max(acc[1]).max(acc[2]).max(1.0);
+    [acc[0] / m, acc[1] / m, acc[2] / m]
+}
+
+#[test]
+fn meter_climbs_tiers_changes_palette_and_drains_back() {
+    let led = LedConfig { meter_max_tier: 3, ..LedConfig::default() };
+    let mut r = Run::new(&led);
+    assert!(matches!(&r.scene, Scene::Live { scene, .. } if scene.preset() == Some(PresetId::Inferno)), "fights start in fire");
+    let idle = r.play(0.0, 1.0, 1.0);
+    assert_eq!(idle.last().unwrap().1 .1, 0);
+    // the first punches: fire (power 88 is strong: the strong punch's magenta over inferno's red; red leads)
+    let first = r.play(88.0, 0.5, 2.0);
+    let fire = rise_colour(&first.iter().map(|f| f.0.clone()).collect::<Vec<_>>());
+    eprintln!("fire {fire:?}");
+    assert!(fire[0] >= 0.99 && fire[1] < 0.6, "fire rise colour {fire:?}");
+    let more = r.play(88.0, 0.5, 26.0);
+    let tier_at = |t: u32| more.iter().position(|f| f.1 .1 >= t).map(|i| 2.0 + (i + 1) as f32 * DT);
+    let (t1, t2, t3) = (tier_at(1).unwrap(), tier_at(2).unwrap(), tier_at(3).unwrap());
+    eprintln!("brain path, power 88 twice a second: tier 1 at {t1:.1} s, tier 2 at {t2:.1} s, tier 3 at {t3:.1} s");
+    assert!(t1 < t2 && t2 < t3 && t3 < 24.0);
+    // 1.2 s into tier 2 the strong punches are arcade yellow over a green rise; into tier 3 storm violet over blue
+    let window = |from: f32| -> Vec<Vec<u8>> {
+        let i = ((from - 2.0) / DT) as usize;
+        more[i..(i + 30).min(more.len())].iter().map(|f| f.0.clone()).collect()
+    };
+    let arcade = rise_colour(&window(t2 + 1.2));
+    eprintln!("arcade {arcade:?}");
+    assert!(arcade[1] >= 0.85 && arcade[2] < 0.45, "arcade rise colour {arcade:?}");
+    let storm = rise_colour(&window(t3 + 1.2));
+    eprintln!("storm {storm:?}");
+    assert!(storm[2] >= 0.99 && storm[0] < 0.95, "storm rise colour {storm:?}");
+    // crossfade: the palette weight never jumps by more than one frame's share of FADE_SEC
+    let mut prev = [0.0f32; 2];
+    for (_, (_, _, p)) in &more {
+        assert!((p[0] - prev[0]).abs() <= DT / shadow_warrior_led::meter::FADE_SEC + 1e-4, "{prev:?} -> {p:?}");
+        assert!((p[1] - prev[1]).abs() <= DT / shadow_warrior_led::meter::FADE_SEC + 1e-4, "{prev:?} -> {p:?}");
+        prev = *p;
+    }
+    // stop: tier 0 within a few seconds, the palette back to fire a second later; a probe punch is fire again
+    let rest = r.play(0.0, 1.0, 5.0);
+    let back = rest.iter().position(|f| f.1 .1 == 0).map(|i| (i + 1) as f32 * DT).expect("tier 0 within 5 s");
+    eprintln!("brain path: tier 0 {back:.1} s after the last punch");
+    assert!(back < 4.0);
+    assert_eq!(rest.last().unwrap().1 .2, [0.0, 0.0], "palette back to fire");
+    let probe = r.play(88.0, 10.0, 0.6);
+    let again = rise_colour(&probe.iter().map(|f| f.0.clone()).collect::<Vec<_>>());
+    assert!((again[0] - fire[0]).abs() < 0.05 && (again[1] - fire[1]).abs() < 0.1 && (again[2] - fire[2]).abs() < 0.1, "fire again {again:?} vs {fire:?}");
+
+    // the default max tier (1): the same punching stays fire
+    let mut d = Run::new(&LedConfig::default());
+    let all = d.play(88.0, 0.5, 28.0);
+    assert_eq!(all.iter().map(|f| f.1 .1).max(), Some(1));
+    assert!(all.iter().all(|f| f.1 .2 == [0.0, 0.0]));
+    let late = rise_colour(&all[all.len() - 60..].iter().map(|f| f.0.clone()).collect::<Vec<_>>());
+    assert!(late[0] >= 0.99 && late[1] < 0.6, "still fire at max tier 1: {late:?}");
+}
+
+/// x = frame, y = LED (0 at the bottom, 2 px each), then a 3 px gap and a 16 px band with the meter level.
+fn write_strip(path: &std::path::Path, frames: &[(Vec<u8>, (f32, u32, [f32; 2]))], px: usize) {
+    use std::io::Write;
+    let (w, band, gap) = (frames.len() * px, 16, 3);
+    let h = N * 2 + gap + band;
+    let mut img = vec![0u8; w * h * 3];
+    let tier_rgb = [[200u8, 70, 20], [255, 140, 30], [60, 230, 40], [70, 90, 255]];
+    for (x, (f, (level, tier, _))) in frames.iter().enumerate() {
+        for dx in 0..px {
+            let col = x * px + dx;
+            for led in 0..N {
+                for dy in 0..2 {
+                    let y = (N - 1 - led) * 2 + dy;
+                    let o = (y * w + col) * 3;
+                    img[o..o + 3].copy_from_slice(&f[led * 3..led * 3 + 3]);
+                }
+            }
+            let filled = (level * band as f32).round() as usize;
+            for b in 0..band {
+                let y = h - 1 - b;
+                let o = (y * w + col) * 3;
+                let c = if b < filled { tier_rgb[*tier as usize] } else { [25, 25, 25] };
+                img[o..o + 3].copy_from_slice(&c);
+            }
+        }
+    }
+    let mut out = std::fs::File::create(path).unwrap();
+    write!(out, "P6\n{w} {h}\n255\n").unwrap();
+    out.write_all(&img).unwrap();
+}
+
+#[test]
+#[ignore = "writes pictures: METER_STRIP_OUT=<dir> cargo test render_meter_time_strips -- --ignored"]
+fn render_meter_time_strips() {
+    let dir = std::path::PathBuf::from(std::env::var("METER_STRIP_OUT").expect("set METER_STRIP_OUT"));
+    let led = LedConfig { meter_max_tier: 3, ..LedConfig::default() };
+    // the whole fight: 2 s idle, 26 s of strong punching (power 88 twice a second), 6 s idle
+    let mut r = Run::new(&led);
+    let mut all = r.play(0.0, 1.0, 2.0);
+    all.extend(r.play(88.0, 0.5, 26.0));
+    all.extend(r.play(0.0, 1.0, 6.0));
+    write_strip(&dir.join("meter_fight_tiers_0_to_3.ppm"), &all, 1);
+    // one strip per tier: max tier k, 25 s of strong punching to settle, then 4 s of it
+    for k in 0..=3u32 {
+        let mut r = Run::new(&LedConfig { meter_max_tier: k, ..LedConfig::default() });
+        r.play(88.0, 0.5, 25.0);
+        let frames = r.play(88.0, 0.5, 4.0);
+        assert_eq!(frames.last().unwrap().1 .1, k);
+        write_strip(&dir.join(format!("meter_tier_{k}.ppm")), &frames, 4);
+    }
+}

@@ -27,6 +27,7 @@ mod layer;
 mod math;
 pub mod layout;
 pub mod layers;
+pub mod meter;
 mod px;
 pub mod presets;
 pub mod scenes;

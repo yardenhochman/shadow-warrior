@@ -12,6 +12,7 @@ use shadow_warrior_led::presets::moments::{self, Moment};
 use shadow_warrior_led::layers::BaseLook;
 use shadow_warrior_led::presets::accent::Accent;
 use shadow_warrior_led::presets::{self, Mode, PresetId};
+use shadow_warrior_led::meter::{self, MeterStyle};
 use shadow_warrior_led::{ColumnLayout, FxLevels};
 use wasm_bindgen::prelude::*;
 
@@ -191,6 +192,31 @@ impl LedRenderer {
         (0..self.strips.len()).any(|c| self.scene.flash_active(c, 0))
     }
 
+    /// FIGHT activity meter tunables (`led.meter_max_tier` 0..3, `led.meter_fill_sec`, `led.meter_drain_sec`); the level is kept.
+    pub fn set_meter(&mut self, max_tier: u32, fill_sec: f32, drain_sec: f32) {
+        self.scene.set_meter(MeterStyle { max_tier, fill_sec, drain_sec });
+    }
+
+    /// The activity meter's fill level 0..1 (0 outside FIGHT).
+    pub fn meter_level(&self) -> f32 {
+        self.scene.meter().map_or(0.0, |m| m.level())
+    }
+
+    /// The tier showing, 0..3 (capped at the max tier; 0 outside FIGHT).
+    pub fn meter_tier(&self) -> u32 {
+        self.scene.meter().map_or(0, |m| m.tier())
+    }
+
+    /// Palette weights `[arcade, storm]` of the punch colours (the rest is fire, the scene's own).
+    pub fn meter_palette(&self) -> Vec<f32> {
+        self.scene.meter().map_or(vec![0.0, 0.0], |m| m.palette().to_vec())
+    }
+
+    /// The beat dance's minimum punch boost at the tier showing (the brain's `BeatLayer::lift_boost`).
+    pub fn meter_beat_lift(&self) -> f32 {
+        meter::beat_lift(self.meter_tier())
+    }
+
     /// The next frame, `dt` seconds after the previous one: every column in order, each
     /// `leds * 3` RGB bytes from the bottom LED up.
     pub fn render(&mut self, dt: f32) -> Vec<u8> {
@@ -276,6 +302,11 @@ impl PresetPicker {
     /// A mode starts, or the fight bar filled: the next preset.
     pub fn change(&mut self, mode_name: &str) -> Result<String, JsError> {
         Ok(name(self.0.change(mode(mode_name)?)))
+    }
+
+    /// A mode starts: FIGHT starts in the activity meter's fire base (inferno) when it is enabled, SHOUT picks at random.
+    pub fn enter(&mut self, mode_name: &str) -> Result<String, JsError> {
+        Ok(name(self.0.enter(mode(mode_name)?)))
     }
 
     /// Show `preset` in `mode` now (the dashboard's force).

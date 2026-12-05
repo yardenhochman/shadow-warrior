@@ -317,7 +317,11 @@ impl Layer for FightFx {
         let t = self.t;
         let inp = ctx.inputs;
         let lv = inp.fx;
-        let st = self.style.clone();
+        let mut st = self.style.clone();
+        // the activity meter's palette (tiers 2 and 3) crossfades the punch colours; [0, 0] keeps the style's own
+        let pal = crate::meter::mix_palette(crate::meter::Palette { base: st.base_color, strong: st.strong_color }, inp.palette);
+        st.base_color = pal.base;
+        st.strong_color = pal.strong;
 
         let seen = self.last_punch;
         for p in inp.punches.iter().filter(|p| p.id > seen) {

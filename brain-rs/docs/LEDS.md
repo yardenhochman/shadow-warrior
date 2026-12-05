@@ -331,8 +331,9 @@ audio:                               # the signal itself: docs/SOUND.md
 SHOUT and FIGHT are drawn by one of five **presets** ported from the browser simulator
 (`simulator/web/js/presets.js`). In the simulator and on the strip the PC engine drives, **All controls > LED effect
 preset** (or the menu above the LED columns, on the phone too) pins one; the brain's own dashboard has its force
-(below). When SHOUT starts and when FIGHT starts the brain picks a **random** enabled preset
-for that mode (never the one that ran last in that mode). Since 5.12 a full FIGHT bar no longer cuts to another preset: it
+(below). When SHOUT starts the brain picks a **random** enabled preset (never the one that ran last in that mode). Since
+5.12 (evening) FIGHT starts in **inferno**, the fire base of the activity meter (below), when inferno is enabled; a fight list
+without inferno still picks at random (`PresetPicker::enter`). Since 5.12 a full FIGHT bar no longer cuts to another preset: it
 plays the explosion (below). Every change is published as `Event::PresetChanged { mode, preset }` (SSE) and is in
 `GET /api/state` under `led_presets`.
 
@@ -449,6 +450,28 @@ script of jab, hook, heavy, a flurry and shouts):
 LED_PREVIEW_OUT=/tmp/led cargo test presets::tests::render_filmstrips -- --ignored
 uv run deploy/ppm_to_png.py /tmp/led --sheet     # PNGs + sheet_shout.png / sheet_fight.png, all presets in a row
 ```
+
+### Activity meter (`led/src/meter.rs`, FIGHT, Yarden 5.12)
+
+A hidden meter in `ArenaScene` (so brain and sim fill it identically) that fills with sustained punching and drains when it
+stops; its tier adds effects over the base punch and moves the punch colours away from fire. Rules and tiers: docs/GAME.md
+"Activity meter". Mechanics:
+
+- `ArenaScene::begin_frame` gives the frame's pending punches to `ActivityMeter::punch` (activity += (power/100)^2, a
+  1.5 s time constant), queues the accents the tier adds (`LiveInputs::on_accent`, after the punch's own role accents; the
+  `AccentLayer` starts them at the top of the rise), then `advance(dt)`: the level climbs toward activity / 2 by at most
+  `1 / led.meter_fill_sec` per second and falls by at most `1 / led.meter_drain_sec`; tiers at 0.2 / 0.5 / 0.8 with 0.05
+  hysteresis, capped at `led.meter_max_tier` (default 1).
+- Palette: `Inputs::palette` (`[arcade, storm]` weights, 1 s linear crossfade) makes `FightFx` mix its rise and strong colours
+  with `meter::ARCADE` (green rise, yellow strong) or `meter::STORM` (blue rise, violet strong). `[0, 0]` leaves the style's
+  own colours, so tiers 0-1 are byte-identical to the scene without the meter.
+- Beat dance: `meter::beat_lift(tier)` (0 / 0.3 / 0.45 / 0.6) is a floor for the beat layer's punch boost, set before each
+  frame: brain `BeatLayer::lift_boost` (wled_manager `begin_beat`), sim brainleds.js on `beat.boost` (beatlayer.js untouched).
+- Readouts: wasm `LedRenderer.meter_level/meter_tier/meter_palette/meter_beat_lift`, sim `BrainLeds.status().meter`.
+- Tests: `meter::tests` (fill / drain curve, one hit, tier times, idle drain, max tier), brain
+  `wled_manager::meter_strip` (the realtime path's colours and tiers), `simulator/web/test/meter_e2e.mjs` (bridge frames).
+  Time strips (x = time, LED 0 at the bottom, meter level under it):
+  `METER_STRIP_OUT=<dir> cargo test render_meter_time_strips -- --ignored`, then `ffmpeg -i x.ppm x.png`.
 
 ### Preset moments (`led/src/presets/moments/`, sim and PC engine only, off by default)
 

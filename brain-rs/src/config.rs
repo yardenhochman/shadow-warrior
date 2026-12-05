@@ -112,6 +112,14 @@ pub struct LedConfig {
     pub punch_strong: String,
     /// Bar-full role (`prefs.fxrole:<id> = barfull`): accent ids that all play when the FIGHT bar fills. Default `explosion`.
     pub punch_barfull: String,
+    /// FIGHT activity meter (docs/GAME.md "Activity meter", Yarden 5.12): the highest tier that may show, 0..3. 0 = fire
+    /// only, nothing added; 1 (default) = a taller beat dance and a small accent on strong punches; 2 = arcade palette and
+    /// arcade heavies; 3 = storm / neon palette and heavy effects. Fights start in inferno (fire) instead of a random preset.
+    pub meter_max_tier: u32,
+    /// FIGHT activity meter: seconds of sustained full-intensity punching that fill it from empty (2..120, default 20).
+    pub meter_fill_sec: f32,
+    /// FIGHT activity meter: seconds a full meter takes to empty once the punching stops (0.5..30, default 3).
+    pub meter_drain_sec: f32,
 }
 
 impl Default for LedConfig {
@@ -146,6 +154,9 @@ impl Default for LedConfig {
             punch_base: "base".into(),
             punch_strong: "strong".into(),
             punch_barfull: "explosion".into(),
+            meter_max_tier: 1,
+            meter_fill_sec: 20.0,
+            meter_drain_sec: 3.0,
         }
     }
 }

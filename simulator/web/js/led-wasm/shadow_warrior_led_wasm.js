@@ -122,6 +122,40 @@ export class LedRenderer {
         return ret >>> 0;
     }
     /**
+     * The beat dance's minimum punch boost at the tier showing (the brain's `BeatLayer::lift_boost`).
+     * @returns {number}
+     */
+    meter_beat_lift() {
+        const ret = wasm.ledrenderer_meter_beat_lift(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The activity meter's fill level 0..1 (0 outside FIGHT).
+     * @returns {number}
+     */
+    meter_level() {
+        const ret = wasm.ledrenderer_meter_level(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Palette weights `[arcade, storm]` of the punch colours (the rest is fire, the scene's own).
+     * @returns {Float32Array}
+     */
+    meter_palette() {
+        const ret = wasm.ledrenderer_meter_palette(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * The tier showing, 0..3 (capped at the max tier; 0 outside FIGHT).
+     * @returns {number}
+     */
+    meter_tier() {
+        const ret = wasm.ledrenderer_meter_tier(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * @returns {string}
      */
     mode() {
@@ -266,6 +300,15 @@ export class LedRenderer {
      */
     set_heavy_signatures(on) {
         wasm.ledrenderer_set_heavy_signatures(this.__wbg_ptr, on);
+    }
+    /**
+     * FIGHT activity meter tunables (`led.meter_max_tier` 0..3, `led.meter_fill_sec`, `led.meter_drain_sec`); the level is kept.
+     * @param {number} max_tier
+     * @param {number} fill_sec
+     * @param {number} drain_sec
+     */
+    set_meter(max_tier, fill_sec, drain_sec) {
+        wasm.ledrenderer_set_meter(this.__wbg_ptr, max_tier, fill_sec, drain_sec);
     }
     /**
      * Cut to another preset (or "classic") on the next frame, as the brain does.
@@ -524,6 +567,31 @@ export class PresetPicker {
         }
     }
     /**
+     * A mode starts: FIGHT starts in the activity meter's fire base (inferno) when it is enabled, SHOUT picks at random.
+     * @param {string} mode_name
+     * @returns {string}
+     */
+    enter(mode_name) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(mode_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.presetpicker_enter(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * Show `preset` in `mode` now (the dashboard's force).
      * @param {string} mode_name
      * @param {string} preset_name
@@ -753,6 +821,11 @@ function addToExternrefTable0(obj) {
     return idx;
 }
 
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayJsValueFromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     const mem = getDataViewMemory0();
@@ -775,6 +848,14 @@ function getDataViewMemory0() {
         cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
     }
     return cachedDataViewMemory0;
+}
+
+let cachedFloat32ArrayMemory0 = null;
+function getFloat32ArrayMemory0() {
+    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
+        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+    }
+    return cachedFloat32ArrayMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -882,6 +963,7 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedDataViewMemory0 = null;
+    cachedFloat32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

@@ -1305,6 +1305,7 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
         strong_echoes: led.strong_echoes,
         punch_flash_ms: led.punch_flash_ms,
         timing_fall_from_led0: led.timing_fall_from_led0,
+        meter: shadow_warrior_led::meter::MeterStyle { max_tier: led.meter_max_tier, fill_sec: led.meter_fill_sec, drain_sec: led.meter_drain_sec },
     }
 }
 
@@ -1387,11 +1388,16 @@ impl Scene {
     /// Advance the beat layer one frame: read the music clock (no async lock), switch grids on a
     /// track change. `columns` (the arena's column count) is only computed when the layer is on.
     fn begin_beat(&mut self, dt: f32, columns: impl FnOnce() -> usize) {
-        let Scene::Live { beat: Some(b), extras, .. } = self else {
+        let Scene::Live { scene, beat: Some(b), extras, .. } = self else {
             return;
         };
         // the beat and drum lights duck while a punch plays: the punch must read clean (Yarden 5.12)
         b.layer.set_gain(extras.duck() as f64);
+        // the activity meter's tier lifts the dance: taller and brighter (as the sim's brainleds.js, before the frame)
+        let lift = scene.meter().map_or(0.0, |m| shadow_warrior_led::meter::beat_lift(m.tier()));
+        if lift > 0.0 {
+            b.layer.lift_boost(lift as f64);
+        }
         let now = b.source.clock.now();
         let file = now.as_ref().map(|(f, _)| f.clone());
         if file != b.file {
@@ -1577,3 +1583,5 @@ mod tests;
 mod led_golden;
 #[cfg(test)]
 mod stage_port;
+#[cfg(test)]
+mod meter_strip;

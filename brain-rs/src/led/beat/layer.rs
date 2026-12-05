@@ -438,6 +438,14 @@ impl BeatLayer {
         self.gain = gain.max(0.0);
     }
 
+    /// The FIGHT activity meter's lift (`led::meter::beat_lift`): the punch boost is at least `floor` this frame (call before
+    /// `begin_frame`, as the sim sets `beat.boost` before drawing). 0 = no change.
+    pub fn lift_boost(&mut self, floor: f64) {
+        if floor.is_finite() {
+            self.boost = self.boost.max(floor.min(self.s.boost_max));
+        }
+    }
+
     /// A counted punch (power 0..100): the dance gets stronger for a while.
     pub fn punch(&mut self, power: f32) {
         let p = (power as f64).clamp(0.0, 100.0) / 100.0;

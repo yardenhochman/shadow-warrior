@@ -249,6 +249,17 @@ impl PresetPicker {
         p
     }
 
+    /// A mode starts. FIGHT starts in the activity meter's fire base ([`crate::meter::BASE_PRESET`]) when it is enabled
+    /// (the meter replaces the random pick, Yarden 5.12); otherwise, and in SHOUT, as [`Self::change`].
+    pub fn enter(&mut self, mode: Mode) -> Option<PresetId> {
+        let base = crate::meter::BASE_PRESET;
+        if mode == Mode::Fight && self.enabled[mode.idx()].contains(&base) {
+            self.current[mode.idx()] = Some(base);
+            return Some(base);
+        }
+        self.change(mode)
+    }
+
     /// Make `p` the preset of `mode` now (even if it is not enabled).
     pub fn force(&mut self, mode: Mode, p: PresetId) {
         self.current[mode.idx()] = Some(p);

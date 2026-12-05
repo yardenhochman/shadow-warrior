@@ -939,7 +939,7 @@ function onTunable(key) {
   if (key === 'shout_alive' || key === 'shout_sparks' || key === 'shout_charge') brainLeds.updateLife();
   if (key === 'shout_flicker' || key === 'shout_flicker_dir' || key === 'shout_electric') brainLeds.updateElec();
   if (key === 'shout_fill_hue' || key === 'shout_white_point' || key === 'shout_white_exp') brainLeds.updateFill();
-  if (key === 'strong_echoes' || key === 'timing_fall_from_led0' || key === 'punch_flash_ms') brainLeds.updateFx();
+  if (key === 'strong_echoes' || key === 'timing_fall_from_led0' || key === 'punch_flash_ms' || key.startsWith('meter_')) brainLeds.updateFx();
   if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix' || key === 'beat_smooth') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); scene.intensity = cfg.hit_fx_intensity; }

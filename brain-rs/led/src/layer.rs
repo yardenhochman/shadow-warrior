@@ -81,6 +81,9 @@ pub struct Inputs {
     pub fx: FxLevels,
     /// Accents asked for since the previous frame (the effect gallery's roles, `presets::accent`).
     pub accents: Vec<crate::presets::accent::AccentCall>,
+    /// FIGHT activity meter: weights of its arcade and storm palettes in the punch colours (`meter::mix_palette`);
+    /// `[0, 0]` = the scene's own colours.
+    pub palette: [f32; 2],
 }
 
 /// Per-frame context.

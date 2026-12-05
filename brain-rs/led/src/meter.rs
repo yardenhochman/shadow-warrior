@@ -1,0 +1,425 @@
+//! The FIGHT **activity meter** (Yarden 5.12, docs/GAME.md "Activity meter"): a hidden meter like the SHOUT bar that fills
+//! with sustained punching (power and rate, not one lucky hit) and drains within a few seconds when the player stops.
+//! The fuller it is, the more effects play over the base punch (flash, rise, fall) and the palette moves away from fire:
+//!
+//! | tier | level | palette | adds |
+//! |------|-------|---------|------|
+//! | 0 | < 0.2 | the scene's own (fire: inferno is the fight's base preset) | nothing: flash, rise and beat dance as before |
+//! | 1 | 0.2   | fire | the beat dance a little taller and brighter ([`beat_lift`]); a strong punch adds a small heat ring |
+//! | 2 | 0.5   | arcade ([`ARCADE`]) | punches of power 75+ add a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) |
+//! | 3 | 0.8   | storm / neon ([`STORM`]) | 75+ adds a storm heavy (LIGHTNING, THUNDERCLAP, HAIL in turn); 45+ a storm hook (GUST, RUMBLE), so more play at once |
+//!
+//! `led.meter_max_tier` (default 1) caps the tier, so the tiers roll out one at a time; 0 = the meter changes nothing.
+//!
+//! **Fill:** every punch adds `(power / 100)^2` to an activity value that fades with a 1.5 s time constant, so it
+//! measures punches per second times power squared. Its target is `activity / 2` (two power-85 punches a second hold it
+//! near 1). The level climbs toward the target by at most `1 / fill_sec` per second (`led.meter_fill_sec`, 20) and falls
+//! toward it by at most `1 / drain_sec` per second (`led.meter_drain_sec`, 3). So the level never passes what the
+//! current punching sustains (medium punches stay in tier 1), one hit is gone before it adds much, and a stop drains it.
+//! Sustained strong punching (power 85, two a second) reaches tier 1 after about 4 s, tier 2 after 10 s and tier 3 after
+//! 16 s; tier 0 is back about 2.5 s after the last punch (tests below).
+//!
+//! **Palette:** a tier change crossfades the punch colours (the rise and the strong punch's colour, echoes and sparks)
+//! over [`FADE_SEC`]: [`ActivityMeter::palette`] gives the weights of the arcade and storm palettes, the rest is the
+//! scene's own colours (`layers::fight_fx` mixes them). Tier changes have a small hysteresis so the effects do not flap.
+//!
+//! The meter lives in the shared renderer (`arena::ArenaScene`), so the brain and the simulator (wasm) fill it, pick
+//! its effects and fade its palette identically.
+use crate::math::DetMath;
+use crate::presets::accent::Accent;
+use crate::presets::rig::{Rgb, Tier};
+use crate::presets::PresetId;
+
+/// The tunables (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeterStyle {
+    /// Highest tier that may show, 0..3 (0 = the meter changes nothing).
+    pub max_tier: u32,
+    /// Seconds of sustained full-intensity punching that fill the meter from empty.
+    pub fill_sec: f32,
+    /// Seconds a full meter takes to empty once the punching stops.
+    pub drain_sec: f32,
+}
+
+impl Default for MeterStyle {
+    fn default() -> Self {
+        MeterStyle { max_tier: 1, fill_sec: 20.0, drain_sec: 3.0 }
+    }
+}
+
+impl MeterStyle {
+    /// Accepted ranges: tier 0..3, fill 2..120 s, drain 0.5..30 s (non-finite values fall back to the defaults).
+    pub fn clamped(self) -> MeterStyle {
+        let d = MeterStyle::default();
+        let f = |x: f32, lo: f32, hi: f32, def: f32| if x.is_finite() { x.clamp(lo, hi) } else { def };
+        MeterStyle { max_tier: self.max_tier.min(3), fill_sec: f(self.fill_sec, 2.0, 120.0, d.fill_sec), drain_sec: f(self.drain_sec, 0.5, 30.0, d.drain_sec) }
+    }
+}
+
+/// The fight's base preset: fire. Fights start in it instead of a random preset (`presets::PresetPicker::enter`).
+pub const BASE_PRESET: PresetId = PresetId::Inferno;
+/// Time constant (s) of the punch activity.
+const ACTIVITY_TAU: f32 = 1.5;
+/// Activity that sets the target to full: two punches a second of power 82 hold it there.
+const ACTIVITY_FULL: f32 = 2.0;
+/// Level at which tiers 1, 2 and 3 start ...
+pub const TIER_AT: [f32; 3] = [0.2, 0.5, 0.8];
+/// ... and how far below that a tier is left again.
+const TIER_HYST: f32 = 0.05;
+/// Seconds a palette crossfade takes.
+pub const FADE_SEC: f32 = 1.0;
+/// Punch power from which tiers 2 and 3 add a preset's heavy effect (the spec's "power 75 or more").
+pub const HEAVY_POWER: f32 = 75.0;
+/// Punch power from which tier 3 adds a storm hook.
+pub const HOOK_POWER: f32 = 45.0;
+/// Beat dance lift per tier: the beat layer's punch boost never falls below this (taller and brighter pump).
+const BEAT_LIFT: [f32; 4] = [0.0, 0.3, 0.45, 0.6];
+
+/// Punch colours of a palette: the rise and the strong punch (its impact flash is this lifted toward white).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    pub base: Rgb,
+    pub strong: Rgb,
+}
+
+/// Tier 2: arcade green rise, coin-yellow strong punch.
+pub const ARCADE: Palette = Palette { base: [0.25, 1.0, 0.15], strong: [1.0, 0.93, 0.1] };
+/// Tier 3: storm blue rise, neon violet strong punch.
+pub const STORM: Palette = Palette { base: [0.2, 0.32, 1.0], strong: [0.82, 0.25, 1.0] };
+
+/// The punch colours with the meter's palette weights (`[arcade, storm]`, the rest is `own`). Zero weights give `own`
+/// exactly, so a fight that never leaves the fire tiers draws the same bytes as without the meter.
+pub fn mix_palette(own: Palette, w: [f32; 2]) -> Palette {
+    if w[0] <= 0.0 && w[1] <= 0.0 {
+        return own;
+    }
+    let w0 = (1.0 - w[0] - w[1]).max(0.0);
+    let m = |a: Rgb, b: Rgb, c: Rgb| [a[0] * w0 + b[0] * w[0] + c[0] * w[1], a[1] * w0 + b[1] * w[0] + c[1] * w[1], a[2] * w0 + b[2] * w[0] + c[2] * w[1]];
+    Palette { base: m(own.base, ARCADE.base, STORM.base), strong: m(own.strong, ARCADE.strong, STORM.strong) }
+}
+
+/// The beat dance's minimum punch boost at `tier` (0 = none): the brain's beat layer and the simulator's beatlayer.js
+/// keep their boost at least this high, so the dance pumps taller and brighter while the meter is up.
+pub fn beat_lift(tier: u32) -> f32 {
+    BEAT_LIFT[tier.min(3) as usize]
+}
+
+/// Which palette a tier shows: 0 = own (fire), 1 = arcade, 2 = storm.
+fn palette_of(tier: u32) -> usize {
+    match tier {
+        0 | 1 => 0,
+        2 => 1,
+        _ => 2,
+    }
+}
+
+/// The hidden meter of one fight (shared by every strip).
+#[derive(Clone, Debug)]
+pub struct ActivityMeter {
+    style: MeterStyle,
+    activity: f32,
+    level: f32,
+    /// Tier from the level (with hysteresis), before the `max_tier` cap.
+    tier: u32,
+    /// Weights of own / arcade / storm, summing to 1.
+    weights: [f32; 3],
+    /// Rotations through the effect tables (all strips see the same accents, so one counter each).
+    heavies: usize,
+    hooks: usize,
+}
+
+impl ActivityMeter {
+    pub fn new(style: MeterStyle) -> Self {
+        ActivityMeter { style: style.clamped(), activity: 0.0, level: 0.0, tier: 0, weights: [1.0, 0.0, 0.0], heavies: 0, hooks: 0 }
+    }
+
+    pub fn style(&self) -> MeterStyle {
+        self.style
+    }
+
+    /// New tunables from now on (the level is kept).
+    pub fn set_style(&mut self, style: MeterStyle) {
+        self.style = style.clamped();
+    }
+
+    /// Fill level 0..1.
+    pub fn level(&self) -> f32 {
+        self.level
+    }
+
+    /// The tier that shows: from the level, capped at `max_tier`.
+    pub fn tier(&self) -> u32 {
+        self.tier.min(self.style.max_tier)
+    }
+
+    /// Palette weights `[arcade, storm]` (the rest is the scene's own colours), crossfading over [`FADE_SEC`].
+    pub fn palette(&self) -> [f32; 2] {
+        [self.weights[1], self.weights[2]]
+    }
+
+    /// A punch of `power` 0..100 (`strong`: the scoring's strong tier). Returns the accents the current tier adds to it,
+    /// each with its gain, in the order to play them.
+    pub fn punch(&mut self, power: f32, strong: bool) -> Vec<(Accent, f32)> {
+        if !power.is_finite() {
+            return Vec::new();
+        }
+        let p = power.clamp(0.0, 100.0);
+        self.activity += (p / 100.0) * (p / 100.0);
+        let heavy = p >= HEAVY_POWER;
+        let mut out = Vec::new();
+        match self.tier() {
+            1 if strong || heavy => {
+                out.push((Accent::Kind { preset: BASE_PRESET, tier: Tier::Hook, kind: 1 }, 0.6)); // "Heat ring", a small ring in fire colours
+            }
+            2 if heavy => {
+                out.push((Accent::Kind { preset: PresetId::RetroArcade, tier: Tier::Heavy, kind: self.heavies % 3 }, 1.0));
+                self.heavies += 1;
+            }
+            3 if heavy => {
+                out.push((Accent::Kind { preset: PresetId::Storm, tier: Tier::Heavy, kind: self.heavies % 3 }, 1.0));
+                self.heavies += 1;
+            }
+            3 if p >= HOOK_POWER => {
+                out.push((Accent::Kind { preset: PresetId::Storm, tier: Tier::Hook, kind: self.hooks % 2 }, 0.8));
+                self.hooks += 1;
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// Advance by `dt` seconds: the activity fades, the level moves toward it, the tier and the palette follow.
+    pub fn advance(&mut self, dt: f32) {
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        self.activity *= (-dt / ACTIVITY_TAU).exp_d();
+        if self.activity < 1e-4 {
+            self.activity = 0.0;
+        }
+        let target = (self.activity / ACTIVITY_FULL).clamp(0.0, 1.0);
+        self.level = if target > self.level {
+            (self.level + dt / self.style.fill_sec).min(target)
+        } else {
+            (self.level - dt / self.style.drain_sec).max(target)
+        };
+        while self.tier < 3 && self.level >= TIER_AT[self.tier as usize] {
+            self.tier += 1;
+        }
+        while self.tier > 0 && self.level < TIER_AT[self.tier as usize - 1] - TIER_HYST {
+            self.tier -= 1;
+        }
+        // crossfade toward the tier's palette: its weight grows linearly, the others shrink in proportion
+        let want = palette_of(self.tier());
+        if self.weights[want] < 1.0 {
+            let w = (self.weights[want] + dt / FADE_SEC).min(1.0);
+            let rest: f32 = (0..3).filter(|&i| i != want).map(|i| self.weights[i]).sum();
+            for i in (0..3).filter(|&i| i != want) {
+                self.weights[i] = if rest > 0.0 { self.weights[i] * (1.0 - w) / rest } else { 0.0 };
+            }
+            self.weights[want] = w;
+            if w >= 1.0 {
+                self.weights = [0.0; 3];
+                self.weights[want] = 1.0;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DT: f32 = 1.0 / 30.0;
+
+    fn all_tiers() -> MeterStyle {
+        MeterStyle { max_tier: 3, ..MeterStyle::default() }
+    }
+
+    /// Punch `power` every `every` seconds for `secs` seconds (the first at t = 0); returns the tier per frame.
+    fn punching(m: &mut ActivityMeter, power: f32, every: f32, secs: f32) -> Vec<u32> {
+        let mut tiers = Vec::new();
+        let mut next = 0.0;
+        let mut t = 0.0;
+        while t < secs {
+            if t >= next {
+                m.punch(power, power >= 75.0);
+                next += every;
+            }
+            m.advance(DT);
+            tiers.push(m.tier());
+            t += DT;
+        }
+        tiers
+    }
+
+    /// Seconds until `tier` first shows.
+    fn first(tiers: &[u32], tier: u32) -> Option<f32> {
+        tiers.iter().position(|&t| t >= tier).map(|i| (i + 1) as f32 * DT)
+    }
+
+    #[test]
+    fn the_level_climbs_at_most_one_over_fill_sec_per_second_and_drains_at_one_over_drain_sec() {
+        let mut m = ActivityMeter::new(MeterStyle { max_tier: 3, fill_sec: 10.0, drain_sec: 2.0 });
+        let mut prev = 0.0;
+        let mut climbs = Vec::new();
+        for i in 0..(12.0 / DT) as usize {
+            if i % 10 == 0 {
+                m.punch(100.0, true); // 3 a second at full power: the target is pinned at 1
+            }
+            m.advance(DT);
+            climbs.push(m.level() - prev);
+            prev = m.level();
+        }
+        let max = climbs.iter().cloned().fold(0.0, f32::max);
+        assert!((max - DT / 10.0).abs() < 1e-5, "climbs {max} per frame, expected {}", DT / 10.0);
+        assert!(m.level() > 0.99, "full after 12 s of full punching at fill 10 s: {}", m.level());
+        // stop: the activity fades; the level falls at most 1/2 per second and follows it down (after this extreme
+        // punching, three full hits a second, the activity itself takes ~6 s to fade)
+        let mut falls = Vec::new();
+        for _ in 0..(6.0 / DT) as usize {
+            m.advance(DT);
+            falls.push(prev - m.level());
+            prev = m.level();
+        }
+        let max = falls.iter().cloned().fold(0.0, f32::max);
+        assert!(max <= DT / 2.0 + 1e-5, "falls {max} per frame, at most {}", DT / 2.0);
+        assert!((max - DT / 2.0).abs() < 1e-4, "an idle meter drains at the full drain speed");
+        assert!(m.level() < 0.05, "about empty 6 s later: {}", m.level());
+    }
+
+    #[test]
+    fn one_strong_hit_does_not_reach_tier_two_or_even_one() {
+        for power in [75.0, 90.0, 100.0] {
+            let mut m = ActivityMeter::new(all_tiers());
+            m.punch(power, true);
+            let mut top = 0.0f32;
+            for _ in 0..(6.0 / DT) as usize {
+                m.advance(DT);
+                top = top.max(m.level());
+                assert!(m.tier() < 1, "power {power}: tier {} at level {}", m.tier(), m.level());
+            }
+            assert!(top < 0.15, "power {power}: one hit filled to {top}");
+        }
+        // even a burst of three full hits in a second stays below tier 2
+        let mut m = ActivityMeter::new(all_tiers());
+        let tiers = punching(&mut m, 100.0, 0.33, 1.0);
+        let more = punching(&mut m, 0.0, 100.0, 0.0);
+        assert!(tiers.iter().chain(&more).all(|&t| t < 2));
+        for _ in 0..(5.0 / DT) as usize {
+            m.advance(DT);
+            assert!(m.tier() < 2);
+        }
+    }
+
+    #[test]
+    fn sustained_strong_punching_reaches_tier_three_in_about_sixteen_seconds() {
+        let mut m = ActivityMeter::new(all_tiers());
+        let tiers = punching(&mut m, 85.0, 0.5, 30.0);
+        let (t1, t2, t3) = (first(&tiers, 1).unwrap(), first(&tiers, 2).unwrap(), first(&tiers, 3).unwrap());
+        eprintln!("power 85 twice a second: tier 1 at {t1:.1} s, tier 2 at {t2:.1} s, tier 3 at {t3:.1} s");
+        assert!((3.0..6.0).contains(&t1), "tier 1 at {t1}");
+        assert!((8.0..13.0).contains(&t2), "tier 2 at {t2}");
+        assert!((13.0..20.0).contains(&t3), "tier 3 at {t3}");
+        assert_eq!(*tiers.last().unwrap(), 3, "and it stays there while the punching goes on");
+        // medium punches as often stay in tier 1: the level never passes what the punching sustains
+        let mut m = ActivityMeter::new(all_tiers());
+        let tiers = punching(&mut m, 50.0, 0.5, 60.0);
+        assert_eq!(tiers.iter().max(), Some(&1), "power 50 twice a second tops out at tier 1");
+        // slow strong punches (one every 2 s) do not get far either
+        let mut m = ActivityMeter::new(all_tiers());
+        let tiers = punching(&mut m, 90.0, 2.0, 60.0);
+        assert!(tiers.iter().all(|&t| t <= 1), "power 90 every 2 s: up to tier {:?}", tiers.iter().max());
+    }
+
+    #[test]
+    fn idle_drains_to_tier_zero_within_a_few_seconds() {
+        let mut m = ActivityMeter::new(all_tiers());
+        punching(&mut m, 95.0, 0.4, 40.0);
+        assert_eq!(m.tier(), 3);
+        let mut t = 0.0;
+        while m.tier() > 0 {
+            m.advance(DT);
+            t += DT;
+            assert!(t < 4.0, "still tier {} after {t} s idle", m.tier());
+        }
+        eprintln!("idle: tier 0 after {t:.1} s");
+        // the palette eases back to fire over FADE_SEC after the last tier change
+        let mut back = 0.0;
+        while m.palette() != [0.0, 0.0] {
+            let before = m.palette();
+            m.advance(DT);
+            back += DT;
+            let after = m.palette();
+            assert!(before[0] + before[1] - (after[0] + after[1]) <= DT / FADE_SEC + 1e-5, "no hard cut");
+            assert!(back <= FADE_SEC + DT, "palette still {:?} {back} s after tier 0", after);
+        }
+    }
+
+    #[test]
+    fn max_tier_caps_the_tier_and_its_effects() {
+        for cap in 0..=3u32 {
+            let mut m = ActivityMeter::new(MeterStyle { max_tier: cap, ..MeterStyle::default() });
+            let tiers = punching(&mut m, 95.0, 0.4, 40.0);
+            assert_eq!(tiers.iter().max(), Some(&cap), "max tier {cap}");
+            assert!(m.level() > 0.9, "the level itself is not capped");
+            let fx = m.punch(95.0, true);
+            match cap {
+                0 => assert!(fx.is_empty()),
+                1 => assert_eq!(fx.len(), 1),
+                2 => assert!(matches!(fx[0].0, Accent::Kind { preset: PresetId::RetroArcade, .. })),
+                _ => assert!(matches!(fx[0].0, Accent::Kind { preset: PresetId::Storm, .. })),
+            }
+            let p = m.palette();
+            match cap {
+                0 | 1 => assert_eq!(p, [0.0, 0.0], "fire"),
+                2 => assert_eq!(p, [1.0, 0.0], "arcade"),
+                _ => assert_eq!(p, [0.0, 1.0], "storm"),
+            }
+        }
+        // lowering the cap live fades the palette back
+        let mut m = ActivityMeter::new(all_tiers());
+        punching(&mut m, 95.0, 0.4, 30.0);
+        m.set_style(MeterStyle { max_tier: 1, ..m.style() });
+        assert_eq!(m.tier(), 1);
+        punching(&mut m, 95.0, 0.4, 1.2);
+        assert_eq!(m.palette(), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn tier_effects_by_power() {
+        let mut m = ActivityMeter::new(all_tiers());
+        punching(&mut m, 95.0, 0.4, 30.0);
+        assert_eq!(m.tier(), 3);
+        assert_eq!(m.punch(30.0, false), vec![], "a jab adds nothing even at tier 3");
+        let hook = m.punch(55.0, false);
+        assert!(matches!(hook[..], [(Accent::Kind { preset: PresetId::Storm, tier: Tier::Hook, .. }, _)]));
+        let heavy = m.punch(80.0, true);
+        assert!(matches!(heavy[..], [(Accent::Kind { preset: PresetId::Storm, tier: Tier::Heavy, .. }, _)]), "one storm heavy");
+        // three heavies in a row rotate through the three storm heavies
+        let ids: Vec<String> = (0..3).map(|_| m.punch(90.0, true)[0].0.id()).collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), 3, "{ids:?}");
+    }
+
+    #[test]
+    fn palette_mix_is_exact_at_the_ends_and_continuous_between() {
+        let own = Palette { base: [1.0, 0.2, 0.1], strong: [1.0, 0.15, 0.85] };
+        assert_eq!(mix_palette(own, [0.0, 0.0]), own);
+        assert_eq!(mix_palette(own, [1.0, 0.0]).base, ARCADE.base);
+        assert_eq!(mix_palette(own, [0.0, 1.0]).strong, STORM.strong);
+        let half = mix_palette(own, [0.5, 0.0]).base;
+        for c in 0..3 {
+            assert!((half[c] - (own.base[c] + ARCADE.base[c]) / 2.0).abs() < 1e-6);
+        }
+        // the palettes stay out of the teal band reserved for shouts
+        for p in [ARCADE, STORM] {
+            for c in [p.base, p.strong] {
+                let (mx, mn) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+                let d = mx - mn;
+                let h = 60.0 * if mx == c[0] { ((c[1] - c[2]) / d).rem_euclid(6.0) } else if mx == c[1] { (c[2] - c[0]) / d + 2.0 } else { (c[0] - c[1]) / d + 4.0 };
+                assert!(!(150.0..=200.0).contains(&h), "{c:?} has hue {h}");
+            }
+        }
+    }
+}

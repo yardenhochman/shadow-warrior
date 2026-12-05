@@ -119,6 +119,11 @@ impl LiveInputs {
         }
     }
 
+    /// Punches waiting for the next [`Self::frame`] (the activity meter reads them before they go out).
+    pub fn pending_punches(&self) -> &[Punch] {
+        &self.pending
+    }
+
     /// How strongly each FIGHT stage effect shows (default all 1).
     pub fn set_fx_levels(&mut self, fx: FxLevels) {
         self.fx = Some(fx);
@@ -136,6 +141,7 @@ impl LiveInputs {
             burst_k: self.burst_k,
             fx: self.fx.unwrap_or(FxLevels::ON),
             accents: std::mem::take(&mut self.accents),
+            palette: [0.0; 2],
         };
         self.rage *= (-dt.max(0.0) / RAGE_DECAY_TAU).exp_d();
         if self.rage < 0.003 {

@@ -62,6 +62,9 @@ export const BRAIN_DEFAULTS = {
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
   'led.cooldown_light': 1,
+  'led.meter_max_tier': 1,
+  'led.meter_fill_sec': 20,
+  'led.meter_drain_sec': 3,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
 const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
@@ -141,7 +144,7 @@ export class BrainLeds {
     this.state = state;
     this.mode = MODE[state] || null;
     if (!this.mode || !this.picker) return;
-    let p = this.picker.change(this.mode);
+    let p = this.picker.enter(this.mode); // FIGHT: the activity meter's fire base (inferno), SHOUT: random
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
     this.r = this.renderer(leds, this.mode, p);
     // the fight opens with the explosion, the same one the FIGHT bar plays when it fills
@@ -193,6 +196,14 @@ export class BrainLeds {
   pushFx(r, force = false) {
     r.set_fx_levels(this.level('flash'), this.level('strong'), this.level('timing'), 1, force ? Math.max(1, this.strength.fightlook) : this.level('fightlook'));
     r.set_fight_fx(Math.round(clamp(live(this.cfg, 'led.strong_echoes'), 0, 6)), (this.cfg.timing_fall_from_led0 ?? 0) >= 1, clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300));
+    r.set_meter(Math.round(clamp(live(this.cfg, 'led.meter_max_tier'), 0, 3)), clamp(live(this.cfg, 'led.meter_fill_sec'), 2, 120), clamp(live(this.cfg, 'led.meter_drain_sec'), 0.5, 30));
+  }
+
+  /** The FIGHT activity meter (docs/GAME.md "Activity meter"): level 0..1, tier 0..3, palette weights [arcade, storm]; null outside FIGHT. */
+  meterStatus() {
+    if (!this.r || this.mode !== 'fight') return null;
+    const pal = this.r.meter_palette();
+    return { level: Math.round(this.r.meter_level() * 1000) / 1000, tier: this.r.meter_tier(), palette: [pal[0], pal[1]] };
   }
 
   /** A Controls toggle / strength or one of those settings changed: the running renderers follow now. */
@@ -289,7 +300,7 @@ export class BrainLeds {
   /** What the strip shows now, for the pickers' "Strip now" line and the engine's state (engine.js). */
   status() {
     const showing = this.mo ? this.mo.preset() : this.r ? this.r.preset() : null;
-    return { pin: this.pinName, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments, accent: this.lastAccent ?? null, barfull: this.lastBarFull ?? null, test: this.pv?.kind === 'effect' ? this.pv.id : null };
+    return { pin: this.pinName, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments, accent: this.lastAccent ?? null, barfull: this.lastBarFull ?? null, test: this.pv?.kind === 'effect' ? this.pv.id : null, meter: this.meterStatus() };
   }
 
   // ---------------------------------------------------------------- preset moments (leds.moments)
@@ -443,6 +454,9 @@ export class BrainLeds {
       else {
         if (file !== this.beatFile) { this.beatFile = file; const g = file ? this.beatGrids[file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
         this.beat.punchReach = this.drumLayer.punchReach = mode === 'fight'; // FIGHT: punches drive the dance mode's reach
+        // the activity meter's tier lifts the dance (taller, brighter): the boost stays at least the lift (brain: BeatLayer::lift_boost)
+        const lift = !pv && mode === 'fight' && r ? r.meter_beat_lift() : 0;
+        if (lift > 0) for (const b of [this.beat, this.drumLayer]) b.boost = Math.max(b.boost, Math.min(lift, b.s.boostMax ?? 1.6));
         { const duck = this.punchDuck(); this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck); }
       }
     }
