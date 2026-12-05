@@ -353,7 +353,7 @@ from_led0, flash_ms)`.
 `cooldown_duration_sec` in the colour of the fight scene that ran (first accent hue of the preset, ember for the classic look).
 `arena.cooldown_effect` defaults to `realtime`; the built-in Fire 2012 / Lava stay selectable.
 
-**SHOUT fill look.** A new hue per WARMING session from a palette that excludes white and the idle purple (`led.shout_fill_hue`
+**SHOUT fill look.** A new hue per WARMING session from a palette that excludes white and the idle red breath (`led.shout_fill_hue`
 -1 = random, or a fixed hue), mostly colour until `led.shout_white_point` (0.75) then ramping to a strong white at a full bar
 (`led.shout_white_exp`), and an always-on low flame that nudges with speech.
 

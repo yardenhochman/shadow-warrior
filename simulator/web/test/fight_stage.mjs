@@ -174,8 +174,11 @@ t('WARMING fill: a new hue per session, saturated at 50 %, near-white and bright
     const top = led(full.f, 10);
     assert.ok(mean(full.f) > mean(a.f) && sat(top) < sat(fill) * 0.6, `${p}: brighter and whiter at 100 % (${top} vs ${fill})`);
   }
-  // idle purple (hue ~270..300) is never a fill hue
-  for (let seed = 0; seed < 24; seed += 3) assert.ok(hdist(wasm.fill_hue_for ? wasm.fill_hue_for(seed) : 8, 285) > 30);
+  // the idle breath (red, hue 0) and the old purple are never a fill hue
+  for (let seed = 0; seed < 24; seed += 1) {
+    const q = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); q.set_shout_fill(-1, seed, 0.75, 2); q.energy(500, 1000); q.render(DT);
+    assert.ok(hdist(q.shout_fill_hue(), 0) > 25 && hdist(q.shout_fill_hue(), 285) > 30, `seed ${seed}: hue ${q.shout_fill_hue()}`);
+  }
   // fixed hue honoured
   const r = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); r.set_shout_fill(140, 5, 0.75, 2); r.energy(500, 1000); r.render(DT);
   assert.ok(hdist(r.shout_fill_hue(), 140) < 1);

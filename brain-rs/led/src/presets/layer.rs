@@ -106,10 +106,10 @@ impl Default for ShoutLook {
     }
 }
 
-/// Pleasant fill hues (degrees): no white, nothing near the idle purple (250..300) and nothing in the teal band
+/// Pleasant fill hues (degrees): no white, nothing near the idle breath (red, 0; the old purple 250..300 stays out too) and nothing in the teal band
 /// (150..200) that belongs to shouts and the cyan voice meter. Ordered so that stepping by 3 visits all and
 /// neighbours in the list look different.
-pub const FILL_HUES: [f32; 8] = [8.0, 215.0, 48.0, 330.0, 105.0, 28.0, 232.0, 140.0];
+pub const FILL_HUES: [f32; 8] = [68.0, 215.0, 48.0, 330.0, 105.0, 28.0, 232.0, 140.0];
 
 /// The fill hue of WARMING session `seed`: callers advance `seed` by 3 per session (and start at a random value), so
 /// two consecutive sessions never repeat a hue.

@@ -47,7 +47,7 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
 - **FIGHT to COOLDOWN** when the fight time is up, **or** the song is over, **or** the user neither punched nor
   shouted for 12 seconds (`fight_inactivity_timeout_sec`, 5.12; the heartbeat warning from `fight_inactivity_warn_sec` 5 s stays).
 - **COOLDOWN to SHOUT** after the cooldown time (30 s). If the user has left, presence loss then takes it on to STANDBY. In the
-  simulator the same step is COOLDOWN to IDLE (the purple breath and wind), then WARMING again as soon as someone is present:
+  simulator the same step is COOLDOWN to IDLE (the red breath and wind), then WARMING again as soon as someone is present:
   a present player can shout to start the next round.
 - Anything can go to OFF. OFF is not a game state: nothing is scored there.
 

@@ -1,10 +1,10 @@
 shout classic f5fe0de4
-shout neon_dojo 870dc7a3
-shout storm 96aed58a
-shout retro_arcade 23fff4f1
-shout ice_ghost 05635dc1
-shout inferno b43c153b
-shout inferno mixed-layout f56e3435
+shout neon_dojo 4a1b8f34
+shout storm bad8155c
+shout retro_arcade 7f2144b9
+shout ice_ghost 6e40099d
+shout inferno 811d52d7
+shout inferno mixed-layout a66ce586
 shout classic mixed-layout 6ff86873
 fight classic d8516d69
 fight neon_dojo 4cf2f39e

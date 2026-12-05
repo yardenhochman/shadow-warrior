@@ -289,7 +289,7 @@ fn the_fill_hue_differs_between_warming_sessions_and_avoids_white_and_purple() {
     assert!(hue_gap(a, b) > 20.0, "consecutive sessions: {a} then {b}");
     for k in 0..8 {
         let h = fill_hue_for(seed + 3 * k);
-        assert!(!(245.0..=305.0).contains(&h) && !(150.0..=200.0).contains(&h), "{h} is not the idle purple or the teal");
+        assert!(!(245.0..=305.0).contains(&h) && !(150.0..=200.0).contains(&h) && !(h <= 15.0 || h >= 345.0), "{h} is not the idle red, the old purple or the teal");
     }
     let mut s1 = shout_scene(seed, -1.0);
     let mut s2 = shout_scene(seed + 3, -1.0);
