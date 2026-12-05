@@ -4,8 +4,8 @@
 //    music steps start the music;
 //  - a toggle, a strength and a tunable changed in Plan are the same state as in All controls, and back;
 //  - "Stay in this state" keeps a fight alive past the inactivity timeout;
-//  - Restore everything turns every layer back on; Copy my changes lists only non-default values, brain
-//    tunables under their brain-rs/config.yaml names (arena.*, audio.*, led.*);
+//  - Restore everything turns every layer back on; the "My picks" bar (which replaced Copy my changes, 5.12) sits in the
+//    Plan tab and lists exactly the values changed since the saved picks;
 //  - step 2b's Shout meter: Start turns the points bar and the voice level on, the prominence slider
 //    reaches the wasm renderer live (the voice level's light scales with it), ▶ Full bar moment flashes white;
 //  - live mode (?live=1): Weak / Strong punch go through the bridge's POST /live/punch and land as punches;
@@ -107,19 +107,18 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   check(Object.values(r).length >= 19 && Object.entries(r).every(([k, v]) => v === !OFF_BY_DEFAULT.includes(k)), 'Restore everything: every layer on (the warm-up heartbeat, the shout chime and the FIGHT background look are off by default)');
   check(await page.evaluate(() => document.querySelectorAll('.planItem:not([data-id="sound.heartwarm"]):not([data-id="sound.shout"]):not([data-id="light.fightlook"]):not([data-id="leds.moments"]) input[type=checkbox]:not(:checked)').length) === 0, 'Restore everything: every Plan toggle on');
 
-  // Copy my changes: only non-default values
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // The "My picks" bar (replaces Copy my changes): in the Plan tab, lists exactly what changed since the saved picks
+  check(!(await page.$('#planCopy')), 'Copy my changes is gone (folded into the My picks bar)');
+  const before = await page.evaluate(() => window.sim.picks.status().dirty.map((c) => c.key));
   await page.click('.planStep[data-step="idle"] .planItem[data-id="sound.wind"] .planToggle');
   await page.evaluate(() => { const r = document.getElementById('plan_t_energy_decay_per_sec'); r.value = '20'; r.dispatchEvent(new Event('input')); });
   await page.evaluate(() => { for (const [k, v] of [['shout_meter_shout_scale', '0.6'], ['shout_meter_shout_lo_db', '20']]) { const r = document.getElementById(`plan_t_${k}`); r.value = v; r.dispatchEvent(new Event('input')); } });
-  await page.click('#planCopy'); await sleep(200);
-  const txt = await page.evaluate(() => document.getElementById('planCopyOut').value);
-  let got = null; try { got = JSON.parse(txt); } catch { /* reported below */ }
-  const want = { off: ['sound.wind'], strength: { 'light.beat': 0.6 }, tunables: { beat_dance: 3, 'arena.energy_decay_per_sec': 20, 'led.shout_meter_shout_scale': 0.6, 'audio.shout_meter_shout_lo_db': 20 } };
-  const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
-  check(canon(got) === canon(want), `Copy my changes lists only the changes (${txt})`);
-  const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
-  check(clip === txt, `Copy my changes reaches the clipboard (${clip})`);
+  await sleep(600);
+  const dirty = await page.evaluate(() => window.sim.picks.status().dirty.map((c) => c.key));
+  const added = dirty.filter((k) => !before.includes(k)).sort();
+  check(JSON.stringify(added) === JSON.stringify(['energy_decay_per_sec', 'shout_meter_shout_lo_db', 'shout_meter_shout_scale', 'sound.wind']), `My picks lists the Plan changes as unsaved (${added.join(', ')})`);
+  const bar = await page.evaluate(() => { const b = document.querySelector('#planRoot .picksBar'); return b && !b.hidden ? { line: b.querySelector('.picksLine').textContent, items: [...b.querySelectorAll('.picksList li')].map((li) => li.textContent) } : null; });
+  check(!!bar && /unsaved change/.test(bar.line) && bar.items.some((t) => /energy_decay_per_sec: .* → 20/.test(t)), `the Plan tab shows the My picks bar with the change (${bar?.line}; ${bar?.items?.find((t) => /energy_decay/.test(t))})`);
   check(await page.evaluate(() => document.getElementById('planDrain').textContent).then((t) => /empties in 50 s/.test(t)), 'shout step: drain readout follows the tunable');
 
   await page.screenshot({ path: `${OUT}/plan-1440.png` });

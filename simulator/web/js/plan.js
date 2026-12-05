@@ -6,34 +6,12 @@
 // Nothing here is a copy: toggles commit the Controls panel's own state (controls_ui.js), sliders write
 // the same strengths, mixer volumes and tunables as All controls (main.js passes the setters in).
 import { ITEM_BY_ID, ITEM_IDS, allOn, STRENGTH_IDS, STRENGTH_MAX, drainText } from './controls.js';
-import { TUNABLES, defaults, formatValue } from './config.js';
+import { TUNABLES, formatValue } from './config.js';
 
 const TUN = Object.fromEntries(TUNABLES.map((t) => [t.key, t]));
 
 /** Isolation for a step: exactly `ids` on, every other layer off. */
 export const isolate = (ids) => Object.fromEntries(ITEM_IDS.map((id) => [id, ids.includes(id)]));
-
-/**
- * Everything that differs from the defaults, compact: { off: [ids], on: [ids], strength: {id: x},
- * volume: {channel: x}, tunables: {key: v} } with empty parts left out. Brain tunables are named as in
- * brain-rs/config.yaml (`audio.shout_meter_shout_lo_db`, `led.shout_meter_shout_scale`); simulator-only ones by key.
- */
-export function changesFrom({ state, strengths, mix, cfg }) {
-  const out = {};
-  const dflt = allOn(), off = ITEM_IDS.filter((id) => state[id] === false && dflt[id]), on = ITEM_IDS.filter((id) => state[id] === true && !dflt[id]);
-  if (off.length) out.off = off;
-  if (on.length) out.on = on;
-  const str = {};
-  for (const id of STRENGTH_IDS) { const v = strengths[id] ?? 1; if (Math.abs(v - 1) > 1e-6) str[id] = Math.round(v * 100) / 100; }
-  if (Object.keys(str).length) out.strength = str;
-  const vol = {};
-  for (const [id, m] of Object.entries(mix || {})) if (Math.abs((m?.vol ?? 1) - 1) > 1e-6) vol[id] = Math.round(m.vol * 100) / 100;
-  if (Object.keys(vol).length) out.volume = vol;
-  const d = defaults(), tun = {};
-  for (const t of TUNABLES) if (cfg[t.key] != null && formatValue(t, cfg[t.key]) !== formatValue(t, d[t.key])) tun[t.section === 'sim' ? t.key : `${t.section}.${t.key}`] = cfg[t.key];
-  if (Object.keys(tun).length) out.tunables = tun;
-  return out;
-}
 
 const SHOUT_TUN = ['energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'energy_bar_size', 'shout_strong_max_mult', 'shout_score_threshold', 'shout_min_duration_sec', 'synth_shout_db'];
 
@@ -134,8 +112,9 @@ const pct = (v) => `${Math.round(v * 100)}%`;
 /**
  * api: { root, brain, live()->LiveLink|null, getState(), commit(state), strength(id), setStrength(id, v),
  *        sfx, MIX_MAX, setVolume(mixId, v), tests{mixId->fn}, previews{id->fn}, cfg, setTunable(key, v),
- *        jump(state), state()->string, presence(on), arena, playlist, punch(power), soundOn(), log(text, cls) }
- * Returns { setActive(open), refresh(), start(unitId), restore(), copy(), get active() }.
+ *        jump(state), state()->string, presence(on), arena, playlist, punch(power), soundOn(), log(text, cls),
+ *        remote() -> true while a remote, cmd(c) (a remote's engine command) }
+ * Returns { setActive(open), refresh(), start(unitId), restore(), song({idx}|{next}), get active() }.
  */
 export function initPlan(api) {
   const { root, cfg } = api;
@@ -146,7 +125,7 @@ export function initPlan(api) {
   let lastRejump = 0;
   let pinned = false, pinAt = 0; // the main.js pin (Controls snapshot, 6 s lease) is held while a step is active
 
-  // ---- global bar: status, hold, restore, copy
+  // ---- global bar: status, hold, restore
   const bar = el('div', 'panel planBar');
   const status = el('div', 'planStatus'); status.id = 'planStatus';
   const holdLab = el('label', 'toggle planHold'); holdLab.title = 'Keep the game in the step\'s state: the fight does not time out, the cooldown does not end, and a game that drifts away is brought back';
@@ -157,17 +136,25 @@ export function initPlan(api) {
   const restoreBtn = el('button', 'btn planBig ghost', 'Restore everything'); restoreBtn.type = 'button'; restoreBtn.id = 'planRestore';
   restoreBtn.title = 'Every sound and light layer back on (preset Everything); strengths, volumes and tunables stay as they are';
   restoreBtn.onclick = () => restore();
-  const copyBtn = el('button', 'btn planBig', 'Copy my changes'); copyBtn.type = 'button'; copyBtn.id = 'planCopy';
-  copyBtn.title = 'Copy every switch, strength, volume and tunable that differs from the defaults, to paste to the agent';
-  copyBtn.onclick = () => copy();
-  const copyOut = el('textarea', 'planCopyOut'); copyOut.id = 'planCopyOut'; copyOut.readOnly = true; copyOut.rows = 3; copyOut.hidden = true;
-  copyOut.setAttribute('aria-label', 'Your changes from the defaults');
   const exitBtn = el('button', 'btn planBig ghost', 'Exit plan'); exitBtn.type = 'button'; exitBtn.id = 'planExit';
   exitBtn.title = 'Release everything a step pinned: the Controls switches go back as they were before the first step and the arena runs on its own';
   exitBtn.onclick = () => exit();
-  const btns = el('div', 'planBtns'); btns.append(restoreBtn, exitBtn, copyBtn);
-  bar.append(status, holdLab, btns, copyOut);
+  // "Copy my changes" (a JSON diff to paste to the agent) was folded into the "My picks" bar above (js/picks_ui.js,
+  // 5.12): Save my picks writes them to picks.json in the repo, where the agent reads them; "What changed" lists them.
+  const btns = el('div', 'planBtns'); btns.append(restoreBtn, exitBtn);
+  bar.append(status, holdLab, btns);
   root.append(bar);
+
+  // ---- the music step's song (local page, or the engine running a remote's cmd 'song')
+  let picked = null; // remote: { idx, at } the song just picked, shown until the engine reports it
+  const nextGameTrack = (i) => { const n = Math.max(1, api.playlist.tracks.length); let j = (i + 1) % n; for (let k = 0; k < n && api.playlist.tracks[j]?.candidate; k++) j = (j + 1) % n; return j; };
+  /** {idx}: the next fight's song (switches now while the fight music plays); {next: true}: the song after it. */
+  function song(m) {
+    const pl = api.playlist;
+    if (m.next) { if (pl.playing) pl.skip(); else pl.idx = nextGameTrack(pl.idx); }
+    else { pl.idx = m.idx; if (pl.playing) pl.play(); }
+    api.log(`Plan: song ${pl.current?.title}`, 'ignored');
+  }
 
   // ---- controls (each registers a refresher)
   function itemRow(id, unit = {}) {
@@ -242,10 +229,13 @@ export function initPlan(api) {
         const want = tr.map((t, i) => (t.candidate ? null : [i, t.title])).filter(Boolean);
         if (sel.options.length !== want.length) { sel.textContent = ''; for (const [i, title] of want) { const o = el('option', '', title); o.value = String(i); sel.append(o); } }
         wrap.hidden = !want.length;
-        if (!api.playlist.current?.candidate && document.activeElement !== sel) sel.value = String(api.playlist.idx);
+        if (picked && (api.playlist.idx === picked.idx || performance.now() - picked.at > 3000)) picked = null;
+        if (picked) sel.value = String(picked.idx);
+        else if (!api.playlist.current?.candidate && document.activeElement !== sel) sel.value = String(api.playlist.idx);
       };
-      sel.onchange = () => { api.playlist.idx = Number(sel.value); if (api.playlist.playing) api.playlist.play(); api.log(`Plan: song ${api.playlist.current?.title}`, 'ignored'); };
-      next.onclick = () => { if (api.playlist.playing) api.playlist.skip(); else { api.playlist.idx = (Number(sel.value) + 1) % Math.max(1, api.playlist.tracks.length); while (api.playlist.current?.candidate) api.playlist.idx = (api.playlist.idx + 1) % api.playlist.tracks.length; } fill(); };
+      // a remote's pick goes to the engine (cmd 'song'); until the engine reports it, the select keeps the pick
+      sel.onchange = () => { const i = Number(sel.value); if (api.remote?.()) { picked = { idx: i, at: performance.now() }; api.cmd({ cmd: 'song', idx: i }); return; } song({ idx: i }); };
+      next.onclick = () => { if (api.remote?.()) { picked = { idx: nextGameTrack(Number(sel.value)), at: performance.now() }; api.cmd({ cmd: 'song', next: true }); fill(); return; } song({ next: true }); fill(); };
       wrap.append(el('span', 'planSLabel', 'Song'), sel, next);
       refreshers.push(fill); fill();
       box.append(wrap);
@@ -351,9 +341,11 @@ export function initPlan(api) {
     active = id;
     // nobody in the arena for IDLE (else presence walks it on to WARMING); someone there for the rest
     api.presence(u.state !== 'IDLE');
+    const pick = root.querySelector(`#planSong-${id}`);
+    if (u.music && api.remote?.() && pick && pick.value !== '' && Number(pick.value) !== api.playlist.idx) api.cmd({ cmd: 'song', idx: Number(pick.value) }); // before the jump: the engine's FIGHT start plays it
     await api.jump(u.state);
-    if (u.music && u.song !== false && api.playlist?.available) {
-      const sel = root.querySelector(`#planSong-${id}`);
+    const sel = pick;
+    if (u.music && !api.remote?.() && u.song !== false && api.playlist?.available) {
       if (sel && sel.value !== '') api.playlist.idx = Number(sel.value);
       if (!api.playlist.playing) api.playlist.play(); else if (sel) api.playlist.play();
     }
@@ -374,17 +366,6 @@ export function initPlan(api) {
     api.pin?.(false);
     api.log('Plan: left, everything Plan pinned is released', 'ignored');
     render();
-  }
-
-  async function copy() {
-    const text = JSON.stringify(changesFrom({ state: api.getState(), strengths: Object.fromEntries(STRENGTH_IDS.map((id) => [id, api.strength(id)])), mix: api.sfx.mix, cfg }));
-    copyOut.value = text === '{}' ? '{} (nothing differs from the defaults)' : text;
-    copyOut.hidden = false;
-    let ok = false;
-    try { await navigator.clipboard.writeText(text); ok = true; } catch { copyOut.focus(); copyOut.select(); }
-    copyBtn.textContent = ok ? 'Copied' : 'Select and copy below';
-    setTimeout(() => { copyBtn.textContent = 'Copy my changes'; }, 1600);
-    return text;
   }
 
   // ---- hold: keep the game in the unit's state (sim only). On a remote the engine owns the game, so the
@@ -420,7 +401,7 @@ export function initPlan(api) {
   return {
     setActive(open) { clearInterval(timer); timer = null; if (open) { render(); timer = setInterval(render, 500); } else exit(); },
     refresh: render,
-    start, restore, copy, exit,
+    start, restore, exit, song,
     get active() { return active; },
   };
 }

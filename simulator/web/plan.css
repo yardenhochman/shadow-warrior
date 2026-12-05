@@ -6,7 +6,6 @@
 .planBtns { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
 .planBtns > .btn { flex: 1 1 140px; }
 .btn.planBig { min-height: 44px; }
-.planCopyOut { flex: 1 1 100%; width: 100%; box-sizing: border-box; background: #0a0a12; color: var(--text); border: 1px solid var(--line); border-radius: 8px; font: 12px ui-monospace, monospace; padding: 8px; resize: vertical; }
 
 .planStep { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .planStep.active, .planMode.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }

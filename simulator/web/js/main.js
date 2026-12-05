@@ -260,9 +260,10 @@ padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrai
 // ------------------------------------------------------------------ presence
 const presenceToggle = $('presenceToggle');
 let brainPresenceTimer = null;
+let sensorSentAt = -1e9; // remote: when this page last changed the sensor (the engine's echo may lag)
 function setSensor(on) {
   sensorOn = on; presenceToggle.checked = on;
-  if (remote?.active) { remote.cmd({ cmd: 'sensor', on }); return; }
+  if (remote?.active) { sensorSentAt = performance.now(); remote.cmd({ cmd: 'sensor', on }); return; }
   if (BRAIN) {
     // The toggle forces the brain's presence fusion; re-asserted every 20 s so it outlasts leave_timeout_sec.
     clearInterval(brainPresenceTimer); brainPresenceTimer = null;
@@ -284,8 +285,15 @@ function releasePresence() {
   log('Manual jump to IDLE / SUSPENDED: sensor off, presence cleared silently', 'presence');
 }
 presenceToggle.onchange = () => { sfx.ensure(); setSensor(presenceToggle.checked); };
-$('forceAbsent').onclick = () => { if (sensorOn) setSensor(false); if (BRAIN) brain.presence(false); else presence.forcePresent(false); log('Manual override: force absent', 'presence'); };
-$('forcePresent').onclick = () => { if (BRAIN) brain.presence(true); else presence.forcePresent(true); log('Manual override: force present', 'presence'); };
+/** Force the presence fusion present / absent (absent also switches the sensor off). On a remote: the engine's fusion. */
+function forcePresence(on) {
+  if (remote?.active) { if (!on) { sensorOn = false; presenceToggle.checked = false; sensorSentAt = performance.now(); } remote.cmd({ cmd: 'presence', force: on }); log(`Manual override: force ${on ? 'present' : 'absent'} (PC engine)`, 'presence'); return; }
+  if (!on && sensorOn) setSensor(false);
+  if (BRAIN) brain.presence(on); else presence.forcePresent(on);
+  log(`Manual override: force ${on ? 'present' : 'absent'}`, 'presence');
+}
+$('forceAbsent').onclick = () => forcePresence(false);
+$('forcePresent').onclick = () => forcePresence(true);
 document.querySelectorAll('#brainStates button').forEach((b) => { b.onclick = () => { log(`Set state ${b.dataset.s} -> brain POST /api/arena/state`, 'state'); brain?.setState(b.dataset.s); }; });
 
 // ------------------------------------------------------------------ punches
@@ -1020,6 +1028,8 @@ function updatePanels(info) {
 /** Remote mode: the PC engine's arena (engine.js arena snapshot) in the status panel. */
 function updateRemotePanels(info) {
   const st = info.currentState, num = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : '-');
+  // the sensor toggle (and so key P) shows the engine's sensor, changed by any remote or reset by an engine restart
+  if (typeof info.sensor === 'boolean' && performance.now() - sensorSentAt > 1500 && info.sensor !== sensorOn) { sensorOn = info.sensor; presenceToggle.checked = sensorOn; }
   $('stPresence').textContent = info.present ? 'present (PC engine)' : 'absent (PC engine)';
   $('stSessions').textContent = info.sessions ?? '-';
   $('fightLeft').textContent = info.fightRemainingSec != null ? `${num(info.fightRemainingSec)} s` : '-';
@@ -1285,7 +1295,8 @@ if (ENGINE_REQUESTED && live) {
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
-    punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
+    punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), forcePresence: (on) => forcePresence(on), shout: (ms) => feats.pulse(ms),
+    song: (m) => plan.song(m),
     pad: padUi, spl,
     pin: planPin,
     // a hold only counts inside a Plan pin (a page that still runs the old Plan code holds without one and would pin the arena for good)

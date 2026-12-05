@@ -17,7 +17,7 @@ const ALWAYS = new Set(['music', 'arena']);
 /**
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
- *        punch(p), jump(state), hold(state|null), sensor(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
+ *        punch(p), jump(state), hold(state|null), sensor(on), forcePresence(on), song({idx}|{next}) (Plan song pick), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
  *        picks: the picks manager (js/picks.js), spl: SplCal (js/spl_cal.js),
  *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
  */
@@ -90,6 +90,10 @@ export function initEngine(api) {
     // a remote's Plan tab pins the engine (Controls isolation, state, sensor): on = take/refresh the 6 s pin, off = release everything
     planpin: (m) => api.pin(!!m.on),
     sensor: (m) => api.sensor(!!m.on),
+    // Force present / absent from a remote: the engine's presence fusion
+    presence: (m) => { if (typeof m.force !== 'boolean') throw new Error(`bad presence ${m.force}`); api.forcePresence(m.force); },
+    // the Plan tab's song pick: {idx} = the next fight's song (switches now if the fight music plays), {next: true}
+    song: (m) => { if (m.next) { api.song({ next: true }); checkSound(); return; } const i = Number(m.idx); if (!Number.isInteger(i) || i < 0 || i >= n()) throw new Error(`no track ${m.idx}`); api.song({ idx: i }); checkSound(); },
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),
     // "My picks" (js/picks.js): save the live settings to picks.json through the bridge / put them back to the saved picks
