@@ -328,6 +328,7 @@ mod bt {
     use super::*;
     use btleplug::api::{Central, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType};
     use btleplug::platform::{Adapter, Manager, Peripheral};
+    use crate::services::ble_manager::{DISCONNECT_TIMEOUT, GATT_TIMEOUT};
     use uuid::Uuid;
 
     pub struct BtScanner {
@@ -416,11 +417,9 @@ mod bt {
         _keep: Option<(Manager, Adapter)>,
     }
 
-    const GATT: Duration = Duration::from_secs(5);
-
     impl BtLink {
         async fn read(&self, c: &Characteristic) -> Result<Vec<u8>> {
-            crate::services::ble_manager::bounded("read", GATT, self.p.read(c)).await
+            crate::services::ble_manager::bounded("read", GATT_TIMEOUT, self.p.read(c)).await
         }
     }
 
@@ -438,13 +437,13 @@ mod bt {
             b.as_slice().try_into().map_err(|_| anyhow!("challenge is {} bytes", b.len()))
         }
         async fn write_config(&mut self, sealed: &[u8]) -> std::result::Result<(), WriteError> {
-            match tokio::time::timeout(GATT, self.p.write(&self.config, sealed, WriteType::WithResponse)).await {
+            match tokio::time::timeout(GATT_TIMEOUT, self.p.write(&self.config, sealed, WriteType::WithResponse)).await {
                 Ok(r) => r.map_err(|e| WriteError::Rejected(e.to_string())),
                 Err(_) => Err(WriteError::Io("write timed out".into())),
             }
         }
         async fn disconnect(&mut self) {
-            let _ = tokio::time::timeout(Duration::from_secs(3), self.p.disconnect()).await;
+            let _ = tokio::time::timeout(DISCONNECT_TIMEOUT, self.p.disconnect()).await;
         }
     }
 }

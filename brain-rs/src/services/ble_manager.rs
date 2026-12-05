@@ -29,7 +29,9 @@ pub(crate) static ADAPTER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::con
 
 /// Bound for one GATT read/write/subscribe. btleplug calls on a dead link can hang forever
 /// (BlueZ itself only gives up after ~30 s), and callers must never wait that long.
-const GATT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const GATT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bound for a BLE disconnect: a wedged stack must not block shutdown or the next attempt.
+pub(crate) const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DISCOVER_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bound for adapter calls that should answer at once (start/stop scan, list peripherals).
@@ -601,7 +603,7 @@ impl BleManager {
         self.shutting_down.store(true, Ordering::SeqCst);
         let peripheral = self.peripheral.read().await.clone();
         if let Some(p) = peripheral {
-            match tokio::time::timeout(Duration::from_secs(3), p.disconnect()).await {
+            match tokio::time::timeout(DISCONNECT_TIMEOUT, p.disconnect()).await {
                 Ok(Ok(())) => info!("Disconnected from punching bag"),
                 Ok(Err(e)) => warn!("Failed to disconnect from punching bag: {e}"),
                 Err(_) => warn!("Timed out disconnecting from punching bag"),
