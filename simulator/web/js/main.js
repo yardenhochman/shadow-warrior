@@ -79,7 +79,10 @@ const sfx = new Sfx(); sfx.enabled = prefs.sound;
 // engine restart until Start is pressed. While it is set: every sound is cut at the output gate (sfx.js), the strip is dark, the game
 // sits in OFF and ignores presence, punches and shouts. setStopped() below.
 const STOP_KEY = 'sw-sim-stopped-v1';
+// The PC engine process (live/engine.mjs) also keeps it in a file and hands it over as window.__swEngineStopped (true/false/null): Chromium
+// a corrupt localStorage log in the profile made a restart drop every write after the corruption, a Stop included. The file wins.
 let stopped = false; try { stopped = localStorage.getItem(STOP_KEY) === '1'; } catch { /* not kept */ }
+if (typeof window.__swEngineStopped === 'boolean') stopped = window.__swEngineStopped;
 sfx.stopped = stopped;
 for (const [id, v] of Object.entries(PICKS.vol)) if (sfx.mix[id]) sfx.mix[id].vol = v;
 for (const [id, m] of Object.entries(prefs.mix || {})) if (sfx.mix[id] && m) sfx.mix[id] = { on: m.on !== false, vol: Number.isFinite(m.vol) ? m.vol : 1 };
@@ -1452,6 +1455,7 @@ function setStopped(on) {
   if (remote) { remote.requestStop(on); if (remote.active) return; }
   if (on === stopped) return;
   stopped = on; try { localStorage.setItem(STOP_KEY, on ? '1' : '0'); } catch { /* not kept */ }
+  try { window.__swPersistStopped?.(on); } catch { /* not the engine process */ }
   sfx.ensure(); sfx.setStopped(on);
   if (on) {
     force?.clear('installation stopped'); myForce = null; fxWin = null; lightPv = null;
@@ -1467,6 +1471,7 @@ function setStopped(on) {
     log('Installation STARTED: the normal game flow', 'state');
   }
 }
+if (window.__swEngineStopped === null && stopped && !BRAIN) { try { window.__swPersistStopped?.(true); } catch { /* none */ } } // first start with the file: take over a Stop kept only in localStorage
 if (stopped && !BRAIN) { sm.transition(S.Suspended); console.log('[game] installation is STOPPED (kept from before the restart): press Start'); }
 let myForce = null; // { target, token, at }: the force this page asked the engine for (remote)
 function setForceUi(target) {

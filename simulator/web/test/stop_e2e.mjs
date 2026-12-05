@@ -16,8 +16,8 @@
 //   LIVE_URL=http://127.0.0.1:N/ FAKE_WLED=127.0.0.31 PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/stop_e2e.mjs
 import { createRequire } from 'module';
 import dgram from 'dgram';
-import { mkdtempSync, rmSync, mkdirSync } from 'fs';
-import { spawn } from 'child_process';
+import { mkdtempSync, rmSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { spawn, execFileSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -255,6 +255,46 @@ try {
   engine = startEngine(profile);
   const es2 = await engineUp();
   check(!!es2 && es2.stopped === false && (await until(async () => (await engineState()).arena.currentState === 'IDLE', 5000)), `engine restart after Start: running (stopped ${es2?.stopped})`);
+
+  // ---- Phase B2: the live loss (Yarden 5.12 22:31): a Stop whose localStorage write Chromium has not committed (it commits late and rate-limited;
+  // the live engine had been tuned for a while) must still survive the restart. Here the engine and its Chromium are killed with SIGKILL right after
+  // the Stop, before any commit, so only the engine's own state file can bring it back. (Before the fix: stopped false after the restart.)
+  const rawB2 = await rawPage();
+  send(rawB2, { cmd: 'installation', on: true });
+  check(!!(await until(async () => (await engineState()).stopped === true, 4000)), 'B2: Stop on the engine process');
+  await sleep(300);
+  const tree = (pid) => { let kids = []; try { kids = execFileSync('pgrep', ['-P', String(pid)]).toString().split('\n').filter(Boolean).map(Number); } catch { /* none */ } return [pid, ...kids.flatMap(tree)]; };
+  const doomed = tree(engine.pid); for (const pid of doomed) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  await sleep(1500);
+  frames.length = 0;
+  engine = startEngine(profile);
+  const es3 = await engineUp();
+  check(!!es3 && es3.stopped === true && es3.arena.currentState === 'SUSPENDED', `B2: the Stop survives a killed engine (no localStorage commit): stopped ${es3?.stopped}, state ${es3?.arena?.currentState}`);
+  send(rawB2, { cmd: 'installation', on: false });
+  check(!!(await until(async () => (await engineState()).stopped === false && (await engineState()).arena.currentState === 'IDLE', 5000)), 'B2: Start again');
+  await sleep(500);
+  await stopEngine(engine);
+  engine = startEngine(profile);
+  const es4 = await engineUp();
+  check(!!es4 && es4.stopped === false, `B2: the Start survives the next restart too (stopped ${es4?.stopped})`);
+
+  // ---- Phase B3: the actual cause of the live loss (22:31): the live profile's localStorage leveldb log had a corrupt record (checksum
+  // mismatch), and on every start leveldb drops that record and everything after it in the block ("dropping 3971 bytes"), then reuses the log, so
+  // every write since (the Stop of 22:22 among them) was thrown away at each restart. Here a clean Stop and shutdown, then the first record of the
+  // profile's log gets a wrong checksum: only the engine's state file can bring the Stop back.
+  const rawB3 = await rawPage();
+  send(rawB3, { cmd: 'installation', on: true });
+  check(!!(await until(async () => (await engineState()).stopped === true, 4000)), 'B3: Stop on the engine process');
+  await sleep(7000); await stopEngine(engine);
+  const ldb = join(profile, 'Default', 'Local Storage', 'leveldb'), logs = readdirSync(ldb).filter((f) => f.endsWith('.log'));
+  for (const f of logs) { const b = readFileSync(join(ldb, f)); if (b.length > 8) { b[0] ^= 0xff; writeFileSync(join(ldb, f), b); } }
+  check(logs.length > 0, `B3: corrupted the checksum of the first record of ${logs.join(', ')}`);
+  engine = startEngine(profile);
+  const es5 = await engineUp();
+  check(!!es5 && es5.stopped === true, `B3: the Stop survives a corrupt localStorage log (stopped ${es5?.stopped})`);
+  send(rawB3, { cmd: 'installation', on: false });
+  check(!!(await until(async () => (await engineState()).stopped === false, 5000)), 'B3: Start again');
+  await sleep(500);
 
   // ================= Phase C: a press that cannot reach the engine is never shown as done (Yarden 5.12 22:20: the phone's socket was
   // down, the button flipped, the PC kept playing and nothing ever reached the engine). Uses the engine process of phase B.

@@ -195,8 +195,10 @@ One page, one view (Yarden 5.12: the Plan, Music, Punch, Shout, Heartbeat, Game 
   - **Stop installation** (big red button; `main.js setStopped`, cmd `installation {on}`, `engine_state.stopped`): every
     sound is cut at one output gate (`sfx.gate`, also the Shout pad voice and the calibration noise), the strip
     is sent black frames (so WLED does not fall back to its own effect), the game sits in OFF and presence, punches,
-    shouts, jumps, force and music commands change nothing, until **Start**. It is kept in the engine browser
-    profile (`sw-sim-stopped-v1`), not in prefs or the picks, so it survives an engine restart. The button flips
+    shouts, jumps, force and music commands change nothing, until **Start**. It is kept by the engine process in
+    `<profile>/installation-stopped.json` (written the moment the page changes it, handed to the page as
+    `window.__swEngineStopped`; localStorage `sw-sim-stopped-v1` is only the fallback, because the live profile's
+    localStorage log was corrupt and every restart dropped the writes after the corruption, a 9-minute-old Stop among them, 5.12), not in prefs or the picks, so it survives an engine restart or kill. The button flips
     at once on the page; the engine catches up. Not on a brain page.
   - **Force** Auto / STANDBY / SHOUT / FIGHT / COOL (`js/force.js`): the game stays in that state, with no
     timeout, inactivity, presence or time-up transition; punches and shouts play and draw as usual. **Auto**
