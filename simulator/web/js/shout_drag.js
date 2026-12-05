@@ -1,14 +1,14 @@
 // Arena SHOUT button: press and hold, drag up/down to set the loudness live (Yarden 5.12).
 // A plain click or a short press shouts at the "Shout loudness" slider's level as before (synthetic frames, main.js).
 // Once the finger moves vertically (or the press lasts HOLD_ENGAGE_MS) the button hands over to the Shout pad
-// machinery (shout_pad_ui.js holdStart): a recorded shout loops through the speakers (the PC engine's speakers on a
+// machinery (shout_pad_ui.js holdStart): the sustained synth shout (or the recorded voice picked on the pad) plays through the speakers (the PC engine's speakers on a
 // remote) and the same signal goes through the detector into the game, at the dragged dB above the background.
 // The slider follows the drag; a floating readout shows the target, the fill time and, when known, the measured dB.
 import { shoutModifier } from './scoring.js';
 
 export const DRAG_DB_MIN = 20, DRAG_DB_MAX = 70, DRAG_PX = 200; // 20..70 dB over 200 px = 0.25 dB per px
 export const DRAG_START_PX = 6;       // vertical movement before a press becomes a drag
-export const HOLD_ENGAGE_MS = 300;    // a press this long plays the clip even without a drag
+export const HOLD_ENGAGE_MS = 300;    // a press this long plays the shout even without a drag
 
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 /** Dragged dB: `startDb` plus the upward movement (px) at 0.25 dB per px, whole dB, within 20..70. */

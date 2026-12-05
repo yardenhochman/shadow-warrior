@@ -1,4 +1,4 @@
-// Headless check of the Arena SHOUT button drag (js/shout_drag.js): hold, drag up/down, a recorded shout plays at the
+// Headless check of the Arena SHOUT button drag (js/shout_drag.js): hold, drag up/down, the sustained synth shout plays at the
 // dragged dB while held, the game gets a continuous shout for the whole hold, silence at release; local and remote.
 // Needs your own bridge (never :8091) serving the repo root (sounds/voice-bank/clips must exist: fetch.sh or hard links):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port 8771 --host 127.0.0.1 --wled 127.0.0.3
@@ -43,7 +43,9 @@ const open = async (url, w, h, tag) => {
   page.on('console', (m) => { if (m.type() === 'error' && !/status of 40[49]/.test(m.text())) problems.push(`[${tag}] console.error: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`[${tag}] pageerror: ${e.message}`));
   await page.addInitScript(() => { // log every audio source start/stop with a time, for "a clip played while held and stopped on release"
-    window.__src = [];
+    window.__src = []; window.__gate = [];
+    const mp = MessagePort.prototype.postMessage; // the synth voice worklet gets {gate: true|false} once per shout
+    MessagePort.prototype.postMessage = function (m, ...a) { if (m && typeof m === 'object' && 'gate' in m) window.__gate.push({ t: performance.now(), on: !!m.gate }); return mp.call(this, m, ...a); };
     const S = AudioBufferSourceNode.prototype, st = S.start, sp = S.stop;
     S.start = function (...a) { if (this.loop && this.buffer.duration > 3 && this.buffer.duration < 4.5) window.__src.push({ ev: 'start', t: performance.now(), loop: true, dur: this.buffer.duration }); return st.apply(this, a); };
     S.stop = function (...a) { if (this.loop && this.buffer?.duration > 3 && this.buffer.duration < 4.5) window.__src.push({ ev: 'stop', t: performance.now(), when: a[0] }); return sp.apply(this, a); };
@@ -84,6 +86,7 @@ try {
     const c = await center(page); const sh0 = await page.evaluate(() => window.sim.game.shouts);
     await page.mouse.move(c.x, c.y); await page.mouse.down(); await sleep(120); await page.mouse.up(); await sleep(900);
     check(await page.evaluate(() => window.__src.length) === 0 && await page.evaluate(() => document.getElementById('shoutDragTip').hidden), 'plain click: no recorded clip, no readout');
+    await page.evaluate(() => { window.__gate.length = 0; });
     check(await page.evaluate(() => window.sim.cfg.synth_shout_db) === 40, 'plain click leaves the slider at 40');
     check(await page.evaluate((n) => window.sim.game.shouts > n, sh0), `plain click: a shout reached the game (${sh0} -> ${await page.evaluate(() => window.sim.game.shouts)})`);
 
@@ -97,7 +100,7 @@ try {
     const tDown = Date.now();
     await sleep(80);
     for (let i = 1; i <= 10; i++) { await page.mouse.move(c.x, c.y - i * 10); await sleep(30); }
-    await until(() => page.evaluate(() => window.__src.length > 0), 5000);
+    await until(() => page.evaluate(() => window.__gate.some((g) => g.on)), 5000);
     check(await startMeter(page), 'speaker meter attached');
     await startEvents(page);
     const tHeld0 = await page.evaluate(() => performance.now());
@@ -113,7 +116,7 @@ try {
     const tUp = await until(() => page.evaluate(() => window.__up), 2000);
     await sleep(500);
     await sleep(800);
-    const r = await page.evaluate(() => ({ src: window.__src, rms: window.__rms, ev: window.__ev, up: window.__up, tip: document.getElementById('shoutDragTip').hidden, down: document.getElementById('shoutBtn').classList.contains('down'), slider: window.sim.cfg.synth_shout_db, pad: window.sim.pad.records[0] }));
+    const r = await page.evaluate(() => ({ src: window.__src, gate: window.__gate, rms: window.__rms, ev: window.__ev, up: window.__up, tip: document.getElementById('shoutDragTip').hidden, down: document.getElementById('shoutBtn').classList.contains('down'), slider: window.sim.cfg.synth_shout_db, pad: window.sim.pad.records[0] }));
     // (b) events at the new dB, continuous
     const evs = r.ev.filter((e) => e.t > tHeld0 + 1500 && e.t < r.up);
     const secs = evs.reduce((a, e) => a + e.dur, 0), win = (r.up - (tHeld0 + 1500)) / 1000;
@@ -124,17 +127,18 @@ try {
     check(maxGap < 250, `(b) no dropout between detections: largest gap ${maxGap.toFixed(0)} ms`);
     const fillS = Math.round(80 / 1) && (await page.evaluate(() => { const c = window.sim.cfg; return c.energy_bar_size; }));
     check(filled.state !== 'WARMING' || filled.e >= 0.95 * filled.max, `bar filled during the ${(heldMs / 1000).toFixed(1)} s hold (state ${filled.state}, SHOUT bar ${Number(filled.e).toFixed(0)}/${filled.max})`);
-    // (c) clip played while held, stopped on release; audio continuous; silent after
-    const starts = r.src.filter((s) => s.ev === 'start'), stops = r.src.filter((s) => s.ev === 'stop');
-    check(starts.length === 1 && starts[0].loop && starts[0].t < tHeld0 + 100, `(c) one looping clip started on the drag (${starts.length} start, ${starts[0]?.dur?.toFixed(2)} s long, no restarts)`);
-    check(stops.length === 1 && stops[0].t >= r.up - 5 && stops[0].t - r.up < 100, `(c) clip stopped on release (${(stops[0]?.t - r.up).toFixed(0)} ms after pointerup)`);
+    // (c) ONE steady synth shout while held (no recorded clip, no restarts), stopped on release; audio continuous; silent after
+    const gOn = r.gate.filter((g) => g.on), gOff = r.gate.filter((g) => !g.on);
+    check(r.src.length === 0, `(c) no recorded clip loop plays (${r.src.length} looping sources)`);
+    check(gOn.length === 1 && gOn[0].t < tHeld0 + 100, `(c) the synth voice was opened once on the drag (${gOn.length} gate-on, no restarts)`);
+    check(gOff.length === 1 && gOff[0].t >= r.up - 5 && gOff[0].t - r.up < 100, `(c) voice closed on release (${(gOff[0]?.t - r.up).toFixed(0)} ms after pointerup)`);
     const during = r.rms.filter((s) => s.t > tHeld0 + 100 && s.t < r.up - 20);
     const gaps = []; let low0 = null; for (const s of during) { if (s.rms < SILENT) { low0 ??= s.t; } else if (low0 != null) { gaps.push(s.t - low0); low0 = null; } }
     check(during.length > HOLD_S * 30 && Math.max(0, ...gaps) < 60, `(c) audio playing throughout: ${during.length} speaker samples, longest quiet stretch ${Math.max(0, ...gaps).toFixed(0)} ms`);
-    const after = r.rms.filter((s) => s.t > r.up + 200);
-    check(after.length > 5 && after.every((s) => s.rms < SILENT), `(c) silence within 200 ms of release (max RMS after ${Math.max(...after.map((s) => s.rms)).toExponential(1)})`);
+    const after = r.rms.filter((s) => s.t > r.up + 400);
+    check(after.length > 5 && after.every((s) => s.rms < SILENT), `(c) silence within 400 ms of release (the voice has a 140 ms release fade) (max RMS after ${Math.max(...after.map((s) => s.rms)).toExponential(1)})`);
     check(r.tip && !r.down && r.slider === 65, 'release: readout hidden, button not down, slider stays at the dragged 65');
-    check(r.pad && r.pad.clip === 'shout_now_screaming' && r.pad.held_s >= HOLD_S - 1, `pad record names the clip ${r.pad?.clip}, held ${r.pad?.held_s} s`);
+    check(r.pad && !r.pad.clip && r.pad.held_s >= HOLD_S - 1, `pad record is a synth shout (clip ${r.pad?.clip ?? 'none'}), held ${r.pad?.held_s} s`);
 
     // drag down lowers; a quiet drag shows "not a shout"
     const c2 = await center(page); await page.mouse.move(c2.x, c2.y); await page.mouse.down(); await sleep(100);
@@ -146,11 +150,11 @@ try {
     check(tipText({ shout_margin_db: 30, shout_points_per_sec: 10, energy_bar_size: 100, shout_strong_ref_db: 40, shout_strong_full_db: 60 }, 50, 47.4).endsWith('measured 47 dB'), 'tipText appends the measured dB');
 
     // a lost pointerup (window blur / tab hidden) cannot leave the clip playing
-    await page.evaluate(() => { window.__src.length = 0; });
+    await page.evaluate(() => { window.__gate.length = 0; });
     const c3 = await center(page); await page.mouse.move(c3.x, c3.y); await page.mouse.down(); await sleep(100); await page.mouse.move(c3.x, c3.y - 20); await sleep(700);
-    const playing = await page.evaluate(() => window.__src.filter((s) => s.ev === 'start').length);
+    const playing = await page.evaluate(() => window.__gate.filter((g) => g.on).length);
     await page.evaluate(() => window.dispatchEvent(new Event('blur'))); await sleep(300);
-    check(playing === 1 && await page.evaluate(() => window.__src.filter((s) => s.ev === 'stop').length) === 1, 'lost pointerup (window blur) stops the clip');
+    check(playing === 1 && await page.evaluate(() => window.__gate.filter((g) => !g.on).length) === 1, 'lost pointerup (window blur) stops the shout');
     await page.mouse.up();
 
     // phone width screenshot of the readout
@@ -182,15 +186,18 @@ try {
     await page.mouse.move(c.x, c.y); await markUp(page); await page.mouse.down(); await sleep(80);
     for (let i = 1; i <= 10; i++) { await page.mouse.move(c.x, c.y - i * 10); await sleep(30); }
     const during = await until(async () => { const s = await engineState(); return s?.pad?.on && Number.isFinite(s.pad.above) ? s : null; }, 6000);
-    await sleep(2500);
+    // the engine's voice keeps sounding across the repeating commands: 2 s of samples, every one on and above the floor
+    const seen = []; for (let i = 0; i < 20; i++) { const s0 = await engineState(); seen.push({ on: s0?.pad?.on, above: s0?.pad?.above }); await sleep(100); }
+    check(seen.every((x) => x.on === true && Number.isFinite(x.above) && x.above > 30), `(d) engine voice continuous over 2 s: ${seen.filter((x) => x.on).length}/20 samples on, min ${Math.min(...seen.map((x) => x.above ?? -99)).toFixed(0)} dB over floor`);
+    await sleep(500);
     const es = await engineState();
     const tip = await page.evaluate(() => document.getElementById('shoutDragTip').textContent);
     await page.screenshot({ path: `${OUT}/drag-remote-phone.png` });
     const want = padDbFor(65, 0);
     const cmds = await page.evaluate(() => window.__cmds);
     const pads = cmds.filter((m) => m.cmd === 'pad' && m.on), last = pads[pads.length - 1];
-    check(pads.length > 40 && last.clip === 'shout_now_screaming' && Math.abs(last.db - want.db) < 0.2 && Math.abs((last.extra_db || 0) - want.extraDb) < 0.2, `(d) remote streams pad cmds: ${pads.length} of them, last db ${last?.db} extra ${last?.extra_db ?? 0} clip ${last?.clip} (expected ${want.db.toFixed(1)}, +${want.extraDb.toFixed(1)})`);
-    check(!!during && es.pad.on && es.pad.clip === 'shout_now_screaming' && es.pad.above > 40, `(d) the engine plays the clip: pad.on ${es.pad?.on}, clip ${es.pad?.clip}, detector hears ${es.pad?.above} dB`);
+    check(pads.length > 40 && last.clip == null && Math.abs(last.db - want.db) < 0.2 && Math.abs((last.extra_db || 0) - want.extraDb) < 0.2, `(d) remote streams pad cmds: ${pads.length} of them, last db ${last?.db} extra ${last?.extra_db ?? 0} clip ${last?.clip} (expected ${want.db.toFixed(1)}, +${want.extraDb.toFixed(1)})`);
+    check(!!during && es.pad.on && es.pad.clip == null && es.pad.above > 40, `(d) the engine plays the synth voice: pad.on ${es.pad?.on}, clip ${es.pad?.clip}, detector hears ${es.pad?.above} dB`);
     check(/^65 dB above background · .* · measured \d+ dB(?: · uncalibrated.*)?$/.test(tip), `remote readout shows the engine's measured dB: "${tip}"`);
     check(es.arena && es.arena.state !== 'IDLE' && (es.arena.energy > 0 || es.arena.state === 'FIGHT'), `the engine's arena got the shout (${JSON.stringify(es.arena).slice(0, 120)})`);
     await page.mouse.up();

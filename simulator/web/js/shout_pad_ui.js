@@ -243,8 +243,8 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   }
   let btnClipIdx = 0;
   /**
-   * Start a shout at `target` dB above the background: a recorded shout clip loops (crossfaded, no restarts) through the
-   * speakers and the detector tap for as long as it is held, or the synth voice when no clip is downloaded. On a remote
+   * Start a shout at `target` dB above the background: the sustained synth voice (one steady shout, no restarts) plays through the
+   * speakers and the detector tap for as long as it is held; a recorded clip loops instead (crossfaded) only when the pad's "Recorded voices" picked one. On a remote
    * the PC engine plays it ({cmd: 'pad'} stream). Returns {setTarget(db), end()} or null when the pad is busy / brain mode.
    * It ends itself after PAD_MAX_HOLD_MS, when the page is hidden, or on pagehide.
    */
@@ -264,7 +264,9 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     };
     (async () => {
       let clip = null;
-      try { clip = rec.recording ? rec.nextClip() : await rec.pickClip(); } catch { clip = null; }
+      // the button's own sound is the sustained synth voice (one steady shout for the whole hold, 5.12); a recorded
+      // voice only when the pad's "Recorded voices" tab picked one on purpose
+      try { clip = rec.recording ? rec.nextClip() : null; } catch { clip = null; }
       if (hd.ended || held) { return; }
       const { p, extraDb } = params(hd.target);
       if (R()) { remoteDown(`btn-${Date.now()}`, p, clip, extraDb); hd.h = held; }
