@@ -3,7 +3,8 @@
 //! (`simulator/web/js/beatlayer.js`), `applyWave` path: beat dances 1 (as is), 2 (stronger) and
 //! 3 (subtler), drum hits 0 (off), 1 (kick and snare on every column) and 2 (instruments: one per
 //! column), and the riff lead (guitar hits pulse instead of the beat grid, the guitar's stops dim
-//! the layer). Not ported: drums 3 (dance) and beat dances 4-6 (flash, mix, smooth).
+//! the layer), and drums 3 (dance: whole columns on and off in phrase-long patterns, [`dance`]; in FIGHT
+//! they pump with the beat and the punches, `punchReach` in the sim). Not ported: beat dances 4-6 (flash, mix, smooth).
 //!
 //! Rules (same as the sim):
 //! - Only ADDS light on top of the FIGHT frame, so it never dims or hides a punch effect.
@@ -101,6 +102,37 @@ pub struct BeatStyle {
     pub riff_back_gap: f64,
     /// Seconds: drum hits further than this from a riff hit are dropped.
     pub riff_near: f64,
+    /// Dance mode (drums = 3): brightness of a lit column.
+    pub dance_level: f64,
+    /// A column fades over this share of a step after it turns off.
+    pub dance_decay: f64,
+    /// Energy below = calm patterns, above `dance_loud` = loud ones.
+    pub dance_calm: f64,
+    pub dance_loud: f64,
+    /// Beats: the pattern also changes every 4 bars inside a section.
+    pub dance_phrase: f64,
+    /// Energy rise over two bars that counts as a drop.
+    pub dance_drop: f64,
+    /// A snare lights the dark columns this much.
+    pub dance_snare: f64,
+    /// Hi-hat sparkle on lit columns.
+    pub dance_hat: f64,
+    /// A kick adds this to the lit columns.
+    pub dance_kick: f64,
+    /// Column height at zero energy (share), full height at energy 1.
+    pub dance_low: f64,
+    /// FIGHT: strip share the lit columns fall back to between beats (no punch) ...
+    pub dance_fight_lo: f64,
+    /// ... and jump to on a full beat (no punch); at boost 1 the floor is `dance_fight_lo_punch` and the peak the full
+    /// dance height.
+    pub dance_fight_hi: f64,
+    pub dance_fight_lo_punch: f64,
+    /// The beat pump falls with this share of the beat period (time constant).
+    pub dance_fight_fall: f64,
+    /// Brightness between punches, full at boost 1.
+    pub dance_fight_dim: f64,
+    /// Brightness between beats, x this (full on the beat).
+    pub dance_fight_beat_dim: f64,
 }
 
 impl Default for BeatStyle {
@@ -148,6 +180,22 @@ impl Default for BeatStyle {
             riff_back: 0.97,
             riff_back_gap: 0.8,
             riff_near: 0.07,
+            dance_level: 0.85,
+            dance_decay: 0.45,
+            dance_calm: 0.35,
+            dance_loud: 0.7,
+            dance_phrase: 16.0,
+            dance_drop: 0.35,
+            dance_snare: 0.45,
+            dance_hat: 0.5,
+            dance_kick: 0.25,
+            dance_low: 0.55,
+            dance_fight_lo: 0.12,
+            dance_fight_hi: 0.42,
+            dance_fight_lo_punch: 0.3,
+            dance_fight_fall: 0.33,
+            dance_fight_dim: 0.7,
+            dance_fight_beat_dim: 0.5,
         }
     }
 }
@@ -197,6 +245,12 @@ pub struct BeatGrid {
     pub gtr: Vec<f64>,
     /// `Some("riff")`: the guitar hits are the pulse.
     pub lead: Option<String>,
+    /// Dance mode: loudness 0..1 per beat (missing = 0.6 everywhere).
+    pub energy: Vec<f64>,
+    /// Dance mode: index of the first downbeat (the bar grid's phase).
+    pub bar: f64,
+    /// Dance mode: section start times, seconds (none = one section from the first beat).
+    pub sections: Vec<f64>,
 }
 
 /// The instruments of instruments mode (drums = 2); column `c` plays `ZONES[c % 4]`.
@@ -300,6 +354,9 @@ pub struct BeatLayer {
     t: Option<f64>,
     dt: f64,
     k: usize,
+    /// Dance mode (drums = 3): FIGHT (punches drive its reach) and its state.
+    punch_reach: bool,
+    dz: dance::Dance,
 }
 
 impl BeatLayer {
@@ -330,7 +387,15 @@ impl BeatLayer {
             t: None,
             dt: 0.0,
             k: 0,
+            punch_reach: false,
+            dz: dance::Dance::default(),
         }
+    }
+
+    /// FIGHT: the dance mode's lit columns pump with the beat and the punches drive their reach and brightness
+    /// (the sim's `punchReach`, set by brainleds in FIGHT). Off = the full fixed height (the sim's jukebox).
+    pub fn set_punch_reach(&mut self, on: bool) {
+        self.punch_reach = on;
     }
 
     /// The playing track's grid (`None` or an empty grid = draw nothing). Resets the dance.
@@ -348,12 +413,13 @@ impl BeatLayer {
         self.ze.fill(0.0);
         self.last_unison = -1e9;
         self.hit_t = None;
+        self.dz = dance::Dance::default();
     }
 
-    /// Drum hits: 0 off, 1 kick and snare on every column, 2 instruments (one per column).
-    /// 3 (dance) is not ported: the layer behaves as 0 and this returns false so the caller logs it.
+    /// Drum hits: 0 off, 1 kick and snare on every column, 2 instruments (one per column), 3 dance (whole columns
+    /// on and off in patterns). Others: the layer behaves as 0 and this returns false so the caller logs it.
     pub fn set_drums(&mut self, drums: u8) -> bool {
-        let (d, ok) = if drums <= 2 { (drums, true) } else { (0, false) };
+        let (d, ok) = if drums <= 3 { (drums, true) } else { (0, false) };
         if d != self.drums {
             self.drums = d;
             self.hit_t = None;
@@ -492,6 +558,12 @@ impl BeatLayer {
         let t = t.map(|t| t - s.latency);
         let hits = if self.drums > 0 { self.drum_hits(t) } else { Vec::new() };
         let beats = self.advance(t);
+        if self.drums == 3 {
+            self.dance_frame(t, dt, columns, &hits, &beats);
+            self.t = t;
+            self.dt = dt;
+            return;
+        }
         let zones = self.drums == 2;
         if self.ze.len() != columns {
             self.ze = vec![0.0; columns];
@@ -592,7 +664,11 @@ impl BeatLayer {
         }
         let scaled = self.gated || self.gain != 1.0;
         let before = if scaled { a.to_vec() } else { Vec::new() };
-        self.draw_wave(a, c);
+        if self.drums == 3 {
+            self.draw_dance(a, c);
+        } else {
+            self.draw_wave(a, c);
+        }
         if !scaled {
             return;
         }
@@ -782,6 +858,8 @@ impl BeatLayer {
         }
     }
 }
+
+mod dance;
 
 #[cfg(test)]
 mod tests;

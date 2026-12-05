@@ -1,7 +1,7 @@
 //! The FIGHT beat layer ([`layer`]) and its beat grids (docs/MUSIC.md "Play position"):
 //! `<music.playlist_dir>/beats.json` from `music/beats.py`. Read: `beats`, `accent`, the drum hit
-//! lists (`kick`, `snare`, `hat`, `mel`) and the riff lead (`lead`, `riff`, `gtr`); the section
-//! and energy fields are for the sim's dance mode (drums = 3), which the brain does not draw.
+//! lists (`kick`, `snare`, `hat`, `mel`), the riff lead (`lead`, `riff`, `gtr`) and, for the dance
+//! mode (drums = 3), `energy`, `bar` and `sections`.
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -76,6 +76,9 @@ pub fn parse_beat_grids(json: &str) -> BeatGrids {
                     riff: hits(&file, &v, "riff"),
                     gtr: field(&file, &v, "gtr"),
                     lead: field(&file, &v, "lead"),
+                    energy: field(&file, &v, "energy"),
+                    bar: field::<Option<f64>>(&file, &v, "bar").unwrap_or(0.0),
+                    sections: field(&file, &v, "sections"),
                 };
                 out.insert(file, Arc::new(grid));
             }
@@ -118,6 +121,18 @@ mod tests {
         assert!(parse_beat_grids("not json").is_empty());
         assert_eq!(g["a.mp3"].kick, HitList { t: vec![0.5], a: vec![1.0] });
         assert!(g["a.mp3"].gtr.is_empty() && g["a.mp3"].lead.is_none());
+        assert!(g["a.mp3"].energy.is_empty() && g["a.mp3"].sections.is_empty() && g["a.mp3"].bar == 0.0);
+    }
+
+    /// Dance mode fields: energy per beat, the bar phase and section starts.
+    #[test]
+    fn reads_dance_fields() {
+        let g = parse_beat_grids(r#"{"a.mp3": {"beats": [1.0, 2.0], "energy": [0.2, 0.9], "bar": 3, "sections": [1.0, 2.0]},
+                "b.mp3": {"beats": [1.0], "bar": null, "energy": "bad"}}"#);
+        assert_eq!(g["a.mp3"].energy, vec![0.2, 0.9]);
+        assert_eq!(g["a.mp3"].bar, 3.0);
+        assert_eq!(g["a.mp3"].sections, vec![1.0, 2.0]);
+        assert!(g["b.mp3"].energy.is_empty() && g["b.mp3"].bar == 0.0);
     }
 
     /// Drum, riff and guitar fields: null strengths read 0.6, a bad field is dropped but the

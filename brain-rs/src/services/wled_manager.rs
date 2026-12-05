@@ -1316,8 +1316,10 @@ impl Scene {
                 });
                 let mut layer = BeatLayer::new(BeatStyle { latency: led.beat_latency as f64, ..style });
                 if !layer.set_drums(led.drum_hits) {
-                    warn!("Beat layer: led.drum_hits {} is not ported to the brain (0 off, 1 all together, 2 instruments); no drum hits", led.drum_hits);
+                    warn!("Beat layer: led.drum_hits {} is not ported to the brain (0 off, 1 all together, 2 instruments, 3 dance); no drum hits", led.drum_hits);
                 }
+                // FIGHT: the dance mode's columns pump with the beat, punches drive their reach (the sim's punchReach)
+                layer.set_punch_reach(true);
                 *beat = Some(Box::new(BeatState { layer, source, file: None }));
             }
         }

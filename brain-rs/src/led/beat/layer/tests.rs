@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// `base()` of testdata/beat_golden.mjs: the FIGHT frame both sides start from.
 fn base(f: usize, c: usize, i: usize, n: usize) -> [u8; 3] {
@@ -38,6 +39,9 @@ fn grid_of(v: &Value) -> BeatGrid {
         riff: hits(&v["riff"]),
         gtr: floats(&v["gtr"]),
         lead: v["lead"].as_str().map(str::to_string),
+        energy: floats(&v["energy"]),
+        bar: v["bar"].as_f64().unwrap_or(0.0),
+        sections: floats(&v["sections"]),
     }
 }
 
@@ -149,6 +153,7 @@ fn full_grid() -> Arc<BeatGrid> {
         riff: HitList { t: t(0.5, 40), a: vec![1.0; 40] },
         gtr: (0..600).map(|i| if (i / 50) % 2 == 0 { 0.8 } else { 0.0 }).collect(),
         lead: Some("riff".into()),
+        ..Default::default()
     })
 }
 
@@ -162,7 +167,7 @@ fn no_riff(g: &BeatGrid) -> Arc<BeatGrid> {
 fn never_dims_the_frame() {
     let full = full_grid();
     for dance in 1..=3 {
-        for drums in 0..=2 {
+        for drums in 0..=3 {
             for grid in [full.clone(), no_riff(&full)] {
                 let mut layer = BeatLayer::new(BeatStyle::variant(dance).unwrap());
                 assert!(layer.set_drums(drums));
@@ -189,7 +194,7 @@ fn never_dims_the_frame() {
 #[test]
 fn no_grid_or_no_music_draws_nothing() {
     let col: Vec<u8> = (0..60).flat_map(|i| base(5, 0, i, 60)).collect();
-    for drums in 0..=2 {
+    for drums in 0..=3 {
         for (grid, t) in [
             (None, Some(1.0)),
             (Some(BeatGrid::default()), Some(1.0)),
@@ -245,9 +250,9 @@ fn variants_are_1_to_3_only() {
     }
 }
 
-/// Drums 3 (dance) is not drawn: set_drums says so and the layer then draws as drums 0.
+/// Drum hits beyond 3 are not drawn: set_drums says so and the layer then draws as drums 0; 3 (dance) is its own look.
 #[test]
-fn drums_3_is_unsupported_and_acts_as_off() {
+fn drums_above_3_are_unsupported_and_act_as_off() {
     let draw = |drums: u8| {
         let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
         let ok = layer.set_drums(drums);
@@ -261,12 +266,15 @@ fn drums_3_is_unsupported_and_acts_as_off() {
         }
         (ok, out)
     };
-    let (ok3, d3) = draw(3);
+    let (ok4, d4) = draw(4);
     let (ok0, d0) = draw(0);
     let (ok2, d2) = draw(2);
-    assert!(!ok3 && ok0 && ok2);
-    assert_eq!(d3, d0);
+    let (ok3, d3) = draw(3);
+    assert!(!ok4 && ok0 && ok2 && ok3);
+    assert_eq!(d4, d0);
     assert_ne!(d2, d0, "instruments mode draws something else");
+    assert_ne!(d3, d0, "dance mode draws");
+    assert_ne!(d3, d2, "dance mode is not instruments mode");
 }
 
 /// Dark column through a layer with drums 2 and the full grid; `gain` = set_gain, `None` = never called.
@@ -330,4 +338,130 @@ fn riff_gate_dims_while_the_guitar_is_silent() {
     let (playing, stopped) = (light(Some("riff"), 2.0), light(Some("riff"), 4.5));
     assert!(playing > 0 && stopped > 0);
     assert!((stopped as f64) < playing as f64 * 0.5, "guitar silent: {stopped} vs playing {playing}");
+}
+
+fn dance_golden() -> Value {
+    serde_json::from_str(include_str!("../../../../led/testdata/beat_dance_golden.json")).unwrap()
+}
+
+/// Run the brain's dance mode over one scenario of beat_dance_golden.json; returns (max byte difference, frames).
+fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
+    let (n, dt, k) = (g["n"].as_u64().unwrap() as usize, g["dt"].as_f64().unwrap(), sc["k"].as_u64().unwrap() as usize);
+    let style = if sc["style"] == "stronger" { BeatStyle::variant(2).unwrap() } else { BeatStyle::default() };
+    let mut layer = BeatLayer::new(BeatStyle { latency: sc["latency"].as_f64().unwrap(), ..style });
+    assert!(layer.set_drums(3));
+    layer.set_punch_reach(sc["punch_reach"].as_bool().unwrap());
+    layer.set_track(Some(Arc::new(grid_of(&sc["grid"]))));
+    let want: HashMap<usize, Vec<u8>> = sc["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["f"].as_u64().unwrap() as usize, f["rgb"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect()))
+        .collect();
+    let (mut max_diff, mut compared, mut lit) = (0usize, 0usize, 0usize);
+    for (f, p) in sc["positions"].as_array().unwrap().iter().enumerate() {
+        if let Some(pw) = sc["punches"].get(f.to_string()) {
+            layer.punch(pw.as_f64().unwrap() as f32);
+        }
+        layer.set_gain(sc["gains"].get(f.to_string()).and_then(Value::as_f64).unwrap_or(1.0));
+        layer.begin_frame(p.as_f64(), dt, k);
+        let mut frame = Vec::with_capacity(k * n * 3);
+        for c in 0..k {
+            let mut col: Vec<u8> = (0..n).flat_map(|i| base(f, c, i, n)).collect();
+            let before = col.clone();
+            layer.draw_column_bytes(&mut col, c);
+            lit += (col != before) as usize;
+            frame.extend(col);
+        }
+        if let Some(rgb) = want.get(&f) {
+            for (j, (a, b)) in frame.iter().zip(rgb).enumerate() {
+                let d = (*a as i32 - *b as i32).unsigned_abs() as usize;
+                assert!(d == 0, "{} frame {f} byte {j} (column {}, led {}): brain {a} sim {b}", sc["name"], j / (n * 3), j % (n * 3) / 3);
+                max_diff = max_diff.max(d);
+            }
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, want.len(), "every golden frame compared");
+    assert!(lit > 300, "{}: the dance must draw (lit columns {lit})", sc["name"]);
+    (max_diff, compared)
+}
+
+/// The brain's dance mode (drum hits 3) draws exactly what the sim's BeatLayer.dance() draws: FIGHT
+/// (punchReach) and the jukebox, a drop, the riff lead, a seek back, no music, latency, five columns, the punch
+/// duck and a grid without energy or sections.
+#[test]
+fn dance_matches_the_sim_golden_frames() {
+    let g = dance_golden();
+    let sc = g["scenarios"].as_array().unwrap();
+    assert!(sc.len() >= 7);
+    let mut worst = 0;
+    for s in sc {
+        let (d, compared) = run_dance(&g, s);
+        println!("dance golden {}: {compared} frames, max byte difference {d}", s["name"]);
+        worst = worst.max(d);
+    }
+    println!("dance golden: worst byte difference {worst}");
+}
+
+/// FIGHT dance on a real grid, dark base, one column of 60 LEDs per frame: the highest lit LED (share) per frame.
+fn dance_heights(punch_reach: bool, punches: &[(usize, f32)]) -> (Vec<f64>, Vec<f64>, Arc<BeatGrid>) {
+    let g = dance_golden();
+    let grid = Arc::new(grid_of(&g["scenarios"][0]["grid"])); // Doom, whole track
+    let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
+    layer.set_drums(3);
+    layer.set_punch_reach(punch_reach);
+    layer.set_track(Some(grid.clone()));
+    let (n, k, dt) = (60usize, 4usize, 1.0 / 40.0);
+    let (mut heights, mut times) = (Vec::new(), Vec::new());
+    for f in 0..1200 {
+        if let Some((_, p)) = punches.iter().find(|(pf, _)| *pf == f) {
+            layer.punch(*p);
+        }
+        let t = 40.0 + f as f64 * dt; // 40-70 s: verse into chorus
+        layer.begin_frame(Some(t), dt, k);
+        let mut top = 0usize;
+        for c in 0..k {
+            let mut col = vec![0u8; n * 3];
+            layer.draw_column_bytes(&mut col, c);
+            if let Some(i) = col.chunks(3).rposition(|p| p.iter().any(|&x| x > 8)) {
+                top = top.max(i + 1);
+            }
+        }
+        heights.push(top as f64 / n as f64);
+        times.push(t);
+    }
+    (heights, times, grid)
+}
+
+/// FIGHT (sim c1b8df7): the lit columns swing with every beat (at least 0.12 of the strip between a beat and the
+/// next), sit modestly low without punches, and punches raise their reach. The jukebox stands at the full height.
+#[test]
+fn fight_dance_swings_with_the_beat_and_punches_raise_it() {
+    let (h, times, grid) = dance_heights(true, &[]);
+    let mut swings = Vec::new();
+    for w in grid.beats.windows(2).filter(|w| w[0] >= 41.0 && w[1] <= 69.0) {
+        let span: Vec<f64> = times.iter().zip(&h).filter(|(t, _)| **t >= w[0] && **t < w[1]).map(|(_, x)| *x).collect();
+        if span.len() > 2 {
+            let (lo, hi) = span.iter().fold((1.0f64, 0.0f64), |(a, b), x| (a.min(*x), b.max(*x)));
+            swings.push(hi - lo);
+        }
+    }
+    let min_swing = swings.iter().cloned().fold(1.0, f64::min);
+    let mean = h.iter().sum::<f64>() / h.len() as f64;
+    let peak_idle = h.iter().cloned().fold(0.0, f64::max);
+    println!("fight dance: {} beats, min swing {min_swing:.3}, mean height {mean:.3}, peak {peak_idle:.3}", swings.len());
+    assert!(swings.len() > 40);
+    assert!(min_swing >= 0.12, "every beat swings at least 0.12 of the strip (min {min_swing:.3})");
+    assert!(mean < 0.3, "idle coverage modest: mean height {mean:.3}");
+    assert!(peak_idle <= 0.45, "idle peak near danceFightHi: {peak_idle:.3}");
+    let punches: Vec<(usize, f32)> = (0..1200).step_by(30).map(|f| (f, 100.0)).collect();
+    let (hp, _, _) = dance_heights(true, &punches);
+    let peak_punch = hp.iter().cloned().fold(0.0, f64::max);
+    let mean_punch = hp.iter().sum::<f64>() / hp.len() as f64;
+    println!("fight dance punched: mean height {mean_punch:.3}, peak {peak_punch:.3}");
+    assert!(peak_punch > peak_idle + 0.15 && mean_punch > mean + 0.1, "punches raise the reach: {mean_punch:.3}/{peak_punch:.3} vs {mean:.3}/{peak_idle:.3}");
+    let (hj, _, _) = dance_heights(false, &[]);
+    let mean_j = hj.iter().sum::<f64>() / hj.len() as f64;
+    assert!(mean_j > mean_punch, "the jukebox stands at the full height: {mean_j:.3}");
 }

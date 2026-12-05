@@ -691,7 +691,7 @@ fn punch_spam_fifty_in_a_second_stays_bounded() {
 }
 
 /// beat_dance / drum_hits values the brain does not port fall back as documented (dance 2; drums off) and draw exactly
-/// like the fallback.
+/// like the fallback; drum_hits 3 (dance) is ported and draws its own look.
 #[test]
 fn unported_beat_modes_fall_back() {
     let frames = |led: &LedConfig| {
@@ -705,9 +705,11 @@ fn unported_beat_modes_fall_back() {
         assert_eq!(frames(&LedConfig { beat_dance: dance, ..led() }), base, "beat_dance {dance} draws as 2");
     }
     let off = frames(&LedConfig { drum_hits: 0, ..led() });
-    for drums in [3u8, 9] {
+    for drums in [4u8, 9] {
         assert_eq!(frames(&LedConfig { drum_hits: drums, ..led() }), off, "drum_hits {drums} draws as 0");
     }
+    let dance = frames(&LedConfig { drum_hits: 3, ..led() });
+    assert!(dance != off && dance != base, "drum_hits 3 is the dance mode");
     let wave = frames(&LedConfig { beat_dance: 1, ..led() });
     assert_ne!(wave, base, "mode 1 is its own dance");
 }

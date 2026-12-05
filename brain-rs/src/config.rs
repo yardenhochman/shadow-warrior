@@ -82,7 +82,8 @@ pub struct LedConfig {
     /// 3 subtle; other values are not ported to the brain and fall back to 2 (logged).
     pub beat_dance: u8,
     /// Drum hits over the beat dance (the simulator's `drum_hits`): 0 off, 1 all together, 2 instruments (one column per
-    /// instrument; default, Yarden's saved sim pick). 3 (dance) is not ported to the brain and draws as 0 (logged).
+    /// instrument; default, Yarden's saved sim pick), 3 dance (whole columns on and off in patterns; in FIGHT they pump
+    /// with the beat and punches raise them). Other values draw as 0 (logged).
     pub drum_hits: u8,
     /// Punch effects gallery roles (docs/GAME.md "Punch effects gallery"; the simulator's picks `prefs.fxBase`): the
     /// base look every punch gets: `base` (comet, default), `base_fill`, `base_white`, `base_amber`.

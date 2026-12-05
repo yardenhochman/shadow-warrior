@@ -136,7 +136,8 @@ One energy bar, **1000 points**.
   0.7); at boost 1 the floor is `danceFightLoPunch` (0.3) and the peak the full energy height. Per-beat swing on DOOM at 40 s:
   0.00 -> 0.23 of the strip, idle p90 0.37. Outside FIGHT (the Music view's jukebox) the dance keeps its full fixed height.
   Code: js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); tests: test/beatlayer.mjs 7b, 7c and
-  test/fight_beat_reach_e2e.mjs. brain-rs does not port dance mode (drums 3 behaves as 0 there, the wave).
+  test/fight_beat_reach_e2e.mjs. brain-rs ports dance mode with this FIGHT pump (`led.drum_hits` 3; src/led/beat/layer/dance.rs,
+  byte-exact against the sim in `led::beat::layer::tests`).
 - **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms: full
   strength for the first half, then a quick fall, so the 35 fps strip sampler always catches it; brightness 0.6-1.0 by power; over the
   lower 30-60 % of the strip so the top stays free), then a light **rises** from the bottom (LED 0) and **falls** back; the rise

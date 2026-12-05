@@ -523,7 +523,7 @@ average of the column's own lower lights (ember when they are dark).
 |---|---|---|
 | `beat_layer` | `true` | Draw the layer in FIGHT. Off = the FIGHT frames are byte-identical to `golden.txt`. |
 | `beat_dance` | `2` | The sim's "Lights dance to the beat": 1 wave, 2 strong, 3 subtle. 4 flash, 5 mix, 6 smooth are not ported: drawn as 2, logged. |
-| `drum_hits` | `2` | The sim's "Lights hit with the drums": 0 off, 1 all together, 2 instruments. 3 (dance) is not ported: no drum hits, logged. |
+| `drum_hits` | `2` | The sim's "Lights hit with the drums": 0 off, 1 all together, 2 instruments, 3 dance (whole columns in patterns; in FIGHT they pump with the beat, punches raise them, as sim c1b8df7). Others: no drum hits, logged. |
 | `beat_latency` | `0.0` | Seconds the speaker plays behind the player's position (the sim's `BEAT_STYLE.latency`). A wired output needs ~0; **Bluetooth needs about 0.15-0.25 s, to be measured on the station** (raise it until the pump lands on the kick you hear). |
 
 The simulator's "Save my picks" writes `beat_dance` and `drum_hits` here (simulator/live/picks.py). The beat times and
@@ -542,7 +542,11 @@ COOLDOWN is not ported).
 Tests: `led/testdata/beat_golden.json` is made by the sim's own layer (`node brain-rs/led/testdata/beat_golden.mjs >
 brain-rs/led/testdata/beat_golden.json`: 11 scenarios, modes 1 and 2, drums 0 / 1 / 2 on Doom, the riff lead on Walk and
 Metallica, a seek, silence, punches, latency, 5 columns, gain 0.1); `led::beat::layer::tests` match it within one byte
-per channel (today: exact). `wled_manager::led_golden` checks that the flag off leaves the frames byte-identical to
+per channel (today: exact). Dance mode (drums 3) has its own `led/testdata/beat_dance_golden.json` (`node
+brain-rs/led/testdata/beat_dance_golden.mjs > ...`: 7 scenarios on whole tracks, FIGHT and jukebox, drops, the riff lead,
+a seek back, silence, latency, 5 columns, the duck, a grid without energy); the brain matches it byte for byte, and
+`fight_dance_swings_with_the_beat_and_punches_raise_it` checks the FIGHT pump (Doom 40-70 s: every beat swings >= 0.12 of
+the strip, today 0.18 minimum; mean height 0.24 without punches, 0.56 with; the jukebox stands taller). `wled_manager::led_golden` checks that the flag off leaves the frames byte-identical to
 `golden.txt`, that on it only adds light at the floor, only in FIGHT with music and a grid; `stage_port::
 the_beat_ducks_under_a_punch` checks the duck.
 

@@ -36,7 +36,8 @@ rodio = "0.22.1"
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: parse floats exactly, as JSON.parse does (beats.json and the sim golden frames agree to the bit)
+serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_yaml = "0.9"
 
 # Configuration

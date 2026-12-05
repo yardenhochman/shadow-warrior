@@ -1,0 +1,88 @@
+// Golden frames for the brain's dance mode (drum hits 3, src/led/beat/layer/dance.rs), made by the sim's own
+// BeatLayer.dance() (simulator/web/js/beatlayer.js): FIGHT (punchReach, sim c1b8df7) and the jukebox (full height),
+// whole real grids (energy, bar, sections, the pattern hash uses the beat count), a drop, the riff lead stepping on
+// guitar hits with its gate, a seek back, a stretch without music, latency, five columns and the punch duck.
+//
+//   node brain-rs/led/testdata/beat_dance_golden.mjs > brain-rs/led/testdata/beat_dance_golden.json
+//
+// The base frame is beat_golden.mjs's (tests.rs `base`). Each recorded frame is bytes (round(v * 255)).
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { BeatLayer, beatStyle } from '../../../simulator/web/js/beatlayer.js';
+import { scaleLayer } from '../../../simulator/web/js/controls.js';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const beats = JSON.parse(readFileSync(here + '../../../music/beats.json', 'utf8'));
+const N = 40, DT = 1 / 40;
+function base(f, c, i) {
+  const y = i / N, w = Math.max(0, 1 - y / 0.4);
+  const tri = (f * 3 + c * 37) % 200, pulse = 0.3 + 0.7 * Math.abs(tri - 100) / 100;
+  if (c === 3) return [0, 0, f > 200 ? Math.round(120 * w) : 0];
+  const rgb = c === 1 ? [10, 140, 220] : [230, 70 + 20 * c, 10];
+  return rgb.map((x) => Math.round(x * w * pulse));
+}
+// The fields the layer reads, whole track (the brain parses the same keys from beats.json).
+function grid(name, strip = false) {
+  const e = beats[name], g = { beats: e.beats, accent: e.accent };
+  for (const k of ['kick', 'snare', 'hat', 'mel']) if (e[k]) g[k] = e[k];
+  if (e.lead) { g.lead = e.lead; g.riff = e.riff; g.gtr = e.gtr; }
+  if (!strip) { g.energy = e.energy; g.bar = e.bar; g.sections = e.sections; }
+  return g;
+}
+// Music position per frame: plays from `start`; optional seek at frame `seekAt` to `seekTo`; no music in `gap`.
+function positions(frames, start, { seekAt = null, seekTo = 0, gap = null } = {}) {
+  return Array.from({ length: frames }, (_, f) => {
+    if (gap && f >= gap[0] && f < gap[1]) return null;
+    if (seekAt != null && f >= seekAt) return seekTo + (f - seekAt) * DT;
+    return start + f * DT;
+  });
+}
+const duckAt = (at, frames) => {
+  const g = {};
+  for (let f = 0; f < frames; f++) {
+    const p = at.find((x) => f >= x && f < x + 22);
+    if (p != null) g[f] = f < p + 12 ? 0.1 : 0.1 + 0.9 * (f - p - 12) / 10;
+  }
+  return g;
+};
+
+function run(sc) {
+  const { style = 'stronger', latency = 0, reach, gr, pos, punches = {}, gains = {}, k = 4, every = 5 } = sc;
+  const layer = new BeatLayer({ ...beatStyle(style), latency });
+  layer.drums = 3; layer.punchReach = reach;
+  layer.setTrack(gr);
+  const out = [];
+  for (let f = 0; f < pos.length; f++) {
+    if (punches[f] != null) layer.punch(punches[f]);
+    const cols = [];
+    for (let c = 0; c < k; c++) {
+      const a = new Float64Array(N * 3);
+      for (let i = 0; i < N; i++) { const p = base(f, c, i); a[i * 3] = p[0] / 255; a[i * 3 + 1] = p[1] / 255; a[i * 3 + 2] = p[2] / 255; }
+      cols.push(a);
+    }
+    scaleLayer(cols, gains[f] ?? 1, () => layer.apply(cols, N, pos[f], DT));
+    if (f % every === 0) out.push({ f, rgb: cols.flatMap((a) => Array.from(a, (v) => Math.round(Math.min(1, Math.max(0, v)) * 255))) });
+  }
+  return out;
+}
+
+const doom = '01-doom-rip-and-tear.mp3', strong = '04-need-to-be-strong.mp3', ratm = '14-ratm-killing-in-the-name.mp3', walk = '07-pantera-walk.mp3';
+const fightPunches = { 60: 80, 70: 30, 200: 100, 320: 55, 420: 95 };
+const specs = [
+  // FIGHT across Doom's drop at 77.6 s (section 2), with punches and a stretch without music
+  { name: 'fight_doom_drop', reach: true, gr: grid(doom), pos: positions(560, 70, { gap: [380, 395] }), punches: fightPunches },
+  // the jukebox (no punchReach): the full fixed height, the same music
+  { name: 'jukebox_doom_drop', reach: false, gr: grid(doom), pos: positions(560, 70, { gap: [380, 395] }), punches: fightPunches },
+  // a drop at 25.1 s, then a seek back (no drop flash, new palette), latency 0.1, default style
+  { name: 'fight_strong_seek_latency', style: 'default', latency: 0.1, reach: true, gr: grid(strong), pos: positions(480, 20, { seekAt: 300, seekTo: 10 }), punches: { 100: 60, 340: 100 } },
+  // riff lead: the pattern steps on guitar hits; the drop at 17.8 s strobes on the grid; the gate dims the stops
+  { name: 'fight_ratm_riff_drop', reach: true, gr: grid(ratm), pos: positions(480, 12), punches: { 150: 90 } },
+  { name: 'fight_walk_riff', reach: true, gr: grid(walk), pos: positions(480, 20.2), punches: { 50: 70, 260: 100 } },
+  // five columns and the punch duck
+  { name: 'fight_doom_five_duck', reach: true, k: 5, gr: grid(doom), pos: positions(480, 40), punches: { 40: 80, 200: 100, 330: 50 }, gains: duckAt([40, 200, 330], 480) },
+  // a grid without energy, bar or sections (energy 0.6, one section from the first beat)
+  { name: 'fight_doom_no_energy', reach: true, gr: grid(doom, true), pos: positions(400, 30), punches: { 100: 100 } },
+];
+const scenarios = specs.map((sc) => ({ name: sc.name, style: sc.style || 'stronger', latency: sc.latency || 0, punch_reach: sc.reach, k: sc.k || 4,
+  grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, frames: run(sc) }));
+process.stdout.write(JSON.stringify({ n: N, dt: DT, scenarios }) + '\n');
