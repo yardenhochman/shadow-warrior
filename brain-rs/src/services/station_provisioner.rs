@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use station_proto::provision::{self, Config as WireConfig, Link as LinkState, Status};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::config::{ProvisionConfig, StationConfig};
 use crate::core::{Event, SharedEventBus};
@@ -262,6 +262,13 @@ pub fn effective_key(cfg: &ProvisionConfig, env: Option<String>) -> Option<Strin
     Some(cfg.provision_key.clone()).filter(|k| !k.is_empty()).or(env.filter(|k| !k.is_empty()))
 }
 
+/// Whether a provisioning scan may run now. An 8 s active LE scan every ~38 s shares the adapter
+/// with A2DP and the bag link, so it is skipped while the station is up (unless the operator asked
+/// it to reprovision) and whenever the radio gate is closed (SHOUT/FIGHT/COOLDOWN).
+pub(crate) fn scan_allowed(station_up: bool, reprovision: bool, radio_open: bool) -> bool {
+    radio_open && (!station_up || reprovision)
+}
+
 /// Start the provisioning loop. Returns an error only for unusable configuration.
 pub fn spawn(
     st: &StationConfig,
@@ -278,10 +285,19 @@ pub fn spawn(
     let interval = Duration::from_secs_f32(st.provision.scan_interval_sec.max(1.0));
     let mut p = Provisioner::new(st.provision.clone(), brain, bt::BtScanner::new(adapter), bus)?;
     let mut sub = p.bus.subscribe();
+    crate::services::ble_manager::track_radio(&p.bus);
     Ok(tokio::spawn(async move {
+        let mut station_up = false;
+        let mut force = false;
         loop {
-            if let Err(e) = p.cycle(Instant::now()).await {
-                warn!("station provisioning scan: {e:#}");
+            let radio_open = crate::services::ble_manager::RADIO.discovery_allowed();
+            if scan_allowed(station_up, force, radio_open) {
+                force = false;
+                if let Err(e) = p.cycle(Instant::now()).await {
+                    warn!("station provisioning scan: {e:#}");
+                }
+            } else {
+                debug!("station provisioning scan skipped (station_up={station_up}, radio_open={radio_open})");
             }
             // Wait for the next scan, or start one early when the operator asked a station to reprovision.
             let sleep = tokio::time::sleep(interval);
@@ -290,7 +306,10 @@ pub fn spawn(
                 tokio::select! {
                     () = &mut sleep => break,
                     ev = sub.recv() => match ev {
+                        Some(Event::StationConnected { .. }) => station_up = true,
+                        Some(Event::StationDisconnected { .. }) => station_up = false,
                         Some(Event::StationReprovision) => {
+                            force = true;
                             p.reset_backoff();
                             // The station reboots into BLE mode within a second or two.
                             tokio::time::sleep(Duration::from_secs(4)).await;
@@ -331,24 +350,28 @@ mod bt {
     #[async_trait]
     impl Scanner for BtScanner {
         async fn scan(&mut self, listen: Duration) -> Result<Vec<Found>> {
+            use crate::services::ble_manager::bounded;
+            let call = Duration::from_secs(5);
             let _g = crate::services::ble_manager::ADAPTER_LOCK.lock().await;
             let manager = crate::services::ble_manager::shared_manager().await?;
-            let adapters = manager.adapters().await?;
+            let adapters = bounded("list adapters", call, manager.adapters()).await?;
             let mut names = Vec::new();
             for a in &adapters {
-                names.push(a.adapter_info().await.unwrap_or_else(|_| "unknown".into()));
+                names.push(
+                    tokio::time::timeout(call, a.adapter_info()).await.ok().and_then(|r| r.ok()).unwrap_or_else(|| "unknown".into()),
+                );
             }
             let idx = crate::services::ble_manager::select_adapter(&names, self.adapter_sel.as_deref())
                 .map_err(anyhow::Error::msg)?;
             let adapter = adapters.into_iter().nth(idx).expect("index validated");
             let svc = uuid(provision::SERVICE_UUID);
-            adapter.start_scan(ScanFilter { services: vec![svc] }).await?;
+            bounded("start scan", call, adapter.start_scan(ScanFilter { services: vec![svc] })).await?;
             tokio::time::sleep(listen).await;
-            let _ = adapter.stop_scan().await;
+            let _ = bounded("stop scan", call, adapter.stop_scan()).await;
             self.seen.clear();
             let mut out = Vec::new();
-            for p in adapter.peripherals().await? {
-                let Ok(Some(props)) = p.properties().await else { continue };
+            for p in bounded("list peripherals", call, adapter.peripherals()).await? {
+                let Ok(Ok(Some(props))) = tokio::time::timeout(call, p.properties()).await else { continue };
                 // BlueZ caches devices seen earlier, so check the service again.
                 if !props.services.contains(&svc) {
                     continue;
@@ -365,10 +388,9 @@ mod bt {
         async fn connect(&mut self, f: &Found) -> Result<Box<dyn Link>> {
             let _g = crate::services::ble_manager::ADAPTER_LOCK.lock().await;
             let p = self.seen.get(&f.key).ok_or_else(|| anyhow!("station vanished"))?.clone();
-            tokio::time::timeout(Duration::from_secs(15), p.connect())
-                .await
-                .map_err(|_| anyhow!("connect timed out"))??;
-            p.discover_services().await?;
+            use crate::services::ble_manager::bounded;
+            bounded("connect", Duration::from_secs(15), p.connect()).await?;
+            bounded("discover services", Duration::from_secs(10), p.discover_services()).await?;
             let chars = p.characteristics();
             let find = |u: &str| {
                 chars.iter().find(|c| c.uuid == uuid(u)).cloned().ok_or_else(|| anyhow!("characteristic {u} missing"))
@@ -395,33 +417,50 @@ mod bt {
         _keep: Option<(Manager, Adapter)>,
     }
 
+    const GATT: Duration = Duration::from_secs(5);
+
+    impl BtLink {
+        async fn read(&self, c: &Characteristic) -> Result<Vec<u8>> {
+            crate::services::ble_manager::bounded("read", GATT, self.p.read(c)).await
+        }
+    }
+
     #[async_trait]
     impl Link for BtLink {
         async fn info(&mut self) -> Result<String> {
-            Ok(String::from_utf8_lossy(&self.p.read(&self.info).await?).into_owned())
+            Ok(String::from_utf8_lossy(&self.read(&self.info).await?).into_owned())
         }
         async fn status(&mut self) -> Result<Status> {
-            let b = self.p.read(&self.status).await?;
+            let b = self.read(&self.status).await?;
             Status::from_bytes(&b).ok_or_else(|| anyhow!("bad status ({} bytes)", b.len()))
         }
         async fn challenge(&mut self) -> Result<[u8; provision::CHALLENGE_LEN]> {
-            let b = self.p.read(&self.challenge).await?;
+            let b = self.read(&self.challenge).await?;
             b.as_slice().try_into().map_err(|_| anyhow!("challenge is {} bytes", b.len()))
         }
         async fn write_config(&mut self, sealed: &[u8]) -> std::result::Result<(), WriteError> {
-            self.p
-                .write(&self.config, sealed, WriteType::WithResponse)
-                .await
-                .map_err(|e| WriteError::Rejected(e.to_string()))
+            match tokio::time::timeout(GATT, self.p.write(&self.config, sealed, WriteType::WithResponse)).await {
+                Ok(r) => r.map_err(|e| WriteError::Rejected(e.to_string())),
+                Err(_) => Err(WriteError::Io("write timed out".into())),
+            }
         }
         async fn disconnect(&mut self) {
-            let _ = self.p.disconnect().await;
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.p.disconnect()).await;
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn scan_policy_skips_while_station_up_or_radio_busy() {
+        assert!(scan_allowed(false, false, true), "no station: look for one");
+        assert!(!scan_allowed(true, false, true), "station up: no scans");
+        assert!(scan_allowed(true, true, true), "reprovision request overrides station up");
+        assert!(!scan_allowed(false, false, false), "never during a session");
+        assert!(!scan_allowed(false, true, false), "not even for reprovision during a session");
+    }
+
     use super::*;
     use crate::core::EventBus;
     use std::sync::{Arc, Mutex};

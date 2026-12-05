@@ -18,6 +18,7 @@ use tracing::{info, warn};
 
 use crate::config::SpeakerConfig;
 use crate::core::{Event, SharedEventBus};
+use crate::services::ble_manager::{RadioGate, RADIO};
 
 /// What the watcher needs from the Bluetooth stack.
 #[async_trait]
@@ -48,6 +49,9 @@ pub struct SpeakerWatcher {
     settle: std::time::Duration,
     /// Seconds per check tick, to turn the backoff into a retry time for health.
     tick_sec: u64,
+    /// Paging a missing speaker costs up to ~5 s of radio time shared with the bag link and A2DP,
+    /// so it is deferred while a session is on (no backoff penalty; retried next tick).
+    gate: &'static RadioGate,
 }
 
 /// `connect()` returns before the profile finishes coming up, so the first audio request can
@@ -67,7 +71,14 @@ impl SpeakerWatcher {
             last_error: None,
             settle: std::time::Duration::from_secs(2),
             tick_sec: 1,
+            gate: &RADIO,
         }
+    }
+
+    #[cfg(test)]
+    fn with_gate(mut self, g: &'static RadioGate) -> Self {
+        self.gate = g;
+        self
     }
 
     #[cfg(test)]
@@ -91,7 +102,9 @@ impl SpeakerWatcher {
             }
         }
         match self.check(link).await {
-            Ok(()) => {
+            // Reconnect deferred by the radio gate: not a failure, so no backoff and no error.
+            Ok(false) => {}
+            Ok(true) => {
                 self.fails = 0;
                 self.last_error = None;
                 if !self.healthy {
@@ -105,10 +118,14 @@ impl SpeakerWatcher {
         }
     }
 
-    async fn check(&mut self, link: &dyn SpeakerLink) -> Result<()> {
+    /// `Ok(false)`: the link is down and paging was deferred because the radio gate is closed.
+    async fn check(&mut self, link: &dyn SpeakerLink) -> Result<bool> {
         if !link.is_connected().await.context("checking link")? {
             self.link_down = true;
             self.mark_down();
+            if !self.gate.discovery_allowed() {
+                return Ok(false);
+            }
             link.connect().await.context("connect")?;
         }
         self.link_down = false;
@@ -122,7 +139,8 @@ impl SpeakerWatcher {
                 tokio::time::sleep(self.settle).await;
             }
         }
-        result.context("audio profile")
+        result.context("audio profile")?;
+        Ok(true)
     }
 
     /// Announce a healthy -> unhealthy transition exactly once.
@@ -153,6 +171,7 @@ impl SpeakerWatcher {
 /// Start supervising `cfg.address`. `None` when no speaker is configured.
 pub fn spawn(cfg: SpeakerConfig, bus: SharedEventBus) -> Option<tokio::task::JoinHandle<()>> {
     cfg.address.as_deref().filter(|a| !a.trim().is_empty())?;
+    crate::services::ble_manager::track_radio(&bus);
     Some(tokio::spawn(run(cfg, bus)))
 }
 
@@ -239,6 +258,8 @@ mod bluez_link {
         }
 
         async fn connect(&self) -> Result<()> {
+            // Paging is radio-heavy; serialise it with the bag and provisioner scans.
+            let _radio = crate::services::ble_manager::ADAPTER_LOCK.lock().await;
             match tokio::time::timeout(CALL_TIMEOUT, self.device.connect()).await {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(e)) if already_connected(&e) => Ok(()),
@@ -310,6 +331,26 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[tokio::test]
+    async fn reconnect_is_deferred_while_the_radio_is_busy_without_backoff() {
+        use crate::services::ble_manager::RadioGate;
+        static GATE: RadioGate = RadioGate::new();
+        let (w, mut rx) = setup(8);
+        let mut w = w.with_gate(&GATE);
+        let link = Fake::new(false);
+        GATE.observe(&Event::state_changed("STANDBY", "FIGHT"));
+        for _ in 0..3 {
+            w.tick(&link).await;
+        }
+        assert_eq!(link.count("connect"), 0, "no paging during a session");
+        assert_eq!(w.fails, 0);
+        assert_eq!(w.wait, 0, "deferral must not add backoff");
+        assert!(drain(&mut rx).iter().all(|e| !e.starts_with("SpeakerError")));
+        GATE.observe(&Event::state_changed("COOLDOWN", "STANDBY"));
+        w.tick(&link).await;
+        assert_eq!(link.count("connect"), 1, "reconnects as soon as the radio is free");
     }
 
     fn setup(max_ticks: u32) -> (SpeakerWatcher, crate::core::Subscription) {
