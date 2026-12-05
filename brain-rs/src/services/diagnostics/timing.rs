@@ -57,6 +57,8 @@ struct LoopInner {
     target_us: u32,
     state: Option<String>,
     running_since: Option<Instant>,
+    /// Time from the start of the current scene to its first frame.
+    start_latency_us: Option<u64>,
     frames: u64,
     overruns: u64,
     dt_capped: u64,
@@ -89,6 +91,9 @@ pub struct LoopReport {
     pub dt_capped_window: u64,
     pub dt_capped_total: u64,
     pub frames_total: u64,
+    /// Realtime start to the first frame of the current scene (`None` until it is out). The
+    /// state-change-to-start delay is not in here: the event loop starts the scene synchronously.
+    pub start_latency_ms: Option<f32>,
 }
 
 impl LoopStats {
@@ -102,6 +107,7 @@ impl LoopStats {
         g.target_us = us(period);
         g.state = Some(state.to_string());
         g.running_since = Some(at);
+        g.start_latency_us = None;
         // A new scene: the previous scene's frames must not count toward this one's rate.
         g.cap = (LOOP_KEEP.as_micros() / period.max(Duration::from_millis(1)).as_micros()) as usize + 1;
         g.cap = g.cap.max(RING);
@@ -130,6 +136,11 @@ impl LoopStats {
     pub(super) fn record_at(&self, at: Instant, interval: Option<Duration>, render: Duration, send: Duration) {
         let mut g = self.inner.lock().unwrap();
         g.frames += 1;
+        if g.start_latency_us.is_none() {
+            if let Some(since) = g.running_since {
+                g.start_latency_us = Some(at.saturating_duration_since(since).as_micros() as u64);
+            }
+        }
         let Some(interval) = interval else { return };
         let f = Frame { at, interval_us: us(interval), render_us: us(render), send_us: us(send) };
         if f.interval_us as f32 > g.target_us as f32 * OVERRUN_FACTOR {
@@ -182,6 +193,7 @@ impl LoopStats {
             dt_capped_window: recent.iter().filter(|f| f.interval_us >= us(DT_CAP)).count() as u64,
             dt_capped_total: g.dt_capped,
             frames_total: g.frames,
+            start_latency_ms: g.start_latency_us.map(|u| u as f32 / 1000.0),
         }
     }
 }

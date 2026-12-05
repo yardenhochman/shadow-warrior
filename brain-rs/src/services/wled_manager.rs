@@ -4,7 +4,7 @@ use serde_json::json;
 use std::net::UdpSocket;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::RwLock;
+use tokio::sync::{Notify, RwLock};
 use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 
@@ -42,6 +42,9 @@ use protocol::{
     add_overlay_cleanup, build_effect_payload, build_fault_payload, build_overlay_payload, fetch_name_list, is_pre_16, resolve_effect_id,
     resolve_palette_id, FAULT_RED, FAULT_YELLOW,
 };
+
+/// One push to make: controller address, payload, log label.
+type Pending = (String, serde_json::Value, String);
 
 /// A controller's connected socket, the strips its frame covers and its configured address
 /// (the key of its diagnostics counters).
@@ -95,6 +98,9 @@ pub struct WledManager {
     cooldown_fade_sec: f32,
     /// The punch effects gallery's roles (`led.punch_base`, `led.punch_strong`, `led.punch_barfull`).
     roles: PunchRoles,
+    /// Wakes the applier (see `spawn_applier`): the desired HTTP state, fault or a controller's
+    /// version changed. One stored permit, so a wake-up between two reads is never lost.
+    apply_wake: Arc<Notify>,
 }
 
 /// The beat layer a realtime scene for `state` gets: only FIGHT, only with `led.beat_layer` on.
@@ -141,6 +147,7 @@ impl WledManager {
             beat: None,
             cooldown_fade_sec: 30.0,
             roles: PunchRoles::default(),
+            apply_wake: Arc::new(Notify::new()),
         }
     }
 
@@ -293,57 +300,157 @@ impl WledManager {
                 ..Default::default()
             });
         }
+        // Adopt it and give it a realtime socket now; everything that talks HTTP runs later.
         self.rebuild_sockets().await?;
-        self.probe_layout_if_due(&ip).await;
 
-        // Flash solid green
-        let green_payload = serde_json::json!({
-            "on": true, "bri": 255, "transition": 0,
-            "seg": [{ "id": 0, "fx": 0, "col": [[0, 255, 0]] }]
-        });
-        let url = format!("http://{}/json/state", ip);
-        if let Err(e) = self
-            .http_client
-            .post(&url)
-            .json(&green_payload)
-            .send()
-            .await
-        {
-            self.link.fail(&ip, &e);
-            warn!("Green flash failed for {}: {}", ip, e);
-        } else {
-            self.link.ok(&ip);
-            info!("Flashed green on new controller {}", ip);
-        }
-
-        // After 2s, put the current arena state's effect back on all controllers.
         let this = Arc::clone(self);
         tokio::spawn(async move {
+            this.probe_layout_if_due(&ip).await;
+            // Flash solid green (through the gate: it never queues behind the other controllers).
+            let green_payload = serde_json::json!({
+                "on": true, "bri": 255, "transition": 0,
+                "seg": [{ "id": 0, "fx": 0, "col": [[0, 255, 0]] }]
+            });
+            let sent = this.gate.submit(&ip, green_payload);
+            if this.record_push(&ip, "Green flash", sent.await.unwrap_or_else(|_| Push::Failed("push task ended".into()))) {
+                info!("Flashed green on new controller {}", ip);
+            }
+            // After 2s the applier puts the current state's effect back on every controller
+            // (realtime states need nothing: the running scene already feeds the new socket).
             tokio::time::sleep(Duration::from_secs(2)).await;
-            this.reapply_state_effect().await;
+            this.apply_wake.notify_one();
         });
 
         Ok(())
     }
 
-    /// Re-send the current arena state's effect to all controllers, through the same
-    /// name resolution as every other effect change. Realtime states are left alone: the
-    /// running realtime task already feeds every socket, including a new one.
-    async fn reapply_state_effect(&self) {
-        let state = *self.current_state.read().await;
-        let is_realtime = match state {
+    /// Log a push outcome and feed the link health. True if the controller took it.
+    fn record_push(&self, ip: &str, label: &str, push: Push) -> bool {
+        match push {
+            Push::Ok => {
+                self.link.ok(ip);
+                info!("{label} on {ip}");
+                true
+            }
+            Push::Failed(e) => {
+                self.link.fail(ip, &e);
+                warn!("{label} on {ip} failed: {e}");
+                false
+            }
+            Push::Superseded => {
+                debug!("{label} on {ip} superseded by a newer state");
+                false
+            }
+        }
+    }
+
+    /// Whether `state` is drawn by the realtime loop (UDP) instead of an HTTP effect.
+    fn is_realtime(&self, state: ArenaState) -> bool {
+        let e = &self.config.effects;
+        match state {
             ArenaState::Off => false,
-            ArenaState::Standby => self.config.effects.standby.effect == "realtime",
-            ArenaState::Shout => self.config.effects.shout.effect == "realtime",
-            ArenaState::Fight => self.config.effects.fight.effect == "realtime",
-            ArenaState::Cooldown => self.config.effects.cooldown.effect == "realtime",
+            ArenaState::Standby => e.standby.effect == "realtime",
+            ArenaState::Shout => e.shout.effect == "realtime",
+            ArenaState::Fight => e.fight.effect == "realtime",
+            ArenaState::Cooldown => e.cooldown.effect == "realtime",
+        }
+    }
+
+    /// The standby effect under its own low master brightness.
+    fn standby_effect(&self) -> WledEffect {
+        let mut e = self.config.effects.standby.clone();
+        let bri = self.config.effects.standby_brightness;
+        e.brightness = Some(bri);
+        if let Some(f) = e.fallback.as_mut() {
+            f.brightness = Some(bri);
+        }
+        e
+    }
+
+    /// Start or stop the realtime scene for `state`. Never waits for a controller.
+    async fn sync_realtime(&self, state: ArenaState) {
+        if self.is_realtime(state) {
+            if let Err(e) = self.start_realtime_mode(state).await {
+                error!("WLED realtime start for {state} failed: {e}");
+            }
+        } else {
+            self.stop_realtime_mode().await;
+        }
+    }
+
+    /// The pushes that put `state` on the controllers (empty for realtime states), built from
+    /// caches only: no request is made here.
+    async fn desired_pushes(&self, state: ArenaState) -> Vec<Pending> {
+        if self.is_realtime(state) {
+            return Vec::new();
+        }
+        let targets = self.targets().await;
+        match state {
+            ArenaState::Off => match *self.fault.read().await {
+                Some(kind) => targets.into_iter().map(|(ip, strips)| self.fault_push(kind, ip, &strips)).collect(),
+                None => targets.into_iter().map(|(ip, _)| (ip, json!({ "on": false }), "Set power off".to_string())).collect(),
+            },
+            _ => {
+                let effect = match state {
+                    ArenaState::Standby => self.standby_effect(),
+                    ArenaState::Shout => self.config.effects.shout.clone(),
+                    ArenaState::Fight => self.config.effects.fight.clone(),
+                    _ => self.config.effects.cooldown.clone(),
+                };
+                let effects = self.effect_cache.read().await.clone();
+                let palettes = self.palette_cache.read().await.clone();
+                self.build_http_pushes(&effect, &targets, &effects, &palettes)
+            }
+        }
+    }
+
+    async fn targets(&self) -> Vec<(String, Vec<StripConfig>)> {
+        self.controllers.read().await.iter().enumerate().map(|(i, c)| (c.ip.clone(), c.strip_specs(i))).collect()
+    }
+
+    fn fault_push(&self, kind: FaultKind, ip: String, strips: &[StripConfig]) -> Pending {
+        let rgb = match kind {
+            FaultKind::Error => FAULT_RED,
+            FaultKind::Network => FAULT_YELLOW,
         };
-        if is_realtime {
-            return;
+        let mut start = 0;
+        let ranges: Vec<(usize, usize)> = strips
+            .iter()
+            .map(|s| {
+                start += s.leds;
+                (start - s.leds, start)
+            })
+            .collect();
+        // The segments replace whatever layout was set up before.
+        self.overlaid.lock().unwrap().insert(ip.clone());
+        let payload = build_fault_payload(&ranges, rgb);
+        (ip, payload, format!("Fault light ({})", kind.as_str()))
+    }
+
+    /// Submit the latest desired state to every controller and return at once; the outcomes
+    /// are recorded by spawned tasks. Submitting replaces any older pending push per controller.
+    async fn apply_desired(self: &Arc<Self>) {
+        let state = *self.current_state.read().await;
+        for (ip, payload, label) in self.desired_pushes(state).await {
+            let rx = self.gate.submit(&ip, payload);
+            let this = Arc::clone(self);
+            tokio::spawn(async move {
+                let push = rx.await.unwrap_or_else(|_| Push::Failed("push task ended".into()));
+                this.record_push(&ip, &label, push);
+            });
         }
-        if let Err(e) = self.set_state_effect(state).await {
-            warn!("WLED re-apply of {state} effect failed: {e}");
-        }
+    }
+
+    /// The applier: one task that turns the latest desired HTTP state into pushes whenever the
+    /// event loop (or the health poll, on learning a version) wakes it. Game events never wait
+    /// for it, and it never waits for a controller.
+    fn spawn_applier(self: Arc<Self>) {
+        tokio::spawn(async move {
+            loop {
+                self.apply_wake.notified().await;
+                self.apply_desired().await;
+            }
+        });
     }
 
     /// Remove a controller by IP from the runtime list and rebuild UDP sockets.
@@ -390,7 +497,9 @@ impl WledManager {
         Ok(())
     }
 
-    /// Set effect for a specific state
+    /// Set effect for a specific state, waiting for the controllers. The event loop does not use it (it
+    /// starts realtime scenes itself and leaves HTTP states to the applier); tests do.
+    #[cfg(test)]
     pub async fn set_state_effect(&self, state: ArenaState) -> Result<()> {
         let effect = match state {
             ArenaState::Off => {
@@ -409,12 +518,7 @@ impl WledManager {
             }
             ArenaState::Standby => {
                 // Minor ambient light: the standby effect under its own low master brightness.
-                let mut e = self.config.effects.standby.clone();
-                let bri = self.config.effects.standby_brightness;
-                e.brightness = Some(bri);
-                if let Some(f) = e.fallback.as_mut() {
-                    f.brightness = Some(bri);
-                }
+                let e = self.standby_effect();
                 self.stop_realtime_mode().await;
                 self.set_http_effect(&e).await?;
                 return Ok(());
@@ -440,44 +544,12 @@ impl WledManager {
     /// The OFF-because-of-a-fault light: solid red (`Error`) or yellow (`Network`) in the middle
     /// tenth of every strip, the rest dark. Best effort: unreachable controllers are only
     /// logged (if WLED itself is down nothing can be shown).
+    #[cfg(test)]
     async fn set_fault_light(&self, kind: FaultKind) {
-        let rgb = match kind {
-            FaultKind::Error => FAULT_RED,
-            FaultKind::Network => FAULT_YELLOW,
-        };
-        let targets: Vec<(String, Vec<StripConfig>)> = self
-            .controllers
-            .read()
-            .await
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (c.ip.clone(), c.strip_specs(i)))
-            .collect();
-        futures::future::join_all(targets.iter().map(|(ip, strips)| async move {
-            let mut start = 0;
-            let ranges: Vec<(usize, usize)> = strips
-                .iter()
-                .map(|s| {
-                    start += s.leds;
-                    (start - s.leds, start)
-                })
-                .collect();
-            // The segments replace whatever layout was set up before.
-            self.overlaid.lock().unwrap().insert(ip.clone());
-            match self.gate.push(ip, build_fault_payload(&ranges, rgb)).await {
-                Push::Ok => {
-                    self.link.ok(ip);
-                    info!("Fault light ({}) on {}", kind.as_str(), ip);
-                }
-                Push::Failed(e) => {
-                    self.link.fail(ip, &e);
-                    warn!("Fault light on {} failed: {}", ip, e);
-                }
-                Push::Superseded => debug!("Fault light on {ip} superseded"),
-            }
-        }))
-        .await;
+        let pushes = self.targets().await.into_iter().map(|(ip, strips)| self.fault_push(kind, ip, &strips)).collect();
+        self.push_all(pushes).await;
     }
+
 
     /// Apply an arbitrary effect (stops realtime mode first). Used by the API.
     /// Returns the number of controllers that accepted the change.
@@ -579,109 +651,88 @@ impl WledManager {
         Some(ver)
     }
 
-    /// Set effect via HTTP/JSON API. Returns number of controllers updated.
+    /// Set effect via HTTP/JSON API, waiting for the controllers. Returns number of controllers updated.
     ///
     /// An effect with `segments` becomes overlaid segments on every strip's LED range when the
     /// controller runs WLED 16+; older controllers get its `fallback` (or the plain effect).
     /// Any single-segment effect clears segments 1.. so a former overlay cannot multiply into it.
     async fn set_http_effect(&self, effect: &WledEffect) -> Result<usize> {
-        let targets: Vec<(String, Vec<StripConfig>)> = self
-            .controllers
-            .read()
-            .await
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (c.ip.clone(), c.strip_specs(i)))
-            .collect();
+        let targets = self.targets().await;
         // Resolve names against the device's list when we have one (cached or fetched).
         let effects = self.cached_or_fetch("effects", &self.effect_cache).await;
-        let uses_palette = effect.palette.is_some()
+        let palettes = if effect.palette.is_some()
             || effect.segments.iter().any(|s| s.palette.is_some())
-            || effect.fallback.as_ref().is_some_and(|f| f.palette.is_some());
-        let palettes = if uses_palette {
+            || effect.fallback.as_ref().is_some_and(|f| f.palette.is_some())
+        {
             self.cached_or_fetch("palettes", &self.palette_cache).await
         } else {
             Vec::new()
         };
-        let pal_id = |p: &Option<String>| p.as_deref().map(|p| resolve_palette_id(p, &palettes));
-
-        let (effects, pal_id) = (&effects, &pal_id);
-        let results = futures::future::join_all(targets.iter().map(|(ip, strips)| async move {
-            let overlay_wanted = !effect.segments.is_empty();
-            let pre16 = if overlay_wanted {
-                self.controller_version(ip).await.is_some_and(|v| is_pre_16(&v))
-            } else {
-                false
-            };
-            let (payload, label) = if overlay_wanted && !pre16 {
-                let ids: Vec<(u8, Option<u8>)> = effect
-                    .segments
-                    .iter()
-                    .map(|s| (resolve_effect_id(&s.effect, effects), pal_id(&s.palette)))
-                    .collect();
-                let mut start = 0;
-                let ranges: Vec<(usize, usize)> = strips
-                    .iter()
-                    .map(|s| {
-                        start += s.leds;
-                        (start - s.leds, start)
-                    })
-                    .collect();
-                self.overlaid.lock().unwrap().insert(ip.clone());
-                (build_overlay_payload(effect, &ids, &ranges), format!("overlay of {} layers", effect.segments.len()))
-            } else {
-                let plain = if overlay_wanted { effect.fallback.as_deref().unwrap_or(effect) } else { effect };
-                let mut payload = build_effect_payload(plain, resolve_effect_id(&plain.effect, effects), pal_id(&plain.palette));
-                let narrowed = strips.len() > 1 || self.overlaid.lock().unwrap().remove(ip);
-                let total = narrowed.then(|| strips.iter().map(|s| s.leds).sum());
-                add_overlay_cleanup(&mut payload, total);
-                (payload, plain.effect.clone())
-            };
-            match self.gate.push(ip, payload).await {
-                Push::Ok => {
-                    self.link.ok(ip);
-                    info!("Set effect on {}: {}", ip, label);
-                    true
-                }
-                Push::Failed(e) => {
-                    self.link.fail(ip, &e);
-                    error!("Failed to set effect on {}: {}", ip, e);
-                    false
-                }
-                Push::Superseded => {
-                    debug!("Effect on {ip} superseded by a newer one");
-                    false
-                }
-            }
-        }))
-        .await;
-        Ok(results.into_iter().filter(|ok| *ok).count())
+        // This path may wait: learn the versions of controllers we know nothing about yet.
+        if !effect.segments.is_empty() {
+            futures::future::join_all(targets.iter().map(|(ip, _)| self.controller_version(ip))).await;
+        }
+        let pushes = self.build_http_pushes(effect, &targets, &effects, &palettes);
+        Ok(self.push_all(pushes).await)
     }
 
-    /// Set power state
-    async fn set_power(&self, on: bool) -> Result<()> {
-        let payload = json!({ "on": on });
+    /// The payload of `effect` for every controller, from caches only (names, versions): an
+    /// unknown version means the fallback effect, never a request. `effects` / `palettes` are
+    /// the device's name lists (empty = the protocol table).
+    fn build_http_pushes(&self, effect: &WledEffect, targets: &[(String, Vec<StripConfig>)], effects: &[String], palettes: &[String]) -> Vec<Pending> {
+        let pal_id = |p: &Option<String>| p.as_deref().map(|p| resolve_palette_id(p, palettes));
+        let overlay_wanted = !effect.segments.is_empty();
+        targets
+            .iter()
+            .map(|(ip, strips)| {
+                let pre16 = overlay_wanted && !self.versions.lock().unwrap().get(ip).is_some_and(|v| !is_pre_16(v));
+                let (payload, label) = if overlay_wanted && !pre16 {
+                    let ids: Vec<(u8, Option<u8>)> = effect
+                        .segments
+                        .iter()
+                        .map(|s| (resolve_effect_id(&s.effect, effects), pal_id(&s.palette)))
+                        .collect();
+                    let mut start = 0;
+                    let ranges: Vec<(usize, usize)> = strips
+                        .iter()
+                        .map(|s| {
+                            start += s.leds;
+                            (start - s.leds, start)
+                        })
+                        .collect();
+                    self.overlaid.lock().unwrap().insert(ip.clone());
+                    (build_overlay_payload(effect, &ids, &ranges), format!("Set effect (overlay of {} layers)", effect.segments.len()))
+                } else {
+                    let plain = if overlay_wanted { effect.fallback.as_deref().unwrap_or(effect) } else { effect };
+                    let mut payload = build_effect_payload(plain, resolve_effect_id(&plain.effect, effects), pal_id(&plain.palette));
+                    let narrowed = strips.len() > 1 || self.overlaid.lock().unwrap().remove(ip);
+                    let total = narrowed.then(|| strips.iter().map(|s| s.leds).sum());
+                    add_overlay_cleanup(&mut payload, total);
+                    (payload, format!("Set effect {}", plain.effect))
+                };
+                (ip.clone(), payload, label)
+            })
+            .collect()
+    }
 
-        let ips: Vec<String> = self.controllers.read().await.iter().map(|c| c.ip.clone()).collect();
+    /// Set power state, waiting for the controllers (API / state paths that want the outcome).
+    #[cfg(test)]
+    async fn set_power(&self, on: bool) -> Result<()> {
         let word = if on { "on" } else { "off" };
-        futures::future::join_all(ips.iter().map(|ip| {
-            let payload = payload.clone();
-            async move {
-                match self.gate.push(ip, payload).await {
-                    Push::Ok => {
-                        self.link.ok(ip);
-                        info!("Set power {word} on {ip}");
-                    }
-                    Push::Failed(e) => {
-                        self.link.fail(ip, &e);
-                        error!("Failed to set power on {ip}: {e}");
-                    }
-                    Push::Superseded => debug!("Power {word} on {ip} superseded"),
-                }
-            }
+        let pushes = self.targets().await.into_iter().map(|(ip, _)| (ip, json!({ "on": on }), format!("Set power {word}"))).collect();
+        self.push_all(pushes).await;
+        Ok(())
+    }
+
+    /// Push every item through the per-controller gate and wait for all outcomes; returns how
+    /// many controllers took theirs.
+    async fn push_all(&self, pushes: Vec<Pending>) -> usize {
+        let results = futures::future::join_all(pushes.into_iter().map(|(ip, payload, label)| async move {
+            let push = self.gate.push(&ip, payload).await;
+            self.record_push(&ip, &label, push)
         }))
         .await;
-        Ok(())
+        results.into_iter().filter(|ok| *ok).count()
     }
 
     /// Start realtime UDP mode
@@ -832,6 +883,10 @@ impl WledManager {
                 }
                 if let Some(ver) = info.as_ref().and_then(|v| v["ver"].as_str()) {
                     let old = self.versions.lock().unwrap().insert(ip.to_string(), ver.to_string());
+                    if old.is_none() {
+                        // Payloads are built from known versions only: re-apply with it.
+                        self.apply_wake.notify_one();
+                    }
                     if old.as_deref() != Some(ver) {
                         info!("WLED {ip} runs {ver}{}", if is_pre_16(ver) { " (no segment blending: idle uses its fallback)" } else { "" });
                     }
@@ -1097,28 +1152,28 @@ impl WledManager {
         }
     }
 
-    /// Subscribe to StateChanged and WledConnected events.
+    /// Subscribe to StateChanged, FaultChanged and WledConnected events.
+    ///
+    /// The loop never waits for a controller: a state change starts or stops the realtime
+    /// scene right here and wakes the applier, which sends the HTTP state (see `spawn_applier`).
     pub fn start_event_loop(self: Arc<Self>) {
         let mut event_rx = self.event_bus.subscribe_named("wled");
+        self.clone().spawn_applier();
         tokio::spawn(async move {
             loop {
                 match event_rx.recv().await {
                     Some(Event::StateChanged { to, .. }) => {
                         if let Ok(state) = to.parse::<ArenaState>() {
                             *self.current_state.write().await = state;
-                            if let Err(e) = self.set_state_effect(state).await {
-                                error!("WLED set_state_effect error: {}", e);
-                            }
+                            self.sync_realtime(state).await;
+                            self.apply_wake.notify_one();
                         }
                     }
                     Some(Event::FaultChanged { kind, .. }) => {
                         *self.fault.write().await = kind;
                         // Already OFF: swap between dark and the red / yellow light.
-                        let state = *self.current_state.read().await;
-                        if state == ArenaState::Off {
-                            if let Err(e) = self.set_state_effect(state).await {
-                                error!("WLED set_state_effect error: {}", e);
-                            }
+                        if *self.current_state.read().await == ArenaState::Off {
+                            self.apply_wake.notify_one();
                         }
                     }
                     Some(Event::WledConnected { ip }) => {

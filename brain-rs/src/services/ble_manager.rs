@@ -81,7 +81,7 @@ pub(crate) static RADIO: RadioGate = RadioGate::new();
 pub(crate) fn track_radio(bus: &SharedEventBus) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let mut rx = bus.subscribe();
+        let mut rx = bus.subscribe_named("ble.radio_gate");
         tokio::spawn(async move {
             while let Some(ev) = rx.recv().await {
                 RADIO.observe(&ev);
