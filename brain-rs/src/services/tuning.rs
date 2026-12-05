@@ -20,7 +20,7 @@ use tokio::sync::RwLock as AsyncRwLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind {
+pub enum ParamKind {
     Float,
     Int,
     Bool,
@@ -34,7 +34,7 @@ pub struct Param<C: 'static> {
     pub label: &'static str,
     /// UI group, e.g. "meter" or "timing".
     pub group: &'static str,
-    pub kind: Kind,
+    pub kind: ParamKind,
     pub min: f64,
     pub max: f64,
     pub step: f64,
@@ -71,7 +71,7 @@ pub trait Tunable: Clone + Send + Sync + 'static {
 macro_rules! param {
     (f32, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
         $crate::services::tuning::Param {
-            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::Kind::Float,
+            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::ParamKind::Float,
             min: $min, max: $max, step: $step, unit: $unit, help: $help,
             get: |c| c.$field as f64,
             set: |c, v| c.$field = v as f32,
@@ -79,7 +79,7 @@ macro_rules! param {
     };
     (u32, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
         $crate::services::tuning::Param {
-            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::Kind::Int,
+            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::ParamKind::Int,
             min: $min, max: $max, step: $step, unit: $unit, help: $help,
             get: |c| c.$field as f64,
             set: |c, v| c.$field = v as u32,
@@ -87,7 +87,7 @@ macro_rules! param {
     };
     (u64, $field:ident, $group:expr, $label:expr, $min:expr, $max:expr, $step:expr, $unit:expr, $help:expr) => {
         $crate::services::tuning::Param {
-            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::Kind::Int,
+            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::ParamKind::Int,
             min: $min, max: $max, step: $step, unit: $unit, help: $help,
             get: |c| c.$field as f64,
             set: |c, v| c.$field = v as u64,
@@ -95,7 +95,7 @@ macro_rules! param {
     };
     (bool, $field:ident, $group:expr, $label:expr, $help:expr) => {
         $crate::services::tuning::Param {
-            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::Kind::Bool,
+            key: stringify!($field), label: $label, group: $group, kind: $crate::services::tuning::ParamKind::Bool,
             min: 0.0, max: 1.0, step: 1.0, unit: "", help: $help,
             get: |c| if c.$field { 1.0 } else { 0.0 },
             set: |c, v| c.$field = v >= 0.5,
@@ -110,10 +110,10 @@ fn param_for<C: Tunable>(key: &str) -> Option<&'static Param<C>> {
 
 fn json_value<C>(p: &Param<C>, v: f64) -> Value {
     match p.kind {
-        Kind::Bool => Value::Bool(v >= 0.5),
-        Kind::Int => Value::from(v.round() as i64),
+        ParamKind::Bool => Value::Bool(v >= 0.5),
+        ParamKind::Int => Value::from(v.round() as i64),
         // Round-trip through f32 so 0.12f32 shows as 0.12, not 0.11999999731779099.
-        Kind::Float => Value::from(format!("{}", v as f32).parse::<f64>().unwrap_or(v)),
+        ParamKind::Float => Value::from(format!("{}", v as f32).parse::<f64>().unwrap_or(v)),
     }
 }
 
@@ -155,9 +155,9 @@ pub fn apply<C: Tunable>(cfg: &mut C, updates: &Map<String, Value>) -> Result<()
         let p = param_for::<C>(k).ok_or_else(|| format!("unknown tuning key '{k}'"))?;
         let n = as_number::<C>(k, v)?;
         let n = match p.kind {
-            Kind::Bool => if n >= 0.5 { 1.0 } else { 0.0 },
-            Kind::Int => n.round().clamp(p.min, p.max),
-            Kind::Float => n.clamp(p.min, p.max),
+            ParamKind::Bool => if n >= 0.5 { 1.0 } else { 0.0 },
+            ParamKind::Int => n.round().clamp(p.min, p.max),
+            ParamKind::Float => n.clamp(p.min, p.max),
         };
         staged.push((p, n));
     }

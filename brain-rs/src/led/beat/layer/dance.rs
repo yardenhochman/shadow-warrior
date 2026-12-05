@@ -10,7 +10,7 @@
 //!
 //! Frame-wide state (pattern, step, pump, hits) advances in [`BeatLayer::dance_frame`]; each column's level,
 //! snare and hat glow advance when [`BeatLayer::draw_dance`] draws it (once per column per frame, as in the sim).
-use super::{seek, BeatLayer, Hit, Kind};
+use super::{seek, BeatLayer, Hit, Instrument};
 
 /// The column patterns: `f(step, k, c)` -> 0..1 for column `c` of `k`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -247,20 +247,20 @@ impl BeatLayer {
         let mut kick: f64 = 0.0;
         for h in hits {
             match h.kind {
-                Kind::Kick => kick = kick.max(h.a),
-                Kind::Snare => {
+                Instrument::Kick => kick = kick.max(h.a),
+                Instrument::Snare => {
                     for c in 0..k {
                         if pat.at(step, k, c) < 0.5 {
                             d.snare[c] = d.snare[c].max(h.a);
                         }
                     }
                 }
-                Kind::Hat => {
+                Instrument::Hat => {
                     for x in &mut d.hat {
                         *x = x.max(h.a);
                     }
                 }
-                Kind::Mel => {}
+                Instrument::Mel => {}
             }
         }
         let frame_no = self.frame_no;

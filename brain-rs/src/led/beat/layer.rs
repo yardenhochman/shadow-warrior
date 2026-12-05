@@ -255,25 +255,25 @@ pub struct BeatGrid {
 
 /// The instruments of instruments mode (drums = 2); column `c` plays `ZONES[c % 4]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
+enum Instrument {
     Kick,
     Snare,
     Mel,
     Hat,
 }
 
-const ZONES: [Kind; 4] = [Kind::Kick, Kind::Snare, Kind::Mel, Kind::Hat];
+const ZONES: [Instrument; 4] = [Instrument::Kick, Instrument::Snare, Instrument::Mel, Instrument::Hat];
 
-fn zone_color(k: Kind) -> [f64; 3] {
+fn zone_color(k: Instrument) -> [f64; 3] {
     match k {
-        Kind::Kick => [1.0, 0.3, 0.05],
-        Kind::Snare => [0.35, 0.8, 1.0],
-        Kind::Mel => [0.75, 0.3, 1.0],
-        Kind::Hat => [1.0, 0.82, 0.3],
+        Instrument::Kick => [1.0, 0.3, 0.05],
+        Instrument::Snare => [0.35, 0.8, 1.0],
+        Instrument::Mel => [0.75, 0.3, 1.0],
+        Instrument::Hat => [1.0, 0.82, 0.3],
     }
 }
 
-fn zone_of(c: usize) -> Kind {
+fn zone_of(c: usize) -> Instrument {
     ZONES[c % ZONES.len()]
 }
 
@@ -285,7 +285,7 @@ enum Share {
     /// Every column.
     All,
     /// Only the columns of one instrument.
-    Zone(Kind),
+    Zone(Instrument),
 }
 
 #[derive(Clone, Debug)]
@@ -306,7 +306,7 @@ struct Streak {
 
 /// A drum hit crossed this frame.
 struct Hit {
-    kind: Kind,
+    kind: Instrument,
     a: f64,
     raw: f64,
     n: usize,
@@ -469,16 +469,16 @@ impl BeatLayer {
         // own clock: a seek must not burst the hits it skips
         let jump = self.hit_t.is_none_or(|h| t < h || t - h > 0.5);
         self.hit_t = Some(t);
-        let kinds: &[Kind] = if self.drums >= 2 { &ZONES } else { &ZONES[..2] };
+        let kinds: &[Instrument] = if self.drums >= 2 { &ZONES } else { &ZONES[..2] };
         for &kind in kinds {
             let slot = ZONES.iter().position(|&z| z == kind).unwrap_or(0);
-            let is_lead = kind == Kind::Mel && self.lead;
+            let is_lead = kind == Instrument::Mel && self.lead;
             let d = match kind {
                 _ if is_lead => &g.riff,
-                Kind::Kick => &g.kick,
-                Kind::Snare => &g.snare,
-                Kind::Mel => &g.mel,
-                Kind::Hat => &g.hat,
+                Instrument::Kick => &g.kick,
+                Instrument::Snare => &g.snare,
+                Instrument::Mel => &g.mel,
+                Instrument::Hat => &g.hat,
             };
             if d.t.is_empty() {
                 continue;
@@ -572,10 +572,10 @@ impl BeatLayer {
         self.zthump *= (-dt / s.kick_tau).exp();
         for c in 0..columns {
             let tau = match zone_of(c) {
-                Kind::Kick => s.zone_kick_tau,
-                Kind::Snare => s.zone_snare_tau,
-                Kind::Hat => s.hat_tau,
-                Kind::Mel => s.mel_tau,
+                Instrument::Kick => s.zone_kick_tau,
+                Instrument::Snare => s.zone_snare_tau,
+                Instrument::Hat => s.hat_tau,
+                Instrument::Mel => s.mel_tau,
             };
             self.ze[c] *= (-dt / tau).exp();
         }
@@ -586,7 +586,7 @@ impl BeatLayer {
         let grid = self.grid.clone();
         for h in hits {
             if !zones {
-                if h.kind == Kind::Kick {
+                if h.kind == Instrument::Kick {
                     self.thump = self.thump.max(h.a);
                 } else {
                     self.streaks.push(Streak { age: 0.0, a: h.a, side: (h.n % 2) as i32, zone: false });
@@ -598,13 +598,13 @@ impl BeatLayer {
                     self.ze[c] = self.ze[c].max(h.a);
                 }
             }
-            let back = self.lead && h.kind == Kind::Mel && h.raw >= s.riff_back && h.t - self.last_unison >= s.riff_back_gap;
+            let back = self.lead && h.kind == Instrument::Mel && h.raw >= s.riff_back && h.t - self.last_unison >= s.riff_back_gap;
             if back {
                 // riff lead: the riff coming back after a stop lights every column
                 self.last_unison = h.t;
                 self.thump = self.thump.max(h.a);
                 self.bands.push(Band { age: 0.0, amp: h.a, life: s.band_life * 1.3, share: Share::All });
-            } else if h.kind == Kind::Kick {
+            } else if h.kind == Instrument::Kick {
                 let unison = !self.lead
                     && h.a >= s.unison
                     && h.t - self.last_unison >= s.unison_gap
@@ -616,10 +616,10 @@ impl BeatLayer {
                 } else {
                     self.zthump = self.zthump.max(h.a);
                 }
-            } else if h.kind == Kind::Snare {
+            } else if h.kind == Instrument::Snare {
                 self.streaks.push(Streak { age: 0.0, a: h.a, side: (h.n % 2) as i32, zone: true });
-            } else if h.kind == Kind::Mel {
-                self.bands.push(Band { age: 0.0, amp: h.a * s.mel, life: s.band_life * 1.4, share: Share::Zone(Kind::Mel) });
+            } else if h.kind == Instrument::Mel {
+                self.bands.push(Band { age: 0.0, amp: h.a * s.mel, life: s.band_life * 1.4, share: Share::Zone(Instrument::Mel) });
             }
         }
         self.frame_no += 1;
@@ -716,15 +716,15 @@ impl BeatLayer {
             None => tint,
         };
         let zr = match zone {
-            Some(Kind::Mel) => 1.6,
-            Some(Kind::Hat) => 0.6,
+            Some(Instrument::Mel) => 1.6,
+            Some(Instrument::Hat) => 0.6,
             _ => 1.0,
         };
         let kc = match zone {
             Some(z) => {
                 let w = match z {
-                    Kind::Hat => s.hat,
-                    Kind::Mel => s.mel,
+                    Instrument::Hat => s.hat,
+                    Instrument::Mel => s.mel,
                     _ => 0.85,
                 };
                 (s.zone_beat * self.kick[c]).max(self.ze[c] * w)
@@ -749,7 +749,7 @@ impl BeatLayer {
             }
         }
         // hi-hats: a shimmer, a few LEDs above the floor glow twinkling while the hats play
-        if zone == Some(Kind::Hat) && self.ze[c] > 0.05 {
+        if zone == Some(Instrument::Hat) && self.ze[c] > 0.05 {
             let lo = (s.floor * 0.5 * nf).floor() as usize;
             let span = 1usize.max((0.3 * nf).ceil() as usize);
             for i in lo..n.min(lo + span) {
@@ -799,7 +799,7 @@ impl BeatLayer {
         // columns (left and right take turns); white-mixed so they stand out of the beat glow
         let w = s.white;
         let hc = col.map(|x| x * (1.0 - w) + w);
-        let th = self.thump.max(if zone == Some(Kind::Kick) { self.zthump } else { 0.0 });
+        let th = self.thump.max(if zone == Some(Instrument::Kick) { self.zthump } else { 0.0 });
         if th > 0.02 {
             let kh = s.kick_h * (0.6 + 0.4 * th) * (1.0 + 0.5 * boost.min(1.0));
             let top = n.min((kh * nf).ceil() as usize);
@@ -818,7 +818,7 @@ impl BeatLayer {
         };
         for st in &self.streaks {
             let share = if st.zone {
-                (zone == Some(Kind::Snare)) as u8 as f64
+                (zone == Some(Instrument::Snare)) as u8 as f64
             } else if inner {
                 0.35
             } else if side == st.side {
