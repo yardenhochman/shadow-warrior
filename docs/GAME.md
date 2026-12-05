@@ -87,11 +87,15 @@ One energy bar, **1000 points**.
   per second, so a full bar empties in 5 s. The FIGHT bar does **not** decay.
 - **Fill time:** at 30 dB over the floor or quieter (modifier 1x) a continuous shout fills the bar in 10 s; at
   47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. The sim has three demo buttons for this (shout meter controls and the pad).
+- **SHOUT look (5.12):** the strip is the meter and fills bottom-up (LED 0 at the bottom). A low flame is always on
+  (`led.shout_low_flame`). The fill colour is a new hue each session (`led.shout_fill_hue` -1; never the red idle breath or the old
+  purple) and turns towards white from `led.shout_white_point` (0.75 of the bar), ending bright white on a full bar. The shout chime
+  (`sound.shout` in the simulator) is **off** by default.
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
   and is filled by punches and shouts. Nothing is carried over.
-- In FIGHT the bar does not change the fight length or the scoring. It drives the preset change below. It may get
-  more roles later.
+- In FIGHT the bar does not change the fight length or the scoring. Each fill plays the explosion (below) and the bar
+  refills from 0. It may get more roles later.
 
 ## Fight
 
@@ -104,7 +108,8 @@ One energy bar, **1000 points**.
   `light.barfull`), and the bar restarts at 0. It has no other meaning (it no longer cuts to another preset). The same explosion
   plays when WARMING hands over to FIGHT (`light.fightstart`).
 - **Between punches** the strip shows only the music and the beat: no HP or progress bar, and the preset's own ambient look is **off**
-  by default (`led.fight_ambient`; the simulator's "FIGHT background look" toggle).
+  by default (`led.fight_ambient`; the simulator's "FIGHT background look" toggle). A detected shout still shows its own short
+  ripple (`light.shout`) and a loud voice the voice level at half strength (`light.meter`, FIGHT threshold 45 dB).
 - **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms: full
   strength for the first half, then a quick fall, so the 35 fps strip sampler always catches it; brightness 0.6-1.0 by power; over the
   lower 30-60 % of the strip so the top stays free), then a light **rises** from the bottom (LED 0) and **falls** back; the rise
@@ -130,6 +135,9 @@ One energy bar, **1000 points**.
   the edge of the window; it never lifts a weak punch to the strong tier (the points are capped at those of power 74.99). A small
   green cue shows at the end. **Direction:** LED 0 is the bottom of the strip, the end the SHOUT bar fills from. The segment starts at
   the top (LED 179 on the 180-LED strip) and falls to LED 0 (`led.timing_fall_from_led0: false`, the one place that decides it).
+- **Rounds (simulator only, a proposal):** knocking out the shadow plays the victory finale and a tougher one rises: each round has
+  `round_hp_growth` (0.3) more health than the last, and from round 2 it heals `round_regen_per_sec` x (round - 1) HP/s while
+  nobody punches. The brain has no rounds.
 - **Effects:** when SHOUT starts and when FIGHT starts, the brain picks a **random effect** from the list for that
   mode. Presets come from the simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**.
 
@@ -148,7 +156,7 @@ One energy bar, **1000 points**.
 
 ## Shout meter
 
-- Runs in **SHOUT mode only**. In STANDBY the installation does not respond to shouts at all.
+- Runs in **SHOUT and FIGHT** (each with its own threshold, below). In STANDBY the installation does not respond to shouts at all.
 - SHOUT has its **own bottom threshold** `shout_meter_shout_lo_db` (default 13 dB above the floor; loud talking
   measures about 28 dB, room noise and typing up to ~37 also show), its own full level `shout_meter_shout_hi_db`
   (50) and attack `shout_meter_shout_attack_ms` (30 ms).
