@@ -704,6 +704,10 @@ pub struct AudioConfig {
     pub clip_cooldown_sec: f32,
     /// Also write a raw (pre band-pass, device-rate) WAV next to each clip by default.
     pub clip_raw: bool,
+    /// Keep at most this many top-level clip files (wav + json); oldest are deleted. 0 = unlimited.
+    pub clip_max_files: usize,
+    /// Keep at most this many MB of top-level clip files; oldest are deleted. 0 = unlimited.
+    pub clip_max_mb: u64,
     /// Capture the default microphone. `false` (env `BRAIN_AUDIO='{input=false}'`): no
     /// capture at all, e.g. on a dev machine whose default source is a headset; shouts then
     /// come only from `POST /api/arena/shout`.
@@ -766,6 +770,8 @@ impl Default for AudioConfig {
             clip_on_shout: true,
             clip_cooldown_sec: 10.0,
             clip_raw: true,
+            clip_max_files: 300,
+            clip_max_mb: 100,
             input: true,
             device: None,
             reject_monitor: true,
