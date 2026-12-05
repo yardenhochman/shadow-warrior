@@ -12,13 +12,17 @@
 // Without an engine nothing here does anything: the page works as before.
 import { unstripFrame } from './live.js';
 
-const HOLD_MS = 700; // after a local change, ignore the engine's older echo of that value this long
+// After a local change the engine's echoes of that key are ignored until the engine reports the value just sent (older
+// slider positions still in flight do not move the slider back, audit 5.12 item 13), or HOLD_MAX_MS passed (the engine
+// changed or refused it: then its value wins and the console says so).
+const HOLD_MAX_MS = 4000;
+const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a)) : a === b);
 
 export class RemoteMode {
   /**
    * api: { live, log, playlist, sfx, rig,
    *        snapshot() -> this page's own settings, restore(snap),
-   *        apply(kind, value) for 'cfg' | 'ctl' | 'str' | 'mix' | 'strip' | 'leds' engine values,
+   *        apply(kind, value) for 'cfg' | 'ctl' | 'str' | 'mix' | 'prefs' | 'strip' | 'leds' engine values,
    *        onEngage(), onDisengage() }
    */
   constructor(api) {
@@ -119,11 +123,23 @@ export class RemoteMode {
     this.frameAt = performance.now(); this.frames++;
   }
 
+  /** May the engine's value `v` of kind:key be shown? Not while a value this page sent is still on its way. */
+  fresh(kind, key, v) {
+    const id = `${kind}:${key}`, r = this.recent.get(id);
+    if (!r) return true;
+    const val = kind === 'mix' ? v?.vol : v;
+    if (same(val, r.value)) { this.recent.delete(id); return true; }
+    if (performance.now() - r.at > HOLD_MAX_MS) {
+      console.warn(`remote: the engine did not confirm ${id}=${JSON.stringify(r.value)} within ${HOLD_MAX_MS} ms; showing its ${JSON.stringify(val)}`);
+      this.recent.delete(id); return true;
+    }
+    return false;
+  }
+
   applyAll(m, full) {
-    const fresh = (kind, key) => performance.now() - (this.recent.get(`${kind}:${key}`) || -1e9) > HOLD_MS;
-    for (const kind of ['cfg', 'ctl', 'str', 'mix']) {
+    for (const kind of ['cfg', 'ctl', 'str', 'mix', 'prefs']) {
       if (!m[kind]) continue;
-      const v = Object.fromEntries(Object.entries(m[kind]).filter(([k]) => fresh(kind, k)));
+      const v = Object.fromEntries(Object.entries(m[kind]).filter(([k, x]) => this.fresh(kind, k, x)));
       if (Object.keys(v).length) this.api.apply(kind, v);
     }
     if (m.strip) this.api.apply('strip', m.strip);
@@ -170,25 +186,26 @@ export class RemoteMode {
   }
 
   /** A change made on this page: send it to the engine and keep the engine's stale echo off it for a moment. */
-  local(kind, key, value) {
+  local(kind, key, value, { play = false } = {}) {
     if (!this.on) return;
-    this.recent.set(`${kind}:${key}`, performance.now());
+    this.recent.set(`${kind}:${key}`, { at: performance.now(), value });
     if (kind === 'cfg') this.cmd({ cmd: 'tunable', key, value });
     else if (kind === 'str') this.cmd({ cmd: 'strength', id: key, value });
     else if (kind === 'mix') this.cmd({ cmd: 'volume', id: key, value });
+    else if (kind === 'prefs') this.cmd({ cmd: 'prefs', set: { [key]: value }, ...(play ? { play: true } : {}) });
   }
 
   /** Several values of one kind changed here at once (Reset tunables): one command for all of them. */
   localMany(kind, values) {
     if (!this.on || kind !== 'cfg') return;
-    for (const k of Object.keys(values)) this.recent.set(`${kind}:${k}`, performance.now());
+    for (const [k, value] of Object.entries(values)) this.recent.set(`${kind}:${k}`, { at: performance.now(), value });
     this.cmd({ cmd: 'tunables', values });
   }
 
   /** The whole Controls state changed here (a toggle, a preset). */
   controls(st) {
     if (!this.on) return;
-    for (const k of Object.keys(st)) this.recent.set(`ctl:${k}`, performance.now());
+    for (const [k, value] of Object.entries(st)) this.recent.set(`ctl:${k}`, { at: performance.now(), value });
     this.cmd({ cmd: 'controls', state: st });
   }
 }
