@@ -72,7 +72,7 @@ button.ehChip { cursor: pointer; }
   #actionBar .punches { display: contents; }
   #actionBar .btn { min-height: 48px; padding: 6px 4px; font-size: 14px; }
   #actionBar .btn.shout { flex: none; padding: 6px 4px; font-size: 15px; }
-  #actionBar .toggle.big { flex: none; font-size: 11.5px; gap: 6px; justify-content: flex-start; max-width: 118px; line-height: 1.15; }
+  #actionBar .toggle.big { flex: none; font-size: 11.5px; gap: 6px; padding: 6px 8px; justify-content: flex-start; max-width: 124px; line-height: 1.15; }
   #actionBar .hint { display: none; }
 }
 @media (max-width: 560px) {
