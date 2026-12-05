@@ -38,6 +38,8 @@ pub struct AudioManager {
     /// Arena state as last announced on the bus (selects the meter range; none in STANDBY).
     arena_state: Arc<std::sync::Mutex<ArenaState>>,
     arena_follower: AtomicBool,
+    /// The shout detector task runs once; it outlives capture restarts.
+    detector_running: AtomicBool,
     /// Callback / sample / error counters (performance diagnostics).
     input_stats: Arc<AudioInputStats>,
 }
@@ -62,6 +64,7 @@ impl AudioManager {
             recorder: SessionRecorder::default(),
             arena_state: Arc::new(std::sync::Mutex::new(ArenaState::Off)),
             arena_follower: AtomicBool::new(false),
+            detector_running: AtomicBool::new(false),
             input_stats: Arc::default(),
         }
     }
@@ -202,34 +205,25 @@ impl AudioManager {
         Ok(())
     }
 
-    /// `start()`, retried with backoff (5 s doubling to 60 s) until a microphone is
-    /// opened, so a USB mic plugged in after boot is picked up. Returns once capturing
-    /// or when input is disabled. A reason is published when it changes: "no microphone"
-    /// as `AudioInputMissing`, other failures as `AudioError`. Replug after a *lost*
-    /// stream is not handled here (shadow-warrior-8ev).
+    /// Keep the microphone capturing for the life of the brain: `start()` retried with backoff
+    /// (5 s doubling to 60 s) until a microphone is opened, so a USB mic plugged in after boot is
+    /// picked up, and again, from 5 s, after the stream is lost (`AudioDeviceDisconnected`: mic
+    /// unplugged, PipeWire default source changed), so a replugged mic needs no service restart.
+    /// Returns when input is disabled. A reason is published when it changes: "no microphone" as
+    /// `AudioInputMissing`, other failures as `AudioError`.
     pub async fn start_with_retry(self: Arc<Self>) {
-        let mut wait = Duration::from_secs(5);
-        let mut last: Option<String> = None;
-        loop {
-            match self.start().await {
-                Ok(()) => return, // capturing, or input disabled
-                Err(e) => {
-                    let reason = format!("{e:#}");
-                    if last.as_deref() != Some(reason.as_str()) {
-                        if e.downcast_ref::<audio_source::NoMicrophone>().is_some() {
-                            warn!("{reason} (retrying)");
-                            self.event_bus.publish(Event::AudioInputMissing { reason: reason.clone() });
-                        } else {
-                            error!("Audio manager failed to start (retrying): {reason}");
-                            self.event_bus.publish(Event::AudioError { error: format!("start: {reason}") });
-                        }
-                        last = Some(reason);
-                    }
-                }
-            }
-            tokio::time::sleep(wait).await;
-            wait = (wait * 2).min(Duration::from_secs(60));
-        }
+        let this = self.clone();
+        supervise_capture(
+            move || {
+                let this = this.clone();
+                async move { this.start().await }
+            },
+            || self.config.try_read().map_or(true, |c| c.input),
+            &self.connected,
+            &self.event_bus,
+            CaptureTiming::default(),
+        )
+        .await;
     }
 
     /// Use an external audio feed (the sensor station's 16 kHz stream) instead of a
@@ -372,6 +366,10 @@ impl AudioManager {
     /// `AudioLevelChanged` (throttled), `ShoutLevel` (~30 Hz, shout_meter.rs) and `ShoutDetected`.
     fn start_shout_detector(&self) {
         self.follow_arena_state();
+        // A restarted capture feeds the same watch channel: a second task would double every event.
+        if self.detector_running.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let arena_state = self.arena_state.clone();
         let mut rx = self.subscribe_features();
         let config = self.config.clone();
@@ -640,6 +638,70 @@ fn set_playback(frontend: &std::sync::Mutex<Option<FrontEnd>>, active: bool) {
     }
 }
 
+/// Retry and poll intervals of [`supervise_capture`].
+#[derive(Clone, Copy)]
+struct CaptureTiming {
+    first_wait: Duration,
+    max_wait: Duration,
+    poll: Duration,
+}
+
+impl Default for CaptureTiming {
+    fn default() -> Self {
+        Self { first_wait: Duration::from_secs(5), max_wait: Duration::from_secs(60), poll: Duration::from_secs(1) }
+    }
+}
+
+/// The capture supervisor behind [`AudioManager::start_with_retry`]: `start` until it succeeds
+/// (backing off between failures, publishing a changed failure reason), then watch `connected`
+/// (cleared by the stream error callback on device loss) and start again once it drops.
+/// Returns when `input_enabled` is false after a successful start (nothing to supervise).
+async fn supervise_capture<F, Fut>(
+    mut start: F,
+    input_enabled: impl Fn() -> bool,
+    connected: &AtomicBool,
+    bus: &SharedEventBus,
+    t: CaptureTiming,
+) where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let mut wait = t.first_wait;
+    let mut last: Option<String> = None;
+    loop {
+        match start().await {
+            Ok(()) => {
+                if !input_enabled() {
+                    return;
+                }
+                wait = t.first_wait;
+                last = None;
+                while connected.load(Ordering::Relaxed) {
+                    tokio::time::sleep(t.poll).await;
+                }
+                warn!("Audio input lost; trying to reopen it in {:?}", t.first_wait);
+                tokio::time::sleep(t.first_wait).await;
+                continue;
+            }
+            Err(e) => {
+                let reason = format!("{e:#}");
+                if last.as_deref() != Some(reason.as_str()) {
+                    if e.downcast_ref::<audio_source::NoMicrophone>().is_some() {
+                        warn!("{reason} (retrying)");
+                        bus.publish(Event::AudioInputMissing { reason: reason.clone() });
+                    } else {
+                        error!("Audio manager failed to start (retrying): {reason}");
+                        bus.publish(Event::AudioError { error: format!("start: {reason}") });
+                    }
+                    last = Some(reason);
+                }
+            }
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(t.max_wait);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -653,6 +715,44 @@ mod tests {
         let am = AudioManager::new(cfg, Arc::new(EventBus::new(16)));
         am.start().await.expect("disabled input is not an error");
         assert!(!am.connected.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    /// A start that fails is retried with backoff; once capturing, a lost stream (`connected`
+    /// cleared) is started again, so a replugged mic needs no service restart.
+    #[tokio::test(start_paused = true)]
+    async fn capture_is_retried_after_start_failures_and_after_device_loss() {
+        use std::sync::atomic::AtomicUsize;
+        let bus: SharedEventBus = Arc::new(EventBus::new(16));
+        let mut rx = bus.subscribe();
+        let connected = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (c, k) = (connected.clone(), calls.clone());
+        let start = move || {
+            let (c, k) = (c.clone(), k.clone());
+            async move {
+                // 1st and 2nd call: no microphone; later calls open it.
+                if k.fetch_add(1, Ordering::SeqCst) < 2 {
+                    return Err(audio_source::NoMicrophone("no input device available".into()).into());
+                }
+                c.store(true, Ordering::Relaxed);
+                Ok(())
+            }
+        };
+        let (bus2, conn2) = (bus.clone(), connected.clone());
+        let task = tokio::spawn(async move {
+            supervise_capture(start, || true, &conn2, &bus2, CaptureTiming::default()).await;
+        });
+        tokio::time::sleep(Duration::from_secs(16)).await; // 0 s fail, 5 s fail, 15 s open
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert!(connected.load(Ordering::Relaxed));
+        assert!(matches!(rx.try_recv(), Some(Event::AudioInputMissing { .. })), "same reason published once");
+        assert!(rx.try_recv().is_none());
+        // device lost: the stream error callback clears `connected`
+        connected.store(false, Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 4, "reopened after the loss");
+        assert!(connected.load(Ordering::Relaxed));
+        task.abort();
     }
 
     /// cpal's ALSA backend reports an overrun found by `avail()` as `BufferUnderrun`, but one
