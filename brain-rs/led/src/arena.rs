@@ -160,6 +160,16 @@ impl ArenaScene {
         }
     }
 
+    /// How the base punch's rise is drawn (the gallery's base variant); the fight strips are rebuilt (an instant cut).
+    pub fn set_base_look(&mut self, base: crate::layers::BaseLook) {
+        if let Strips::Fight { scenes, style } = &mut self.strips {
+            if style.fx.base != base {
+                style.fx.base = base;
+                scenes.clear();
+            }
+        }
+    }
+
     /// Turn the heavy signatures on or off; the fight strips are rebuilt (an instant cut).
     pub fn set_heavy_signatures(&mut self, on: bool) {
         if let Strips::Fight { scenes, style } = &mut self.strips {

@@ -457,9 +457,11 @@ fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
         assert_eq!(scene.begin_frame(0.033).burst, 1 + n, "one explosion per fill");
         assert_eq!(scene.active(), Some(first));
     }
-    sel.force(PresetMode::Fight, PresetId::Inferno);
+    // a real change, whatever the random first pick was (forcing the preset already showing rebuilds nothing)
+    let target = if first == PresetId::Inferno { PresetId::Storm } else { PresetId::Inferno };
+    sel.force(PresetMode::Fight, target);
     scene.begin_frame(0.033);
-    assert_eq!(scene.active(), Some(PresetId::Inferno));
+    assert_eq!(scene.active(), Some(target));
     let Scene::Live { scene: arena, .. } = &scene else { unreachable!() };
     assert_eq!(arena.strips_built(), 0, "rebuilt on the next render");
     // shout: same mechanism

@@ -9,7 +9,9 @@ import { ShoutDetector } from './shout_detector.js';
 import { FeatureSource } from './feature_source.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { LedRig, COLUMNS, EFFECT_LABELS } from './wled.js';
-import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, momentName, brainLedError } from './brainleds.js';
+import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, momentName, brainLedError, PUNCH_FX, ACCENT_IDS } from './brainleds.js';
+import { rolePrefDefaults } from './punch_fx.js';
+import { initPunchFxGallery } from './punch_fx_ui.js';
 import { initPresetSelect } from './preset_select.js';
 import { Scene } from './scene.js';
 import { HitPicker, tierOf, VICTORY } from './hitfx.js';
@@ -96,6 +98,23 @@ const brainLeds = new BrainLeds(cfg);
 brainLeds.music = () => (playlist.playing && !playlist.audio.paused && playlist.current ? { file: playlist.current.file, t: playlist.audio.currentTime } : null);
 if (brainLedError() && !prefs.ledSandbox) { prefs.ledSandbox = true; console.warn('brain LED renderer unavailable: design sandbox'); }
 brainLeds.pin = prefs.brainPreset === 'random' ? null : prefs.brainPreset;
+brainLeds.fx.fromPrefs(prefs); // the punch effects gallery's roles (picks.json, then this browser's own)
+brainLeds.onLog = (m) => log(`Punch effects: ${m}`, 'ignored');
+const FX_PREF_DEFAULTS = rolePrefDefaults(ACCENT_IDS);
+/** Set one gallery role here (local page or the engine): the fight follows from the next punch, the base look at once. */
+function setFxRole(id, role) {
+  if (!brainLeds.fx.set(String(id), String(role))) throw new Error(`bad punch effect role ${id}=${role}`);
+  brainLeds.updateRoles();
+  // this browser keeps only what differs from the defaults (so a later default change still arrives)
+  for (const [k, v] of Object.entries(brainLeds.fx.toPrefs())) { if (v === FX_PREF_DEFAULTS[k]) delete prefs[k]; else prefs[k] = v; }
+  savePrefs();
+  log(`Punch effects: ${id} -> ${role} (base ${brainLeds.fx.base}; strong: ${brainLeds.fx.inRole('strong').join(', ') || 'none'}; bar full: ${brainLeds.fx.inRole('barfull').join(', ') || 'none'})`, 'ignored');
+}
+/** The gallery's ▶: one effect at `power` on the LEDs (and the strip), whatever the arena does. */
+function fxTest(id, power) {
+  lightPv = null;
+  if (!brainLeds.previewEffect(String(id), Number(power), rig.n)) throw new Error(`cannot test punch effect ${id}`);
+}
 const sandbox = () => prefs.ledSandbox || BRAIN;
 rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS);
 const scene = new Scene($('scene'), rig); scene.overlays = prefs.overlays === 'full' ? 'full' : 'minimal';
@@ -953,6 +972,11 @@ ctlUi = initControls({
   canSave: () => !remote?.active,
   mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick(), remoteNote: () => (remote?.active ? MIC_REMOTE_NOTE : '') },
 });
+initPunchFxGallery({
+  root: $('controlsRoot'), effects: PUNCH_FX, roles: brainLeds.fx, brain: !!BRAIN, remote: () => remote,
+  test: (id, p) => { try { fxTest(id, p); } catch (e) { log(e.message, 'ignored'); } },
+  setRole: (id, r) => { try { setFxRole(id, r); } catch (e) { log(e.message, 'ignored'); } },
+});
 $('mixReset').onclick = () => {
   for (const [id, m] of Object.entries(MIX_DEFAULT())) setVolumeUi(id, m.vol); // on a remote each volume goes to the engine
   const d = defaults(); tunEls.hit_fx_intensity.set(d.hit_fx_intensity);
@@ -1343,11 +1367,11 @@ const picksApi = {
     ctl: Object.fromEntries(CTL_IDS.map((id) => [id, !!ctlState[id]])),
     str: Object.fromEntries(STRENGTH_IDS.map((id) => [id, ctlStr[id] ?? 1])),
     vol: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, m.vol])),
-    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId },
+    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId, ...brainLeds.fx.toPrefs() },
   }),
   defaults: () => ({
     cfg: defaults(), ctl: ctlAllOn(), str: defaultStrengths(),
-    vol: Object.fromEntries(Object.entries(MIX_DEFAULT()).map(([id, m]) => [id, m.vol])), prefs: { ...PICK_PREF_DEFAULTS },
+    vol: Object.fromEntries(Object.entries(MIX_DEFAULT()).map(([id, m]) => [id, m.vol])), prefs: { ...PICK_PREF_DEFAULTS, ...FX_PREF_DEFAULTS },
   }),
   apply: (t) => {
     for (const tn of TUNABLES) if (t.cfg[tn.key] !== cfg[tn.key]) tunEls[tn.key].set(t.cfg[tn.key]);
@@ -1360,6 +1384,8 @@ const picksApi = {
     try { presetSel.engineCmd({ pin: t.prefs.brainPreset }); } catch (e) { log(`picks: preset ${t.prefs.brainPreset} not applied (${e.message})`, 'ignored'); }
     if (IMPACT_CHOICES.some((o) => o.id === t.prefs.impact)) { sfx.impactId = prefs.impact = impactSel.value = t.prefs.impact; }
     if (OPEN_CHOICES.some((o) => o.id === t.prefs.fightOpen)) { sfx.openId = prefs.fightOpen = openSel.value = t.prefs.fightOpen; }
+    brainLeds.fx.fromPrefs(t.prefs); brainLeds.updateRoles(); // the punch effects gallery's roles
+    for (const [k, v] of Object.entries(brainLeds.fx.toPrefs())) { if (v === FX_PREF_DEFAULTS[k]) delete prefs[k]; else prefs[k] = v; }
     savePrefs();
   },
   post: postPicks,
@@ -1390,6 +1416,7 @@ if (ENGINE_REQUESTED && live) {
     preview: (m) => runPreview(m), plan: () => ({ pinned: !!planLease, hold: engineHold?.target ?? null }),
     prefs: prefValues, setPref: (k, v, o) => { if (!PREF_KEYS.includes(k)) throw new Error(`unknown setting ${k}`); setPref(k, v, o); },
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
+    fx: () => brainLeds.fx.status(), fxTest, fxRole: setFxRole,
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), forcePresence: (on) => forcePresence(on), shout: (ms) => feats.pulse(ms),
     song: (m) => plan.song(m),
     pad: padUi, spl,

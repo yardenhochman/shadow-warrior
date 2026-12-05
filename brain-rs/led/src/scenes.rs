@@ -4,6 +4,7 @@ use super::layers::{
     ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
 };
 use super::presets::signatures::SignatureLayer;
+use super::presets::accent::AccentLayer;
 use super::presets::{Mode, PresetId, PresetLayer, ShoutLook};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
@@ -118,6 +119,11 @@ impl Default for FightStyle {
     }
 }
 
+/// The accents (effect gallery roles) of one strip, over the base punch.
+fn accent_layer(layout: &ColumnLayout, style: &FightStyle) -> AccentLayer {
+    AccentLayer::new(layout.leds, layout.column, layout.columns_total, layout.bag_distance, style.fx.flash_sec)
+}
+
 /// One column's FIGHT scene: ember base + optional energy bar + shout ripple (persistent) and
 /// a punch pulse spawned per punch. Remembers the last punch id it spawned for, so the shared
 /// `Inputs` can be handed to every strip's scene (and to the same scene twice) without
@@ -132,7 +138,7 @@ pub struct FightScene {
 impl FightScene {
     pub fn new(layout: ColumnLayout, mut style: FightStyle) -> Self {
         style.fx.bag_distance = layout.bag_distance;
-        if let Some(preset) = style.preset {
+        if let Some(preset) = style.preset.filter(|_| style.fx.base.preset_colour()) {
             // the base punch is drawn in the preset's own accent colour
             if let Some(h) = preset.look().accents().first() {
                 style.fx.base_color = crate::presets::rig::hsv(*h, 0.85, 1.0);
@@ -158,6 +164,7 @@ impl FightScene {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
             }
             comp.push(Box::new(FightFx::new(style.fx.clone())), Blend::Add, 1.0);
+            comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
             return FightScene { comp, layout, style, last_punch: 0 };
         }
         comp.push(
@@ -191,6 +198,7 @@ impl FightScene {
             comp.push(Box::new(sig), Blend::DimAdd, 1.0);
         }
         comp.push(Box::new(FightFx::new(style.fx.clone())), Blend::Add, 1.0);
+        comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
         FightScene {
             comp,
             layout,

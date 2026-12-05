@@ -243,6 +243,16 @@ the game clock so long fights and cooldowns go by quicker. The mic always runs i
 
 ## Controls panel
 
+**Punch effects gallery** (end of the Controls panel, `js/punch_fx.js` model, `js/punch_fx_ui.js` rows): every punch effect of the
+LED renderer (brain-rs `presets::accent`, 48: 4 base looks and 44 accents), each with a plain description, ▶ weak / ▶ medium / ▶ strong
+(power 25 / 55 / 90) and a role: base (one; flash, rise, fall), strong accent (after a punch of 75 or more; several rotate), bar-full
+accent (all play on a full FIGHT bar) or off. A test plays only that effect on a scratch renderer (`BrainLeds.previewEffect`) for about
+2 s, whatever the arena does, then the strip is the current state's look again. On a remote both go to the engine
+(`{cmd: 'fxtest', id, power}`, `{cmd: 'fxrole', id, role}`; the engine publishes `engine_state.fx` and, in `leds`, the last accent
+and bar-full accents). The roles are picks (prefs `fxBase`, `fxrole:<id>`: in the unsaved dot, Save and Revert). The sandbox-only JS
+signatures (Tick spark, Band sweep...) are not in the gallery: the brain cannot draw them. Test: `test/punch_gallery_e2e.mjs` (needs a
+bridge with `--wled 127.0.0.3`: it listens as the fake WLED).
+
 One panel for every audible or visible layer, to isolate effects one at a time (code gates in
 `js/controls.js`, wiring in `main.js`, `brainleds.js`, `sfx.js`):
 

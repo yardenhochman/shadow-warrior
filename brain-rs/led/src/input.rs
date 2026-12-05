@@ -1,6 +1,7 @@
 //! Turns the arena's discrete events into the continuous [`Inputs`] a scene renders from.
 use crate::math::DetMath;
 use super::layer::{FxLevels, Inputs, Punch};
+use crate::presets::accent::{Accent, AccentCall};
 
 /// How long a single shout event keeps the live level up (exponential time constant, seconds).
 const SHOUT_DECAY_TAU: f32 = 0.35;
@@ -29,6 +30,8 @@ pub struct LiveInputs {
     burst: u64,
     burst_k: f32,
     fx: Option<FxLevels>,
+    next_accent_id: u64,
+    accents: Vec<AccentCall>,
 }
 
 impl LiveInputs {
@@ -93,6 +96,18 @@ impl LiveInputs {
         self.burst_k = if strength.is_finite() { strength.clamp(0.0, 2.0) } else { 1.0 };
     }
 
+    /// An accent (`presets::accent`): `power` 0..100 sizes it, `gain` 0..2 is its strength. Drawn once, from the next
+    /// frame; right after a punch it waits for the top of that punch's rise.
+    pub fn on_accent(&mut self, fx: Accent, power: f32, gain: f32) {
+        if !power.is_finite() || !gain.is_finite() {
+            return;
+        }
+        self.next_accent_id += 1;
+        if self.accents.len() < MAX_PENDING_PUNCHES {
+            self.accents.push(AccentCall { id: self.next_accent_id, fx, power: power.clamp(0.0, 100.0), gain: gain.clamp(0.0, 2.0) });
+        }
+    }
+
     /// How strongly each FIGHT stage effect shows (default all 1).
     pub fn set_fx_levels(&mut self, fx: FxLevels) {
         self.fx = Some(fx);
@@ -109,6 +124,7 @@ impl LiveInputs {
             burst: self.burst,
             burst_k: self.burst_k,
             fx: self.fx.unwrap_or(FxLevels::ON),
+            accents: std::mem::take(&mut self.accents),
         };
         self.rage *= (-dt.max(0.0) / RAGE_DECAY_TAU).exp_d();
         if self.rage < 0.003 {

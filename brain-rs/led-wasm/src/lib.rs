@@ -9,6 +9,8 @@ use rand::rngs::StdRng;
 use rand::SeedableRng;
 use shadow_warrior_led::arena::{ArenaScene, SceneStyle};
 use shadow_warrior_led::presets::moments::{self, Moment};
+use shadow_warrior_led::layers::BaseLook;
+use shadow_warrior_led::presets::accent::Accent;
 use shadow_warrior_led::presets::{self, Mode, PresetId};
 use shadow_warrior_led::{ColumnLayout, FxLevels};
 use wasm_bindgen::prelude::*;
@@ -138,6 +140,21 @@ impl LedRenderer {
         self.scene.inputs().on_burst(strength);
     }
 
+    /// An accent of the effect gallery (`presets::accent`): `id` from [`accent_ids`], `power` 0..100, `gain` 0..2. Right after a
+    /// punch it waits for the top of that punch's rise; alone it plays at once.
+    pub fn accent(&mut self, id: &str, power: f32, gain: f32) -> Result<(), JsError> {
+        let a = Accent::parse(id).ok_or_else(|| JsError::new(&format!("unknown accent '{id}'")))?;
+        self.scene.inputs().on_accent(a, power, gain);
+        Ok(())
+    }
+
+    /// The base punch's rise look (`base`, `base_fill`, `base_white`, `base_amber`); rebuilds the fight strips (an instant cut).
+    pub fn set_base_look(&mut self, id: &str) -> Result<(), JsError> {
+        let b = BaseLook::parse(id).ok_or_else(|| JsError::new(&format!("unknown base look '{id}'")))?;
+        self.scene.set_base_look(b);
+        Ok(())
+    }
+
     /// How strongly each FIGHT stage effect shows, 0 = off .. 2 (Controls sliders): punch flash, strong-punch
     /// colour and echo, timing segment, explosions, the preset's FIGHT ambient look (brightness; 0 = dark between punches).
     pub fn set_fx_levels(&mut self, flash: f32, strong: f32, timing: f32, burst: f32, ambient: f32) {
@@ -238,6 +255,24 @@ impl PresetPicker {
         }
         Ok(())
     }
+}
+
+/// Every accent id of the effect gallery, in catalogue order (`strong`, `explosion`, `pulse`, `sig:*`, `<preset>:*`).
+#[wasm_bindgen]
+pub fn accent_ids() -> Vec<String> {
+    Accent::all().iter().map(Accent::id).collect()
+}
+
+/// An accent's display name, group (`stage`, `classic`, `signature`, a preset) and tier (`jab`, `hook`, `heavy` or ""), joined by '|'.
+#[wasm_bindgen]
+pub fn accent_info(id: &str) -> String {
+    Accent::parse(id).map_or_else(String::new, |a| format!("{}|{}|{}", a.name(), a.group(), a.tier()))
+}
+
+/// The base looks' ids (`base` first: the default).
+#[wasm_bindgen]
+pub fn base_looks() -> Vec<String> {
+    BaseLook::ALL.iter().map(|b| b.id().to_string()).collect()
 }
 
 /// Every preset name, in registry order (the brain's default enabled list).

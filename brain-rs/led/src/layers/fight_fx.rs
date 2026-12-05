@@ -19,7 +19,54 @@
 //! ambient and the music beat only.
 use crate::layer::{Ctx, Layer};
 use crate::math::DetMath;
+use crate::presets::accent::Accent;
 use crate::px::Px;
+
+/// How the base punch's rise is drawn (the gallery's base variants; the shape is always flash, rise, fall).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BaseLook {
+    /// A bright head with a tail, in the preset's accent colour (the default).
+    Comet,
+    /// The whole column lit up to the head, in the preset's accent colour.
+    Fill,
+    /// A comet in hot white.
+    White,
+    /// A comet in the classic amber, whatever the preset.
+    Amber,
+}
+
+impl BaseLook {
+    pub const ALL: [BaseLook; 4] = [BaseLook::Comet, BaseLook::Fill, BaseLook::White, BaseLook::Amber];
+    /// Gallery id: `base`, `base_fill`, `base_white`, `base_amber`.
+    pub fn id(self) -> &'static str {
+        match self {
+            BaseLook::Comet => "base",
+            BaseLook::Fill => "base_fill",
+            BaseLook::White => "base_white",
+            BaseLook::Amber => "base_amber",
+        }
+    }
+    pub fn parse(id: &str) -> Option<BaseLook> {
+        BaseLook::ALL.into_iter().find(|b| b.id() == id.trim())
+    }
+    /// Drawn in the preset's accent colour (else a fixed colour).
+    pub fn preset_colour(self) -> bool {
+        matches!(self, BaseLook::Comet | BaseLook::Fill)
+    }
+    /// The fixed rise colour, if it has one.
+    pub fn colour(self) -> Option<[f32; 3]> {
+        match self {
+            BaseLook::White => Some([1.0, 0.9, 0.8]),
+            BaseLook::Amber => Some([1.0, 0.55, 0.08]),
+            _ => None,
+        }
+    }
+}
+
+/// Seconds from the hit to the top of the base punch's rise (power `k` 0..1, flash length `flash_sec`): where accents start.
+pub fn peak_after_hit(k: f32, flash_sec: f32) -> f32 {
+    0.6 * flash_sec + rise_up_sec(k.clamp(0.0, 1.0))
+}
 
 /// Look and timing of the FIGHT stage effects. The levels (0 = off .. 2) come per frame with the inputs.
 #[derive(Clone, Debug)]
@@ -46,6 +93,8 @@ pub struct FightFxStyle {
     pub bag_height: f32,
     /// 0 at the bag, 1 at the outermost column: the flashes start `bag_distance * 80 ms` late, like the punch pulses (inner columns first).
     pub bag_distance: f32,
+    /// How the rise is drawn (`BaseLook::Comet` = as always).
+    pub base: BaseLook,
 }
 
 impl Default for FightFxStyle {
@@ -65,6 +114,7 @@ impl Default for FightFxStyle {
             burst_sec: 1.1,
             bag_height: 0.45,
             bag_distance: 0.0,
+            base: BaseLook::Comet,
         }
     }
 }
@@ -86,6 +136,8 @@ struct Dissolve {
     hmax: f32,
     k: f32,
     seed: u32,
+    /// Strength 0..2 (the strong level, or the accent's gain).
+    gain: f32,
 }
 
 impl Rise {
@@ -210,7 +262,7 @@ impl Layer for FightFx {
                 let hmax = (rise_height(k) * (n as f32 - 1.0)).max(lit);
                 self.rise = Some(Rise { t0: start, k, strong, h0: lit, hmax });
                 if strong {
-                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32 });
+                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong });
                 }
                 self.last_hit = t;
                 self.last_peak = start + rise_up_sec(k);
@@ -232,6 +284,41 @@ impl Layer for FightFx {
                 // a bar-full punch: the explosion follows the rise, at its top
                 let t0 = if t - self.last_hit < 0.3 { self.last_peak.max(t) } else { t };
                 self.burst = Some((t0, inp.burst_k.max(0.0) * lv.burst));
+            }
+        }
+        // accents this layer draws (the gallery's roles): the strong accent and the explosion
+        for c in inp.accents.iter() {
+            let k = (c.power / 100.0).clamp(0.0, 1.0);
+            match c.fx {
+                Accent::Strong if c.gain > 0.0 => {
+                    let after = t - self.last_hit < 0.3;
+                    let hit = if after { self.last_hit } else { t };
+                    let amp = (0.6 + 0.4 * k) * c.gain.min(2.0);
+                    if after {
+                        // the punch's own flash and rise take the strong colour
+                        for f in self.flashes.iter_mut().filter(|f| (f.t0 - hit).abs() < 1e-4) {
+                            f.color = st.strong_color;
+                        }
+                        if let Some(r) = self.rise.as_mut() {
+                            r.strong = true;
+                        }
+                    } else {
+                        self.push(Flash { t0: t, amp, color: st.strong_color });
+                    }
+                    for e in 1..=st.echoes.min(6) {
+                        self.push(Flash { t0: hit + e as f32 * st.echo_gap, amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color });
+                    }
+                    let (t0, hmax) = match &self.rise {
+                        Some(r) if after => (self.last_peak, r.hmax),
+                        _ => (t + 0.6 * st.flash_sec, rise_height(k) * (n as f32 - 1.0)),
+                    };
+                    self.dissolve = Some(Dissolve { t0, hmax, k, seed: (t0 * 1000.0) as u32 ^ c.id as u32, gain: c.gain.min(2.0) });
+                }
+                Accent::Explosion if c.gain > 0.0 => {
+                    let t0 = if t - self.last_hit < 0.3 { self.last_peak.max(t) } else { t };
+                    self.burst = Some((t0, c.gain.min(2.0)));
+                }
+                _ => {}
             }
         }
         self.flashes.retain(|f| t - f.t0 < st.flash_sec * 2.5);
@@ -268,16 +355,26 @@ impl Layer for FightFx {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
                 let (head, up) = r.head(t);
                 let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else { 1.0 };
-                let col = if r.strong { st.strong_color } else { st.base_color };
+                let col = if r.strong { st.strong_color } else { st.base.colour().unwrap_or(st.base_color) };
+                let fill = st.base == BaseLook::Fill;
                 let bright = (0.5 + 0.5 * r.k) * lv.flash * fade;
                 let tail = (0.12 * nf).max(4.0);
                 for (i, px) in acc.iter_mut().enumerate() {
                     // the tail trails behind the head: below it while climbing, above it while falling
-                    let d = if up { head - i as f32 } else { i as f32 - head };
-                    if d < -1.0 || d > tail {
-                        continue;
-                    }
-                    let w = if d < 0.0 { 1.0 + d } else { (1.0 - d / tail).powi(2) * 0.9 } * bright;
+                    let w = if fill {
+                        // the whole column up to the head, brighter towards it
+                        let d = head - i as f32;
+                        if d < -1.0 {
+                            continue;
+                        }
+                        if d < 0.0 { 1.0 + d } else { 0.45 + 0.55 * (i as f32 / head.max(1.0)) }
+                    } else {
+                        let d = if up { head - i as f32 } else { i as f32 - head };
+                        if d < -1.0 || d > tail {
+                            continue;
+                        }
+                        if d < 0.0 { 1.0 + d } else { (1.0 - d / tail).powi(2) * 0.9 }
+                    } * bright;
                     for c in 0..3 {
                         px[c] += col[c] * w;
                     }
@@ -289,7 +386,7 @@ impl Layer for FightFx {
             let at = t - d.t0;
             if at > 0.55 {
                 self.dissolve = None;
-            } else if at > 0.0 && lv.strong > 0.0 {
+            } else if at > 0.0 && d.gain > 0.0 {
                 for j in 0..16u32 {
                     let born = hash01(d.seed, j) * 0.18;
                     if at < born {
@@ -300,7 +397,7 @@ impl Layer for FightFx {
                     let i = pos.round();
                     if i >= 0.0 && (i as usize) < n {
                         for c in 0..3 {
-                            acc[i as usize][c] += (0.6 * st.strong_color[c] + 0.4) * life * lv.strong * (0.5 + 0.5 * d.k);
+                            acc[i as usize][c] += (0.6 * st.strong_color[c] + 0.4) * life * d.gain * (0.5 + 0.5 * d.k);
                         }
                     }
                 }

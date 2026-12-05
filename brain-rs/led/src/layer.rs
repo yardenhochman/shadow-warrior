@@ -75,6 +75,8 @@ pub struct Inputs {
     /// Strength of the latest explosion, 0..2.
     pub burst_k: f32,
     pub fx: FxLevels,
+    /// Accents asked for since the previous frame (the effect gallery's roles, `presets::accent`).
+    pub accents: Vec<crate::presets::accent::AccentCall>,
 }
 
 /// Per-frame context.

@@ -15,6 +15,7 @@
 //! the simulator / PC engine draws them; standby stays a WLED effect). The six heavy "signatures" of
 //! the sim's proposal preset are in [`signatures`], behind `led.heavy_signatures` (off by default).
 use crate::math::DetMath;
+pub mod accent;
 mod ice;
 mod inferno;
 mod layer;

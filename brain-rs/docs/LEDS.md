@@ -349,6 +349,15 @@ off unless `led.fight_ambient` (the Controls "FIGHT background look"). The level
 Controls through `Inputs::fx` (`FxLevels`). Wasm setters: `punch_scored`, `burst`, `set_fx_levels`, `set_fight_fx(echoes,
 from_led0, flash_ms)`.
 
+**Accents and base looks (the effect gallery, 5.12, `presets/accent.rs`).** `Accent` names every punch effect that can follow the
+base punch: `strong` and `explosion` (drawn by `FightFx`), `pulse` (the classic shockwave), `sig:<name>` (the six heavy signatures)
+and `<preset>:<name>` (every jab / hook / heavy kind of the five presets); `Accent::all()` is the catalogue. `LiveInputs::on_accent(fx,
+power, gain)` fires one (`Inputs::accents`); `AccentLayer` (after `FightFx` in every fight scene, `Blend::Add`) draws the pulse,
+signature and kind accents. An accent within 0.3 s of a punch waits for the top of its rise; a new punch drops accents not yet
+started. `FightFxStyle::base` (`BaseLook`: comet, fill, white, amber; `ArenaScene::set_base_look`) changes only how the rise is
+drawn; the flash and the rise-and-fall stay. The brain fires nothing new: its strong punch (`Punch::strong`) and bar-full burst
+are the default roles. Wasm: `accent(id, power, gain)`, `set_base_look(id)`, `accent_ids()`, `accent_info(id)`, `base_looks()`.
+
 **COOLDOWN** is a realtime scene since 5.12 (`led/src/cooldown.rs`, `Scene::Cooldown` in `wled_manager`): a uniform fade over
 `cooldown_duration_sec` in the colour of the fight scene that ran (first accent hue of the preset, ember for the classic look).
 `arena.cooldown_effect` defaults to `realtime`; the built-in Fire 2012 / Lava stay selectable.

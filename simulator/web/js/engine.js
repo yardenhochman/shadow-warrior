@@ -17,6 +17,7 @@ const ALWAYS = new Set(['music', 'arena']);
 /**
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
+ *        fx() -> gallery roles, fxTest(id, power), fxRole(id, role),
  *        punch(p), jump(state), hold(state|null), sensor(on), forcePresence(on), song({idx}|{next}) (Plan song pick), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
  *        prefs() -> mirrored settings, setPref(key, v, {play}),
  *        picks: the picks manager (js/picks.js), spl: SplCal (js/spl_cal.js),
@@ -113,6 +114,9 @@ export function initEngine(api) {
     },
     // the LED effect preset (js/preset_select.js): {pin: 'random' | 'classic' | <name>} cuts to it now and stays; {next: true}
     preset: (m) => api.preset(m),
+    // the punch effects gallery (js/punch_fx_ui.js): play one effect on the strip / set its role (base, strong, barfull, off)
+    fxtest: (m) => { if (!api.fxTest) throw new Error('no punch effects gallery on the engine'); api.fxTest(String(m.id), Number(m.power) || 55); },
+    fxrole: (m) => { if (!api.fxRole) throw new Error('no punch effects gallery on the engine'); api.fxRole(String(m.id), String(m.role)); },
     pad: (m) => { if (!pad) throw new Error('no shout pad on the engine'); pad.cmd(m); },
     // a remote's loudness demo button (js/shout_demo.js): the engine plays a ~3 s shout at the target level; the result is engine_state.pad.demo
     // loudness calibration from a remote (js/spl_cal.js): set / clear / reference noise (keep-alive every second)
@@ -142,6 +146,7 @@ export function initEngine(api) {
       leds: api.leds?.() ?? null,
       prefs: api.prefs?.() ?? null,
       plan: api.plan?.() ?? null,
+      fx: api.fx?.() ?? null,
       picks: api.picks?.status() ?? null,
       spl: api.spl ? api.spl.state() : null,
       strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },

@@ -116,6 +116,13 @@ One energy bar, **1000 points**.
 - **Strong punch** (`strong_punch_power`, default 75): the rise is in a colour of its own, the flash echoes as `strong_echoes`
   (3) decaying flashes, and a dissolve of sparks follows at the top of the rise. A bar-full punch's explosion also waits for the top
   of the rise. Accents never follow a weak punch.
+- **Punch effects gallery (5.12, simulator / PC engine):** Controls > "Punch effects gallery" lists every punch effect the renderer
+  has (4 base looks, the strong accent, the explosion, the classic shockwave pulse, the six heavy signatures and the 35 preset jab /
+  hook / heavy effects), each with weak / medium / strong test buttons (they play on the strip, even with nobody there) and a role:
+  **base** (exactly one; always flash, rise, fall, the variants only change the rise: comet, filling column, white, amber), **strong
+  accent** (after a strong punch; several rotate), **bar-full accent** (all play when the FIGHT bar fills) or **off**. Nothing in a
+  role = no accent. The defaults are the rules above (comet; strong = the strong punch's colour, echo and sparks; bar full = the
+  explosion). Roles are picks (`prefs.fxBase`, `prefs.fxrole:<id>`). The brain itself still uses the defaults.
 - **Timing (5.12):** after each punch one short segment falls down the strip, reaching the end `timing_fall_sec` (1 s) after the hit;
   it only becomes visible once the punch's own flash, rise and fall are over (at the latest 0.6 s into the fall) and then travels
   faster to still arrive on time. A punch landing as it

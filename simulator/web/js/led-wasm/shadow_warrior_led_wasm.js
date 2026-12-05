@@ -60,6 +60,23 @@ export class LedRenderer {
         wasm.__wbg_ledrenderer_free(ptr, 0);
     }
     /**
+     * An accent of the effect gallery (`presets::accent`): `id` from [`accent_ids`], `power` 0..100, `gain` 0..2. Right after a
+     * punch it waits for the top of that punch's rise; alone it plays at once.
+     * @param {string} id
+     * @param {number} power
+     * @param {number} gain
+     */
+    accent(id, power, gain) {
+        const val2 = +power;
+        const val3 = +gain;
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ledrenderer_accent(this.__wbg_ptr, ptr0, len0, val2, val3);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
      * @param {number} strength
      */
@@ -180,6 +197,18 @@ export class LedRenderer {
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
+    }
+    /**
+     * The base punch's rise look (`base`, `base_fill`, `base_white`, `base_amber`); rebuilds the fight strips (an instant cut).
+     * @param {string} id
+     */
+    set_base_look(id) {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ledrenderer_set_base_look(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * `led.punch_flash_ms` (20..300, default 80: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
@@ -495,6 +524,48 @@ export class PresetPicker {
     }
 }
 if (Symbol.dispose) PresetPicker.prototype[Symbol.dispose] = PresetPicker.prototype.free;
+
+/**
+ * Every accent id of the effect gallery, in catalogue order (`strong`, `explosion`, `pulse`, `sig:*`, `<preset>:*`).
+ * @returns {string[]}
+ */
+export function accent_ids() {
+    const ret = wasm.accent_ids();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
+ * An accent's display name, group (`stage`, `classic`, `signature`, a preset) and tier (`jab`, `hook`, `heavy` or ""), joined by '|'.
+ * @param {string} id
+ * @returns {string}
+ */
+export function accent_info(id) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.accent_info(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * The base looks' ids (`base` first: the default).
+ * @returns {string[]}
+ */
+export function base_looks() {
+    const ret = wasm.base_looks();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
 
 /**
  * Length in seconds of a preset's `moment` (0 for idle, which runs until replaced; -1 if unknown).

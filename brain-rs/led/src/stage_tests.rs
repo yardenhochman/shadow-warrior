@@ -384,3 +384,58 @@ fn nothing_falls_between_the_hit_and_the_end_of_the_base_punch() {
         assert!(top < 0.12, "frame {k}: light in the top quarter right after the hit ({top})");
     }
 }
+
+/// The effect gallery (Yarden 5.12): every base variant keeps the flash at the hit, then the rise; the strong accent and the
+/// explosion fired as accents light the strip like their built-in triggers; an accent alone (no punch) still plays.
+#[test]
+fn gallery_base_variants_keep_the_flash_and_accents_play_on_their_own() {
+    use crate::layers::BaseLook;
+    use crate::presets::accent::Accent;
+    let l = layout();
+    for base in BaseLook::ALL {
+        for preset in [None, Some(PresetId::Storm)] {
+            let mut sc = scene(Mode::Fight, preset);
+            sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ambient: 0.0, ..crate::layer::FxLevels::ON });
+            sc.set_base_look(base);
+            for _ in 0..10 {
+                frame(&mut sc, &l, |_| {});
+            }
+            let calm = frame(&mut sc, &l, |_| {});
+            let hit = frame(&mut sc, &l, |s| s.inputs().on_punch_scored(30.0, false, false, 1.0));
+            let low = |f: &[[f32; 3]]| mean(&f[..N / 4]);
+            assert!(low(&hit) > low(&calm) + 0.2, "{base:?} {preset:?}: flash at the hit ({} vs {})", low(&hit), low(&calm));
+            let tops: Vec<i32> = (0..14).map(|_| top_lit(&frame(&mut sc, &l, |_| {}), 0.15)).collect();
+            let peak = *tops.iter().max().unwrap();
+            assert!(peak > 30, "{base:?} {preset:?}: the light rises ({tops:?})");
+            assert!(tops.last().unwrap() < &(peak - 10), "{base:?} {preset:?}: then falls ({tops:?})");
+        }
+    }
+    // a fill lights the whole column under the head, the comet only its head and tail
+    let lit_at_top = |base: BaseLook| {
+        let mut sc = scene(Mode::Fight, None);
+        sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ambient: 0.0, ..crate::layer::FxLevels::ON });
+        sc.set_base_look(base);
+        frame(&mut sc, &l, |s| s.inputs().on_punch_scored(100.0, false, false, 1.0));
+        (0..6).map(|_| frame(&mut sc, &l, |_| {})).last().unwrap()[N / 10..N / 2].iter().filter(|p| p[0].max(p[1]).max(p[2]) > 0.1).count()
+    };
+    assert!(lit_at_top(BaseLook::Fill) > lit_at_top(BaseLook::Comet) + 20);
+    // accents alone, the arena empty of punches
+    for a in [Accent::Strong, Accent::Explosion] {
+        let mut sc = scene(Mode::Fight, Some(PresetId::NeonDojo));
+        sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ambient: 0.0, ..crate::layer::FxLevels::ON });
+        let calm = mean(&frame(&mut sc, &l, |_| {}));
+        let best = (0..30).map(|k| mean(&frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_accent(a, 90.0, 1.0) }))).fold(0.0f32, f32::max);
+        assert!(best > calm + 0.1, "{a:?} alone lights the strip ({best} vs {calm})");
+        // gain 0: nothing
+        let mut sc = scene(Mode::Fight, Some(PresetId::NeonDojo));
+        sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ambient: 0.0, ..crate::layer::FxLevels::ON });
+        let none = (0..30).map(|k| mean(&frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_accent(a, 90.0, 0.0) }))).fold(0.0f32, f32::max);
+        assert!(none < 0.01, "{a:?} at gain 0 draws nothing ({none})");
+    }
+    // a preset kind accent through the scene of another preset
+    let mut sc = scene(Mode::Fight, Some(PresetId::IceGhost));
+    sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ambient: 0.0, ..crate::layer::FxLevels::ON });
+    let a = Accent::parse("inferno:eruption").expect("inferno eruption");
+    let best = (0..40).map(|k| mean(&frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_accent(a, 90.0, 1.0) }))).fold(0.0f32, f32::max);
+    assert!(best > 0.05, "inferno:eruption over ice / ghost ({best})");
+}

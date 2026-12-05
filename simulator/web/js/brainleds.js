@@ -19,7 +19,8 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks } from './led-wasm/shadow_warrior_led_wasm.js';
+import { PunchRoles, catalogue, DEFAULT_BASE } from './punch_fx.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
@@ -67,6 +68,10 @@ try { await init(); } catch (e) { wasmError = e; console.error('LED wasm rendere
 export const brainLedError = () => wasmError;
 export const PRESET_NAMES = wasmError ? [] : preset_names();
 export const momentName = (p, m) => (wasmError ? '' : moment_name(p, m));
+/** The punch effects gallery (js/punch_fx.js): the renderer's base looks and accents. */
+export const BASE_LOOKS = wasmError ? [] : base_looks();
+export const ACCENT_IDS = wasmError ? [] : accent_ids();
+export const PUNCH_FX = catalogue(BASE_LOOKS, ACCENT_IDS, (id) => (wasmError ? '' : accent_info(id)));
 export const presetLabel = (p) => (p === 'classic' ? 'Classic (no preset)' : wasmError ? p : preset_label(p));
 
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
@@ -103,6 +108,8 @@ export class BrainLeds {
     this.fillSession = (Math.random() * 8 | 0); this.lastFightPreset = null; this.cd = null; // the COOLDOWN fade renderer (cooldownFrame)
     this.drumLayer = new BeatLayer(); // only used when beat and drums have different strengths
     this.pv = null;        // a one-off preview of one layer (the ▶ buttons): { kind, mode, r, t0, until, ... }
+    this.fx = new PunchRoles(BASE_LOOKS, ACCENT_IDS); // the gallery's roles: the base look, strong and bar-full accents
+    this.onLog = null;     // (msg) => void: accent failures (main.js log)
     this.music = () => null; // -> { file, t } of the playing track, or null (set by main.js)
     // grids that arrive after a song started (engine restart, slow load): every place that sets the
     // track compares the file with beatFile, so forgetting it makes the next frame pick the grid up
@@ -144,7 +151,16 @@ export class BrainLeds {
     if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
     if (mode === 'shout') { this.fillSession = (this.fillSession + 3) >>> 0; this.pushFill(r); } // a new fill hue per WARMING session (the palette steps by 3: never the same twice in a row)
     this.pushFx(r);
+    if (this.fx.base !== DEFAULT_BASE) r.set_base_look(this.fx.base);
     return r;
+  }
+
+  /** The gallery roles changed (Controls gallery, picks Revert, an engine command): the base look follows now. */
+  updateRoles() { if (this.r) this.r.set_base_look(this.fx.base); }
+
+  /** Play one accent on renderer `r`; an unknown id is logged, never thrown into the fight. */
+  fireAccent(r, id, power, gain) {
+    try { r.accent(id, power, gain); return true; } catch (e) { const m = `accent ${id} failed: ${e?.message || e}`; console.error(`[punch fx] ${m}`); this.onLog?.(m); return false; }
   }
 
   /** `led.shout_fill_hue` (-1 = a new hue per session), `led.shout_white_point` and `led.shout_white_exp` onto a SHOUT renderer. */
@@ -235,7 +251,7 @@ export class BrainLeds {
   /** What the strip shows now, for the pickers' "Strip now" line and the engine's state (engine.js). */
   status() {
     const showing = this.mo ? this.mo.preset() : this.r ? this.r.preset() : null;
-    return { pin: this.pinName, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments };
+    return { pin: this.pinName, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments, accent: this.lastAccent ?? null, barfull: this.lastBarFull ?? null, test: this.pv?.kind === 'effect' ? this.pv.id : null };
   }
 
   // ---------------------------------------------------------------- preset moments (leds.moments)
@@ -288,7 +304,11 @@ export class BrainLeds {
   /** `FightBarFull { n }` from the arena: the explosion (the bar refills from 0, play goes on; no preset cut). */
   fightBarFull(n) {
     if (!this.r || this.mode !== 'fight' || this.level('barfull') <= 0) return;
-    this.r.burst(this.level('barfull')); this.log(`FIGHT bar full (#${n}): explosion`);
+    // the effects in the gallery's bar-full role, all of them (none = no accent)
+    const ids = this.fx.inRole('barfull');
+    for (const id of ids) this.fireAccent(this.r, id, 90, this.level('barfull'));
+    this.lastBarFull = ids;
+    this.log(`FIGHT bar full (#${n}): ${ids.length ? ids.join(', ') : 'no accent'}`);
   }
 
   /** The FIGHT bar filled (or "Next preset"): cut to another random preset, as the brain does. */
@@ -311,7 +331,12 @@ export class BrainLeds {
     if (!this.r || this.mode !== 'fight') return;
     if (this.gate.punch && this.strength.punch > 0) {
       const sc = scored || scorePunch(this.cfg, power, 1);
-      this.r.punch_scored(clamp(sc.intensity * this.strength.punch, 0, 100), sc.strong, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
+      const pw = clamp(sc.intensity * this.strength.punch, 0, 100);
+      // the base punch, always; a strong punch then gets the next effect in the gallery's strong role (none = no accent)
+      this.r.punch_scored(pw, false, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
+      const acc = sc.strong && this.level('strong') > 0 ? this.fx.nextStrong() : null;
+      if (acc) this.fireAccent(this.r, acc, pw, this.level('strong'));
+      this.lastAccent = acc;
       this.mask.poke(performance.now() / 1000);
       // the beat and drum lights duck while the punch (flash, rise, fall) plays: the punch must read clean (Yarden 5.12)
       const k = clamp(sc.intensity * this.strength.punch, 0, 100) / 100, tu = 0.30 - 0.14 * k;
@@ -444,6 +469,26 @@ export class BrainLeds {
     return true;
   }
 
+  /**
+   * The gallery's test button: effect `id` once at punch `power`, on a scratch renderer, whatever the arena does (empty arena
+   * included); the strip goes back to the current state's look after it. A base look plays a plain punch drawn in that look,
+   * an accent plays alone. Only this effect: no timing segment, no ambient, no beat. Returns false when it cannot.
+   */
+  previewEffect(id, power, leds) {
+    const base = BASE_LOOKS.includes(id);
+    if (!this.picker || (!base && !ACCENT_IDS.includes(id))) return false;
+    this.pv?.r.free();
+    const p = this.pin || this.picker.current('fight');
+    const t0 = performance.now() / 1000;
+    const r = this.renderer(leds, 'fight', p);
+    r.set_fx_levels(1, 1, 0, 1, 0);
+    r.set_base_look(base ? id : this.fx.base);
+    this.pv = { kind: 'effect', id, power: clamp(Number(power) || 55, 0, 100), base, mode: 'fight', r, t0, until: t0 + (id === 'explosion' || id.startsWith('sig:') ? 2.2 : 1.8), fired: false, energy: () => 0, beat: null, frames: 0 };
+    this.history.unshift({ at: t0, mode: 'fight', preset: r.preset(), what: `gallery test: ${id} at ${this.pv.power}` });
+    if (this.history.length > 8) this.history.length = 8;
+    return true;
+  }
+
   /** The scripted inputs of a preview at `age` seconds. */
   stepPreview(pv, age) {
     const s = this.strength;
@@ -452,6 +497,7 @@ export class BrainLeds {
     else if (pv.kind === 'flash' && !pv.fired) { pv.fired = true; pv.r.punch_scored(50, false, false, this.cfg.timing_fall_sec ?? 1); }
     else if (pv.kind === 'strong' && !pv.fired) { pv.fired = true; pv.r.punch_scored(90, true, false, this.cfg.timing_fall_sec ?? 1); }
     else if (pv.kind === 'explosion' && !pv.fired) { pv.fired = true; pv.r.burst(1); }
+    else if (pv.kind === 'effect' && !pv.fired) { pv.fired = true; if (pv.base) pv.r.punch_scored(pv.power, false, false, 1); else this.fireAccent(pv.r, pv.id, pv.power, 1); }
     else if (pv.kind === 'timing') { // a punch, then a second one exactly as its segment reaches the end: the cue
       const fall = this.cfg.timing_fall_sec ?? 1;
       if (!pv.fired) { pv.fired = true; pv.r.punch_scored(40, false, false, fall); }
