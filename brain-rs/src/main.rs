@@ -31,8 +31,14 @@ use crate::services::{
     TasmotaManager, WledManager, ScheduleManager,
 };
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    let rt = core::rt::build_main()?;
+    // Realtime loops (LED, station DSP) get their own threads; kept alive until exit.
+    let _realtime = core::rt::install_realtime()?;
+    rt.block_on(run())
+}
+
+async fn run() -> Result<()> {
     // Offline shout evaluation over WAV files: no services, no hardware.
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("eval-wav") {

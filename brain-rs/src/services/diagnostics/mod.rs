@@ -262,6 +262,10 @@ impl Diagnostics {
     /// Start the lag probe and the sampler (vitals every 5 s, summary log line every 30 s).
     pub fn spawn(self: Arc<Self>) {
         tokio::spawn(self.lag.clone().run());
+        // Same ring: `rt lag` is the worse of the main and the realtime runtime.
+        if crate::core::rt::is_dedicated() {
+            crate::core::rt::spawn_realtime(self.lag.clone().run());
+        }
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(SAMPLE_EVERY);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

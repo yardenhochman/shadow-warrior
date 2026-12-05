@@ -339,7 +339,7 @@ pub async fn spawn(
             .spawn(move || serial_loop(&port, baud, stream, &tx, &stop))?;
     }
     drop(tx);
-    tokio::spawn(consume(cfg, bus, audio, rx));
+    crate::core::rt::spawn_realtime(consume(cfg, bus, audio, rx));
     Ok(StationHandle {
         udp_local_addr,
         stop,

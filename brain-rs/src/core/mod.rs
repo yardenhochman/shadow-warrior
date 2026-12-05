@@ -1,6 +1,7 @@
 pub mod audio_health;
 pub mod events;
 pub mod log_stream;
+pub mod rt;
 pub mod state_machine;
 pub mod status_registry;
 
