@@ -82,6 +82,9 @@ pub struct LedConfig {
     pub strong_echoes: u32,
     /// FIGHT: length in ms of the impact flash every punch starts with, before the light rises (20..300, default 80).
     pub punch_flash_ms: f32,
+    /// COOLDOWN: brightness 0..1 of the yellow light that starts full and drains from the top down to empty exactly when the
+    /// cooldown ends (Yarden 5.12). 0 = off: the old ember fade in the fight's colour. Default 1.
+    pub cooldown_light: f32,
     /// FIGHT timing mechanic: false (default) = the light segment that falls after each punch starts at the top (LED n-1)
     /// and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way.
     pub timing_fall_from_led0: bool,
@@ -134,6 +137,7 @@ impl Default for LedConfig {
             fight_ambient: false,
             strong_echoes: 3,
             punch_flash_ms: 80.0,
+            cooldown_light: 1.0,
             timing_fall_from_led0: false,
             beat_layer: true,
             beat_latency: 0.0,

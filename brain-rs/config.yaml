@@ -163,6 +163,7 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   shout_white_exp: 1               # SHOUT: exponent of that ramp (1 = linear, higher = later and steeper)
   fight_ambient: false             # FIGHT: draw the preset's own ambient look (fire, lava, rain...) between punches; off = dark between punches, only music/beat show (Yarden 5.12)
   strong_echoes: 3                 # FIGHT: echo flashes after a strong punch (0..6)
+  cooldown_light: 1                # COOLDOWN: brightness (0..1) of the yellow light that starts full and drains from the top to empty at the end; 0 = the old ember fade
   punch_flash_ms: 80               # FIGHT: length of the impact flash every punch starts with, before the light rises (20..300)
   timing_fall_from_led0: false     # false (default): the FIGHT timing piece starts at the top (LED n-1, 179 on the 180-LED strip) and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way
   heavy_signatures: false          # heavies draw THUNDER/GOLD RUSH/...; off until after the 9 Dec 2026 event (docs/LEDS.md)

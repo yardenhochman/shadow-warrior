@@ -360,8 +360,16 @@ started. `FightFxStyle::base` (`BaseLook`: comet, fill, white, amber; `ArenaScen
 drawn; the flash and the rise-and-fall stay. The brain fires nothing new: its strong punch (`Punch::strong`) and bar-full burst
 are the default roles. Wasm: `accent(id, power, gain)`, `set_base_look(id)`, `accent_ids()`, `accent_info(id)`, `base_looks()`.
 
-**COOLDOWN** is a realtime scene since 5.12 (`led/src/cooldown.rs`, `Scene::Cooldown` in `wled_manager`): a uniform fade over
-`cooldown_duration_sec` in the colour of the fight scene that ran (first accent hue of the preset, ember for the classic look).
+**COOLDOWN** is a realtime scene since 5.12 (`led/src/cooldown.rs`, `Scene::Cooldown` in `wled_manager`): a **yellow light that drains**
+(Yarden 5.12): full warm amber-yellow (hue 42, peak value 0.6 x `led.cooldown_light`) that empties from the top (LED n-1) down to
+LED 0 over `cooldown_duration_sec`, exactly dark at its end. `cooldown::render_drain` is a pure function of the progress (brain:
+frame dt summed over the fade length; sim: `cooldownRemainingSec`): the edge position runs linearly from `len + 3` to 0 LEDs, the
+top edge is a 3-LED smoothstep (fractional last LED, no one-LED step), so the lit amount is `len * (1 - progress)` (half at half
+time). The first 0.8 s ease the brightness in from dark (the only use of elapsed time). No breathing, no flicker. `led.cooldown_light`
+(0..1, default 1; sim: the slider in Tunables / Controls "Cooldown light") scales it; **0 = the earlier uniform fade in the colour of the
+fight scene that ran** (first accent hue of the preset, ember for the classic look), byte-identical (`cooldown::render` falls back to
+`render_strip`). Checks: `led/src/cooldown.rs` tests, `stage_port::cooldown_is_a_yellow_light_that_drains_in_step_with_the_cooldown`,
+the parity frames in `sim_parity.json`, and `simulator/web/test/cooldown_light_e2e.mjs` on an own bridge.
 `arena.cooldown_effect` defaults to `realtime`; the built-in Fire 2012 / Lava stay selectable.
 
 **SHOUT fill look.** A new hue per WARMING session from a palette that excludes white and the idle red breath (`led.shout_fill_hue`

@@ -125,8 +125,16 @@ One energy bar, **1000 points**.
   (banner "SONG OVER", cooldown, the song stopped so the next fight starts the next track); a manual next on the music bar
   in FIGHT still steps to another song (the brain has no manual skip), and that song's end ends the fight. The Music tab's
   jukebox, outside a fight, still steps on by itself. Test: `simulator/web/test/songend_e2e.mjs`.
-- **Cooldown length:** tunable, default **30 seconds** (5.12). The strip fades slowly out over the whole cooldown in the colour
-  of the scene that ran (`light.cooldown` in the simulator, brain scene `led::cooldown`). The fight music fades out in the
+- **Cooldown length:** tunable, default **30 seconds** (5.12). The strip is a **yellow light that drains** (Yarden 5.12:
+  "a full yellow light that slowly empties, to show how much time is left"): it starts full in warm amber-yellow (peak
+  brightness 0.6, a full strip is far under WLED's 1800 mA at the bridge's 0.7 and bus brightness 37), eases in over 0.8 s from
+  the fight's last frame, and empties from the top (LED n-1) down to LED 0 with a soft edge about 3 LEDs wide, so it is
+  half lit at half the cooldown and dark exactly when the cooldown ends, whatever the cooldown length (the level is a pure
+  function of the progress through the cooldown: the brain sums frame time against `arena.cooldown_duration_sec`, the
+  simulator reads the arena's `cooldownRemainingSec`, so a changed length empties exactly at the end and the frame rate does not
+  matter; no flicker and no breathing). Tunable `led.cooldown_light` (0..1, default 1, a slider on the phone panel and in
+  Controls): its brightness; **0 = off, the earlier slow fade in the colour of the scene that ran**, byte for byte
+  (`light.cooldown` in the simulator, brain scene `led::cooldown`). The fight music fades out in the
   first **4 seconds** of the cooldown and stops, whatever ended the fight (time up, song over, win, game over, no punches); the
   empty-arena night wind (wind and crickets) comes back in during the cooldown, so it is there by its end (5.12). In the
   simulator the arena owns the music: SHOUT and FIGHT end a song left playing (or paused) from the Music tab, and FIGHT plays its own track.
@@ -252,7 +260,7 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | fight inactivity | 12 s | heartbeat in the last 5 s (`fight_inactivity_warn_sec`) |
 | rounds | x1.3 per round, heals 4.4 pts/s x (round - 1) | `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec` (0) |
 | punches start the fight | off | `punch_starts_fight`: EMERGENCY switch for a dead microphone, manual only |
-| cooldown length | 30 s | the strip fades out over it; the music in its first 4 s |
+| cooldown length | 30 s | the yellow light drains over it; the music fades in its first 4 s |
 | SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |
 | talk fill | from 20 dB, 20 pts/s at 30 dB, cap 0.15 | `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap` |
 | strong punch | power 75 | `strong_punch_power` |
@@ -324,7 +332,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Part | Control | Pick | Code | Default |
 |---|---|---|---|---|
 | Length | Cooldown length | `cfg.cooldown_duration_sec` | arena_manager.js | 30 s |
-| Strip fade | Cooldown fade (+ strength) | `ctl/str.light.cooldown` | brainleds.js `cooldownFrame` | on |
+| Strip light | Cooldown light (+ strength), `cooldown_light` brightness slider (0 = old ember fade) | `ctl/str.light.cooldown`, `cfg.cooldown_light` | brainleds.js `cooldownFrame` | on, 1 |
 | Music out | Music fade-out after the fight | `cfg.cooldown_music_fade_sec` | sfx.js `cooldownGain`; no K.O.: stopped at once with the defeat stinger | 4 s |
 | Wind back in | Wind comes back over; mixer `wind` | `cfg.wind_return_sec`, `vol.wind` | ambience_live.js `coolInSec` | 8 s |
 | Then | Fix: re-arm WARMING when presence persists | `prefs.fixRearm` | arena_manager.js `onEnter(Idle)` | on: IDLE -> WARMING at once |

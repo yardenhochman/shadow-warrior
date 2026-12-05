@@ -210,6 +210,7 @@ pub struct CooldownRenderer {
     colour: [f32; 3],
     columns: usize,
     leds: usize,
+    light: f32,
     one: Vec<u8>,
     frame: Vec<u8>,
 }
@@ -223,14 +224,20 @@ impl CooldownRenderer {
             colour: shadow_warrior_led::cooldown::scene_colour(preset(preset_name)?),
             columns: columns.max(1) as usize,
             leds: leds.max(1) as usize,
+            light: 1.0,
             one: Vec::new(),
             frame: Vec::new(),
         })
     }
 
-    /// Every column at `progress` 0..1 through the cooldown, each `leds * 3` RGB bytes from LED 0.
-    pub fn render(&mut self, progress: f32) -> Vec<u8> {
-        shadow_warrior_led::cooldown::render_strip(self.colour, self.leds, progress, &mut self.one);
+    /// `led.cooldown_light` 0..1: the yellow drain light's brightness; 0 = the ember fade in the preset's colour.
+    pub fn set_light(&mut self, light: f32) {
+        self.light = light;
+    }
+
+    /// Every column at `progress` 0..1 through the cooldown, `elapsed_sec` after it began, each `leds * 3` RGB bytes from LED 0.
+    pub fn render(&mut self, progress: f32, elapsed_sec: f32) -> Vec<u8> {
+        shadow_warrior_led::cooldown::render(self.colour, self.leds, progress, elapsed_sec, self.light, &mut self.one);
         self.frame.clear();
         for _ in 0..self.columns {
             self.frame.extend_from_slice(&self.one);

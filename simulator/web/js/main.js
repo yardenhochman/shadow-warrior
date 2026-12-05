@@ -1355,7 +1355,7 @@ function frame(tms) {
       if (pvl || !brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) {
         // COOLDOWN: the brain's slow fade in the fight's colour (a ▶ preview plays it over its few seconds)
         const cdP = shown === S.Cooldown && !bpv ? (pvl ? Math.min(1, (t - pvl.from) / pvl.sec) : cooldownProgress) : null;
-        if (cdP == null || !brainLeds.cooldownFrame(rig, cdP)) rig.renderBrainWled(shown, t, dt * 60);
+        if (cdP == null || !brainLeds.cooldownFrame(rig, cdP, cdP * (pvl ? pvl.sec : coolTotal))) rig.renderBrainWled(shown, t, dt * 60);
       }
     }
     if (fxWin) { if (t >= fxWin.until) fxWin = null; else if (!R) scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength

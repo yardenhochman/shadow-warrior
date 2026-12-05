@@ -116,7 +116,10 @@ export const ITEMS = [
 
   { id: 'leds.moments', group: 'preset', name: 'Preset idle, fight start and victory', select: 'presetCtl', defaultOff: true, tags: ['lights', 'flow'], desc: 'Which effect preset the LEDs use (Random = the brain\'s rules; Always X keeps X, also when the FIGHT bar fills). Switch on to also show the preset\'s own idle look, fight start and victory finale (off: idle glow and cooldown fire as today). Sim and PC engine only: the brain has no idle, fight-start or victory effects.' },
   { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while nobody is in the arena (suspended and idle).', tags: ['lights', 'flow'] },
-  { id: 'light.cooldown', group: 'base', name: 'Cooldown fade', desc: 'After a fight the strip fades slowly out over the cooldown (30 s) in the colour of the scene the fight ran in.', tags: ['lights', 'flow'] },
+  { id: 'light.cooldown', group: 'base', name: 'Cooldown light', desc: 'After a fight the strip starts full in warm yellow and slowly empties from the top over the cooldown, so it shows how much cooldown is left. The slider below is the yellow light\'s brightness (0 = the old slow fade in the colour of the scene the fight ran in).', tags: ['lights', 'flow'],
+    sliders: [
+      { key: 'cooldown_light', name: 'Yellow light brightness', help: 'Brightness of the draining yellow light. Default 1; 0 = off, the old fade in the fight\'s colour.' },
+    ] },
 ];
 
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));

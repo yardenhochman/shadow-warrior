@@ -54,10 +54,11 @@ function fight() {
   return frames;
 }
 
-// COOLDOWN: CooldownRenderer of the classic look at 0 %, 50 % and 100 % of the fade
+// COOLDOWN: CooldownRenderer (led.cooldown_light 1: the yellow drain) at the brain's frames 0, 525 and 1050 of a 30 s cooldown
+// (the brain draws frame k after (k + 1) * DT seconds; the sim gets the same progress and elapsed time)
 function cooldown() {
   const c = new wasm.CooldownRenderer(1, N, 'classic');
-  const out = [0, 0.5, 1].map((p) => Array.from(c.render(p)));
+  const out = [0, 525, 1050].map((k) => { const t = (k + 1) * DT; return Array.from(c.render(Math.min(1, t / 30), t)); });
   c.free();
   return out;
 }

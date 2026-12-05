@@ -32,15 +32,23 @@ export class CooldownRenderer {
         return this;
     }
     /**
-     * Every column at `progress` 0..1 through the cooldown, each `leds * 3` RGB bytes from LED 0.
+     * Every column at `progress` 0..1 through the cooldown, `elapsed_sec` after it began, each `leds * 3` RGB bytes from LED 0.
      * @param {number} progress
+     * @param {number} elapsed_sec
      * @returns {Uint8Array}
      */
-    render(progress) {
-        const ret = wasm.cooldownrenderer_render(this.__wbg_ptr, progress);
+    render(progress, elapsed_sec) {
+        const ret = wasm.cooldownrenderer_render(this.__wbg_ptr, progress, elapsed_sec);
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
+    }
+    /**
+     * `led.cooldown_light` 0..1: the yellow drain light's brightness; 0 = the ember fade in the preset's colour.
+     * @param {number} light
+     */
+    set_light(light) {
+        wasm.cooldownrenderer_set_light(this.__wbg_ptr, light);
     }
 }
 if (Symbol.dispose) CooldownRenderer.prototype[Symbol.dispose] = CooldownRenderer.prototype.free;

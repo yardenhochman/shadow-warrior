@@ -1216,7 +1216,7 @@ enum Scene {
     /// SHOUT or FIGHT: one compositor per strip, keyed by (controller, strip) index.
     Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>>, beat: Option<Box<BeatState>>, extras: Box<FightPunchExtras> },
     /// COOLDOWN: the strip fades out in the colour of the fight's preset (`led::cooldown`).
-    Cooldown { colour: [f32; 3], fade_sec: f32, elapsed: f32, frame: Vec<u8> },
+    Cooldown { colour: [f32; 3], fade_sec: f32, elapsed: f32, light: f32, frame: Vec<u8> },
     Dark,
 }
 
@@ -1314,7 +1314,7 @@ impl Scene {
             ArenaState::Shout => PresetMode::Shout,
             ArenaState::Fight => PresetMode::Fight,
             ArenaState::Cooldown => {
-                return Scene::Cooldown { colour: shadow_warrior_led::cooldown::scene_colour(None), fade_sec: 30.0, elapsed: 0.0, frame: Vec::new() }
+                return Scene::Cooldown { colour: shadow_warrior_led::cooldown::scene_colour(None), fade_sec: 30.0, elapsed: 0.0, light: led.cooldown_light, frame: Vec::new() }
             }
             _ => return Scene::Dark,
         };
@@ -1523,11 +1523,11 @@ impl Scene {
                 frame
             }
             Scene::Live { scene, .. } => scene.render(idx, strips, inputs, dt),
-            Scene::Cooldown { colour, fade_sec, elapsed, frame } => {
+            Scene::Cooldown { colour, fade_sec, elapsed, light, frame } => {
                 let progress = if *fade_sec > 0.0 { *elapsed / *fade_sec } else { 1.0 };
                 let mut out = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
                 for strip in strips {
-                    shadow_warrior_led::cooldown::render_strip(*colour, strip.leds, progress, frame);
+                    shadow_warrior_led::cooldown::render(*colour, strip.leds, progress, *elapsed, *light, frame);
                     shadow_warrior_led::layout::append_strip(&mut out, frame, strip.reverse);
                 }
                 out

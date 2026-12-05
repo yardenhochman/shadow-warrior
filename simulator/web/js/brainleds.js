@@ -61,6 +61,7 @@ export const BRAIN_DEFAULTS = {
   'led.shout_electric': 1,
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
+  'led.cooldown_light': 1,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
 const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
@@ -198,14 +199,15 @@ export class BrainLeds {
   updateFx() { if (this.r) this.pushFx(this.r); if (this.pv) this.pushFx(this.pv.r, this.pv.kind === 'fightlook'); }
 
   /**
-   * COOLDOWN: the strip fades slowly out in the colour of the scene the fight ran in (brain-rs led::cooldown),
-   * `progress` 0..1 through the cooldown. Fills `rig.cols`; the caller applies the light.cooldown gate.
+   * COOLDOWN: the yellow light drains from the top down (led.cooldown_light; 0 = the strip fades slowly out in the colour of the
+   * scene the fight ran in; brain-rs led::cooldown), `progress` 0..1 through the cooldown, `elapsedSec` since it began. Fills `rig.cols`; the caller applies the light.cooldown gate.
    */
-  cooldownFrame(rig, progress) {
+  cooldownFrame(rig, progress, elapsedSec = 0) {
     if (wasmError) return false;
     const k = Math.min(this.columns, rig.cols.length), p = this.lastFightPreset || 'classic';
     if (!this.cd || this.cd.p !== p || this.cd.n !== rig.n || this.cd.k !== k) { this.cd?.r.free(); this.cd = { r: new CooldownRenderer(k, rig.n, p), p, n: rig.n, k }; }
-    const frame = this.cd.r.render(progress), n = rig.n;
+    this.cd.r.set_light(clamp(live(this.cfg, 'led.cooldown_light'), 0, 1)); // led.cooldown_light: 0 = the ember fade
+    const frame = this.cd.r.render(progress, elapsedSec), n = rig.n;
     for (let c = 0; c < k; c++) { const a = rig.cols[c], off = c * n * 3; for (let j = 0; j < n * 3; j++) a[j] = frame[off + j] / 255; }
     return true;
   }

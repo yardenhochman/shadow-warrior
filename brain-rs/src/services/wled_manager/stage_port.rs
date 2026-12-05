@@ -367,10 +367,13 @@ fn a_shout_in_fight_shows_its_ripple() {
 fn cooldown_fades_out_over_30_seconds() {
     let mut r = Rig::new(ArenaState::Cooldown, &led(), false);
     r.scene.set_cooldown_fade_sec(30.0);
-    let start = mean(&r.frame(&[]));
+    let mut start = 0.0;
     let mut mid = 0.0;
     for k in 0..(30.0 / DT) as usize {
         let m = mean(&r.frame(&[]));
+        if k == (1.0 / DT) as usize {
+            start = m; // after the short ease-in (led::cooldown::DRAIN_EASE_IN_SEC)
+        }
         if k == (15.0 / DT) as usize {
             mid = m;
         }
@@ -379,6 +382,48 @@ fn cooldown_fades_out_over_30_seconds() {
     assert!(start > 0.05, "starts lit: {start}");
     assert!(mid < start && mid > 0.0, "fading: {start} -> {mid}");
     assert!(end < 0.002, "dark at 30 s: {end}");
+}
+
+/// COOLDOWN light (Yarden 5.12: "a full yellow light that slowly empties, to show how much time is left"): the strip is
+/// full yellow at the start, half lit at half the cooldown, empty exactly at its end, in any cooldown length, draining from
+/// the top, never rising and never a black or jumping frame on the way. `cooldown_light` 0 is the old ember fade.
+/// A bug this still misses: the sim drawing it differently (the parity test and `cooldown.rs` pin the wasm renderer).
+#[test]
+fn cooldown_is_a_yellow_light_that_drains_in_step_with_the_cooldown() {
+    for fade in [30.0f32, 12.0, 90.0] {
+        let mut r = Rig::new(ArenaState::Cooldown, &led(), false);
+        r.scene.set_cooldown_fade_sec(fade);
+        let peak = shadow_warrior_led::cooldown::DRAIN_LEVEL;
+        let frames = (fade / DT).round() as usize;
+        let mut level = Vec::new(); // lit fraction of the strip per frame
+        let mut first = None;
+        for k in 0..=frames {
+            let f = r.frame(&[]);
+            level.push(f.iter().map(|p| p[0]).sum::<f32>() / (N as f32 * peak));
+            if k == frames / 2 {
+                // yellow: red full, green about 70 %, no blue, on every lit LED
+                let top_lit = f.iter().rposition(|p| p[0] > 0.0).expect("lit");
+                assert!(f[0][1] > 0.5 * f[0][0] && f[0][1] < 0.9 * f[0][0] && f[0][2] == 0.0, "amber-yellow: {:?}", f[0]);
+                assert!(f[..top_lit].iter().all(|p| p[0] > 0.0), "no hole below the light");
+                assert!(f[top_lit + 1..].iter().all(|p| p[0] == 0.0), "dark above it");
+                assert!((top_lit as f32 / N as f32 - 0.5).abs() < 0.04, "{fade} s: half the strip at half the time, top at LED {top_lit}");
+            }
+            first.get_or_insert(f);
+        }
+        let at = |t: f32| level[((t * 35.0).round() as usize).min(level.len() - 1)];
+        assert!((at(1.0) - (1.0 - 1.0 / fade)).abs() < 0.03, "{fade} s: starts full (less the first second drained): {}", at(1.0));
+        assert!((at(fade / 2.0) - 0.5).abs() < 0.03, "{fade} s: half at half time: {}", at(fade / 2.0));
+        assert!((at(fade * 0.25) - 0.75).abs() < 0.03 && (at(fade * 0.75) - 0.25).abs() < 0.03);
+        assert_eq!(*level.last().unwrap(), 0.0, "{fade} s: empty exactly at its end");
+        assert!(level[35..].windows(2).all(|w| w[1] <= w[0] + 1e-4), "{fade} s: only ever drains");
+        assert!(level.windows(2).all(|w| w[1] - w[0] < 0.1) , "{fade} s: no jump");
+        assert!(level[0] > 0.0 || fade > 0.0);
+    }
+    // off: the old ember fade, orange-red, brightest at LED 0
+    let mut r = Rig::new(ArenaState::Cooldown, &LedConfig { cooldown_light: 0.0, ..led() }, false);
+    r.scene.set_cooldown_fade_sec(30.0);
+    let f = (0..70).map(|_| r.frame(&[])).last().unwrap();
+    assert!(f[0][0] > 2.0 * f[0][1] && f[0][1] > f[0][2] && f[0][2] > 0.0 && f[N - 1][0] > 0.0, "the ember fade lights the whole strip: {:?}", f[0]);
 }
 
 /// SHOUT: about 10 s of normal shouting fills the bar (scoring.rs with the 0.35 curve), and the strip at that fill is
