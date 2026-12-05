@@ -137,7 +137,7 @@ pub struct RodioBeatOutput;
 
 impl BeatOutput for RodioBeatOutput {
     fn play(&mut self, samples: &Arc<[f32]>, gain: f32) -> Result<()> {
-        let mixer = super::shared_mixer::mixer().context("no audio output for the heartbeat")?;
+        let mixer = super::shared_mixer::try_mixer().context("no audio output for the heartbeat")?;
         let player = rodio::Player::connect_new(&mixer);
         player.set_volume(gain);
         let rate = std::num::NonZeroU32::new(RATE).expect("non-zero");
