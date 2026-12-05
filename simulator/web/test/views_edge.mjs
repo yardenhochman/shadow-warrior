@@ -21,7 +21,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const problems = [], results = [];
 const check = (ok, what) => { (ok ? results : problems).push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECS = ['strip', 'controls', 'shout', 'music', 'status', 'log'];
+const SECS = ['strip', 'controls', 'shout', 'music', 'days', 'status', 'log'];
 
 /** A fresh browser context (empty localStorage) with one page; console errors and page errors go to problems.
  *  music: true opens the Music section before the page runs (the section state is stored like a visitor's). */
@@ -243,7 +243,7 @@ await block('jukebox', async () => {
 // ---- 4. sections: rapid toggling, corrupt state, old hashes
 await block('sections', async () => {
   const { ctx, page } = await open('secs', { hash: '#arena' });
-  for (let i = 0; i < 90; i++) await page.evaluate((i) => { const d = document.getElementById(`sec-${['strip', 'controls', 'shout', 'music', 'status', 'log'][(i * 5 + 3) % 6]}`); d.open = !d.open; }, i); // no waits
+  for (let i = 0; i < 90; i++) await page.evaluate((i) => { const d = document.getElementById(`sec-${['strip', 'controls', 'shout', 'music', 'days', 'status', 'log'][(i * 5 + 3) % 7]}`); d.open = !d.open; }, i); // no waits
   await sleep(300);
   const o = await page.evaluate(() => ({ open: Object.fromEntries([...document.querySelectorAll('details.sec')].map((d) => [d.dataset.sec, d.open])), stored: JSON.parse(localStorage.getItem('sw-sim-sections-v1') || '{}') }));
   check(Object.keys(o.open).every((k) => o.stored[k] === o.open[k]), `90 rapid toggles: the stored state equals the page's (${JSON.stringify(o)})`);
@@ -262,7 +262,7 @@ await block('sections', async () => {
     await c.addInitScript((v) => { try { localStorage.setItem('sw-sim-sections-v1', v); } catch { /* none */ } }, bad);
     const p = await c.newPage(); p.on('pageerror', (e) => problems.push(`[badsec ${bad}] pageerror: ${e.message}`));
     await p.goto(URL_); await p.waitForFunction(() => window.sim && window.sim.state && document.getElementById('side'));
-    check(await p.evaluate(() => document.querySelectorAll('details.sec').length === 6 && document.getElementById('sec-music').open === false), `stored sections ${bad}: the page loads with its default sections`);
+    check(await p.evaluate(() => document.querySelectorAll('details.sec').length === 7 && document.getElementById('sec-music').open === false), `stored sections ${bad}: the page loads with its default sections`);
     await c.close();
   }
   // a no-storage browser: sections still toggle

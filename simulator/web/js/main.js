@@ -18,8 +18,9 @@ import { HitPicker, tierOf, VICTORY } from './hitfx.js';
 import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from './presets.js';
 import { LiveAmbience, warnLevel } from './ambience_live.js';
 import { initMusicView } from './focus_music.js';
+import { mountMusicDays } from './music_days.js';
 import { initSide } from './side.js';
-import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, COOLDOWN_MUSIC_FADE_SEC, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
+import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
 import { LiveLink, REMOTE_PROTO, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
 import { RemoteMode, same as sameValue } from './remote.js';
@@ -217,7 +218,7 @@ function onStateEnter(to, from) {
     scene.showBanner(title, game.summary, 3.5);
     if (!game.kos) { sfx.defeat(); log('Defeat stinger (no K.O. this game)', 'state'); } // Yarden 20.11
     const held = musicHeld();
-    gameLog(`${from} -> COOLDOWN (${endReason || 'jump'}; ${game.summary}); music: ${held && wasPlaying ? `keeps playing (${held})` : !wasPlaying ? 'none playing' : !game.kos ? 'stop with the defeat stinger' : `fade out over ${COOLDOWN_MUSIC_FADE_SEC} s`}`);
+    gameLog(`${from} -> COOLDOWN (${endReason || 'jump'}; ${game.summary}); music: ${held && wasPlaying ? `keeps playing (${held})` : !wasPlaying ? 'none playing' : !game.kos ? 'stop with the defeat stinger' : `fade out over ${cfg.cooldown_music_fade_sec} s`}`);
   } else if (to === S.Warming) {
     scene.showBanner('WAKE IT UP', 'shout!', 1.6);
   }
@@ -1319,7 +1320,7 @@ function frame(tms) {
     const level = lf ? Math.min(1, Math.max(0, lf.db_above_floor / 30)) : 0;
     scene.micLevel = level;
     const coolTotal = BRAIN ? brain.tunables?.cooldown_duration_sec ?? 30 : cfg.cooldown_duration_sec;
-    const musicGain = st === S.Cooldown && info.cooldownRemainingSec != null ? cooldownGain(info.cooldownRemainingSec, coolTotal) : 1;
+    const musicGain = st === S.Cooldown && info.cooldownRemainingSec != null ? cooldownGain(info.cooldownRemainingSec, coolTotal, cfg.cooldown_music_fade_sec) : 1;
     sfx.setMusicFade(musicGain);
     // faded out in COOLDOWN: stop the song for real (it would play on silently, and the next one after it)
     if (!R && musicGain === 0 && sfx.musicPlaying && !musicHeld() && fadeStopRun !== runId()) { // once per run: a stop that does not take must not log every frame
@@ -1356,7 +1357,7 @@ function frame(tms) {
       fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, summary: G.summary, respawning: G.respawnAt != null,
       inactiveFor: info.timeSinceLastActivitySec ?? 0, inactivityTimeout: BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 12 : cfg.fight_inactivity_timeout_sec,
     }, dt);
-    ambience.warnSec = cfg.fight_inactivity_warn_sec;
+    ambience.warnSec = cfg.fight_inactivity_warn_sec; ambience.coolInSec = cfg.wind_return_sec;
     ambience.update(st, info.energyPercentage, st === S.Fight && info.timeSinceLastActivitySec != null ? (info.inactivityRemainingSec ?? Math.max(0, (BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 12 : cfg.fight_inactivity_timeout_sec) - info.timeSinceLastActivitySec)) : null);
     drawStrips();
     if (!BRAIN && !R) live?.frame(rig, tms);
@@ -1384,6 +1385,9 @@ window.sim = {
 // Layout (Yarden 5.12): one view, the arena on the left (on top on a phone) and every control in the panel on the right with
 // its own scroll (js/side.js). The Music section owns the shared player (card 930).
 const musicView = BRAIN ? null : initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, restoreMix: () => applyControls(ctlState, true), remote: () => (remote?.active ? remote : null) });
+// Music days (index.html#days): which event day each song plays on (js/music_days.js), a panel section under Music; not on
+// the kiosk, the headless engine or a brain page (it needs the bridge).
+if (!KIOSK && !ENGINE_REQUESTED && !BRAIN) mountMusicDays($('sec-days'));
 if (remote) remote.musicView = musicView;
 if (musicView) mixForSave = () => musicView.mixForSave();
 let musicOpen = false; // the Music section is open: focus_music.js draws its waveform only while its "view" is open
@@ -1442,7 +1446,9 @@ window.sim.remote = remote;
 
 // "My picks" (js/picks.js, Yarden 5.12): the tuned values saved to picks.json through the bridge. This page's own settings
 // are the picks' source when it is the engine or a local page; on a remote the bar shows the engine's state and sends commands.
-const PICK_PREF_DEFAULTS = { brainPreset: 'random', impact: 'current', fightOpen: 'blast', musicOnly: false };
+// the game-flow checkboxes (knocking out ends the fight, re-arm WARMING, inactivity reset on FIGHT, music sets playback_active) are picks too (5.12)
+const FLOW_PREFS = ['koEnds', 'fixRearm', 'fixInactivity', 'musicPlayback'];
+const PICK_PREF_DEFAULTS = { brainPreset: 'random', impact: 'current', fightOpen: 'blast', musicOnly: false, koEnds: false, fixRearm: true, fixInactivity: true, musicPlayback: true };
 const picksApi = {
   who: ENGINE_REQUESTED ? 'engine' : 'page',
   TUNABLES, fmt: formatValue,
@@ -1451,7 +1457,7 @@ const picksApi = {
     ctl: Object.fromEntries(CTL_IDS.map((id) => [id, !!ctlState[id]])),
     str: Object.fromEntries(STRENGTH_IDS.map((id) => [id, ctlStr[id] ?? 1])),
     vol: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, m.vol])),
-    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId, musicOnly: !!prefs.musicOnly, ...brainLeds.fx.toPrefs() },
+    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId, musicOnly: !!prefs.musicOnly, ...Object.fromEntries(FLOW_PREFS.map((k) => [k, !!prefs[k]])), ...brainLeds.fx.toPrefs() },
   }),
   defaults: () => ({
     cfg: defaults(), ctl: ctlAllOn(), str: defaultStrengths(),
@@ -1469,6 +1475,7 @@ const picksApi = {
     if (IMPACT_CHOICES.some((o) => o.id === t.prefs.impact)) { sfx.impactId = prefs.impact = impactSel.value = t.prefs.impact; }
     if (OPEN_CHOICES.some((o) => o.id === t.prefs.fightOpen)) { sfx.openId = prefs.fightOpen = openSel.value = t.prefs.fightOpen; }
     if (typeof t.prefs.musicOnly === 'boolean' && t.prefs.musicOnly !== !!prefs.musicOnly) setMusicOnly(t.prefs.musicOnly);
+    for (const k of FLOW_PREFS) if (typeof t.prefs[k] === 'boolean' && t.prefs[k] !== !!prefs[k]) { try { setPref(k, t.prefs[k]); } catch (e) { log(`picks: ${k} not applied (${e.message})`, 'ignored'); } }
     brainLeds.fx.fromPrefs(t.prefs); brainLeds.updateRoles(); // the punch effects gallery's roles
     for (const [k, v] of Object.entries(brainLeds.fx.toPrefs())) { if (v === FX_PREF_DEFAULTS[k]) delete prefs[k]; else prefs[k] = v; }
     savePrefs();
@@ -1536,6 +1543,8 @@ ui = initSide({
   onMusicSection: (open) => musicSection(open),
 });
 window.sim.section = (id) => ui.openSection(id); // open a panel section (tests, the console)
+const hashSection = () => { if (location.hash === '#days' && !$('sec-days').hidden) ui.openSection('days'); };
+hashSection(); addEventListener('hashchange', hashSection);
 
 if (KIOSK && !BRAIN) {
   log('Kiosk mode: starting the mic; without one, punches in WARMING count as shouts', 'presence');

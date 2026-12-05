@@ -1,7 +1,7 @@
 // Headless check of the one-view page (js/side.js, side.css) and the Music section (js/focus_music.js):
 //  - no tabs: no #viewTabs, no window.sim.view / currentView, no folds; every panel is in a section of the right-hand panel
 //    (#side) which scrolls on its own, while the page itself never scrolls;
-//  - every section (strip, controls, shout, music, status, log) exists, opens, closes and keeps its open state across a reload;
+//  - every section (strip, controls, shout, music, music days, status, log) exists, opens, closes and keeps its open state across a reload;
 //  - the arena stays put while the panel scrolls, at 1440x900 and on a phone (390x844: arena on top, panel below, scene at
 //    least ~150 px tall, no sideways scroll); the engine header stays at the top of the panel;
 //  - Music only is an explicit switch, off by default, persisted across reloads: opening the Music section mutes nothing, the
@@ -26,7 +26,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const problems = [], results = [];
 const check = (ok, what) => { (ok ? results : problems).push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SECS = ['strip', 'controls', 'shout', 'music', 'status', 'log'];
+const SECS = ['strip', 'controls', 'shout', 'music', 'days', 'status', 'log'];
 const ready = (page) => page.waitForFunction(() => window.sim && window.sim.state === 'IDLE' && document.getElementById('side'));
 const openSec = async (page, id) => { await page.evaluate((id) => { document.getElementById(`sec-${id}`).open = true; }, id); await sleep(150); };
 const closeSec = async (page, id) => { await page.evaluate((id) => { document.getElementById(`sec-${id}`).open = false; }, id); await sleep(150); };
@@ -59,7 +59,7 @@ const layout = (page) => page.evaluate(() => {
 
   // every section exists and holds its panels
   const holds = { strip: ['#ledPanel', '#strips'], controls: ['#controlsPanel', '#fxGallery', '#mixReset', '#ctlSearch', '#exportBtn'], shout: ['#shoutLoudBox', '#shoutPad', '#detectorPanel'],
-    music: ['#musicView', '#musicOnly', '#musicFiles'], status: ['#statusPanel'], log: ['#logPanel'] };
+    music: ['#musicView', '#musicOnly', '#musicFiles'], days: ['#mdStatus', '.mdList'], status: ['#statusPanel'], log: ['#logPanel'] };
   const meta = await page.evaluate((holds) => Object.fromEntries(Object.entries(holds).map(([id, sels]) => { const d = document.getElementById(`sec-${id}`);
     return [id, { exists: !!d && d.matches('details.sec') && d.dataset.sec === id && d.closest('#side') !== null, holds: sels.filter((s) => !(d && d.querySelector(s))) }]; })), holds);
   for (const id of SECS) check(meta[id].exists && !meta[id].holds.length, `section ${id}: exists in the panel and holds its parts (missing: ${meta[id].holds})`);
@@ -79,7 +79,7 @@ const layout = (page) => page.evaluate(() => {
   await page.click('#sec-log > summary'); await sleep(100);
   check((await secOpen(page)).log === false, 'and closes it');
   // set a pattern different from the default and reload
-  const pattern = { strip: false, controls: true, shout: true, music: false, status: true, log: false };
+  const pattern = { strip: false, controls: true, shout: true, music: false, days: true, status: true, log: false };
   for (const [id, on] of Object.entries(pattern)) { await page.evaluate(([id, on]) => { document.getElementById(`sec-${id}`).open = on; }, [id, on]); }
   await sleep(200);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('sw-sim-sections-v1') || '{}'));
@@ -89,7 +89,7 @@ const layout = (page) => page.evaluate(() => {
   check(JSON.stringify(back) === JSON.stringify(pattern), `open state survives a reload (${JSON.stringify(back)})`);
   // a broken stored value does not break the page
   await page.evaluate(() => localStorage.setItem('sw-sim-sections-v1', '{not json')); await page.reload(); await ready(page);
-  check(await page.evaluate(() => document.querySelectorAll('details.sec').length === 6), 'a corrupt sections value: the page still loads with its six sections');
+  check(await page.evaluate(() => document.querySelectorAll('details.sec').length === 7), 'a corrupt sections value: the page still loads with its seven sections');
   await page.evaluate(() => localStorage.removeItem('sw-sim-sections-v1')); await page.reload(); await ready(page);
   for (const id of SECS) await openSec(page, id);   // everything open: the panel is long
 

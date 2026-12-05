@@ -14,7 +14,7 @@ seed, copied on the first install and imported by the brain on its first start. 
 the database. --config copies the repo config.yaml and runs `config import` on it (it replaces
 the sections the file contains).
 
-Music metadata (`music/segments.json`, `loudness.json`, `beats.json`) always goes along into
+Music metadata (`music/segments.json`, `loudness.json`, `beats.json`, `schedule.json`) always goes along into
 `<dir>/music/` (the brain's playlist_dir; the MP3s are not deployed here). `loudness.json` is
 re-measured first for every track whose section changed (music/package.py) and the deploy stops
 before touching the station if that fails. `--stage-music DIR` only does that packaging into a local
@@ -42,7 +42,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("host", nargs="?")
     ap.add_argument("--stage-music", metavar="DIR", help="only package the music metadata (fresh loudness.json) into DIR and exit")
-    ap.add_argument("--no-music-meta", action="store_true", help="do not deploy segments/loudness/beats.json")
+    ap.add_argument("--no-music-meta", action="store_true", help="do not deploy segments/loudness/beats/schedule.json")
     ap.add_argument("--user", default="warrior", help="ssh login and service user (default: warrior)")
     ap.add_argument("--dir", default="/opt/shadow-brain")
     ap.add_argument("--ssh-opt", action="append", default=[], help="extra ssh -o option, e.g. HostKeyAlias=...")

@@ -149,7 +149,9 @@ export class BrainLeds {
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
     this.look = this.lookNow();
     if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
-    if (mode === 'shout') { this.fillSession = (this.fillSession + 3) >>> 0; this.pushFill(r); } // a new fill hue per WARMING session (the palette steps by 3: never the same twice in a row)
+    // a new fill hue per WARMING session: the next entry of the palette (brain-rs FILL_HUES is ordered so that list neighbours
+    // differ by 72 deg or more; the old step of 3 gave pairs only 17-40 deg apart, e.g. amber 48 -> orange 28; rehearsal_e2e.mjs 5.12)
+    if (mode === 'shout') { this.fillSession = (this.fillSession + 1) >>> 0; this.pushFill(r); }
     this.pushFx(r);
     if (this.fx.base !== DEFAULT_BASE) r.set_base_look(this.fx.base);
     return r;

@@ -239,6 +239,76 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | shout meter start, SHOUT mode | about 12 to 15 dB | new |
 | shout meter start, FIGHT mode | 45 dB | existing |
 
+## Flow map (simulator / PC engine, 5.12)
+
+Where each part of the flow is set, for swapping it from the phone panel without code. **Control** = the Controls item
+(switch / strength / slider) or a mixer channel; tunables also have a row in the tuning list by the same name. **Pick** =
+the key "Save my picks" writes to `simulator/web/picks.json` (`cfg.*` tunables, `ctl.*` switches, `str.*` strengths, `vol.*`
+mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is rehearsed by `test/rehearsal_e2e.mjs`.
+
+**1. Empty arena (SUSPENDED / IDLE)**
+
+| Part | Control | Pick | Code | Default |
+|---|---|---|---|---|
+| Red breath | Idle glow (switch, strength) | `ctl/str.light.idle` | wled.js `STANDBY_RGB`, main.js `lampK` | on, [255,0,0], 6.6 s breath |
+| Preset idle look instead | Preset idle, fight start and victory | `ctl.leds.moments` | brainleds.js `syncMoment` | **off** |
+| Wind and crickets | Night wind; mixer `wind` | `ctl.sound.wind`, `vol.wind` | ambience_live.js `update` | on |
+| Leaving without a presence sensor | Leave after no sign of life for | `cfg.leave_timeout_sec` | presence.js | 60 s |
+
+**2. Someone there: SHOUT (WARMING)**
+
+| Part | Control | Pick | Code | Default |
+|---|---|---|---|---|
+| Points bar, brightness | Points bar (SHOUT); Points bar fill brightness | `ctl/str.light.background`, `cfg.shout_fill_boost` | brainleds.js `lookNow` | on, 1 |
+| Low flame | Low flame above the bar | `cfg.shout_low_flame` | brainleds.js `lookNow` | 1 |
+| Fill colour | SHOUT fill colour (hue) | `cfg.shout_fill_hue` | brainleds.js `pushFill`; palette brain-rs `FILL_HUES` | -1 = next palette hue each session |
+| Whitening | Fill whitens from; its exponent | `cfg.shout_white_point`, `cfg.shout_white_exp` | brainleds.js `pushFill` | 0.65, 1 |
+| Fill speed and curve | SHOUT bar fill curve; shout points; loudness bonus | `cfg.energy_curve`, `cfg.shout_points_per_sec`, `cfg.shout_strong_*` | scoring.js | 0.35, 100/s, 30-65 dB x1-2 |
+| Drain | SHOUT drain grace; SHOUT bar drain | `cfg.shout_drain_grace_sec`, `cfg.energy_decay_per_sec` | scoring.js `decayShout` | 0.7 s, 200/s |
+| Talk fill | Talk fill from / rate / cap | `cfg.talk_fill_*` | arena_manager.js `handleTalk` | 20 dB, 20/s, 0.15 |
+| Voice level on the LEDs | Voice level on the LEDs; its sliders | `ctl/str.light.meter`, `cfg.shout_meter_shout_*` | brainleds.js `meterFrame` | on |
+| Shout chime / warm-up heartbeat | Shout chime; Heartbeat while warming up | `ctl.sound.shout`, `ctl.sound.heartwarm` | sfx.js, ambience_live.js | off, off |
+
+**3. Full bar: FIGHT starts**
+
+| Part | Control | Pick | Code | Default |
+|---|---|---|---|---|
+| Explosion | Fight start explosion | `ctl/str.light.fightstart` | brainleds.js `enter` | on |
+| Opening sound | Fight start sound (+ its choice); mixer `open` | `ctl.sound.open`, `prefs.fightOpen`, `vol.open` | sfx.js `arenaOpen` | on, blast |
+| Music | Fight music; mixer `music` | `ctl.sound.music`, `vol.music` | music.js (next track each fight) | on, 1 |
+| Track section | Music page sections | `music/segments.json` (not picks) | segments.js | whole track |
+| Preset | LED effect preset | `prefs.brainPreset` | brainleds.js `enter` | random |
+
+**4. FIGHT**
+
+| Part | Control | Pick | Code | Default |
+|---|---|---|---|---|
+| Length, inactivity end | Fight length; End fight after no punches for | `cfg.fight_duration_sec`, `cfg.fight_inactivity_timeout_sec` | arena_manager.js `fightMonitor` | 180 s, 12 s |
+| Timeout heartbeat | Heartbeat before the fight times out (+ strength); Heartbeat warning before...; mixer `heart` | `ctl/str.sound.heart`, `cfg.fight_inactivity_warn_sec`, `vol.heart` | ambience_live.js `warnLevel` | on, 5 s |
+| Punch base look | Punch effects gallery (base role); Punch: flash, rise and fall; its flash length | `prefs.fxBase`, `ctl/str.light.punchflash`, `cfg.punch_flash_ms` | brainleds.js `punch` | comet, 80 ms |
+| Strong / festive punch | Strong punch: colour and echo (+ Strong punch from power, echoes); Festive punch from power; gallery strong role | `ctl/str.light.strongpunch`, `cfg.strong_punch_power`, `cfg.strong_echoes`, `cfg.festive_from_power`, `prefs.fxrole:*` | brainleds.js `punch`, scoring.js `punchFestivity` | 75, 3, 40 |
+| Bar-full accent | Bar-full explosion; gallery bar-full role | `ctl/str.light.barfull`, `prefs.fxrole:*` | brainleds.js `fightBarFull` | explosion |
+| Timing segment | Timing segment and bonus (+ its sliders) | `ctl/str.light.timing`, `cfg.timing_*` | scoring.js `timingMultiplier` | 1 s, 0.2 s, x1.5 |
+| Beat dance | Lights dance to the beat; Lights hit with the drums | `ctl/str.light.beat`, `ctl/str.light.drums`, `cfg.beat_dance`, `cfg.drum_hits` | beatlayer.js | 2; drums 0 (picks: 2) |
+| Shout ripple | Shout flash on the LEDs | `ctl/str.light.shout` | brainleds.js `shout` | on |
+| Punch sound | Punch sound (+ choice); mixer `punch` | `ctl.sound.punch`, `prefs.impact`, `vol.punch` | sfx.js `punch` | on, original |
+| Rounds, K.O. | Shadow health; Health growth per round; Shadow healing from round 2; "knocking out the shadow ends the fight" | `cfg.shadow_hp`, `cfg.round_*`, `prefs.koEnds` | main.js `landPunch`, `nextRound` | 900 HP, x1.3, off |
+| Victory / defeat | Victory fanfare; Defeat stinger; mixers | `ctl.sound.victory`, `ctl.sound.defeat`, `vol.*` | main.js `onStateEnter` | on, on |
+
+**5. COOLDOWN, then back**
+
+| Part | Control | Pick | Code | Default |
+|---|---|---|---|---|
+| Length | Cooldown length | `cfg.cooldown_duration_sec` | arena_manager.js | 30 s |
+| Strip fade | Cooldown fade (+ strength) | `ctl/str.light.cooldown` | brainleds.js `cooldownFrame` | on |
+| Music out | Music fade-out after the fight | `cfg.cooldown_music_fade_sec` | sfx.js `cooldownGain`; no K.O.: stopped at once with the defeat stinger | 4 s |
+| Wind back in | Wind comes back over; mixer `wind` | `cfg.wind_return_sec`, `vol.wind` | ambience_live.js `coolInSec` | 8 s |
+| Then | Fix: re-arm WARMING when presence persists | `prefs.fixRearm` | arena_manager.js `onEnter(Idle)` | on: IDLE -> WARMING at once |
+
+**Switches outside the flow:** Music only (explicit switch, off by default, `prefs.musicOnly`),
+the brain's `arena.punch_starts_fight` (mic-dead fallback, brain config only, off; the simulator has no such switch, only `?kiosk`).
+Not changeable without code: the breath's colour and speed (also the brain's WLED look), the end banners, the track order (next track each fight).
+
 ## Old to new
 
 | Old | New |

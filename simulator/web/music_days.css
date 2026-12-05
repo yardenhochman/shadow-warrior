@@ -1,0 +1,39 @@
+/* Music days, a section of the controls panel (js/music_days.js): phone first (390 px); the panel is about as wide on a desktop. */
+.mdDay:focus-visible, .mdPlay:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.secBody.mdPage { gap: 0; }
+.mdSub { margin: 0 2px 10px; color: var(--dim); font-size: 13px; text-wrap: pretty; }
+
+.mdDays { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.mdDayHead { padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.mdDayHead.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.mdDayName { font-weight: 800; font-size: 14px; }
+.mdDayCount { font: 800 20px system-ui; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.mdDayNote { color: var(--dim); font-size: 12px; }
+
+.mdStatus { min-height: 18px; margin: 8px 2px 4px; font-size: 13px; color: var(--dim); }
+.mdStatus[data-kind="ok"] { color: var(--ok); }
+.mdStatus[data-kind="warn"] { color: var(--gold); }
+.mdStatus[data-kind="error"] { color: var(--bad); }
+
+.mdList { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.mdRow { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mdPlay { appearance: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 13px; cursor: pointer; touch-action: manipulation; }
+.mdPlay.on { background: var(--accent); border-color: transparent; color: #fff; }
+.mdInfo { min-width: 0; }
+.mdSong { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mdNum { flex: none; color: var(--dim); font: 700 12px ui-monospace, monospace; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.mdName { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdMeta { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: calc(2ch + 6px); }
+
+.mdToggles { display: flex; gap: 6px; }
+.mdDay { appearance: none; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 52px; min-height: 44px; padding: 2px 0; border-radius: 10px;
+  border: 1px dashed #3a3a58; background: transparent; color: var(--dim); font: 800 12px system-ui; line-height: 1.1; cursor: pointer; touch-action: manipulation; transition: background .12s, color .12s; }
+.mdDay small { font: 600 10px system-ui; opacity: .8; }
+.mdDay[aria-pressed="true"] { border: 1px solid rgba(255,90,60,.7); background: rgba(255,90,60,.2); color: #fff; }
+.mdRow.partial .mdDay[aria-pressed="true"] { background: var(--accent); border-color: transparent; }
+.mdOnly { flex: none; font: 800 10px system-ui; letter-spacing: .04em; text-transform: uppercase; color: #1a0a06; background: var(--gold); padding: 1px 6px; border-radius: 999px; }
+.mdRow.shake { animation: mdShake .4s; }
+@keyframes mdShake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .mdRow.shake { animation: none; } .mdDay { transition: none; } }
+.mdDayHead.fallback { border-style: dashed; }

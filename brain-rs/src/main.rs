@@ -12,6 +12,8 @@ mod api_tests;
 mod architecture_tests;
 #[cfg(test)]
 mod test_util;
+#[cfg(test)]
+mod schedule_parity_tests;
 
 use anyhow::Result;
 use axum::{

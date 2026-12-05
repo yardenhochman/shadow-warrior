@@ -1,12 +1,15 @@
 {
- "20-bleach-number-one.mp3": "2026-12-11",
- "21-khachaturian-sabre-dance.mp3": "2026-12-11",
- "22-bizet-carmen-toreadors.mp3": "2026-12-11",
- "23-apashe-duel-of-the-fates.mp3": "2026-12-11",
- "24-survivor-eye-of-the-tiger-hyperbits.mp3": "2026-12-11",
- "25-5678s-woo-hoo-kill-bill.mp3": "2026-12-11",
- "26-le-castle-vania-shots-fired.mp3": "2026-12-11",
- "27-le-castle-vania-led-spirals.mp3": "2026-12-11",
- "28-health-blue-monday.mp3": "2026-12-11",
- "29-propellerheads-spybreak-matrix.mp3": "2026-12-11"
+ "days": ["2026-12-09", "2026-12-11"],
+ "tracks": {
+  "20-bleach-number-one.mp3": ["2026-12-11"],
+  "21-khachaturian-sabre-dance.mp3": ["2026-12-11"],
+  "22-bizet-carmen-toreadors.mp3": ["2026-12-11"],
+  "23-apashe-duel-of-the-fates.mp3": ["2026-12-11"],
+  "24-survivor-eye-of-the-tiger-hyperbits.mp3": ["2026-12-11"],
+  "25-5678s-woo-hoo-kill-bill.mp3": ["2026-12-11"],
+  "26-le-castle-vania-shots-fired.mp3": ["2026-12-11"],
+  "27-le-castle-vania-led-spirals.mp3": ["2026-12-11"],
+  "28-health-blue-monday.mp3": ["2026-12-11"],
+  "29-propellerheads-spybreak-matrix.mp3": ["2026-12-11"]
+ }
 }

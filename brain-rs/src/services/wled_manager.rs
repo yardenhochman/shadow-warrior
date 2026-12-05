@@ -1221,8 +1221,8 @@ enum Scene {
     Dark,
 }
 
-/// Seed of the WARMING fill hue: starts at a clock-derived value, then steps by 3 per session (the palette has 8 hues, so
-/// two consecutive sessions never repeat one).
+/// Seed of the WARMING fill hue: starts at a clock-derived value, then steps by 1 per session: the next entry of `FILL_HUES`,
+/// whose list neighbours differ by 72 deg or more (the simulator's brainleds.js steps the same way).
 fn next_fill_seed() -> u32 {
     if cfg!(test) {
         return 0; // the golden frames must not depend on the clock
@@ -1232,7 +1232,7 @@ fn next_fill_seed() -> u32 {
     let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() / 1000);
     let mut cur = SEED.load(Ordering::Relaxed);
     loop {
-        let next = if cur == u32::MAX { start } else { cur.wrapping_add(3) };
+        let next = if cur == u32::MAX { start } else { cur.wrapping_add(1) };
         match SEED.compare_exchange(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return next,
             Err(c) => cur = c,
@@ -1323,7 +1323,7 @@ impl Scene {
         let mut scene = Self::new(state, led);
         if let Scene::Live { scene, presets, .. } = &mut scene {
             scene.set_preset(sel.enter(scene.mode()));
-            // Each WARMING session gets its own fill hue (docs/GAME.md): the seed steps by 3 per session
+            // Each WARMING session gets its own fill hue (docs/GAME.md): the seed steps by 1 per session
             if scene.mode() == PresetMode::Shout {
                 scene.set_shout_fill(led.shout_fill_hue, next_fill_seed(), led.shout_white_point, led.shout_white_exp);
             }

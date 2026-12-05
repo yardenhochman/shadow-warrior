@@ -55,6 +55,7 @@ import os
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import time
 import urllib.request
@@ -63,6 +64,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layout import Layout, LayoutError, apply_packet  # noqa: E402
 import picks as picks_store  # noqa: E402
+import music_schedule  # noqa: E402
 
 import aiohttp
 from aiohttp import WSMsgType, web
@@ -928,6 +930,69 @@ def make_app(hub):
         except (OSError, ValueError):
             return web.json_response({})
 
+    sched_file = seg_file.with_name("schedule.json")  # which event day(s) each track plays on (tracked)
+    sched_lock = asyncio.Lock()
+    durations = {}  # file -> (mtime, seconds or None), from ffprobe
+
+    def _duration(path: Path):
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return None
+        hit = durations.get(path.name)
+        if hit and hit[0] == mtime:
+            return hit[1]
+        sec = None
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                                 capture_output=True, text=True, timeout=10)
+            sec = round(float(out.stdout.strip()), 1)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("music schedule: no duration for %s (ffprobe: %s); the tab shows no length for it", path.name, e)
+        durations[path.name] = (mtime, sec)
+        return sec
+
+    def schedule_view():
+        sched = music_schedule.load(sched_file)
+        try:
+            segs = json.loads(seg_file.read_text())
+        except (OSError, ValueError):
+            segs = {}
+        today = time.strftime("%Y-%m-%d")
+        tracks = []
+        for n, (f, title) in enumerate(music_schedule.playlist_files(music_dir), 1):
+            seg = segs.get(f) if isinstance(segs.get(f), dict) else None
+            num = f.split("-", 1)[0]
+            # n: the file's own number (there is no 05 in the playlist), else the row number
+            tracks.append({"n": int(num) if num.isdigit() else n, "file": f, "title": title, "days": music_schedule.days_of(sched, f),
+                           "duration": _duration(music_dir / f if (music_dir / f).exists() else REPO / "music" / f),  # tests: metadata copy, audio in the repo
+                           "section": {"start": seg.get("start", 0), "end": seg.get("end")} if seg else None})
+        return {"days": sched["days"], "tracks": tracks, "today": today, "today_day": music_schedule.event_day(today, sched["days"])}
+
+    async def music_schedule_route(req):
+        # GET: every game track with its event day(s), length and section (?raw=1: the file); POST {"file", "days", "who"}: set one track's days.
+        if req.method == "POST":
+            try:
+                body = await req.json()
+                if not isinstance(body, dict):
+                    raise music_schedule.ScheduleError("body must be an object")
+                who = str(body.get("who") or "?")[:20]
+                known = {f for f, _ in music_schedule.playlist_files(music_dir)}
+                async with sched_lock:
+                    _, old, new = music_schedule.set_track(sched_file, body.get("file"), body.get("days"), known)
+            except (ValueError, json.JSONDecodeError) as e:  # ScheduleError is a ValueError
+                log.warning("music schedule: refused a change from %s (%s): %s; nothing written", req.remote, str(body)[:200] if "body" in locals() else "?", e)
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+            except OSError as e:
+                log.exception("music schedule: writing %s failed: %s", sched_file, e)
+                return web.json_response({"ok": False, "error": f"write failed: {e}"}, status=500)
+            log.info("music schedule: %s (%s) set %s: %s -> %s", who, req.remote, body["file"], ",".join(old), ",".join(new))
+            view = await asyncio.to_thread(schedule_view)
+            return web.json_response({"ok": True, **view})
+        if req.query.get("raw"):  # the file itself (the engine's playlist polls this): {"days", "tracks"}
+            return web.json_response(music_schedule.load(sched_file))
+        return web.json_response(await asyncio.to_thread(schedule_view))
+
     picks_lock = asyncio.Lock()
 
     async def picks(req):  # the page's "Save my picks": write simulator/web/picks.json (+ brain config.yaml values) and commit them locally
@@ -967,6 +1032,7 @@ def make_app(hub):
     app.router.add_route("*", "/live/music-segments", music_segments)
     app.router.add_route("*", "/live/music-candidates", music_candidates)
     app.router.add_route("*", "/live/picks", picks)
+    app.router.add_route("*", "/live/music-schedule", music_schedule_route)
     if hub.brain:
         app.router.add_route("*", "/json/{path:.*}", hub.brain.wled_json)
         app.router.add_route("*", "/json", hub.brain.wled_json)

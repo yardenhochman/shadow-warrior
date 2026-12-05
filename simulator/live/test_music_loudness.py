@@ -12,6 +12,7 @@ Works on temp copies of music metadata with two generated sine tracks, never on 
    stale file at start-up is fixed; a failed measurement is logged and does not loop;
  - deploy packaging: music/package.py, brain-rs deploy.py --stage-music and pi/deploy.sh --stage ship a
    fresh loudness.json and refuse to ship a stale one.
+Env: SW_TEST_WLED = the test bridge's fake WLED address (default 127.0.0.3), so parallel runs do not collide.
 """
 import json
 import os
@@ -45,6 +46,7 @@ def make_music(d: Path, segs):
     (d / "playlist.tsv").write_text("# id\tfile\ttitle\nXX\ta.mp3\tA\nYY\tb.mp3\tB\n")
     (d / "segments.json").write_text(json.dumps(segs))
     (d / "beats.json").write_text("{}")
+    (d / "schedule.json").write_text('{"days": ["2026-12-09", "2026-12-11"], "tracks": {"b.mp3": ["2026-12-11"]}}\n')
 
 
 def read(d):
@@ -99,10 +101,10 @@ class Bridge(unittest.TestCase):
 
     def start(self):
         self.port = free_port()
-        env = {**os.environ, "SW_MUSIC_DIR": str(self.d), "WLED_HOST": ""}
+        env = {**os.environ, "SW_MUSIC_DIR": str(self.d), "WLED_HOST": "", "SW_ENGINE_PICKS": "0"}
         self.log = open(self.d / "bridge.log", "w")
         self.proc = subprocess.Popen([sys.executable, str(REPO / "simulator/live/bridge.py"), "--no-ble", "--port", str(self.port),
-                                      "--host", "127.0.0.1", "--wled", "127.0.0.3"], env=env, stdout=self.log, stderr=subprocess.STDOUT)
+                                      "--host", "127.0.0.1", "--wled", os.environ.get("SW_TEST_WLED", "127.0.0.3"), "--no-picks-commit"], env=env, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(100):
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{self.port}/live/status", timeout=1)
@@ -194,6 +196,7 @@ class Deploy(unittest.TestCase):
             self.assertEqual(json.loads((out / "loudness.json").read_text())["a.mp3"]["section"], {"start": 2.0, "end": 4.0})
             self.assertEqual(json.loads((out / "segments.json").read_text()), {"a.mp3": {"start": 2, "end": 4}})
             self.assertTrue((out / "beats.json").exists())
+            self.assertEqual(json.loads((out / "schedule.json").read_text())["tracks"], {"b.mp3": ["2026-12-11"]}, "the station gets the day schedule")
 
     def test_package_refuses_stale(self):
         with tempfile.TemporaryDirectory() as t:

@@ -6,7 +6,10 @@
 // Each fight starts the next track (proposal; brain-rs restarts from track 1).
 // A track with a section picked on music.html plays only that part (fade in, fade out,
 // then the next track's section).
+// A fight plays only the tracks on air today (music/schedule.json, schedule.js): toGameTrack() passes over the others and the
+// candidates. The schedule is re-read every 15 s, so a change on the Music days tab applies from the next fight.
 import { loadSegments } from './segments.js';
+import { loadSchedule, onAir, localToday } from './schedule.js';
 import { loadLoudness, gainFor } from './loudness.js';
 
 export class Playlist {
@@ -15,6 +18,8 @@ export class Playlist {
     this.source = 'none'; this.onchange = () => {};
     this.audio = new Audio(); this.audio.preload = 'auto';
     this.segments = {}; loadSegments().then((s) => { this.segments = s; });
+    this.schedule = { days: [], tracks: {} }; this.day = new URLSearchParams(globalThis.location?.search || '').get('day');   // ?day=YYYY-MM-DD stands in for today (rehearsals, tests)
+    this.isJukebox = () => false;   // the Music view's free play (focus_music.js): its next track ignores the schedule
     this.loudness = {}; this.gainNode = null; loadLoudness().then((l) => { this.loudness = l; this.applyGain(); });
     this.audio.addEventListener('ended', () => this.skip());
     this.audio.addEventListener('timeupdate', () => {
@@ -27,6 +32,23 @@ export class Playlist {
   get current() { return this.tracks[this.idx] || null; }
   segment() { const t = this.current; return t ? this.segments[t.file] : null; }
 
+  today() { return this.day || localToday(); }
+  /** The game tracks (no candidates) that a fight on `day` may play, in playlist order. */
+  gameFiles(day = this.today()) { return onAir(this.tracks.filter((t) => !t.candidate).map((t) => t.file), this.schedule, day); }
+  async refreshSchedule(base = this.base || '../../music/', quiet = false) {
+    const before = JSON.stringify(this.schedule);
+    this.schedule = await loadSchedule(base);
+    if (quiet && JSON.stringify(this.schedule) === before) return this.schedule;
+    const off = this.tracks.filter((t) => !t.candidate).length - this.gameFiles().length;
+    console.log(`[music] schedule: ${this.today()} plays ${this.gameFiles().length} track(s)${off ? `, ${off} not today` : ''}`);
+    return this.schedule;
+  }
+  /** Move idx forward to the next track a fight may play today (not a candidate, on air). */
+  toGameTrack() {
+    const ok = new Set(this.gameFiles()), n = this.tracks.length;
+    for (let k = 0; k < n && this.current && !ok.has(this.current.file); k++) this.idx = (this.idx + 1) % n;
+  }
+
   async loadDefault(base = '../../music/') {
     try {
       const r = await fetch(base + 'playlist.tsv', { cache: 'no-store' });
@@ -36,7 +58,11 @@ export class Playlist {
       if (!tracks.length) return false;
       const probe = await fetch(tracks[0].url, { method: 'HEAD' });
       if (!probe.ok) return false;
-      this.tracks = tracks; this.idx = 0; this.source = 'repo'; this.onchange(); return true;
+      this.base = base; this.schedule = await loadSchedule(base);   // before the tracks: no fight without its schedule
+      this.tracks = tracks; this.idx = 0; this.source = 'repo';
+      console.log(`[music] schedule: ${this.today()} plays ${this.gameFiles().length} of ${tracks.length} track(s)`);
+      clearInterval(this.schedPoll); this.schedPoll = setInterval(() => this.refreshSchedule(base, true), 15000);
+      this.onchange(); return true;
     } catch { return false; }
   }
 
@@ -105,6 +131,7 @@ export class Playlist {
   skip() {
     if (!this.available) return;
     this.idx = (this.idx + 1) % this.tracks.length;
+    if (this.playing && !this.isJukebox()) this.toGameTrack();   // a fight's next track is one on air today
     if (this.playing) this.play(); else this.onchange();
   }
 

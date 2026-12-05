@@ -198,7 +198,8 @@ One page, one view (Yarden 5.12: the Plan, Music, Punch, Shout, Heartbeat, Game 
   - Sections that fold and remember it: **Strip** (LED columns, preset), **Controls** (presets,
     search, every switch, strength, volume and tunable, Save my picks, the punch effects gallery),
     **Shout** (loudness and calibration, shout pad, detector), **Music** (songs, player, fight
-    sections, Keep / Skip, the Music only switch), **Arena status**, **Event log**, and the Sound lab
+    sections, Keep / Skip, the Music only switch), **Music days** (which event day each song plays on;
+    `index.html#days` opens it), **Arena status**, **Event log**, and the Sound lab
     link (a new tab, so the music keeps playing).
 - The header **mini player** shows the playing song (pause, next; the title opens the Music section).
 - Old URLs with `#plan`, `#music` or `?focus=music` open this view.
@@ -625,6 +626,15 @@ Naruto, Pantera, Metallica, RATM, Mortal Kombat…). Audio files are not committ
   it off (the switch or the banner's exit). Opening the Music section never turns it on. A song
   started from the Music section plays nonstop; closing the section (or the page) hands the music
   back to the game.
+
+### Music days section
+
+Under Music (`js/music_days.js`, `music_days.css`; `index.html#days` opens it): one row per playlist song
+with its fight length, a ▶ preview on this device only (30 s) and a toggle per event day (Wed 9.12, Fri
+11.12). The day cards show each day's song count and minutes. A tap saves at once through the bridge to
+`music/schedule.json` (format in `music/README.md`); a song keeps at least one day. The engine re-reads
+the file every 15 s, so a change applies from the next fight. Hidden on the kiosk, the engine page and
+brain pages; without a bridge it says it needs one. Test: `test/music_days_e2e.mjs`.
 
 
 ## Test

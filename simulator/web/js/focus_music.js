@@ -74,7 +74,9 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   playlist.segment = () => { const s = segOf(); return s && freed && playlist.current?.file === freed ? { ...s, end: null } : s; };
   const playOf = playlist.play.bind(playlist);
   // The game's own fights keep to the chosen playlist: candidates play only when picked here.
-  const toGameTrack = () => { const n = playlist.tracks.length; for (let k = 0; k < n && playlist.current?.candidate; k++) playlist.idx = (playlist.idx + 1) % n; };
+  // The game's tracks: no candidates, and only songs on today's event day (music/schedule.json, the Music tab).
+  const toGameTrack = () => playlist.toGameTrack();
+  playlist.isJukebox = () => jukebox;   // the jukebox's next song ignores the day schedule
   playlist.play = () => { freed = null; if (!jukebox) toGameTrack(); return playOf(); };
   const skipOf = playlist.skip.bind(playlist);
   playlist.skip = () => { skipOf(); if (!jukebox && !playlist.playing) toGameTrack(); };
