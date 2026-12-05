@@ -72,11 +72,27 @@ pub struct LedConfig {
     pub timing_fall_from_led0: bool,
     /// Beat layer (card 930, docs/MUSIC.md "Play position"): in FIGHT the lower lights pump with
     /// the music's beat (grids from `<music.playlist_dir>/beats.json`) and punches make it bigger.
-    /// Only adds light on top of the FIGHT frame. Off by default (event freeze until 2026-12-09).
+    /// Only adds light on top of the FIGHT frame. On by default since 5.12 (Yarden: the brain drives the strip at the
+    /// event with the simulator's beat dance, mode 2).
     pub beat_layer: bool,
     /// Seconds the speaker plays behind the player's position (the sim's `BEAT_STYLE.latency`):
     /// 0 for a wired output; Bluetooth needs about 0.15-0.25, to be measured on the station.
     pub beat_latency: f32,
+    /// Beat dance style (the simulator's "Lights dance to the beat" tunable `beat_dance`): 1 wave, 2 strong (default),
+    /// 3 subtle; other values are not ported to the brain and fall back to 2 (logged).
+    pub beat_dance: u8,
+    /// Drum hits over the beat dance (the simulator's `drum_hits`): 0 off, 1 all together, 2 instruments (one column per
+    /// instrument; default, Yarden's saved sim pick). 3 (dance) is not ported to the brain and draws as 0 (logged).
+    pub drum_hits: u8,
+    /// Punch effects gallery roles (docs/GAME.md "Punch effects gallery"; the simulator's picks `prefs.fxBase`): the
+    /// base look every punch gets: `base` (comet, default), `base_fill`, `base_white`, `base_amber`.
+    pub punch_base: String,
+    /// Strong-accent role (`prefs.fxrole:<id> = strong`): accent ids played after a strong punch, rotating; comma
+    /// separated (one YAML scalar, so the simulator's picks export can write it). Default `strong`; empty = no accent.
+    /// An id the renderer does not know is logged and skipped.
+    pub punch_strong: String,
+    /// Bar-full role (`prefs.fxrole:<id> = barfull`): accent ids that all play when the FIGHT bar fills. Default `explosion`.
+    pub punch_barfull: String,
 }
 
 impl Default for LedConfig {
@@ -97,8 +113,13 @@ impl Default for LedConfig {
             strong_echoes: 3,
             punch_flash_ms: 80.0,
             timing_fall_from_led0: false,
-            beat_layer: false,
+            beat_layer: true,
             beat_latency: 0.0,
+            beat_dance: 2,
+            drum_hits: 2,
+            punch_base: "base".into(),
+            punch_strong: "strong".into(),
+            punch_barfull: "explosion".into(),
         }
     }
 }
@@ -249,6 +270,11 @@ pub struct SoundConfig {
     /// `fight_ended` (fallback) / `fight_ended_time_elapsed` / `fight_ended_inactivity` /
     /// `fight_ended_manual`, `punch_jab`, `punch_hook`, `punch_heavy`.
     pub cues: std::collections::BTreeMap<String, CueConfig>,
+    /// The FIGHT inactivity heartbeat (services/heartbeat.rs, synthesized, no file needed): on by default, independent of
+    /// `enabled`. It plays in the last `arena.fight_inactivity_warn_sec` before the fight ends for inactivity.
+    pub heartbeat: bool,
+    /// Linear gain of the heartbeat (its own level runs from 0.5 down to 0).
+    pub heartbeat_volume: f32,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -280,6 +306,8 @@ impl Default for SoundConfig {
             hook_from: 45.0,
             heavy_from: 75.0,
             cues: Default::default(),
+            heartbeat: true,
+            heartbeat_volume: 1.0,
         }
     }
 }
@@ -381,6 +409,18 @@ pub struct ArenaConfig {
     pub timing_window_sec: f32,
     /// Largest multiplier of the timing bonus (a punch exactly on time); linear down to 1 at the window edge.
     pub timing_max_mult: f32,
+    /// FIGHT: the heartbeat warning starts when this many seconds of inactivity are left before the fight ends
+    /// (5 s: from 7 s of no punch or shout to the 12 s timeout; 0 = no heartbeat). It starts at half level and fades out.
+    pub fight_inactivity_warn_sec: f32,
+    /// Rounds (5.12, ported from the simulator): each full FIGHT bar is a knock-out, and the next round's bar is this
+    /// much bigger (0.3 = round 2 needs 1.3x the points, round 3 1.69x). 0 = every round the same.
+    pub round_hp_growth: f32,
+    /// Rounds: from round 2 the FIGHT bar drains `(round - 1) x this` points per second while nobody punches
+    /// (after 1 s without a punch), the shadow healing. Default 4.4 = the sim's 4 HP/s on its 900 HP shadow. 0 = off.
+    pub round_regen_per_sec: f32,
+    /// EMERGENCY switch, off by default (Yarden 5.12, Q4): when the microphone is dead, a punch in SHOUT starts the fight
+    /// and a lost microphone no longer turns the arena OFF. Manual only, never switched on automatically.
+    pub punch_starts_fight: bool,
 }
 
 impl Default for ArenaConfig {
@@ -415,6 +455,10 @@ struct ArenaConfigRaw {
     timing_fall_sec: f32,
     timing_window_sec: f32,
     timing_max_mult: f32,
+    fight_inactivity_warn_sec: f32,
+    round_hp_growth: f32,
+    round_regen_per_sec: f32,
+    punch_starts_fight: bool,
     // Legacy (pre-0da) keys.
     warming_energy_threshold: Option<f32>,
     energy_decay_rate: Option<f32>,
@@ -445,6 +489,10 @@ impl Default for ArenaConfigRaw {
             timing_fall_sec: 1.0,
             timing_window_sec: 0.2,
             timing_max_mult: 1.5,
+            fight_inactivity_warn_sec: 5.0,
+            round_hp_growth: 0.3,
+            round_regen_per_sec: 4.4,
+            punch_starts_fight: false,
             warming_energy_threshold: None,
             energy_decay_rate: None,
         }
@@ -483,6 +531,10 @@ impl From<ArenaConfigRaw> for ArenaConfig {
             timing_fall_sec: r.timing_fall_sec,
             timing_window_sec: r.timing_window_sec,
             timing_max_mult: r.timing_max_mult,
+            fight_inactivity_warn_sec: r.fight_inactivity_warn_sec,
+            round_hp_growth: r.round_hp_growth,
+            round_regen_per_sec: r.round_regen_per_sec,
+            punch_starts_fight: r.punch_starts_fight,
         }
     }
 }

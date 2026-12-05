@@ -6,5 +6,6 @@
 pub mod beat;
 pub mod layout;
 pub mod presets;
+pub mod roles;
 
 pub use shadow_warrior_led::{arena, ColumnLayout, Inputs};

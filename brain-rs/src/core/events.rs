@@ -146,6 +146,10 @@ pub enum Event {
     /// The FIGHT bar reached its size and was reset to 0. `n` = how many times it has filled in
     /// this fight (1, 2, ...). The LED module plays the explosion on it (it no longer cuts to another preset).
     FightBarFull { n: u32 },
+    /// FIGHT is about to end for inactivity: `left_sec` until the timeout, inside the warning window `window_sec`
+    /// (`arena.fight_inactivity_warn_sec`). Published by the arena's fight monitor about 4 times a second while it
+    /// lasts; the heartbeat (services/heartbeat.rs) plays from it. A punch or shout ends it.
+    FightInactivityWarning { left_sec: f32, window_sec: f32 },
     /// Points awarded for one punch in FIGHT (also added to the FIGHT bar). `intensity` 0..100
     /// is the awarded points as a share of the strongest possible punch: what the punch pulse
     /// renders (a normal punch is 20 with the defaults).
@@ -379,6 +383,7 @@ impl Event {
             Event::EnergyChanged { .. } => "EnergyChanged",
             Event::EnergyFull => "EnergyFull",
             Event::FightBarFull { .. } => "FightBarFull",
+            Event::FightInactivityWarning { .. } => "FightInactivityWarning",
             Event::PunchScored { .. } => "PunchScored",
             Event::PresetChanged { .. } => "PresetChanged",
             Event::FightStarted { .. } => "FightStarted",

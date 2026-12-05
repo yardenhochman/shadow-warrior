@@ -201,7 +201,7 @@ impl Bars {
     /// Add points to the FIGHT bar. On reaching the size it resets to 0 (the surplus is dropped:
     /// "reset to 0") and the fill counter goes up; `value` is then 0.
     pub fn add_fight(&mut self, cfg: &ArenaConfig, points: f32) -> BarUpdate {
-        let size = cfg.energy_bar_size.max(1.0);
+        let size = self.fight_size(cfg);
         if points.is_finite() && points > 0.0 {
             self.fight += points;
         }
@@ -212,15 +212,74 @@ impl Bars {
         }
         BarUpdate { value: self.fight, filled: false, fills: self.fills }
     }
+
+    /// The round of this fight (1 until the FIGHT bar first fills; each fill is a knock-out and starts the next).
+    pub fn round(&self) -> u32 {
+        self.fills + 1
+    }
+
+    /// FIGHT bar size this round (rounds get harder, docs/GAME.md "Rounds"): `energy_bar_size x (1 + round_hp_growth)^(round - 1)`.
+    pub fn fight_size(&self, cfg: &ArenaConfig) -> f32 {
+        let g = if cfg.round_hp_growth.is_finite() { cfg.round_hp_growth.max(0.0) } else { 0.0 };
+        (cfg.energy_bar_size.max(1.0) * (1.0 + g).powi(self.fills.min(64) as i32)).min(1.0e9)
+    }
+
+    /// Rounds: from round 2 the FIGHT bar drains (the shadow heals) `(round - 1) x round_regen_per_sec` points per second,
+    /// but only once more than [`REGEN_AFTER_SEC`] have passed since the last punch (`since_punch_sec` at the end of this
+    /// `dt_sec` tick; `None` = no punch yet this round counts as long ago). Returns the new value.
+    pub fn regen_fight(&mut self, cfg: &ArenaConfig, dt_sec: f32, since_punch_sec: Option<f32>) -> f32 {
+        let rate = cfg.round_regen_per_sec.max(0.0) * self.fills as f32;
+        if !(rate > 0.0) || !(dt_sec > 0.0) {
+            return self.fight;
+        }
+        let since = since_punch_sec.unwrap_or(f32::INFINITY);
+        let healing = (since - REGEN_AFTER_SEC).clamp(0.0, dt_sec);
+        self.fight = (self.fight - rate * healing).max(0.0);
+        self.fight
+    }
 }
+
+/// Rounds: the shadow heals only after this many seconds without a punch (the simulator's 1 s).
+pub const REGEN_AFTER_SEC: f32 = 1.0;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Rounds get harder: round 2 needs 1.3x the points of round 1, round 3 1.69x; round 1 never heals, round 2 heals
+    /// 4.4 pts/s and round 3 8.8 pts/s, only after 1 s without a punch.
+    #[test]
+    fn rounds_grow_the_fight_bar_and_heal_from_round_2() {
+        let c = ArenaConfig::default();
+        let mut b = Bars::default();
+        b.enter_fight();
+        assert_eq!((b.round(), b.fight_size(&c)), (1, 1000.0));
+        b.add_fight(&c, 500.0);
+        assert_eq!(b.regen_fight(&c, 1.0, Some(5.0)), 500.0, "round 1 never heals");
+        assert!(b.add_fight(&c, 500.0).filled);
+        assert_eq!(b.round(), 2);
+        assert!((b.fight_size(&c) - 1300.0).abs() < 0.01);
+        let u = b.add_fight(&c, 1000.0);
+        assert!(!u.filled && u.value == 1000.0, "1000 points no longer fill round 2");
+        assert_eq!(b.regen_fight(&c, 0.5, Some(0.8)), 1000.0, "no healing within 1 s of a punch");
+        let v = b.regen_fight(&c, 0.5, Some(1.2));
+        assert!((v - (1000.0 - 4.4 * 0.2)).abs() < 1e-3, "only the part after 1 s heals: {v}");
+        let v = b.regen_fight(&c, 1.0, None);
+        assert!((v - (1000.0 - 4.4 * 1.2)).abs() < 1e-3, "{v}");
+        assert!(b.add_fight(&c, 400.0).filled);
+        assert_eq!(b.round(), 3);
+        assert!((b.fight_size(&c) - 1690.0).abs() < 0.05);
+        b.add_fight(&c, 100.0);
+        assert!((b.regen_fight(&c, 1.0, Some(10.0)) - (100.0 - 8.8)).abs() < 1e-3, "round 3 heals twice as fast");
+        assert_eq!(b.regen_fight(&c, 100.0, None), 0.0, "never below 0");
+        let flat = ArenaConfig { round_hp_growth: 0.0, round_regen_per_sec: 0.0, ..c };
+        assert_eq!(b.fight_size(&flat), 1000.0);
+        assert_eq!(b.regen_fight(&flat, 1.0, None), 0.0);
+    }
+
     /// Linear SHOUT fill (the older tests count exact points); the curve has its own test.
     fn cfg() -> ArenaConfig {
-        ArenaConfig { energy_curve: 0.0, ..ArenaConfig::default() }
+        ArenaConfig { energy_curve: 0.0, round_hp_growth: 0.0, ..ArenaConfig::default() }
     }
 
     #[test]

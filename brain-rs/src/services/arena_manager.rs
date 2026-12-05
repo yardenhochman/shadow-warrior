@@ -15,6 +15,15 @@ use crate::services::scoring::{self, Bars};
 use crate::services::tuning::{TuningBase, TuningState};
 use crate::services::{AudioManager, BleManager};
 
+/// The fight monitor's period (fight length, inactivity, heartbeat warning).
+const MONITOR_TICK_MS: u64 = 250;
+
+/// The heartbeat warning window when `left_sec` of inactivity remain: `Some(window)` inside it, `None` before it or with
+/// the warning off (window 0).
+pub fn inactivity_warning(left_sec: f32, warn_sec: f32) -> Option<f32> {
+    (warn_sec > 0.0 && left_sec > 0.0 && left_sec < warn_sec).then_some(warn_sec)
+}
+
 /// Live scoring / timing tuning operations (`/api/arena/tuning`).
 pub enum TuningOp {
     Get,
@@ -353,19 +362,36 @@ impl ArenaManager {
     }
 
     /// Add points to the FIGHT bar; a full bar resets to 0 and announces `FightBarFull { n }`.
+    /// Each fill is a knock-out: the next round's bar is bigger (`round_hp_growth`) and heals from round 2.
     fn add_fight_points(&self, cfg: &ArenaConfig, points: f32) {
-        let u = self.bars.lock().unwrap().add_fight(cfg, points);
+        let (u, size, round) = {
+            let mut bars = self.bars.lock().unwrap();
+            let u = bars.add_fight(cfg, points);
+            (u, bars.fight_size(cfg), bars.round())
+        };
         if u.filled {
-            info!("FIGHT bar full (#{}), reset to 0", u.fills);
+            info!("FIGHT bar full (#{}), reset to 0; round {} needs {:.0} points", u.fills, round, size);
             self.event_bus.publish(Event::FightBarFull { n: u.fills });
         }
-        self.publish_energy(u.value, cfg.energy_bar_size);
+        self.publish_energy(u.value, size);
     }
 
     /// Handle punch detection: in FIGHT the punch scores points (normal punch x strong-punch
     /// modifier) that go to the FIGHT bar and to the LED pulse (`PunchScored`).
     async fn handle_punch(&self, power: f32) {
         let current_state = self.state_machine.current_state().await;
+
+        // EMERGENCY switch (`arena.punch_starts_fight`, off by default, manual only): with a dead microphone a punch in
+        // SHOUT starts the fight. Off, punches in SHOUT add nothing (shouts only; docs/GAME.md).
+        if current_state == ArenaState::Shout {
+            let cfg = self.config.read().await.clone();
+            if cfg.punch_starts_fight {
+                warn!("Punch (power {:.0}) in SHOUT starts the fight: emergency switch arena.punch_starts_fight is on", power);
+                self.publish_energy(cfg.energy_bar_size, cfg.energy_bar_size);
+                self.event_bus.publish(Event::EnergyFull);
+            }
+            return;
+        }
 
         if current_state == ArenaState::Fight {
             // Update statistics
@@ -429,7 +455,8 @@ impl ArenaManager {
             loop {
                 ticker.tick().await;
 
-                if self.state_machine.current_state().await == ArenaState::Shout {
+                let state = self.state_machine.current_state().await;
+                if state == ArenaState::Shout {
                     let cfg = self.config.read().await.clone();
                     let (before, after) = {
                         let mut bars = self.bars.lock().unwrap();
@@ -439,47 +466,46 @@ impl ArenaManager {
                     if after != before {
                         self.publish_energy(after, cfg.energy_bar_size);
                     }
+                } else if state == ArenaState::Fight {
+                    // rounds: from round 2 the shadow heals (the FIGHT bar drains) after 1 s without a punch
+                    let cfg = self.config.read().await.clone();
+                    let since = self.last_punch_at.lock().unwrap().map(|t| t.elapsed().as_secs_f32());
+                    let (before, after, size) = {
+                        let mut bars = self.bars.lock().unwrap();
+                        let before = bars.fight();
+                        (before, bars.regen_fight(&cfg, TICK, since), bars.fight_size(&cfg))
+                    };
+                    if after != before {
+                        self.publish_energy(after, size);
+                    }
                 }
             }
         });
     }
 
-    /// Start fight monitor task (fight length and inactivity; the song end arrives as an event)
+    /// Start fight monitor task (fight length, inactivity and its heartbeat warning; the song end arrives as an event).
+    /// Checks 4 times a second, so the 12 s inactivity ends the fight within 0.25 s of 12 s.
     fn start_fight_monitor_task(self: Arc<Self>) {
         tokio::spawn(async move {
-            let mut ticker = interval(std::time::Duration::from_secs(1)); // Check every second
-
+            let mut ticker = interval(std::time::Duration::from_millis(MONITOR_TICK_MS));
             loop {
                 ticker.tick().await;
-
-                let current_state = self.state_machine.current_state().await;
-                if current_state == ArenaState::Fight {
-                    let fight_started = self.fight_started_at.read().await;
-
-                    if let Some(started_at) = *fight_started {
-                        let elapsed = Utc::now() - started_at;
-
-                        let config = self.config.read().await;
-                        // Check if fight duration exceeded
-                        if elapsed.num_seconds() >= config.fight_duration_sec as i64 {
-                            drop(config); // Release lock
-                            drop(fight_started); // Release lock
-                            self.end_fight(FightEndReason::TimeElapsed).await;
-                            continue;
-                        }
-
-                        // Check for inactivity
-                        let last_activity = *self.last_activity_at.read().await;
-                        let inactive_duration = Utc::now() - last_activity;
-
-                        if inactive_duration.num_seconds()
-                            >= config.fight_inactivity_timeout_sec as i64
-                        {
-                            drop(config); // Release lock
-                            drop(fight_started); // Release lock
-                            self.end_fight(FightEndReason::InactivityTimeout).await;
-                        }
-                    }
+                if self.state_machine.current_state().await != ArenaState::Fight {
+                    continue;
+                }
+                let Some(started_at) = *self.fight_started_at.read().await else { continue };
+                let config = self.config.read().await.clone();
+                let now = Utc::now();
+                if (now - started_at).num_milliseconds() >= config.fight_duration_sec as i64 * 1000 {
+                    self.end_fight(FightEndReason::TimeElapsed).await;
+                    continue;
+                }
+                let inactive = (now - *self.last_activity_at.read().await).num_milliseconds() as f32 / 1000.0;
+                let left = config.fight_inactivity_timeout_sec as f32 - inactive;
+                if left <= 0.0 {
+                    self.end_fight(FightEndReason::InactivityTimeout).await;
+                } else if let Some(w) = inactivity_warning(left, config.fight_inactivity_warn_sec) {
+                    self.event_bus.publish(Event::FightInactivityWarning { left_sec: left, window_sec: w });
                 }
             }
         });
@@ -520,11 +546,12 @@ impl ArenaManager {
             info.fault_reason = fault.map(|(_, reason)| reason);
         } else if current_state == ArenaState::Shout || current_state == ArenaState::Fight {
             // Both bars, and the active one (SHOUT bar in SHOUT, FIGHT bar in FIGHT) as `energy`.
-            let (shout, fight, fills) = {
+            let (shout, fight, fills, fight_size) = {
                 let bars = self.bars.lock().unwrap();
-                (bars.shout(), bars.fight(), bars.fills())
+                (bars.shout(), bars.fight(), bars.fills(), bars.fight_size(&config))
             };
-            let max = config.energy_bar_size;
+            // the FIGHT bar grows each round (rounds get harder)
+            let max = if current_state == ArenaState::Fight { fight_size } else { config.energy_bar_size };
             let active = if current_state == ArenaState::Shout { shout } else { fight };
             info.energy = Some(active);
             info.max_energy = Some(max);
@@ -1203,7 +1230,11 @@ mod tests {
     /// punches fill it once: FightBarFull { n: 1 }, bar back at 0; then n counts up.
     #[tokio::test]
     async fn fight_bar_starts_empty_has_no_decay_and_fills_with_30_punches() {
-        let r = rig(|c| c.arena.energy_decay_per_sec = 500.0).await;
+        let r = rig(|c| {
+            c.arena.energy_decay_per_sec = 500.0;
+            c.arena.round_hp_growth = 0.0; // rounds have their own test
+        })
+        .await;
         into_shout(&r).await;
         r.bus.publish(Event::shout_detected_at(1.0, 20.0, -20.0, 65.0));
         assert!(wait_state(&r.sm, ArenaState::Fight).await);
@@ -1234,6 +1265,86 @@ mod tests {
         }
         settle().await;
         assert_eq!(fills(&drain(&mut rx)), vec![2]);
+    }
+
+    /// Rounds get harder (ported from the sim, 5.12): each full FIGHT bar is a knock-out; round 2's bar is 1.3x as big (the
+    /// LED bar's `max_energy` says so), and from round 2 the bar drains (the shadow heals) after 1 s without a punch.
+    #[tokio::test]
+    async fn rounds_grow_the_fight_bar_and_heal_from_round_2() {
+        let r = rig(|c| c.arena.round_regen_per_sec = 100.0).await;
+        into_fight(&r).await;
+        let mut rx = r.bus.subscribe();
+        for _ in 0..30 {
+            r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        }
+        settle().await;
+        assert_eq!(fills(&drain(&mut rx)), vec![1], "round 1: 30 normal punches");
+        for _ in 0..36 {
+            r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        }
+        settle().await;
+        let evs = drain(&mut rx);
+        assert!(fills(&evs).is_empty(), "36 punches (1200 points) do not fill round 2");
+        let maxes: Vec<f32> = evs.iter().filter_map(|e| if let Event::EnergyChanged { max_energy, .. } = e { Some(*max_energy) } else { None }).collect();
+        assert!(!maxes.is_empty() && maxes.iter().all(|m| (m - 1300.0).abs() < 0.01), "the LED bar is the round's size: {maxes:?}");
+        let i = r.arena.get_state_info().await;
+        assert_eq!(i.max_energy, Some(1300.0));
+        let before = i.fight_energy.unwrap();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(r.arena.get_state_info().await.fight_energy.unwrap(), before, "no healing within 1 s of a punch");
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let after = r.arena.get_state_info().await.fight_energy.unwrap();
+        assert!(after < before - 30.0 && after > before - 120.0, "round 2 heals 100 pts/s after 1 s: {before} -> {after}");
+        for _ in 0..6 {
+            r.bus.publish(Event::punch_detected(20.0, 0.0, 0.0, 2.0));
+        }
+        settle().await;
+        assert_eq!(fills(&drain(&mut rx)), vec![2], "then the knock-out of round 2");
+    }
+
+    /// The EMERGENCY switch (`arena.punch_starts_fight`, Yarden Q4): with it on, one punch in SHOUT starts the fight.
+    #[tokio::test]
+    async fn the_emergency_switch_lets_a_punch_start_the_fight() {
+        let r = rig(|c| c.arena.punch_starts_fight = true).await;
+        into_shout(&r).await;
+        r.bus.publish(Event::punch_detected(30.0, 0.0, 0.0, 3.0));
+        assert!(wait_state(&r.sm, ArenaState::Fight).await, "a punch starts the fight");
+        assert_eq!(r.arena.get_state_info().await.fight_energy, Some(0.0), "and scores nothing itself");
+        assert!(!ArenaConfig::default().punch_starts_fight, "off by default");
+    }
+
+    /// Inactivity: the heartbeat warning is published inside the last `fight_inactivity_warn_sec` with the time left, and the
+    /// fight ends within a monitor tick of the timeout (not a whole second late).
+    #[tokio::test]
+    async fn inactivity_warns_in_its_window_and_ends_on_time() {
+        let r = rig(|c| {
+            c.arena.fight_inactivity_timeout_sec = 2;
+            c.arena.fight_inactivity_warn_sec = 1.0;
+            c.arena.cooldown_duration_sec = 60;
+        })
+        .await;
+        into_shout(&r).await;
+        let mut rx = r.bus.subscribe();
+        let t0 = std::time::Instant::now();
+        r.sm.transition(ArenaState::Fight).await.unwrap();
+        assert!(wait_state_for(&r.sm, ArenaState::Cooldown, 4000).await);
+        let took = t0.elapsed().as_secs_f32();
+        assert!((2.0..2.45).contains(&took), "ends 2 s after the last activity, within a tick: {took}");
+        let warns: Vec<f32> = drain(&mut rx)
+            .iter()
+            .filter_map(|e| if let Event::FightInactivityWarning { left_sec, window_sec } = e { assert_eq!(*window_sec, 1.0); Some(*left_sec) } else { None })
+            .collect();
+        assert!(warns.len() >= 3, "about 4 a second in the last second: {warns:?}");
+        assert!(warns.iter().all(|l| *l > 0.0 && *l < 1.0), "{warns:?}");
+        assert!(warns.windows(2).all(|w| w[1] < w[0]), "counting down: {warns:?}");
+    }
+
+    #[test]
+    fn the_warning_window() {
+        assert_eq!(inactivity_warning(6.0, 5.0), None);
+        assert_eq!(inactivity_warning(4.0, 5.0), Some(5.0));
+        assert_eq!(inactivity_warning(4.0, 0.0), None, "0 = off");
+        assert_eq!(inactivity_warning(0.0, 5.0), None);
     }
 
     /// Punch scoring: the pulse intensity reflects the awarded points and shouts fill the FIGHT bar too.

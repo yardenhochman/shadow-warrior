@@ -56,7 +56,8 @@ pub fn derive(h: &HardwareHealth) -> Vec<Raised> {
     let station_down = f.station_enabled
         && !h.station.link.connected
         && (h.station.link.disconnected_at.is_some() || h.station.link.last_error.is_some());
-    if station_down && f.station_stream_audio {
+    // With the emergency switch on (punches start the fight) a dead microphone is no reason to stop the game.
+    if station_down && f.station_stream_audio && !f.punch_starts_fight {
         out.push(raised("station", FaultKind::Network, "sensor station does not answer".into()));
     }
 
@@ -64,6 +65,7 @@ pub fn derive(h: &HardwareHealth) -> Vec<Raised> {
     // too): fights start by shouting only, so no mic means no game. With the station stream as
     // the audio source its loss is already the station fault above.
     let audio_lost = f.audio_input
+        && !f.punch_starts_fight
         && !h.audio.connected
         && h.audio.disconnected_at.is_some()
         && !(f.station_stream_audio && station_down);
@@ -246,6 +248,21 @@ mod tests {
         let d = derive(&reg.snapshot());
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].source.as_str(), d[0].kind), ("station", FaultKind::Network));
+    }
+
+    #[test]
+    fn the_punch_switch_keeps_a_dead_microphone_from_turning_the_arena_off() {
+        let reg = StatusRegistry::new();
+        reg.set_features(FeatureFlags { audio_input: true, punch_starts_fight: true, ..Default::default() });
+        reg.apply(&Event::AudioInputMissing { reason: "no microphone".into() }, t(0));
+        assert!(derive(&reg.snapshot()).is_empty(), "switch on: no fault");
+        reg.set_features(FeatureFlags { audio_input: true, punch_starts_fight: false, ..Default::default() });
+        assert_eq!(derive(&reg.snapshot()).len(), 1, "switch off: the red light as before");
+        let reg = StatusRegistry::new();
+        reg.apply(&Event::StationConnected { station_id: None, fw_version: None }, t(0));
+        reg.apply(&Event::StationDisconnected { reason: "timeout".into() }, t(1));
+        reg.set_features(FeatureFlags { station_enabled: true, station_stream_audio: true, punch_starts_fight: true, ..Default::default() });
+        assert!(derive(&reg.snapshot()).is_empty(), "the station as the mic is no fault either");
     }
 
     #[test]

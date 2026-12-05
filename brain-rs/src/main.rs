@@ -189,7 +189,11 @@ async fn main() -> Result<()> {
         station_stream_audio: station_audio,
         provision_enabled: config.station.provision.enabled,
         speaker_configured: config.speaker.address.as_deref().is_some_and(|a| !a.trim().is_empty()),
+        punch_starts_fight: config.arena.punch_starts_fight,
     });
+    if config.arena.punch_starts_fight {
+        tracing::warn!("EMERGENCY switch arena.punch_starts_fight is ON: a punch in SHOUT starts the fight and a lost microphone does not turn the arena OFF");
+    }
     // Default output sink (PipeWire/Pulse) for the dashboard's speaker card.
     let _sinks = services::audio_output::spawn(event_bus.clone());
     let _mdns = (!config.server.mdns_name.is_empty()).then(|| {
@@ -244,6 +248,10 @@ async fn main() -> Result<()> {
     tasmota_manager.clone().start_event_loop();
     music_manager.load_playlist().await?;
     music_manager.clone().start_advance_loop();
+    if config.sound.heartbeat {
+        services::heartbeat::Heartbeat::new(config.sound.heartbeat_volume, Box::new(services::heartbeat::RodioBeatOutput::default()))
+            .spawn(event_bus.clone());
+    }
     if config.sound.enabled {
         // Cue files are optional: a missing one is logged once and skipped (docs/SOUND.md).
         Arc::new(services::SoundManager::new(

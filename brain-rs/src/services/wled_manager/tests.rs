@@ -1256,7 +1256,7 @@ async fn fight_beat_layer_lights_the_floor_while_music_plays() {
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
     let (clock, pos) = crate::services::music_manager::MusicClock::fixed("song.mp3", 0.0);
-    let grid = BeatGrid { beats: (0..2000).map(|i| i as f64 * 0.4).collect(), accent: vec![1.0; 2000] };
+    let grid = BeatGrid { beats: (0..2000).map(|i| i as f64 * 0.4).collect(), accent: vec![1.0; 2000], ..Default::default() };
     let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
     let led = LedConfig { beat_layer: true, fight_presets: vec![], ..LedConfig::default() };
     let wled = Arc::new(

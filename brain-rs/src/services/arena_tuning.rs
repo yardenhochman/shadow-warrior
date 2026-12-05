@@ -51,6 +51,12 @@ static PARAMS: &[Param<ArenaConfig>] = &[
         "the fight also ends when the song is over, whichever is first"),
     param!(u64, fight_inactivity_timeout_sec, "timing", "Fight inactivity", 5.0, 600.0, 5.0, "s",
         "no punch or shout for this long ends the fight"),
+    param!(f32, fight_inactivity_warn_sec, "timing", "Heartbeat warning", 0.0, 30.0, 1.0, "s",
+        "a heartbeat starts when this many seconds are left before the fight ends for inactivity, at half level, fading to silence (0 = off)"),
+    param!(f32, round_hp_growth, "timing", "Round growth", 0.0, 1.5, 0.05, "x",
+        "each full FIGHT bar is a knock-out; the next round's bar is this much bigger (0.3 = round 2 needs 1.3x the points; 0 = all rounds the same)"),
+    param!(f32, round_regen_per_sec, "timing", "Shadow healing from round 2", 0.0, 50.0, 0.5, "pts/s",
+        "from round 2 the FIGHT bar drains (round - 1) x this many points per second after 1 s without a punch (0 = off)"),
     param!(u64, cooldown_duration_sec, "timing", "Cooldown length", 0.0, 600.0, 5.0, "s",
         "COOLDOWN lasts this long (light and music fade out), then SHOUT (or STANDBY if the player left)"),
 ];
@@ -126,9 +132,9 @@ mod tests {
         }
         let keys: std::collections::HashSet<_> = PARAMS.iter().map(|p| p.key).collect();
         assert_eq!(keys.len(), PARAMS.len());
-        // Every key of the section except fault_grace_sec is tunable.
+        // Every key of the section except fault_grace_sec and the emergency switch (a bool, set in config only) is tunable.
         let ser = serde_json::to_value(&c).unwrap();
-        for k in ser.as_object().unwrap().keys().filter(|k| *k != "fault_grace_sec") {
+        for k in ser.as_object().unwrap().keys().filter(|k| *k != "fault_grace_sec" && *k != "punch_starts_fight") {
             assert!(keys.contains(k.as_str()), "{k} has no tuning descriptor");
         }
     }

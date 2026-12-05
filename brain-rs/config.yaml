@@ -9,6 +9,10 @@ arena:
   fight_duration_sec: 180          # 3 minutes default (the fight also ends with the song)
   fight_inactivity_timeout_sec: 12 # End fight if no punch or shout (Yarden 5.12: 12 s)
   cooldown_duration_sec: 30        # Yarden 5.12: the strip fades out and the music fades out over this
+  fight_inactivity_warn_sec: 5     # a heartbeat starts this many s before the inactivity timeout, half level, fading out (0 = off)
+  round_hp_growth: 0.3             # rounds: each full FIGHT bar is a knock-out; the next round's bar is this much bigger (0 = same)
+  round_regen_per_sec: 4.4         # rounds: from round 2 the FIGHT bar drains (round-1) x this pts/s after 1 s without a punch
+  punch_starts_fight: false        # EMERGENCY switch, manual only: a dead microphone -> a punch in SHOUT starts the fight, no red light (docs/GAME.md)
 
   # Scoring (docs/GAME.md). Also tunable live from the dashboard ("Game scoring & timing").
   energy_bar_size: 1000            # points, both bars (SHOUT bar full starts the fight, FIGHT bar full plays the explosion)
@@ -153,7 +157,12 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   punch_flash_ms: 80               # FIGHT: length of the impact flash every punch starts with, before the light rises (20..300)
   timing_fall_from_led0: false     # false (default): the FIGHT timing piece starts at the top (LED n-1, 179 on the 180-LED strip) and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way
   heavy_signatures: false          # heavies draw THUNDER/GOLD RUSH/...; off until after the 9 Dec 2026 event (docs/LEDS.md)
-  beat_layer: false                # FIGHT lights pump with the music beat (music/beats.json); off until after the event (docs/MUSIC.md)
+  beat_layer: true                 # FIGHT lights dance to the music beat (music/beats.json; docs/MUSIC.md); the brain drives the strip at the event (5.12)
+  beat_dance: 2                    # the sim's "Lights dance to the beat": 1 wave, 2 strong, 3 subtle (4-6 not ported: drawn as 2)
+  drum_hits: 2                     # the sim's "Lights hit with the drums": 0 off, 1 all together, 2 instruments (3 not ported: off)
+  punch_base: base                 # punch effects gallery: the base look (base = comet, base_fill, base_white, base_amber)
+  punch_strong: strong             # accent ids after a strong punch, comma separated, rotating ("" = none); ids: docs/GAME.md
+  punch_barfull: explosion         # accent ids that all play when the FIGHT bar fills ("" = none)
   beat_latency: 0.0                # s the speaker lags the player; Bluetooth ~0.15-0.25, measure on the station
 
 music:
@@ -180,6 +189,8 @@ sound:
   # max_concurrent: 4
   # hook_from: 45          # punch power: jab below, hook from here,
   # heavy_from: 75         # heavy from here
+  heartbeat: true          # FIGHT: a synthesized heartbeat before the inactivity timeout (arena.fight_inactivity_warn_sec); independent of `enabled`
+  heartbeat_volume: 1.0
   # cues:
   #   fight_started: { files: [fight1.wav, fight2.wav], gain: 1.0 }
   #   punch_heavy:   { files: [heavy1.wav, heavy2.wav, heavy3.wav], min_interval_ms: 150 }

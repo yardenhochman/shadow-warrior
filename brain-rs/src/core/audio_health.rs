@@ -23,6 +23,8 @@ pub struct FeatureFlags {
     pub station_stream_audio: bool,
     pub provision_enabled: bool,
     pub speaker_configured: bool,
+    /// `arena.punch_starts_fight` (the emergency switch): punches start the fight, so a dead microphone is no fault.
+    pub punch_starts_fight: bool,
 }
 
 /// Audio in: which device the brain listens to and how loud it is.

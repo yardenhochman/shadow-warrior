@@ -154,7 +154,7 @@ fn renderer_style_defaults_are_the_config_defaults() {
 /// A beat source playing `file` from 0.3 s on a 120 bpm grid (and the handle to move the clock).
 fn beat_source(file: &str) -> (BeatSource, Arc<crate::services::music_manager::FixedPosition>) {
     let (clock, pos) = crate::services::music_manager::MusicClock::fixed(file, 0.3);
-    let grid = crate::led::beat::BeatGrid { beats: (0..200).map(|i| i as f64 * 0.5).collect(), accent: vec![0.8; 200] };
+    let grid = crate::led::beat::BeatGrid { beats: (0..200).map(|i| i as f64 * 0.5).collect(), accent: vec![0.8; 200], ..Default::default() };
     let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
     (BeatSource { clock, grids: Arc::new(grids) }, pos)
 }
@@ -166,23 +166,25 @@ fn frames(led: &LedConfig, preset: Option<PresetId>, controllers: &[Vec<ColumnLa
     out
 }
 
-/// Event freeze: with `led.beat_layer` off (the default) the FIGHT frames are byte-identical to
-/// the golden frames, even with music playing and a grid for it.
+/// With `led.beat_layer` off the FIGHT frames are byte-identical to the golden frames, even with music playing and a grid
+/// for it. (On by default since 5.12: the brain drives the strip with the sim's beat dance, mode 2, drums 2.)
 #[test]
 fn beat_layer_off_leaves_the_frames_byte_identical() {
-    assert!(!LedConfig::default().beat_layer, "off by default");
-    assert_eq!(LedConfig::default().beat_latency, 0.0);
+    let d = LedConfig::default();
+    assert!(d.beat_layer && d.beat_dance == 2 && d.drum_hits == 2, "on by default, the sim's mode 2 with Yarden's drum pick");
+    assert_eq!(d.beat_latency, 0.0);
+    let off = LedConfig { beat_layer: false, ..d };
     let (source, _) = beat_source("song.mp3");
     for (preset, controllers) in [(None, columns()), (Some(PresetId::Inferno), mixed())] {
         assert_eq!(
-            frames(&LedConfig::default(), preset, &controllers, Some(&source)),
-            frames(&LedConfig::default(), preset, &controllers, None),
+            frames(&off, preset, &controllers, Some(&source)),
+            frames(&off, preset, &controllers, None),
         );
     }
     // and the hash of that path is the checked-in golden
     let golden = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("led/testdata/golden.txt")).unwrap();
     let mut h = 0x811c_9dc5u32;
-    run_frames(script(), &LedConfig::default(), ArenaState::Fight, None, &columns(), Some(&source), |_, _, rgb| fnv(&mut h, rgb));
+    run_frames(script(), &off, ArenaState::Fight, None, &columns(), Some(&source), |_, _, rgb| fnv(&mut h, rgb));
     assert!(golden.contains(&format!("fight classic {h:08x}\n")), "fight classic {h:08x} not in golden.txt");
 }
 
