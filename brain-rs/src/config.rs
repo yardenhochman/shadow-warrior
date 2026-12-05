@@ -12,6 +12,7 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct Config {
     pub server: ServerConfig,
+    #[serde(deserialize_with = "arena_with_legacy_keys")]
     pub arena: ArenaConfig,
     pub ble: BleConfig,
     pub audio: AudioConfig,
@@ -366,13 +367,15 @@ pub(crate) fn default_standby_brightness() -> u8 {
 /// Game scoring and timing (docs/GAME.md, Scoring / Fight / Tunables). Every numeric key is
 /// live-tunable from the dashboard (services/tuning.rs, services/arena_tuning.rs) and saved in the `arena` section.
 ///
-/// Old keys (`warming_energy_threshold`, `energy_decay_rate`) are read as aliases of
-/// `energy_bar_size` / `energy_decay_per_sec`, but only when they differ from their old defaults
-/// (100 and 0.5, which every seeded database stores and which would silently shrink the new
-/// 1000-point bar). `shout_energy_multiplier` has no equivalent (points per event, not per
-/// second) and is ignored, as is `warming_timeout_sec` and any other unknown key.
+/// The pre-0da keys ([`ARENA_LEGACY_KEYS`]) are handled when `Config` loads (`arena_with_legacy_keys`):
+/// `warming_energy_threshold` and `energy_decay_rate` are read as aliases of `energy_bar_size` /
+/// `energy_decay_per_sec`, but only when they differ from their old defaults (100 and 0.5, which
+/// every seeded database stores and which would silently shrink the new 1000-point bar).
+/// `shout_energy_multiplier` has no equivalent (points per event, not per second) and is ignored,
+/// as is `warming_timeout_sec` and any other unknown key. Deserializing an `ArenaConfig` directly
+/// does not apply the aliases.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(from = "ArenaConfigRaw")]
+#[serde(default)]
 pub struct ArenaConfig {
     /// A device fault (WLED/station down, audio input or bag lost) must last this many
     /// seconds before the arena goes OFF with the error light (0 = immediately).
@@ -442,49 +445,6 @@ pub struct ArenaConfig {
 
 impl Default for ArenaConfig {
     fn default() -> Self {
-        ArenaConfigRaw::default().into()
-    }
-}
-
-/// Wire form of [`ArenaConfig`]: defaults for missing keys plus the legacy aliases.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-struct ArenaConfigRaw {
-    fault_grace_sec: u64,
-    energy_bar_size: f32,
-    energy_decay_per_sec: f32,
-    shout_drain_grace_sec: f32,
-    energy_curve: f32,
-    talk_fill_min_db: f32,
-    talk_points_per_sec: f32,
-    talk_fill_cap: f32,
-    shout_points_per_sec: f32,
-    shout_strong_max_mult: f32,
-    shout_strong_ref_db: f32,
-    shout_strong_full_db: f32,
-    punch_points: f32,
-    punch_strong_max_mult: f32,
-    punch_ref_power: f32,
-    fight_duration_sec: u64,
-    fight_inactivity_timeout_sec: u64,
-    cooldown_duration_sec: u64,
-    strong_punch_power: f32,
-    festive_from_power: f32,
-    timing_fall_sec: f32,
-    timing_window_sec: f32,
-    timing_max_mult: f32,
-    fight_inactivity_warn_sec: f32,
-    round_hp_growth: f32,
-    round_regen_per_sec: f32,
-    fight_decay_per_sec: f32,
-    punch_starts_fight: bool,
-    // Legacy (pre-0da) keys.
-    warming_energy_threshold: Option<f32>,
-    energy_decay_rate: Option<f32>,
-}
-
-impl Default for ArenaConfigRaw {
-    fn default() -> Self {
         Self {
             fault_grace_sec: default_fault_grace_sec(),
             energy_bar_size: 1000.0,
@@ -514,52 +474,41 @@ impl Default for ArenaConfigRaw {
             round_regen_per_sec: 4.4,
             fight_decay_per_sec: 0.0,
             punch_starts_fight: false,
-            warming_energy_threshold: None,
-            energy_decay_rate: None,
         }
     }
 }
 
-impl From<ArenaConfigRaw> for ArenaConfig {
-    fn from(r: ArenaConfigRaw) -> Self {
-        // A legacy key only counts when the new key is absent (still at its default) and the
-        // legacy value is not the old default.
-        let d = ArenaConfigRaw::default();
-        let legacy = |new: f32, new_default: f32, old: Option<f32>, old_default: f32| match old {
-            Some(v) if new == new_default && v != old_default && v > 0.0 => v,
-            _ => new,
-        };
-        ArenaConfig {
-            fault_grace_sec: r.fault_grace_sec,
-            energy_bar_size: legacy(r.energy_bar_size, d.energy_bar_size, r.warming_energy_threshold, 100.0),
-            energy_decay_per_sec: legacy(r.energy_decay_per_sec, d.energy_decay_per_sec, r.energy_decay_rate, 0.5),
-            shout_drain_grace_sec: r.shout_drain_grace_sec,
-            energy_curve: r.energy_curve,
-            talk_fill_min_db: r.talk_fill_min_db,
-            talk_points_per_sec: r.talk_points_per_sec,
-            talk_fill_cap: r.talk_fill_cap,
-            shout_points_per_sec: r.shout_points_per_sec,
-            shout_strong_max_mult: r.shout_strong_max_mult,
-            shout_strong_ref_db: r.shout_strong_ref_db,
-            shout_strong_full_db: r.shout_strong_full_db,
-            punch_points: r.punch_points,
-            punch_strong_max_mult: r.punch_strong_max_mult,
-            punch_ref_power: r.punch_ref_power,
-            fight_duration_sec: r.fight_duration_sec,
-            fight_inactivity_timeout_sec: r.fight_inactivity_timeout_sec,
-            cooldown_duration_sec: r.cooldown_duration_sec,
-            strong_punch_power: r.strong_punch_power,
-            festive_from_power: r.festive_from_power,
-            timing_fall_sec: r.timing_fall_sec,
-            timing_window_sec: r.timing_window_sec,
-            timing_max_mult: r.timing_max_mult,
-            fight_inactivity_warn_sec: r.fight_inactivity_warn_sec,
-            round_hp_growth: r.round_hp_growth,
-            round_regen_per_sec: r.round_regen_per_sec,
-            fight_decay_per_sec: r.fight_decay_per_sec,
-            punch_starts_fight: r.punch_starts_fight,
-        }
-    }
+/// Pre-0da keys that may still sit in a stored `arena` section. `warming_energy_threshold` and
+/// `energy_decay_rate` are migrated, the other two are ignored (see [`ArenaConfig`]). Listed in
+/// one place for the tuning store, which drops them on save (`services/arena_tuning.rs`);
+/// `legacy_arena_keys_are_migrated_or_ignored` pins what each one does.
+pub const ARENA_LEGACY_KEYS: &[&str] =
+    &["warming_energy_threshold", "energy_decay_rate", "shout_energy_multiplier", "warming_timeout_sec"];
+
+/// `ArenaConfig` plus the two migrated legacy keys.
+#[derive(Deserialize)]
+struct ArenaConfigWithLegacy {
+    #[serde(flatten)]
+    current: ArenaConfig,
+    warming_energy_threshold: Option<f32>,
+    energy_decay_rate: Option<f32>,
+}
+
+/// `Config.arena` loader: a legacy key only counts when the new key is absent (still at its
+/// default) and the legacy value is not the old default.
+fn arena_with_legacy_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ArenaConfig, D::Error> {
+    let raw = ArenaConfigWithLegacy::deserialize(d)?;
+    let defaults = ArenaConfig::default();
+    let legacy = |new: f32, new_default: f32, old: Option<f32>, old_default: f32| match old {
+        Some(v) if new == new_default && v != old_default && v > 0.0 => v,
+        _ => new,
+    };
+    let mut arena = raw.current;
+    arena.energy_bar_size =
+        legacy(arena.energy_bar_size, defaults.energy_bar_size, raw.warming_energy_threshold, 100.0);
+    arena.energy_decay_per_sec =
+        legacy(arena.energy_decay_per_sec, defaults.energy_decay_per_sec, raw.energy_decay_rate, 0.5);
+    Ok(arena)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1361,6 +1310,29 @@ mod load_tests {
         assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (400.0, 2.0));
         let cfg = load("arena:\n  warming_energy_threshold: 400.0\n  energy_bar_size: 800.0\n").unwrap();
         assert_eq!(cfg.arena.energy_bar_size, 800.0);
+    }
+
+    /// `ARENA_LEGACY_KEYS` (dropped from the tuning store on save) is exactly the set the loader
+    /// knows: two keys are migrated into a current key, the rest are accepted and ignored.
+    #[test]
+    fn legacy_arena_keys_are_migrated_or_ignored() {
+        let migrated = [("warming_energy_threshold", "energy_bar_size"), ("energy_decay_rate", "energy_decay_per_sec")];
+        let ignored = ["shout_energy_multiplier", "warming_timeout_sec"];
+        let mut known: Vec<&str> = migrated.iter().map(|(old, _)| *old).chain(ignored).collect();
+        known.sort_unstable();
+        let mut listed = ARENA_LEGACY_KEYS.to_vec();
+        listed.sort_unstable();
+        assert_eq!(listed, known);
+
+        let defaults = serde_json::to_value(ArenaConfig::default()).unwrap();
+        for (old, new) in migrated {
+            let cfg = load(&format!("arena:\n  {old}: 7.0\n")).unwrap();
+            assert_eq!(serde_json::to_value(&cfg.arena).unwrap()[new], 7.0, "{old} -> {new}");
+        }
+        for old in ignored {
+            let cfg = load(&format!("arena:\n  {old}: 7.0\n")).unwrap();
+            assert_eq!(serde_json::to_value(&cfg.arena).unwrap(), defaults, "{old} is ignored");
+        }
     }
 
     /// Config stored before the state rework: `warming_timeout_sec` is ignored, the effects

@@ -71,8 +71,7 @@ impl Tunable for ArenaConfig {
     /// Every key is written, and the pre-0da aliases are dropped, so a stale legacy value can
     /// never override a saved one (see `ArenaConfig`). Foreign keys (`fault_grace_sec`, ...) stay.
     const SAVE_ALL: bool = true;
-    const LEGACY_KEYS: &'static [&'static str] =
-        &["warming_energy_threshold", "energy_decay_rate", "shout_energy_multiplier", "warming_timeout_sec"];
+    const LEGACY_KEYS: &'static [&'static str] = crate::config::ARENA_LEGACY_KEYS;
 
     fn params() -> &'static [Param<Self>] {
         PARAMS
