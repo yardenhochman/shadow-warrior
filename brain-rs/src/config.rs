@@ -422,6 +422,10 @@ pub struct ArenaConfig {
     /// Rounds: from round 2 the FIGHT bar drains `(round - 1) x this` points per second while nobody punches
     /// (after 1 s without a punch), the shadow healing. Default 4.4 = the sim's 4 HP/s on its 900 HP shadow. 0 = off.
     pub round_regen_per_sec: f32,
+    /// The FIGHT bar drains this many points per second from round 1 on, while nobody punches (after 1 s without a
+    /// punch), on top of the round healing above. The player has to keep hitting. Default 0 = off (the simulator
+    /// has no such drain).
+    pub fight_decay_per_sec: f32,
     /// EMERGENCY switch, off by default (Yarden 5.12, Q4): when the microphone is dead, a punch in SHOUT starts the fight
     /// and a lost microphone no longer turns the arena OFF. Manual only, never switched on automatically.
     pub punch_starts_fight: bool,
@@ -463,6 +467,7 @@ struct ArenaConfigRaw {
     fight_inactivity_warn_sec: f32,
     round_hp_growth: f32,
     round_regen_per_sec: f32,
+    fight_decay_per_sec: f32,
     punch_starts_fight: bool,
     // Legacy (pre-0da) keys.
     warming_energy_threshold: Option<f32>,
@@ -498,6 +503,7 @@ impl Default for ArenaConfigRaw {
             fight_inactivity_warn_sec: 5.0,
             round_hp_growth: 0.3,
             round_regen_per_sec: 4.4,
+            fight_decay_per_sec: 0.0,
             punch_starts_fight: false,
             warming_energy_threshold: None,
             energy_decay_rate: None,
@@ -541,6 +547,7 @@ impl From<ArenaConfigRaw> for ArenaConfig {
             fight_inactivity_warn_sec: r.fight_inactivity_warn_sec,
             round_hp_growth: r.round_hp_growth,
             round_regen_per_sec: r.round_regen_per_sec,
+            fight_decay_per_sec: r.fight_decay_per_sec,
             punch_starts_fight: r.punch_starts_fight,
         }
     }

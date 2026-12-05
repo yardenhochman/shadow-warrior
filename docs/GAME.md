@@ -183,6 +183,8 @@ One energy bar, **1000 points**.
   while nobody punches. **The brain** (5.12) plays the rounds on the FIGHT bar: each fill is a knock-out, the next bar is
   `arena.round_hp_growth` (0.3) bigger (1000, 1300, 1690... points; the LED bar's size follows), and from round 2 the bar
   drains `arena.round_regen_per_sec` (4.4 points/s, the sim's 4 HP/s on its 900 HP) x (round - 1) after 1 s without a punch.
+  Brain only: `arena.fight_decay_per_sec` (default 0 = off) drains the FIGHT bar from round 1 as well, after the same 1 s
+  without a punch, and adds to the round healing, so the player has to keep hitting.
 - **Effects:** when SHOUT starts and when FIGHT starts, the brain picks a **random effect** from the list for that
   mode. Presets come from the simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**.
 
@@ -212,7 +214,7 @@ One energy bar, **1000 points**.
 
 All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
 `shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
-`punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `fight_inactivity_warn_sec`, `round_hp_growth`, `round_regen_per_sec`, `cooldown_duration_sec`; `punch_starts_fight` is config only) and the dashboard
+`punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `fight_inactivity_warn_sec`, `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec`, `cooldown_duration_sec`; `punch_starts_fight` is config only) and the dashboard
 tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
 
 | Tunable | Default | Note |
@@ -228,7 +230,7 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | punch strong modifier (max) | 5x | scales with punch power |
 | fight length | 180 s | |
 | fight inactivity | 12 s | heartbeat in the last 5 s (`fight_inactivity_warn_sec`) |
-| rounds | x1.3 per round, heals 4.4 pts/s x (round - 1) | `round_hp_growth`, `round_regen_per_sec` |
+| rounds | x1.3 per round, heals 4.4 pts/s x (round - 1) | `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec` (0) |
 | punches start the fight | off | `punch_starts_fight`: EMERGENCY switch for a dead microphone, manual only |
 | cooldown length | 30 s | the strip fades out over it; the music in its first 4 s |
 | SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |

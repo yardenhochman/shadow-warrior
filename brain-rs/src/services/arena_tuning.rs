@@ -14,7 +14,7 @@ static PARAMS: &[Param<ArenaConfig>] = &[
     param!(f32, energy_bar_size, "bars", "Energy bar size", 100.0, 10000.0, 50.0, "pts",
         "size of both bars: the SHOUT bar starts the fight when full, a full FIGHT bar plays the explosion"),
     param!(f32, energy_decay_per_sec, "bars", "SHOUT bar decay", 0.0, 1000.0, 5.0, "pts/s",
-        "once quiet, the SHOUT bar loses this many points per second (200 = a full bar empties in 5 s; the FIGHT bar never decays)"),
+        "once quiet, the SHOUT bar loses this many points per second (200 = a full bar empties in 5 s; the FIGHT bar has its own decay)"),
     param!(f32, shout_drain_grace_sec, "bars", "SHOUT drain grace", 0.0, 5.0, 0.1, "s",
         "the SHOUT bar drains only after this many quiet seconds since the last detected shout (no drain while shouting)"),
     param!(f32, energy_curve, "shout", "SHOUT bar fill curve", 0.0, 0.8, 0.05, "",
@@ -59,6 +59,8 @@ static PARAMS: &[Param<ArenaConfig>] = &[
         "each full FIGHT bar is a knock-out; the next round's bar is this much bigger (0.3 = round 2 needs 1.3x the points; 0 = all rounds the same)"),
     param!(f32, round_regen_per_sec, "timing", "Shadow healing from round 2", 0.0, 50.0, 0.5, "pts/s",
         "from round 2 the FIGHT bar drains (round - 1) x this many points per second after 1 s without a punch (0 = off)"),
+    param!(f32, fight_decay_per_sec, "timing", "FIGHT bar decay", 0.0, 500.0, 1.0, "pts/s",
+        "the FIGHT bar loses this many points per second from round 1 after 1 s without a punch, on top of the round healing (0 = off); keeps the player hitting"),
     param!(u64, cooldown_duration_sec, "timing", "Cooldown length", 0.0, 600.0, 5.0, "s",
         "COOLDOWN lasts this long (light and music fade out), then SHOUT (or STANDBY if the player left)"),
 ];

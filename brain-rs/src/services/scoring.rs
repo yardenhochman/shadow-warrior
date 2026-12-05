@@ -242,11 +242,12 @@ impl Bars {
         (cfg.energy_bar_size.max(1.0) * (1.0 + g).powi(self.fills.min(64) as i32)).min(1.0e9)
     }
 
-    /// Rounds: from round 2 the FIGHT bar drains (the shadow heals) `(round - 1) x round_regen_per_sec` points per second,
+    /// The FIGHT bar drains `fight_decay_per_sec` points per second from round 1, plus from round 2 the shadow heals
+    /// `(round - 1) x round_regen_per_sec` points per second,
     /// but only once more than [`REGEN_AFTER_SEC`] have passed since the last punch (`since_punch_sec` at the end of this
     /// `dt_sec` tick; `None` = no punch yet this round counts as long ago). Returns the new value.
     pub fn regen_fight(&mut self, cfg: &ArenaConfig, dt_sec: f32, since_punch_sec: Option<f32>) -> f32 {
-        let rate = cfg.round_regen_per_sec.max(0.0) * self.fills as f32;
+        let rate = cfg.fight_decay_per_sec.max(0.0) + cfg.round_regen_per_sec.max(0.0) * self.fills as f32;
         if !(rate > 0.0) || !(dt_sec > 0.0) {
             return self.fight;
         }
@@ -262,6 +263,28 @@ pub const REGEN_AFTER_SEC: f32 = 1.0;
 
 #[cfg(test)]
 mod tests {
+
+    /// `fight_decay_per_sec`: the FIGHT bar drains from round 1, after the same 1 s without a punch, and adds to the
+    /// round healing from round 2. Off (0) by default.
+    #[test]
+    fn fight_decay_drains_from_round_1_and_stacks_with_the_round_healing() {
+        let c = ArenaConfig { fight_decay_per_sec: 50.0, ..ArenaConfig::default() };
+        let mut b = Bars::default();
+        b.enter_fight();
+        b.add_fight(&c, 500.0);
+        assert_eq!(b.regen_fight(&c, 1.0, Some(0.5)), 500.0, "no decay within 1 s of a punch");
+        let v = b.regen_fight(&c, 1.0, Some(3.0));
+        assert!((v - 450.0).abs() < 1e-3, "round 1 decays 50 pts/s: {v}");
+        let v = b.regen_fight(&c, 0.5, Some(1.2));
+        assert!((v - (450.0 - 50.0 * 0.2)).abs() < 1e-3, "only the part after 1 s decays: {v}");
+        assert_eq!(b.regen_fight(&c, 100.0, None), 0.0, "never below 0");
+        assert!(b.add_fight(&c, 1000.0).filled);
+        b.add_fight(&c, 500.0);
+        let v = b.regen_fight(&c, 1.0, Some(9.0));
+        assert!((v - (500.0 - (50.0 + 4.4))).abs() < 1e-3, "round 2: decay plus healing: {v}");
+        let off = ArenaConfig::default();
+        assert_eq!(off.fight_decay_per_sec, 0.0);
+    }
 
     /// docs/GAME.md "Festive punch": 0 to 40, linear to 1 at 75, 1 above; the simulator's punchFestivity.
     #[test]
