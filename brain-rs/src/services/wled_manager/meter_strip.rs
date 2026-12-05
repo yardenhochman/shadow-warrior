@@ -264,3 +264,90 @@ fn render_meter_time_strips() {
         write_strip(&dir.join(format!("meter_tier_{k}.ppm")), &frames, 4);
     }
 }
+
+/// Punch flashes and background blinks at a full meter: `secs` of power-90 punching every 0.45 s after 20 s of it (the meter
+/// full). Checks that every flash frame is one colour on the whole strip and that each punch flashes for >= 2 frames; returns
+/// the largest share of the strip that stepped by more than a quarter between two frames that are both outside a flash.
+fn full_meter_blinks(cap: u32, drums: u8, secs: f32) -> f32 {
+    let mut r = Run::new(&LedConfig { meter_max_tier: cap, drum_hits: drums, ..LedConfig::default() });
+    r.play(90.0, 0.45, 20.0);
+    assert!(r.meter().0 > 0.95, "cap {cap}, drums {drums}: the meter is full");
+    let step = (0.45 / DT).round() as usize;
+    let mut fr: Vec<(Vec<u8>, bool)> = Vec::new();
+    for i in 0..(secs / DT) as usize {
+        let f = r.frame((i % step == 0).then_some(90.0));
+        let flash = matches!(&r.scene, Scene::Live { scene, .. } if scene.flash_active(0, 0));
+        fr.push((f, flash));
+    }
+    // every punch's own flash holds >= 2 frames from the punch frame (a strong punch's echoes add short flashes later)
+    for (k, (f, flash)) in fr.iter().enumerate() {
+        if *flash {
+            assert!(f.chunks(3).all(|p| p == &f[..3]), "cap {cap}, drums {drums}: flash frame {k} is not one colour on the whole strip");
+        }
+        if k % step == 0 && k + 2 < fr.len() {
+            assert!(fr[k].1 && fr[k + 1].1, "cap {cap}, drums {drums}: the punch at frame {k} flashes for >= 2 frames");
+        }
+    }
+    let mut worst = 0.0f32;
+    for w in fr.windows(2).filter(|w| !w[0].1 && !w[1].1) {
+        let n = w[0].0.chunks(3).zip(w[1].0.chunks(3)).filter(|(p, q)| (0..3).any(|j| p[j].abs_diff(q[j]) > 64)).count();
+        worst = worst.max(n as f32 / N as f32);
+    }
+    eprintln!("cap {cap}, drums {drums}, full meter while punching: largest blink outside the flash {:.0} % of the strip", worst * 100.0);
+    worst
+}
+
+/// Verifier pass 5.12: at a full meter (the background lit over the whole strip, eased by the envelope) the punch flash is
+/// still the whole strip and nothing else on the brain's realtime path at every tier and drum mode, and in the dance mode
+/// (`drum_hits` 3, what the live engine runs) at the default highest tier nothing outside the flash blinks while punching
+/// (the existing calm test looks only at the window after the punching).
+#[test]
+fn at_a_full_meter_the_flash_is_the_whole_strip_and_the_dance_does_not_blink_while_punching() {
+    for (cap, drums) in [(1u32, 2u8), (3, 2), (3, 3)] {
+        full_meter_blinks(cap, drums, 8.0);
+    }
+    let worst = full_meter_blinks(1, 3, 30.0);
+    assert!(worst <= 0.25, "drums 3, cap 1: {:.0} % of the strip stepped by > 1/4 in one frame outside the flash", worst * 100.0);
+}
+
+/// KNOWN (verifier 5.12, not fixed): with `drum_hits` 2 (the brain's default) and a full meter, a beat that lands on the second
+/// frame after a punch flash brightens about three quarters of the strip by more than a quarter in one frame (mean 41 -> 79
+/// of 255); at max tier 0 the worst is 18 %. Tier 3 shows ~70 such steps of ~41 % in 30 s right after flashes (its storm
+/// hooks / heavies or the same beat). Elsewhere the background stays under 25 %. Run with `-- --ignored` to reproduce.
+#[test]
+#[ignore = "known: a strip-wide beat step right after a punch flash at a full meter with drum_hits 2 (verifier 5.12)"]
+fn known_drum_hits_two_beat_step_after_the_flash_at_a_full_meter() {
+    let base = full_meter_blinks(0, 2, 30.0);
+    let worst = full_meter_blinks(1, 2, 30.0);
+    assert!(worst <= 0.25, "drums 2, cap 1: {:.0} % of the strip stepped by > 1/4 in one frame (cap 0: {:.0} %)", worst * 100.0, base * 100.0);
+}
+
+/// Verifier pass 5.12: `led.meter_max_tier` 0 = the meter changes nothing on the brain's path, not even the background: the
+/// same fight with and without punching history gives the background at level 0 and no palette, and with every cap the
+/// background drains to level 0 (the raw dance, envelope reset) after the punching stops.
+#[test]
+fn max_tier_zero_keeps_the_background_at_rest_and_every_cap_drains_to_raw() {
+    let mut r = Run::new(&LedConfig { meter_max_tier: 0, ..LedConfig::default() });
+    let fr = r.play(95.0, 0.3, 25.0);
+    assert!(fr.iter().all(|f| f.1 .1 == 0 && f.1 .2 == [0.0, 0.0]), "cap 0: tier 0 and fire throughout");
+    let bg = match &r.scene {
+        Scene::Live { scene, .. } => scene.meter().unwrap().background(),
+        _ => unreachable!(),
+    };
+    assert_eq!(bg, 0.0, "cap 0: no background growth (the level itself {})", r.meter().0);
+    for cap in 1..=3u32 {
+        let mut r = Run::new(&LedConfig { meter_max_tier: cap, ..LedConfig::default() });
+        r.play(95.0, 0.3, 25.0);
+        // the level follows the activity's 1.5 s tail: tier 0 within 4 s, about empty by 8 s, exactly 0 (the raw dance and the
+        // envelope reset) once the activity is under 1e-4, about 16 s after punching this hard
+        let rest = r.play(0.0, 1.0, 20.0);
+        let at = |s: f32| rest[(s / DT) as usize - 1].1;
+        // (punching this fast fills the activity past what holds the meter full, so tier 0 comes later than the 2.8 s after
+        // power 85-90 twice a second)
+        assert_eq!(at(6.0).1, 0, "cap {cap}: tier 0 6 s after the last punch");
+        assert!(at(8.0).0 < 0.02, "cap {cap}: level {} 8 s after the last punch", at(8.0).0);
+        let zero = rest.iter().position(|f| f.1 .0 == 0.0).map(|i| (i + 1) as f32 * DT);
+        eprintln!("cap {cap}: level exactly 0 {zero:?} s after the last punch");
+        assert!(zero.is_some_and(|z| z <= 20.0), "cap {cap}: the level never returns to exactly 0");
+    }
+}
