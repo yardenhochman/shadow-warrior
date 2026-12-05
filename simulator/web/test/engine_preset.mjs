@@ -3,8 +3,8 @@
 // - a remote pins retro_arcade during WARMING: the engine's renderer shows it at once (engine_state.leds, published
 //   right after the command), and the remote's pickers and "Strip now" line show the engine's pin;
 // - the pin holds across WARMING -> FIGHT and a full FIGHT bar (no random cut);
-// - "Next preset" while pinned moves the pin to the next preset in the list; 'random' re-enables the rotation (a full
-//   FIGHT bar cuts to another preset);
+// - "Next preset" while pinned moves the pin to the next preset in the list; 'random' re-enables the rotation; a full
+//   FIGHT bar then fires the bar-full accents (switch light.barfull) and does not cut the preset;
 // - the Controls "Preset idle, fight start and victory" switch (leds.moments, off by default) reaches the engine: IDLE then shows the
 //   pinned preset's idle look, FIGHT starts with its opening; off, IDLE is the idle glow again;
 // - the engine keeps the pin in its profile across a restart.
@@ -110,10 +110,17 @@ try {
   // ---- random re-enables the rotation
   await r.selectOption('#presetPinCtl', 'random');
   check(!!await until(async () => (await leds()).pin === 'random', 3000), 'phone picks random: engine pin random');
+  // the fight stage no longer cuts the preset on a full bar (docs/GAME.md): with the bar-full switch (light.barfull) on, it
+  // fires the effects in the bar-full role. Add 'pulse' to that role so this fill is told apart from the one above.
   const cur = (await leds()).preset, fills1 = (await arena()).fightBarFills ?? 0;
+  check((await engineState()).ctl['light.barfull'] === true, 'the bar-full switch (light.barfull) is on');
+  await cmd({ cmd: 'fxrole', id: 'pulse', role: 'barfull' });
+  check(!!await until(async () => (await engineState()).fx.roles.pulse === 'barfull', 3000), 'pulse added to the bar-full role');
   check(await fill(fills1), 'punches fill the FIGHT bar again');
-  const cut = await until(async () => { const l = await leds(); return l.preset && l.preset !== cur ? l : null; }, 2000);
-  check(!!cut, `random: a full FIGHT bar cuts ${cur} -> ${cut?.preset}`);
+  const bf = await until(async () => { const l = await leds(); return Array.isArray(l.barfull) && l.barfull.includes('pulse') ? l : null; }, 2000);
+  check(!!bf && bf.barfull.includes('explosion'), `random: a full FIGHT bar fires the bar-full accents ${JSON.stringify(bf?.barfull)}`);
+  check((await leds()).preset === cur, `random: a full FIGHT bar does not cut the preset (${cur} -> ${(await leds()).preset})`);
+  await cmd({ cmd: 'fxrole', id: 'pulse', role: 'off' });
 
   // ---- preset moments (Controls switch, off by default) on the engine
   await r.selectOption('#presetPinCtl', 'inferno');
