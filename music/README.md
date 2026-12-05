@@ -176,14 +176,36 @@ station as for `segments.json`. How to turn it on: brain-rs/docs/LEDS.md "Beat l
 latency, no burst on a seek, never darker); `node simulator/web/test/beat_video.mjs out.mp4`
 renders a side-by-side demo with the music (and fails if the layer darkens a pixel).
 
-## Hold a track back until a date
+## Which day a track plays on
 
-`schedule.json` (tracked) lists tracks that may play only from a given day:
-`{"file.mp3": "YYYY-MM-DD"}`. Unlisted tracks play every day. brain-rs reads it with the playlist
-and, at the start of each fight, leaves out tracks whose day has not come yet (the Pi's local date,
-so its clock must be right). If every track is held back, all of them play. Copy it to the Pi with
-`segments.json`. Now: `20-bleach-number-one.mp3`, `21-khachaturian-sabre-dance.mp3`, `22-bizet-carmen-toreadors.mp3` (from 31.7 s), `23-apashe-duel-of-the-fates.mp3` and `24-survivor-eye-of-the-tiger-hyperbits.mp3` (from 31.4 s), `25-5678s-woo-hoo-kill-bill.mp3` (Yarden's Friday pick), `26-le-castle-vania-shots-fired.mp3` (from 12.1 s), `27-le-castle-vania-led-spirals.mp3` (from 12.0 s), `28-health-blue-monday.mp3` (from 14.9 s) and `29-propellerheads-spybreak-matrix.mp3` from 11.12.2026, day 2 of Burnerot
-(Yarden 1.12: day 2 gets more varied music). Sabre Dance starts at 1.0 s, past its lead-in silence.
+`schedule.json` (tracked) says which event day(s) each fight track plays on:
+
+```json
+{"days": ["2026-12-09", "2026-12-11"],
+ "tracks": {"29-propellerheads-spybreak-matrix.mp3": ["2026-12-11"]}}
+```
+
+`days` are the event days (Wed 9.12 and Fri 11.12, Burnerot 2026). `tracks` lists only the tracks
+that play on some of them; an unlisted track plays every day. A date counts as the event day that has
+most recently started: before 9.12 and on Thursday 10.12 it is day 1, from 11.12 on it is day 2. If no
+track would play that day, all of them play. The rules are the same in brain-rs
+(`music_manager.rs`: `parse_schedule`, `on_air`; the Pi's local date, so its clock must be right; re-read
+at each fight start), the simulator (`simulator/web/js/schedule.js`; the PC engine re-reads it every 15 s)
+and the bridge (`simulator/live/music_schedule.py`).
+
+Edit it on the simulator's **Music days** tab (`index.html#days`, made for a phone): one row per song
+with its length and a toggle per day. The bridge's `POST /live/music-schedule` (`{"file", "days", "who"}`)
+writes the file atomically, refuses unknown files, days that are not event days and a song with no day
+left, and logs each change in the bridge log. It does not commit: an edit there is a change to commit.
+`brain-rs/deploy/deploy.py` ships it with `segments.json` (`music/package.py`); `simulator/live/pi/deploy.sh`
+copies the whole folder.
+
+Now on day 2 only (Yarden 1.12: day 2 gets more varied music): `20-bleach-number-one.mp3`,
+`21-khachaturian-sabre-dance.mp3`, `22-bizet-carmen-toreadors.mp3` (from 31.7 s),
+`23-apashe-duel-of-the-fates.mp3`, `24-survivor-eye-of-the-tiger-hyperbits.mp3` (from 31.4 s),
+`25-5678s-woo-hoo-kill-bill.mp3` (Yarden's Friday pick), `26-le-castle-vania-shots-fired.mp3` (from 12.1 s),
+`27-le-castle-vania-led-spirals.mp3` (from 12.0 s), `28-health-blue-monday.mp3` (from 14.9 s) and
+`29-propellerheads-spybreak-matrix.mp3`. Sabre Dance starts at 1.0 s, past its lead-in silence.
 
 ## Adding a track
 

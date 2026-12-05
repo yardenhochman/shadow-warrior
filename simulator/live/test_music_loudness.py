@@ -45,6 +45,7 @@ def make_music(d: Path, segs):
     (d / "playlist.tsv").write_text("# id\tfile\ttitle\nXX\ta.mp3\tA\nYY\tb.mp3\tB\n")
     (d / "segments.json").write_text(json.dumps(segs))
     (d / "beats.json").write_text("{}")
+    (d / "schedule.json").write_text('{"days": ["2026-12-09", "2026-12-11"], "tracks": {"b.mp3": ["2026-12-11"]}}\n')
 
 
 def read(d):
@@ -194,6 +195,7 @@ class Deploy(unittest.TestCase):
             self.assertEqual(json.loads((out / "loudness.json").read_text())["a.mp3"]["section"], {"start": 2.0, "end": 4.0})
             self.assertEqual(json.loads((out / "segments.json").read_text()), {"a.mp3": {"start": 2, "end": 4}})
             self.assertTrue((out / "beats.json").exists())
+            self.assertEqual(json.loads((out / "schedule.json").read_text())["tracks"], {"b.mp3": ["2026-12-11"]}, "the station gets the day schedule")
 
     def test_package_refuses_stale(self):
         with tempfile.TemporaryDirectory() as t:

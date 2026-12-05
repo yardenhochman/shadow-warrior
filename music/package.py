@@ -4,8 +4,8 @@
     music/package.py DEST [--music-dir DIR]
 
 Re-measures every stale loudness entry (missing, or measured over another section than
-segments.json now; music/measure_loudness.py --refresh), then copies segments.json, loudness.json
-and beats.json into DEST. Exits 1 and copies nothing when an entry stays stale (ffmpeg failed, or
+segments.json now; music/measure_loudness.py --refresh), then copies segments.json, loudness.json,
+beats.json and schedule.json (which event day each track plays on) into DEST. Exits 1 and copies nothing when an entry stays stale (ffmpeg failed, or
 the MP3 is not on this machine): a station must never get a loudness.json that disagrees with
 its segments.json. Used by brain-rs/deploy/deploy.py; simulator/live/pi/deploy.sh runs the refresh
 before its rsync of the whole music/ folder.
@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import measure_loudness as ml  # noqa: E402
 
-FILES = ("segments.json", "loudness.json", "beats.json")
+FILES = ("segments.json", "loudness.json", "beats.json", "schedule.json")
 
 
 def package(dest: Path, music_dir: Path = HERE):

@@ -180,7 +180,11 @@ export class Sfx {
 
   startMusic() {
     if (!this.enabled) return;
-    if (this.playlist && this.playlist.available) { if (!this.playlist.playing) this.playlist.play(); return; }
+    if (this.playlist && this.playlist.available) {
+      if (this.playlist.playing) return;
+      this.playlist.toGameTrack?.(); this.playlist.play();   // today's tracks only (music/schedule.json, kept fresh by the playlist)
+      return;
+    }
     if (!this.ctx || this.music) return;
     const c = this.ctx, bpm = 128, beat = 60 / bpm;
     let next = c.currentTime + 0.05, step = 0;

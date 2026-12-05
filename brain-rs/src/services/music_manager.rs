@@ -175,46 +175,81 @@ pub fn load_loudness(dir: &Path) -> HashMap<String, f32> {
     }
 }
 
-/// Parse `schedule.json` text: `{"file.mp3": "YYYY-MM-DD"}`, the first day (local time) a track may
-/// play; tracks not listed play every day. Bad entries are skipped with a warning; bad JSON gives an
-/// empty map (everything plays).
-pub fn parse_schedule(json: &str) -> HashMap<String, NaiveDate> {
-    let raw: HashMap<String, serde_json::Value> = match serde_json::from_str(json) {
-        Ok(m) => m,
-        Err(e) => {
-            warn!("schedule.json is not a JSON object, every track plays: {}", e);
-            return HashMap::new();
-        }
-    };
-    raw.into_iter()
-        .filter_map(|(name, v)| match v.as_str().map(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d")) {
-            Some(Ok(day)) => Some((name, day)),
-            _ => {
-                warn!("schedule.json: skipping {}: expected \"YYYY-MM-DD\", got {}", name, v);
-                None
-            }
-        })
-        .collect()
+/// `schedule.json`: which event day(s) each track plays on (format in `music/README.md`).
+/// `{"days": ["2026-12-09", "2026-12-11"], "tracks": {"file.mp3": ["2026-12-11"]}}`; a track not
+/// listed plays every day. Same rules as the simulator (`simulator/web/js/schedule.js`) and the bridge
+/// that writes it (`simulator/live/music_schedule.py`).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Schedule {
+    /// The event days, sorted (plus any day a track names).
+    pub days: Vec<NaiveDate>,
+    /// Tracks that play on only some days, by file name.
+    pub tracks: HashMap<String, Vec<NaiveDate>>,
 }
 
-/// `schedule.json` in the playlist directory; missing file = every track plays every day.
-pub fn load_schedule(dir: &Path) -> HashMap<String, NaiveDate> {
-    match fs::read_to_string(dir.join("schedule.json")) {
-        Ok(text) => parse_schedule(&text),
-        Err(_) => HashMap::new(),
+impl Schedule {
+    /// The event day `today` belongs to: the latest one on or before it, else the first one.
+    pub fn event_day(&self, today: NaiveDate) -> Option<NaiveDate> {
+        self.days.iter().rev().find(|d| **d <= today).or(self.days.first()).copied()
+    }
+
+    /// Does `name` play on `today`'s event day? (Every track does without days.)
+    pub fn plays_on(&self, name: &str, today: NaiveDate) -> bool {
+        match (self.event_day(today), self.tracks.get(name)) {
+            (Some(day), Some(days)) => days.contains(&day),
+            _ => true,
+        }
     }
 }
 
-/// The tracks that may play on `today` (in library order). If the schedule holds back every
-/// track, all of them play: a fight without music would be worse than an early song.
-pub fn on_air(library: &[PathBuf], schedule: &HashMap<String, NaiveDate>, today: NaiveDate) -> Vec<PathBuf> {
-    let open: Vec<PathBuf> = library
-        .iter()
-        .filter(|p| schedule.get(&track_name(p)).is_none_or(|from| today >= *from))
-        .cloned()
-        .collect();
+fn parse_day(v: &serde_json::Value) -> Option<NaiveDate> {
+    v.as_str().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+}
+
+/// Parse `schedule.json` text. Bad days are skipped and a track with no valid day plays every day
+/// (with a warning); bad JSON gives an empty schedule (everything plays).
+pub fn parse_schedule(json: &str) -> Schedule {
+    let raw: serde_json::Value = match serde_json::from_str(json) {
+        Ok(v @ serde_json::Value::Object(_)) => v,
+        Ok(_) | Err(_) => {
+            warn!("schedule.json is not a JSON object, every track plays every day");
+            return Schedule::default();
+        }
+    };
+    let mut days: Vec<NaiveDate> = raw["days"].as_array().map(|a| a.iter().filter_map(parse_day).collect()).unwrap_or_default();
+    let mut tracks = HashMap::new();
+    if let Some(map) = raw["tracks"].as_object() {
+        for (name, v) in map {
+            let mut ds: Vec<NaiveDate> = v.as_array().map(|a| a.iter().filter_map(parse_day).collect()).unwrap_or_default();
+            ds.sort();
+            ds.dedup();
+            if ds.is_empty() {
+                warn!("schedule.json: {} has no valid day ({}), it plays every day", name, v);
+                continue;
+            }
+            days.extend(ds.iter().copied());
+            tracks.insert(name.clone(), ds);
+        }
+    }
+    days.sort();
+    days.dedup();
+    Schedule { days, tracks }
+}
+
+/// `schedule.json` in the playlist directory; missing file = every track plays every day.
+pub fn load_schedule(dir: &Path) -> Schedule {
+    match fs::read_to_string(dir.join("schedule.json")) {
+        Ok(text) => parse_schedule(&text),
+        Err(_) => Schedule::default(),
+    }
+}
+
+/// The tracks that may play on `today` (in library order). If the schedule leaves out every
+/// track, all of them play: a fight without music would be worse than the other day's song.
+pub fn on_air(library: &[PathBuf], schedule: &Schedule, today: NaiveDate) -> Vec<PathBuf> {
+    let open: Vec<PathBuf> = library.iter().filter(|p| schedule.plays_on(&track_name(p), today)).cloned().collect();
     if open.is_empty() && !library.is_empty() {
-        warn!("schedule.json holds back every track on {}, playing all of them", today);
+        warn!("schedule.json leaves out every track on {}, playing all of them", today);
         return library.to_vec();
     }
     open
@@ -443,8 +478,8 @@ pub struct MusicManager {
     event_bus: SharedEventBus,
     /// Every track file in `playlist_dir` (see `load_playlist`).
     library: Arc<RwLock<Vec<PathBuf>>>,
-    /// First day each held-back track may play, from `<playlist_dir>/schedule.json`.
-    schedule: Arc<RwLock<HashMap<String, NaiveDate>>>,
+    /// Event day(s) per track, from `<playlist_dir>/schedule.json` (re-read at each session start).
+    schedule: Arc<RwLock<Schedule>>,
     /// This session's tracks: the library minus tracks not on air today, (re)shuffled.
     playlist: Arc<RwLock<Vec<PathBuf>>>,
     current_track: Arc<RwLock<Option<String>>>,
@@ -533,7 +568,7 @@ impl MusicManager {
             config,
             event_bus,
             library: Arc::new(RwLock::new(Vec::new())),
-            schedule: Arc::new(RwLock::new(HashMap::new())),
+            schedule: Arc::new(RwLock::new(Schedule::default())),
             playlist: Arc::new(RwLock::new(Vec::new())),
             current_track: Arc::new(RwLock::new(None)),
             sink: Arc::new(RwLock::new(None)),
@@ -676,12 +711,12 @@ impl MusicManager {
         let schedule = load_schedule(&self.config.playlist_dir);
         let loudness = load_loudness(&self.config.playlist_dir);
         info!(
-            "Loaded {} tracks to playlist, {} with a section, {} with a loudness gain, {} held back until a date ({:?})",
+            "Loaded {} tracks to playlist, {} with a section, {} with a loudness gain, {} on only some event days ({:?})",
             count,
             segments.len(),
             loudness.len(),
-            schedule.len(),
-            schedule
+            schedule.tracks.len(),
+            schedule.tracks
         );
         *self.segments.write().await = segments;
         *self.loudness.write().await = loudness;
@@ -691,10 +726,16 @@ impl MusicManager {
 
     /// Build this session's playlist: the tracks on air `today`, reshuffled when shuffle is on.
     pub async fn prepare_session(&self, today: NaiveDate) {
+        // A schedule edited since start-up (the simulator's Music days tab, a copy) applies from this fight.
+        let fresh = load_schedule(&self.config.playlist_dir);
+        if fresh != *self.schedule.read().await {
+            info!("schedule.json changed: {} track(s) on only some event days", fresh.tracks.len());
+            *self.schedule.write().await = fresh;
+        }
         let mut tracks = on_air(&*self.library.read().await, &*self.schedule.read().await, today);
         let held = self.library.read().await.len() - tracks.len();
         if held > 0 {
-            info!("{} track(s) held back today ({})", held, today);
+            info!("{} track(s) not on today's event day ({})", held, today);
         }
         if self.config.shuffle {
             let previous = self.last_first.read().await.clone();
@@ -1423,50 +1464,82 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
+    const TWO_DAYS: &str = r#"{"days": ["2026-12-09", "2026-12-11"], "tracks": {"b.mp3": ["2026-12-11"], "c.mp3": ["2026-12-09"]}}"#;
+
     #[test]
-    fn schedule_parses_dates_and_skips_bad_entries() {
-        let s = parse_schedule(r#"{"b.mp3": "2026-12-11", "c.mp3": "11.12", "d.mp3": 5}"#);
-        assert_eq!(s.len(), 1);
-        assert_eq!(s["b.mp3"], day("2026-12-11"));
-        assert!(parse_schedule("not json").is_empty());
+    fn schedule_parses_days_and_skips_bad_entries() {
+        let s = parse_schedule(
+            r#"{"days": ["2026-12-09", "x"], "tracks": {"b.mp3": ["2026-12-11", "2026-12-11"], "c.mp3": "2026-12-11", "d.mp3": [], "e.mp3": ["11.12"]}}"#,
+        );
+        assert_eq!(s.days, vec![day("2026-12-09"), day("2026-12-11")], "a track's day joins the event days");
+        assert_eq!(s.tracks.len(), 1, "c, d, e have no valid day list: they play every day");
+        assert_eq!(s.tracks["b.mp3"], vec![day("2026-12-11")]);
+        assert_eq!(parse_schedule("not json"), Schedule::default());
+        assert_eq!(parse_schedule(r#"{"b.mp3": "2026-12-11"}"#).tracks.len(), 0, "the old from-date format is not read");
     }
 
     #[test]
-    fn a_track_is_held_back_until_its_date() {
-        let all: Vec<PathBuf> = ["a.mp3", "b.mp3"].iter().map(PathBuf::from).collect();
-        let s = parse_schedule(r#"{"b.mp3": "2026-12-11"}"#);
-        assert_eq!(on_air(&all, &s, day("2026-12-10")), vec![PathBuf::from("a.mp3")]);
-        assert_eq!(on_air(&all, &s, day("2026-12-11")), all);
-        assert_eq!(on_air(&all, &s, day("2026-12-12")), all);
+    fn a_date_maps_to_the_event_day_that_has_started() {
+        let s = parse_schedule(TWO_DAYS);
+        for (today, ev) in [("2026-12-01", "2026-12-09"), ("2026-12-09", "2026-12-09"), ("2026-12-10", "2026-12-09"), ("2026-12-11", "2026-12-11"), ("2027-01-01", "2026-12-11")] {
+            assert_eq!(s.event_day(day(today)), Some(day(ev)), "{}", today);
+        }
+        assert_eq!(Schedule::default().event_day(day("2026-12-09")), None);
     }
 
     #[test]
-    fn when_every_track_is_held_back_all_of_them_play() {
-        let all: Vec<PathBuf> = ["a.mp3"].iter().map(PathBuf::from).collect();
-        let s = parse_schedule(r#"{"a.mp3": "2026-12-11"}"#);
-        assert_eq!(on_air(&all, &s, day("2026-12-01")), all, "silence would be worse");
+    fn a_track_plays_only_on_its_days() {
+        let all: Vec<PathBuf> = ["a.mp3", "b.mp3", "c.mp3"].iter().map(PathBuf::from).collect();
+        let s = parse_schedule(TWO_DAYS);
+        let p = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(on_air(&all, &s, day("2026-12-09")), p(&["a.mp3", "c.mp3"]), "day 1: c is day-1 only, b waits for day 2");
+        assert_eq!(on_air(&all, &s, day("2026-12-10")), p(&["a.mp3", "c.mp3"]), "Thursday is still day 1");
+        assert_eq!(on_air(&all, &s, day("2026-12-11")), p(&["a.mp3", "b.mp3"]), "day 2: c is gone");
+        assert_eq!(on_air(&all, &s, day("2026-12-12")), p(&["a.mp3", "b.mp3"]));
+        assert_eq!(on_air(&all, &Schedule::default(), day("2026-12-11")), all, "no schedule: everything");
+    }
+
+    #[test]
+    fn when_no_track_is_on_air_all_of_them_play() {
+        let all: Vec<PathBuf> = ["b.mp3"].iter().map(PathBuf::from).collect();
+        let s = parse_schedule(TWO_DAYS);
+        assert_eq!(on_air(&all, &s, day("2026-12-09")), all, "silence would be worse");
+    }
+
+    #[test]
+    fn the_repo_schedule_parses_and_keeps_days_2_tracks_off_day_1() {
+        let s = parse_schedule(include_str!("../../../music/schedule.json"));
+        assert_eq!(s.days, vec![day("2026-12-09"), day("2026-12-11")]);
+        assert!(!s.tracks.is_empty());
+        assert!(!s.plays_on("29-propellerheads-spybreak-matrix.mp3", day("2026-12-09")));
+        assert!(s.plays_on("29-propellerheads-spybreak-matrix.mp3", day("2026-12-11")));
+        assert!(s.plays_on("01-doom-rip-and-tear.mp3", day("2026-12-09")));
     }
 
     #[tokio::test]
     async fn a_session_plays_only_tracks_on_air_that_day() {
         let dir = std::env::temp_dir().join(format!("sw-music-sched-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("a.mp3"), b"x").unwrap();
-        fs::write(dir.join("b.mp3"), b"x").unwrap();
-        fs::write(dir.join("schedule.json"), r#"{"b.mp3": "2026-12-11"}"#).unwrap();
+        for f in ["a.mp3", "b.mp3", "c.mp3"] {
+            fs::write(dir.join(f), b"x").unwrap();
+        }
+        fs::write(dir.join("schedule.json"), TWO_DAYS).unwrap();
         let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: true, volume: 1.0 };
         let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
         m.load_playlist().await.unwrap();
         let names = |v: &Vec<PathBuf>| { let mut n: Vec<String> = v.iter().map(|p| track_name(p)).collect(); n.sort(); n };
         for _ in 0..20 {
-            m.prepare_session(day("2026-12-10")).await;
-            assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3"]);
+            m.prepare_session(day("2026-12-09")).await;
+            assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3", "c.mp3"]);
         }
         m.prepare_session(day("2026-12-11")).await;
         assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3", "b.mp3"]);
-        // The next day the held track is gone again from a fresh day-10 session (no leftovers).
-        m.prepare_session(day("2026-12-10")).await;
-        assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3"]);
+        // An edit after start-up (c moved to both days) applies from the next session, no restart.
+        fs::write(dir.join("schedule.json"), r#"{"days": ["2026-12-09", "2026-12-11"], "tracks": {"b.mp3": ["2026-12-11"]}}"#).unwrap();
+        m.prepare_session(day("2026-12-11")).await;
+        assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3", "b.mp3", "c.mp3"]);
+        m.prepare_session(day("2026-12-09")).await;
+        assert_eq!(names(&*m.playlist.read().await), vec!["a.mp3", "c.mp3"]);
         fs::remove_dir_all(&dir).ok();
     }
 
