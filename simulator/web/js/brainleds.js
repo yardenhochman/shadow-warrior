@@ -403,6 +403,7 @@ export class BrainLeds {
       if (pv) scaleLayer(cols, pv.kind === 'beat' ? this.strength.beat : this.strength.drums, () => pv.beat.apply(cols, n, m.t, dtc));
       else {
         if (file !== this.beatFile) { this.beatFile = file; const g = file ? this.beatGrids[file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
+        this.beat.punchReach = this.drumLayer.punchReach = mode === 'fight'; // FIGHT: punches drive the dance mode's reach
         { const duck = this.punchDuck(); this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck); }
       }
     }
@@ -418,6 +419,7 @@ export class BrainLeds {
     const m = this.music(); if (!m) return;
     if (m.file !== this.beatFile) { this.beatFile = m.file; const g = m.file ? this.beatGrids[m.file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
     const cols = rig.cols.slice(0, Math.min(this.columns, rig.cols.length));
+    this.beat.punchReach = this.drumLayer.punchReach = false; // the jukebox outside FIGHT: the full dance
     this.drawBeat(cols, rig.n, m.t, Math.min(Math.max(dt, 0), 0.25), this.beat, this.drumLayer, this.strength.beat, this.strength.drums);
   }
 

@@ -30,6 +30,8 @@
 //   A jump from quiet to loud (a drop) hits every column at once and strobes for a bar. On top:
 //   a snare lights the columns that are off for a moment, hi-hats sparkle on the lit ones, a kick
 //   makes the lit ones brighter. Two colours per section, alternating along the columns.
+//   In FIGHT (`punchReach`, Yarden 5.12) the columns reach only danceFightRest of that height between
+//   punches, dimmer; a punch raises the height and brightness with the boost, as the wave's pump does.
 // - Flash (Yarden 4.12, "a quick flash on the music's beat instead of the wave"; beat_dance = 4):
 //   on every beat the whole strip flashes once, in the frame's own colour mixed with white, and
 //   fades in ~70 ms. Accented beats (downbeats) flash brighter; a punch makes the flashes brighter.
@@ -101,6 +103,9 @@ export const BEAT_STYLE = {
   danceHat: 0.5,      // hi-hat sparkle on lit columns
   danceKick: 0.25,    // a kick adds this to the lit columns
   danceLow: 0.55,     // column height at zero energy (share), full height at energy 1
+  // FIGHT (punchReach on, set by brainleds; Yarden 5.12 "full even when I'm not punching"): punches drive the dance
+  danceFightRest: 0.38, // share of that height between punches, growing to all of it at boost 1
+  danceFightDim: 0.7,   // brightness between punches, full at boost 1
   // flash mode (beat_dance = 4)
   flash: false,
   flashLevel: 0.45,   // brightness of a full-accent flash before the punch boost
@@ -180,6 +185,8 @@ export class BeatLayer {
     // which part to draw: 'all', 'beat' (the dance, no drum hits) or 'drums' (the hits only, no
     // glow or beat bands); the two halves let brainleds scale them with separate strengths
     this.part = 'all';
+    // FIGHT (brainleds): the dance mode's height and brightness follow the punch boost, as the wave's do
+    this.punchReach = false;
   }
 
   /** The playing track's grid ({beats, accent}) or null. Resets the dance. */
@@ -538,14 +545,17 @@ export class BeatLayer {
       else if (h.kind === 'hat') for (let c = 0; c < k; c++) d.hat[c] = Math.max(d.hat[c], h.a);
     }
     const pal = DANCE_PALETTES[d.pal], frameNo = this.frameNo++;
-    const height = s.danceLow + (1 - s.danceLow) * e;
+    // FIGHT: between punches only part of that height, dimmer; a punch raises both, relaxing with the boost (~1.4 s)
+    const pr = Math.min(1, this.boost), fr = this.punchReach ? s.danceFightRest + (1 - s.danceFightRest) * pr : 1;
+    const fv = this.punchReach ? s.danceFightDim + (1 - s.danceFightDim) * pr : 1;
+    const height = (s.danceLow + (1 - s.danceLow) * e) * fr;
     const top = Math.max(1, Math.round(n * height));
     for (let c = 0; c < k; c++) {
       const want = fn(step, k, c) * (dropOn ? 1 : 0.55 + 0.45 * Math.max(e, 0.3));
       d.lvl[c] = want >= d.lvl[c] ? want : Math.max(want, d.lvl[c] * fall);
       d.snare[c] *= Math.exp(-dt / 0.09); d.hat[c] *= Math.exp(-dt / 0.07);
       const lit = d.lvl[c] > 0.3;
-      const v = s.danceLevel * (d.lvl[c] + (lit ? s.danceKick * kick : 0)) * (dropOn ? 1.15 : 1);
+      const v = s.danceLevel * (d.lvl[c] + (lit ? s.danceKick * kick : 0)) * (dropOn ? 1.15 : 1) * fv;
       const col = pal[c % 2], other = pal[(c + 1) % 2], w = dropOn ? 0.45 : 0.1, a = cols[c];
       const sv = s.danceSnare * d.snare[c];
       for (let j = 0; j < top; j++) {

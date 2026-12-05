@@ -180,6 +180,23 @@ for (const mode of [1, 2]) {
   S3.apply(cols(), N, 17.05, dt); // seek into the loud section
   if (S3.danceInfo?.pat === 'drop') problems.push('dance: a seek fired the drop');
   console.log(`dance: flips ${flips}, alike ${same}/${frames}, patterns ${[...pats]}`);
+
+  // 7b. dance in FIGHT (punchReach, Yarden 5.12 "the meter is full even when I'm not punching"): the strip as the
+  // one-column layout sends it (brightest of the five columns per height) covers under 45 % between punches, more
+  // than 70 % right after a burst, and relaxes again within ~4 s. Misses: a reach that is right on the wire but whose
+  // colour or brightness reads wrong on the real strip (coverage only).
+  const cover = (c) => { let lit = 0; for (let i = 0; i < N; i++) if (c.some((a) => Math.max(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]) > 0.1)) lit++; return lit / N; };
+  const F = new BeatLayer(beatStyle('stronger')); F.setTrack(dgrid); F.drums = 3; F.punchReach = true;
+  const covAt = (t0, t1, punchAt = []) => { const out = []; for (let t = t0; t < t1; t += dt) { if (punchAt.some((p) => Math.abs(p - t) < dt / 2)) F.punch(70); const c = Array.from({ length: COLS }, () => new Float32Array(N * 3)); F.apply(c, N, t, dt); out.push(cover(c)); } return out; };
+  const idle = covAt(17.5, 24), burst = covAt(24, 26, [24, 24.4, 24.8, 25.2, 25.6]), relax = covAt(26, 31);
+  const mx = (a) => Math.max(...a), avgOf = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  if (!(mx(idle) < 0.45)) problems.push(`fight dance: idle coverage up to ${mx(idle).toFixed(2)} (want < 0.45 between punches)`);
+  if (!(mx(burst) > 0.7)) problems.push(`fight dance: a punch burst reaches only ${mx(burst).toFixed(2)} of the strip (want > 0.7)`);
+  if (!(mx(relax.slice(-60)) < 0.45)) problems.push(`fight dance: still ${mx(relax.slice(-60)).toFixed(2)} 4 s after the burst (want < 0.45)`);
+  const J = new BeatLayer(beatStyle('stronger')); J.setTrack(dgrid); J.drums = 3; // outside FIGHT (jukebox): the full dance
+  let jmax = 0; for (let t = 17.5; t < 24; t += dt) { const c = Array.from({ length: COLS }, () => new Float32Array(N * 3)); J.apply(c, N, t, dt); jmax = Math.max(jmax, cover(c)); }
+  if (!(jmax > 0.8)) problems.push(`dance outside FIGHT shrank to ${jmax.toFixed(2)} (want the full height)`);
+  console.log(`fight dance coverage: idle max ${mx(idle).toFixed(2)} avg ${avgOf(idle).toFixed(2)}, burst max ${mx(burst).toFixed(2)}, 4 s later ${mx(relax.slice(-60)).toFixed(2)}; jukebox max ${jmax.toFixed(2)}`);
 }
 
 // ---- flash mode
