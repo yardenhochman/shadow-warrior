@@ -10,6 +10,7 @@
  - a bridge subprocess on a free port (SW_MUSIC_DIR = a temp copy, never music/): GET /live/music-schedule lists every
    playlist track with its days and length; POST sets one track, writes atomically, logs who/what, refuses bad input
    without touching the file.
+Env: SW_TEST_WLED = the test bridge's fake WLED address (default 127.0.0.3), so parallel runs do not collide.
 """
 import json
 import os
@@ -122,8 +123,8 @@ class Bridge(unittest.TestCase):
         (d / "loudness.json").write_text("{}")
         cls.port = free_port()
         cls.log = open(Path(cls.tmp) / "bridge.log", "w+")
-        env = {**os.environ, "SW_MUSIC_DIR": str(d), "WLED_HOST": ""}
-        cls.proc = subprocess.Popen(["uv", "run", "-q", str(HERE / "bridge.py"), "--no-ble", "--port", str(cls.port), "--host", "127.0.0.1", "--wled", "127.0.0.3"],
+        env = {**os.environ, "SW_MUSIC_DIR": str(d), "WLED_HOST": "", "SW_ENGINE_PICKS": "0"}
+        cls.proc = subprocess.Popen(["uv", "run", "-q", str(HERE / "bridge.py"), "--no-ble", "--port", str(cls.port), "--host", "127.0.0.1", "--wled", os.environ.get("SW_TEST_WLED", "127.0.0.3"), "--no-picks-commit"],
                                     env=env, stdout=cls.log, stderr=subprocess.STDOUT)
         cls.base = f"http://127.0.0.1:{cls.port}"
         for _ in range(150):

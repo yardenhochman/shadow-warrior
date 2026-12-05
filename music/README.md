@@ -188,15 +188,19 @@ renders a side-by-side demo with the music (and fails if the layer darkens a pix
 `days` are the event days (Wed 9.12 and Fri 11.12, Burnerot 2026). `tracks` lists only the tracks
 that play on some of them; an unlisted track plays every day. A date counts as the event day that has
 most recently started: before 9.12 and on Thursday 10.12 it is day 1, from 11.12 on it is day 2. If no
-track would play that day, all of them play. The rules are the same in brain-rs
-(`music_manager.rs`: `parse_schedule`, `on_air`; the Pi's local date, so its clock must be right; re-read
-at each fight start), the simulator (`simulator/web/js/schedule.js`; the PC engine re-reads it every 15 s)
+track would play that day, all of them play (the Music days card then says "All N songs"). A day is
+exactly `YYYY-MM-DD`, zero-padded and a real calendar date; anything else (`2026-12-9`, `+2026-12-11`,
+`2026-W50-3`, `2026-02-31`) is ignored, and wrong JSON types (`tracks` a list, `days` a number) read as no
+schedule for that part. The rules are the same in brain-rs
+(`music_manager.rs`: `parse_schedule`, `on_air`; today is the date in Asia/Jerusalem from the station's UTC
+clock, whatever its system time zone, so the clock must be right; re-read at each fight start), the simulator (`simulator/web/js/schedule.js`; the PC engine re-reads it every 15 s)
 and the bridge (`simulator/live/music_schedule.py`).
 
 Edit it in the simulator's **Music days** section of the controls panel (under Music; `index.html#days` opens it, made for a phone): one row per song
 with its length and a toggle per day. The bridge's `POST /live/music-schedule` (`{"file", "days", "who"}`)
 writes the file atomically, refuses unknown files, days that are not event days and a song with no day
-left, and logs each change in the bridge log. It does not commit: an edit there is a change to commit.
+left, and logs each change in the bridge log. A save over a malformed hand edit rewrites the file in
+canonical form as every reader saw it, plus the change (logged as a rewrite). It does not commit: an edit there is a change to commit.
 `brain-rs/deploy/deploy.py` ships it with `segments.json` (`music/package.py`); `simulator/live/pi/deploy.sh`
 copies the whole folder.
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 from pathlib import Path
 
 log = logging.getLogger("bridge")
@@ -27,9 +28,16 @@ class ScheduleError(ValueError):
     """A change the schedule refuses (unknown track, unknown day, no day left)."""
 
 
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
 def _day(s) -> str | None:
+    """A day is exactly YYYY-MM-DD (ASCII digits, zero-padded, no sign, space or time) and a real calendar date; the
+    same rule as schedule.js and brain-rs parse_day. Anything else (2026-12-9, 2026-W50-3, 2026-02-31) is not a day."""
+    if not isinstance(s, str) or not _DAY.fullmatch(s):
+        return None
     try:
-        return dt.date.fromisoformat(s).isoformat() if isinstance(s, str) and len(s) == 10 else None
+        return dt.date(int(s[:4]), int(s[5:7]), int(s[8:])).isoformat()
     except ValueError:
         return None
 
@@ -40,9 +48,16 @@ def parse(data) -> dict:
     if not isinstance(data, dict):
         log.warning("schedule.json is not an object, every track plays every day")
         return {"days": [], "tracks": {}}
-    days = {d for d in map(_day, data.get("days") or []) if d}
+    raw_days, raw_tracks = data.get("days"), data.get("tracks")
+    if raw_days is not None and not isinstance(raw_days, list):
+        log.warning("schedule.json: days is not a list (%r), ignored", raw_days)
+        raw_days = None
+    if raw_tracks is not None and not isinstance(raw_tracks, dict):
+        log.warning("schedule.json: tracks is not an object (%r), every track plays every day", raw_tracks)
+        raw_tracks = None
+    days = {d for d in map(_day, raw_days or []) if d}
     tracks = {}
-    for name, v in (data.get("tracks") or {}).items():
+    for name, v in (raw_tracks or {}).items():
         ds = sorted({d for d in map(_day, v)} - {None}) if isinstance(v, list) else []
         if not ds:
             log.warning("schedule.json: %s has no valid day (%r), it plays every day", name, v)
@@ -104,6 +119,15 @@ def set_track(path: Path, file: str, days, known: set[str]) -> tuple[dict, list[
         raise ScheduleError(f"not an event day: {', '.join(bad)} (event days: {', '.join(sched['days'])})")
     if not want:
         raise ScheduleError("a track must stay on at least one day")
+    # A malformed file (a hand edit with wrong types or bad days) reads leniently, as the brain and the simulator read
+    # it, and this write replaces it with that reading: what played before the change still plays after it.
+    try:
+        raw = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        raw = None
+    if raw != json.loads(dump(sched)):
+        log.warning("schedule.json: rewriting a hand-edited file in canonical form as read (%s); was %s",
+                    json.dumps(sched), json.dumps(raw)[:300])
     old = days_of(sched, file)
     if want == sched["days"]:
         sched["tracks"].pop(file, None)   # every day: not listed

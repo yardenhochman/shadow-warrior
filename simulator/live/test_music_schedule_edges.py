@@ -8,10 +8,12 @@
  - Parity: every case in simulator/web/test/schedule_parity.json through music_schedule.load + on_air; the same file
    drives simulator/web/test/schedule_parity.mjs and brain-rs src/schedule_parity_tests.rs, so the three readers agree
    on each date's list. A case's known_bug["py"] expects this reader to disagree (and fails once it agrees).
- - A malformed schedule.json (wrong JSON types) must not break the bridge: GET answers 200 with every track on every day.
+ - A malformed schedule.json (wrong JSON types) must not break the bridge: GET answers 200 with every track on every day,
+   and a POST over it rewrites it cleanly (what every reader saw plus the change; refused without a readable day).
  - Two phones saving at once (many concurrent POSTs on different tracks) lose no change and leave no temp file.
  - A unicode playlist file name can be set, is written escaped, and reads back the same.
  - Midnight: the event day switches exactly at 11.12 00:00 and stays day 2 after 12.12.
+Env: SW_TEST_WLED = the fake WLED address of the test bridge (default 127.0.0.4), so parallel runs do not collide.
 A bug this still misses: the bridge's own idea of "today" (time.strftime) is not injectable, so its today_day is only
 checked for being one of the days.
 """
@@ -115,7 +117,7 @@ class Bridge(unittest.TestCase):
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
         cls.proc = subprocess.Popen(["uv", "run", "-q", str(HERE / "bridge.py"), "--no-ble", "--no-picks-commit", "--port", str(cls.port),
-                                     "--host", "127.0.0.1", "--wled", "127.0.0.4"], env=env, stdout=cls.log, stderr=subprocess.STDOUT)
+                                     "--host", "127.0.0.1", "--wled", os.environ.get("SW_TEST_WLED", "127.0.0.4")], env=env, stdout=cls.log, stderr=subprocess.STDOUT)
         cls.base = f"http://127.0.0.1:{cls.port}"
         for _ in range(150):
             try:
@@ -185,19 +187,37 @@ class Bridge(unittest.TestCase):
         self.assertEqual(s, 400, "no event days without the file: nothing to set")
         self.assertFalse((self.dir / "schedule.json").exists(), "a refused change creates no file")
 
-    @unittest.expectedFailure
-    def test_KNOWN_BUG_malformed_types_break_get(self):
-        # A hand edit with the wrong JSON types: the readers are lenient (every track every day), the bridge must be too.
-        # KNOWN BUG (5.12): music_schedule.parse calls .items() on a list and iterates a number -> 500 from the bridge,
-        # so the Music days section shows "Could not load the schedule" and every POST answers 500.
-        for text in ('{"days": ["2026-12-09", "2026-12-11"], "tracks": ["a.mp3"]}', '{"days": 5, "tracks": {}}',
-                     '{"days": ["2026-12-09"], "tracks": "a.mp3"}'):
+    def test_malformed_types_read_as_no_schedule(self):
+        # A hand edit with the wrong JSON types: the bridge reads it as the brain and the simulator do (bad parts ignored,
+        # so everything plays) instead of answering 500 (fixed 5.12; the Music days section showed "Could not load").
+        for text, days in (('{"days": ["2026-12-09", "2026-12-11"], "tracks": ["a.mp3"]}', [D1, D2]), ('{"days": 5, "tracks": {}}', []),
+                           ('{"days": ["2026-12-09"], "tracks": "a.mp3"}', [D1])):
             with self.subTest(text):
                 (self.dir / "schedule.json").write_text(text)
                 s, view = call(self.base + "/live/music-schedule")
                 self.assertEqual(s, 200, f"GET with {text}: {view}")
+                self.assertEqual(view["days"], days)
+                self.assertTrue(all(t["days"] == days for t in view["tracks"]), "every track on every day")
                 s, raw = call(self.base + "/live/music-schedule?raw=1")
-                self.assertEqual(s, 200, f"GET raw with {text}: {raw}")
+                self.assertEqual((s, raw), (200, {"days": days, "tracks": {}}), f"GET raw with {text}")
+
+    def test_post_over_a_malformed_file_rewrites_it_cleanly(self):
+        # Choice (5.12): a save over a malformed file writes what every reader saw plus the change, in canonical form,
+        # and the bridge log says it rewrote a hand edit; without event days (nothing readable) it is refused.
+        (self.dir / "schedule.json").write_text('{"days": 5, "tracks": {"%s": ["2026-12-11", "2026-W50-3"], "x": 7}, "extra": 1}' % NAMES[1])
+        s, r = call(self.base + "/live/music-schedule", {"file": NAMES[0], "days": [D2], "who": "p"})
+        self.assertEqual((s, r.get("ok")), (200, True), r)
+        want = {"days": [D2], "tracks": {NAMES[1]: [D2]}}   # the only readable day; "x" and the week date dropped
+        self.assertEqual(self.sched(), want)
+        self.assertEqual((self.dir / "schedule.json").read_text(), ms.dump(want))
+        self.log.flush()
+        self.log.seek(0)
+        self.assertIn("rewriting a hand-edited file", self.log.read())
+        (self.dir / "schedule.json").write_text('{"days": ["2026-12-09"')
+        before = (self.dir / "schedule.json").read_text()
+        s, r = call(self.base + "/live/music-schedule", {"file": NAMES[0], "days": [D1], "who": "p"})
+        self.assertEqual(s, 400, "not JSON: no event days, nothing to set")
+        self.assertEqual((self.dir / "schedule.json").read_text(), before, "a refused change leaves the file as it was")
 
 
 class Package(unittest.TestCase):

@@ -66,6 +66,7 @@ serialport = { version = "4", default-features = false }
 
 # Date/Time
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 
 # Device Discovery
 ssdp-client = "2.0"

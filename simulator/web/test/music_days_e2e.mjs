@@ -7,13 +7,14 @@
 //    11.12 standing on song 1 passes over it;
 //  - the last day of a song cannot be switched off (the toggle refuses, the API answers 400, the file is unchanged);
 //  - an unknown file and a day that is not an event day are refused (400, file unchanged);
-//  - toggling day 2 back puts the song on both days again (unlisted in the file).
+//  - toggling day 2 back puts the song on both days again (unlisted in the file);
+//  - a day with no song picked (every song Fri only) says the arena plays all of them, and the engine does.
 // Run: PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/music_days_e2e.mjs
-// Env: SHOTS=<dir> also saves 390 px and 1440 px screenshots of the tab. Needs uv, ffprobe and the untracked music/*.mp3
+// Env: SW_TEST_WLED = the test bridge's fake WLED address (default 127.0.0.3; parallel runs pick their own). SHOTS=<dir> also saves 390 px and 1440 px screenshots of the tab. Needs uv, ffprobe and the untracked music/*.mp3
 // (a worktree: hardlink them in). About 1 minute. Exits 1 on any problem.
 // A bug this still misses: the brain on the station reads schedule.json only from its own playlist_dir (deploy copies it).
 import { createRequire } from 'module';
-import { mkdtempSync, copyFileSync, readFileSync, rmSync, mkdirSync, existsSync } from 'fs';
+import { mkdtempSync, copyFileSync, readFileSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'fs';
 import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
@@ -36,8 +37,8 @@ const sched = () => JSON.parse(readFileSync(join(dir, 'schedule.json'), 'utf8'))
 const port = await new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 const BASE = `http://127.0.0.1:${port}/`;
 let blog = '';
-const bridge = spawn('uv', ['run', '-q', join(ROOT, 'simulator/live/bridge.py'), '--no-ble', '--port', String(port), '--host', '127.0.0.1', '--wled', '127.0.0.3'],
-  { env: { ...env, SW_MUSIC_DIR: dir, WLED_HOST: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const bridge = spawn('uv', ['run', '-q', join(ROOT, 'simulator/live/bridge.py'), '--no-ble', '--port', String(port), '--host', '127.0.0.1', '--wled', process.env.SW_TEST_WLED || '127.0.0.3', '--no-picks-commit'],
+  { env: { ...env, SW_MUSIC_DIR: dir, WLED_HOST: '', SW_ENGINE_PICKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
 bridge.stdout.on('data', (d) => { blog += d; }); bridge.stderr.on('data', (d) => { blog += d; });
 const post = async (body) => { const r = await fetch(`${BASE}live/music-schedule`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
 let browser;
@@ -122,6 +123,21 @@ try {
   } else await post({ file: SONG, days: [D1, D2], who: 'e2e' });
   check(!(SONG in sched().tracks) && sched().tracks[DAY2_ONLY]?.join() === D2, 'song 1 back on both days (unlisted), song 29 still day 2 only');
   check(!existsSync(join(dir, 'schedule.tmp')), 'no temp file left');
+  // A day with no song picked (every song Fri only): the arena plays all of them, and the card says so (not "0 songs").
+  if (hasTab) {
+    const files = (await (await fetch(`${BASE}live/music-schedule`)).json()).tracks.map((t) => t.file);
+    writeFileSync(join(dir, 'schedule.json'), JSON.stringify({ days: [D1, D2], tracks: Object.fromEntries(files.map((f) => [f, [D2]])) }));
+    await phone.reload();
+    await until(() => phone.locator('.mdDayCount').count(), 15000);
+    const counts = await phone.locator('.mdDayCount').allTextContents(), note = await phone.locator('.mdDayHead.fallback .mdDayNote').allTextContents();
+    check(JSON.stringify(counts) === JSON.stringify([`All ${files.length} songs`, `${files.length} songs`]) && note.length === 1 && /plays all of them/.test(note[0]),
+      `a day with no song picked says the arena plays all of them: ${JSON.stringify(counts)} ${JSON.stringify(note)}`);
+    const sum = await phone.locator('#sec-days summary small').textContent().catch(() => '');
+    check(/all \d+ \(none picked\)/.test(sum) && !/\b0 songs/.test(sum), `summary line: ${sum}`);
+    if (process.env.SHOTS) await phone.screenshot({ path: join(process.env.SHOTS, 'days-fallback.png') });
+    const engDay1 = await until(async () => { const d1 = await forDay(D1); return d1 && d1.length === files.length && d1; }, 20000, 500);
+    check(engDay1, 'engine: 9.12 with no song picked plays all of them');
+  }
   check(!errs.length, `no page errors ${errs.join(' | ')}`);
 } catch (e) {
   check(false, `test crashed: ${e.stack || e}`);

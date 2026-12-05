@@ -12,6 +12,7 @@ Works on temp copies of music metadata with two generated sine tracks, never on 
    stale file at start-up is fixed; a failed measurement is logged and does not loop;
  - deploy packaging: music/package.py, brain-rs deploy.py --stage-music and pi/deploy.sh --stage ship a
    fresh loudness.json and refuse to ship a stale one.
+Env: SW_TEST_WLED = the test bridge's fake WLED address (default 127.0.0.3), so parallel runs do not collide.
 """
 import json
 import os
@@ -100,10 +101,10 @@ class Bridge(unittest.TestCase):
 
     def start(self):
         self.port = free_port()
-        env = {**os.environ, "SW_MUSIC_DIR": str(self.d), "WLED_HOST": ""}
+        env = {**os.environ, "SW_MUSIC_DIR": str(self.d), "WLED_HOST": "", "SW_ENGINE_PICKS": "0"}
         self.log = open(self.d / "bridge.log", "w")
         self.proc = subprocess.Popen([sys.executable, str(REPO / "simulator/live/bridge.py"), "--no-ble", "--port", str(self.port),
-                                      "--host", "127.0.0.1", "--wled", "127.0.0.3"], env=env, stdout=self.log, stderr=subprocess.STDOUT)
+                                      "--host", "127.0.0.1", "--wled", os.environ.get("SW_TEST_WLED", "127.0.0.3"), "--no-picks-commit"], env=env, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(100):
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{self.port}/live/status", timeout=1)

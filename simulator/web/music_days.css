@@ -36,3 +36,4 @@
 .mdRow.shake { animation: mdShake .4s; }
 @keyframes mdShake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 @media (prefers-reduced-motion: reduce) { .mdRow.shake { animation: none; } .mdDay { transition: none; } }
+.mdDayHead.fallback { border-style: dashed; }

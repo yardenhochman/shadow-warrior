@@ -3,7 +3,8 @@
 //! `simulator/web/test/schedule_parity.mjs`) written to a playlist dir and read with `load_schedule` gives the
 //! same on-air list per date as the bridge and the simulator. A case's `known_bug.rs` expects this reader to
 //! disagree and fails once it agrees (then remove the marker).
-//! A bug this still misses: `play()` takes today from `chrono::Local`, so the station's time zone is not covered.
+//! A bug this still misses: `play()` passes `arena_today(Utc::now())` (Asia/Jerusalem, tested in music_manager.rs), but
+//! the call itself is not exercised here.
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

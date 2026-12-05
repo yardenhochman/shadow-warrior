@@ -2,7 +2,8 @@
 // between days, so a song can play on both or only on Friday"). Since the single Arena view (side.js) it is a section of the
 // controls panel, under Music: index.html#days opens it. Made for a 390 px phone. One row per playlist song: number, title and
 // artist, the length that plays in a fight (its section, else the whole track), a toggle per event day and a preview that
-// plays on this device only. Each day shows its song count and minutes.
+// plays on this device only. Each day shows its song count and minutes; a day with no song picked says the arena plays all
+// of them (the fallback: a fight never goes silent).
 //
 // Data: GET /live/music-schedule (the bridge; music/schedule.json + playlist.tsv + lengths). A toggle saves at once
 // (optimistic) with POST {file, days, who}; a refused or failed save puts the toggle back and says why. A song keeps at
@@ -44,15 +45,18 @@ export function mountMusicDays(details) {
   const summary = details.querySelector('summary small');
   function renderDays() {
     const today = data.today_day;
-    if (summary) summary.textContent = `which day each song plays: ${data.days.map((d) => `${dayLabel(d)} ${data.tracks.filter((t) => t.days.includes(d)).length} songs`).join(' · ')}`;
+    // A day with no song of its own plays every song (the arena's fallback: schedule.js onAir, brain-rs on_air), so it
+    // says so instead of "0 songs".
+    const onDay = (d) => data.tracks.filter((t) => t.days.includes(d));
+    if (summary) summary.textContent = `which day each song plays: ${data.days.map((d) => { const n = onDay(d).length; return `${dayLabel(d)} ${n ? `${n} songs` : `all ${data.tracks.length} (none picked)`}`; }).join(' · ')}`;
     daysBox.replaceChildren(...data.days.map((d, i) => {
-      const on = data.tracks.filter((t) => t.days.includes(d));
+      const picked = onDay(d), fallback = !picked.length && data.tracks.length > 0, on = fallback ? data.tracks : picked;
       const known = on.map(playLength).filter((x) => x != null), mins = Math.round(known.reduce((a, b) => a + b, 0) / 60);
-      const only = on.filter((t) => t.days.length === 1).length;
-      const card = el('div', 'mdDayHead' + (d === today ? ' today' : '')); card.dataset.day = d;
-      const notes = [`${mins} min`, only ? `${only} only this day` : '', d === data.today ? 'today' : d === today ? 'the arena plays this list now' : '',
+      const only = picked.filter((t) => t.days.length === 1).length;
+      const card = el('div', 'mdDayHead' + (d === today ? ' today' : '') + (fallback ? ' fallback' : '')); card.dataset.day = d;
+      const notes = [`${mins} min`, fallback ? 'no song picked for this day, so the arena plays all of them' : '', only ? `${only} only this day` : '', d === data.today ? 'today' : d === today ? 'the arena plays this list now' : '',
         known.length < on.length ? `${on.length - known.length} without a length` : ''].filter(Boolean);
-      card.append(el('div', 'mdDayName', `${dayLabel(d)} · day ${i + 1}`), el('div', 'mdDayCount', `${on.length} songs`), el('div', 'mdDayNote', notes.join(' · ')));
+      card.append(el('div', 'mdDayName', `${dayLabel(d)} · day ${i + 1}`), el('div', 'mdDayCount', fallback ? `All ${on.length} songs` : `${on.length} songs`), el('div', 'mdDayNote', notes.join(' · ')));
       return card;
     }));
   }

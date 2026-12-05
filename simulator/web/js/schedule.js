@@ -2,15 +2,24 @@
 //   {"days": ["2026-12-09", "2026-12-11"], "tracks": {"file.mp3": ["2026-12-11"]}}
 // Unlisted tracks play every day. A date maps to the event day that has most recently started (before the first
 // day: the first). If no track is on air that day, all of them play. Same rules as brain-rs music_manager.rs.
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+/** A day is exactly YYYY-MM-DD (zero-padded, no sign, space or time) and a real calendar date (no 31 Feb, no month 13,
+ *  no year 0); the same rule as music_schedule.py _day and brain-rs parse_day. */
+export function isDay(d) {
+  if (typeof d !== 'string' || !DAY.test(d)) return false;
+  const [y, m, day] = d.split('-').map(Number);
+  if (y < 1) return false;
+  const t = new Date(0); t.setUTCFullYear(y, m - 1, day);   // setUTCFullYear: years below 100 stay as written
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === day;
+}
 
 /** Lenient read of the parsed JSON: bad entries play every day; days a track uses are added to `days`. */
 export function parseSchedule(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { days: [], tracks: {} };
-  const days = new Set((Array.isArray(data.days) ? data.days : []).filter((d) => typeof d === 'string' && DAY.test(d)));
+  const days = new Set((Array.isArray(data.days) ? data.days : []).filter(isDay));
   const tracks = {};
   for (const [file, v] of Object.entries(data.tracks && typeof data.tracks === 'object' ? data.tracks : {})) {
-    const ds = [...new Set(Array.isArray(v) ? v.filter((d) => typeof d === 'string' && DAY.test(d)) : [])].sort();
+    const ds = [...new Set(Array.isArray(v) ? v.filter(isDay) : [])].sort();
     if (!ds.length) { console.warn(`[music] schedule.json: ${file} has no valid day, it plays every day`); continue; }
     tracks[file] = ds; ds.forEach((d) => days.add(d));
   }

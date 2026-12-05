@@ -1,5 +1,5 @@
 {
- "_": "Shared cases for the music day schedule: music_schedule.py, schedule.js and brain-rs music_manager.rs must give the same on-air list for each date. text is the schedule.json content; expect maps a local date to the files (in playlist order) that a fight may play. known_bug: {impl: why} marks a reader known to disagree (py, js, rs); its test fails when that reader starts to agree, so the marker gets removed.",
+ "_": "Shared cases for the music day schedule: music_schedule.py, schedule.js and brain-rs music_manager.rs must give the same on-air list for each date. text is the schedule.json content; expect maps a local date to the files (in playlist order) that a fight may play. A day is exactly YYYY-MM-DD and a real calendar date (year 1+) in all three. known_bug: {impl: why} marks a reader known to disagree (py, js, rs); its test fails when that reader starts to agree, so the marker gets removed.",
  "cases": [
   {
    "name": "repo shape: b and c day 2 only",
@@ -496,9 +496,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "py": "music_schedule.parse crashes on wrong JSON types (no isinstance check), so load() raises and the bridge answers 500"
    }
   },
   {
@@ -540,9 +537,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "py": "music_schedule.parse crashes on wrong JSON types (no isinstance check), so load() raises and the bridge answers 500"
    }
   },
   {
@@ -625,9 +619,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "py": "music_schedule.parse crashes on wrong JSON types (no isinstance check), so load() raises and the bridge answers 500"
    }
   },
   {
@@ -755,9 +746,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "js": "schedule.js checks only the YYYY-MM-DD shape, so 2026-02-31 becomes an event day and the track is off on both real days"
    }
   },
   {
@@ -796,9 +784,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "js": "schedule.js keeps 2026-13-01 as an event day: from 2027 the list maps to it"
    }
   },
   {
@@ -840,9 +825,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "rs": "chrono %d reads one digit, so 2026-12-9 is 9.12 on the brain only"
    }
   },
   {
@@ -884,9 +866,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "py": "_day uses date.fromisoformat, which reads ISO week dates (2026-W50-3 = 9.12) since Python 3.11"
    }
   },
   {
@@ -928,9 +907,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "rs": "chrono parse_from_str skips leading whitespace, so ' 2026-12-11' is 11.12 on the brain only"
    }
   },
   {
@@ -1013,9 +989,6 @@
      "b.mp3",
      "c.mp3"
     ]
-   },
-   "known_bug": {
-    "rs": "chrono %Y reads a sign, so +2026-12-11 is 11.12 on the brain only"
    }
   },
   {
@@ -1070,6 +1043,235 @@
     "2026-12-11": [],
     "2026-12-12": [],
     "2027-01-01": []
+   }
+  },
+  {
+   "name": "year 0 (0000-12-11) is not a day",
+   "text": "{\"days\": [\"2026-12-09\", \"2026-12-11\"], \"tracks\": {\"b.mp3\": [\"0000-12-11\"]}}",
+   "files": [
+    "a.mp3",
+    "b.mp3",
+    "c.mp3"
+   ],
+   "expect": {
+    "2026-12-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-09": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-10": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-11": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-12": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2027-01-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ]
+   }
+  },
+  {
+   "name": "29 Feb of a non-leap year is not a day",
+   "text": "{\"days\": [\"2026-12-09\", \"2026-12-11\"], \"tracks\": {\"b.mp3\": [\"2027-02-29\"]}}",
+   "files": [
+    "a.mp3",
+    "b.mp3",
+    "c.mp3"
+   ],
+   "expect": {
+    "2026-12-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-09": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-10": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-11": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-12": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2027-01-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ]
+   }
+  },
+  {
+   "name": "full-width digits are not a day",
+   "text": "{\"days\": [\"2026-12-09\", \"2026-12-11\"], \"tracks\": {\"b.mp3\": [\"２０２６-12-11\"]}}",
+   "files": [
+    "a.mp3",
+    "b.mp3",
+    "c.mp3"
+   ],
+   "expect": {
+    "2026-12-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-09": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-10": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-11": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-12": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2027-01-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ]
+   }
+  },
+  {
+   "name": "a trailing newline is not a day",
+   "text": "{\"days\": [\"2026-12-09\", \"2026-12-11\"], \"tracks\": {\"b.mp3\": [\"2026-12-11\\n\"]}}",
+   "files": [
+    "a.mp3",
+    "b.mp3",
+    "c.mp3"
+   ],
+   "expect": {
+    "2026-12-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-09": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-10": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-11": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-12": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2027-01-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ]
+   }
+  },
+  {
+   "name": "a minus sign is not a day",
+   "text": "{\"days\": [\"2026-12-09\", \"2026-12-11\"], \"tracks\": {\"b.mp3\": [\"-2026-12-11\"]}}",
+   "files": [
+    "a.mp3",
+    "b.mp3",
+    "c.mp3"
+   ],
+   "expect": {
+    "2026-12-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-09": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-10": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-11": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2026-12-12": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ],
+    "2027-01-01": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ]
+   }
+  },
+  {
+   "name": "29 Feb of a leap year is a day (a third event day)",
+   "text": "{\"days\": [\"2026-12-09\", \"2026-12-11\"], \"tracks\": {\"b.mp3\": [\"2028-02-29\"]}}",
+   "files": [
+    "a.mp3",
+    "b.mp3",
+    "c.mp3"
+   ],
+   "expect": {
+    "2026-12-11": [
+     "a.mp3",
+     "c.mp3"
+    ],
+    "2028-02-28": [
+     "a.mp3",
+     "c.mp3"
+    ],
+    "2028-02-29": [
+     "a.mp3",
+     "b.mp3",
+     "c.mp3"
+    ]
    }
   }
  ]

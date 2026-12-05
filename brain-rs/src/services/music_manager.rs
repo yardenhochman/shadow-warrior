@@ -202,8 +202,29 @@ impl Schedule {
     }
 }
 
+/// A day is exactly `YYYY-MM-DD` (ASCII digits, zero-padded, no sign, space or time) and a real calendar date (year
+/// 1 or later); the same rule as `music_schedule.py` `_day` and `schedule.js` `isDay`. chrono's `%Y-%m-%d` alone
+/// also reads `2026-12-9`, ` 2026-12-11` and `+2026-12-11`.
 fn parse_day(v: &serde_json::Value) -> Option<NaiveDate> {
-    v.as_str().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+    let s = v.as_str()?;
+    let b = s.as_bytes();
+    let shape = b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+    if !shape {
+        return None;
+    }
+    let (y, m, d) = (s[..4].parse().ok()?, s[5..7].parse().ok()?, s[8..].parse().ok()?);
+    if y < 1 {
+        return None;
+    }
+    NaiveDate::from_ymd_opt(y, m, d)
+}
+
+/// The arena's time zone: the event day flips at Israeli midnight whatever the station's system clock zone is.
+pub const ARENA_TZ: chrono_tz::Tz = chrono_tz::Asia::Jerusalem;
+
+/// The arena's calendar date at `now` (Asia/Jerusalem), the "today" the schedule is read for.
+pub fn arena_today(now: chrono::DateTime<chrono::Utc>) -> NaiveDate {
+    now.with_timezone(&ARENA_TZ).date_naive()
 }
 
 /// Parse `schedule.json` text. Bad days are skipped and a track with no valid day plays every day
@@ -751,7 +772,7 @@ impl MusicManager {
             return Ok(());
         }
 
-        self.prepare_session(chrono::Local::now().date_naive()).await;
+        self.prepare_session(arena_today(chrono::Utc::now())).await;
 
         let playlist = self.playlist.read().await;
         if playlist.is_empty() {
@@ -1476,6 +1497,33 @@ mod tests {
         assert_eq!(s.tracks["b.mp3"], vec![day("2026-12-11")]);
         assert_eq!(parse_schedule("not json"), Schedule::default());
         assert_eq!(parse_schedule(r#"{"b.mp3": "2026-12-11"}"#).tracks.len(), 0, "the old from-date format is not read");
+    }
+
+    #[test]
+    fn strict_days_only() {
+        let d = |s: &str| parse_day(&serde_json::Value::String(s.into()));
+        assert_eq!(d("2026-12-09"), Some(day("2026-12-09")));
+        assert_eq!(d("2028-02-29"), Some(day("2028-02-29")), "a leap day is a day");
+        for bad in ["2026-12-9", " 2026-12-11", "2026-12-11 ", "+2026-12-11", "-2026-12-11", "2026-02-31", "2026-13-01", "2027-02-29",
+                    "0000-01-01", "2026-W50-3", "2026-12-11T00:00", "20261211", "2026/12/11", "２０２６-12-11", "2026-12-11\n"] {
+            assert_eq!(d(bad), None, "{:?} is not a day", bad);
+        }
+        assert_eq!(parse_day(&serde_json::json!(20261211)), None);
+    }
+
+    /// The event day flips at Israeli midnight (UTC+2 in winter, UTC+3 in summer), not at the station's zone's midnight.
+    #[test]
+    fn today_is_the_date_in_jerusalem() {
+        use chrono::TimeZone;
+        let at = |y, mo, d, h, mi, s| arena_today(chrono::Utc.with_ymd_and_hms(y, mo, d, h, mi, s).unwrap());
+        assert_eq!(at(2026, 12, 10, 21, 59, 59), day("2026-12-10"), "Thursday 23:59:59 in Jerusalem is still 10.12");
+        assert_eq!(at(2026, 12, 10, 22, 0, 0), day("2026-12-11"), "00:00 in Jerusalem (22:00 UTC) is 11.12");
+        assert_eq!(at(2026, 12, 11, 1, 0, 0), day("2026-12-11"));
+        assert_eq!(at(2026, 7, 1, 20, 59, 59), day("2026-07-01"), "summer time: UTC+3");
+        assert_eq!(at(2026, 7, 1, 21, 0, 0), day("2026-07-02"));
+        let s = parse_schedule(TWO_DAYS);
+        assert_eq!(s.event_day(at(2026, 12, 10, 21, 59, 59)), Some(day("2026-12-09")));
+        assert_eq!(s.event_day(at(2026, 12, 10, 22, 0, 0)), Some(day("2026-12-11")));
     }
 
     #[test]
