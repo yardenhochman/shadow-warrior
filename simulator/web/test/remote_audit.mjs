@@ -7,6 +7,8 @@
 //    the pad's speaker / offset and the design sandbox go to the engine and follow it (another remote's change shows);
 //  - ▶ previews play on the engine (a light preview lights the engine's strip frames); the pad table fills from the engine;
 //  - a remote has no mic controls; an engine echo of an older value never moves a slider back; the engine status line;
+//  - b3: the Music only banner and its exit, the engine's detector on the Shout tab, switches that are on but do nothing
+//    say why, mode-only sliders hide, the warm-up heartbeat's own mixer channel;
 // Run (fake WLED on its own address, your own free port; the engine is started by this test, muted, picks off):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.47
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/remote_audit.mjs
@@ -244,6 +246,62 @@ try {
     const row = await until(() => r.evaluate(() => { const tr = document.querySelector('#padRows tr'); return tr ? [...tr.cells].map((c) => c.textContent) : null; }), 3000);
     check(!!row && /engine/.test(row.join(' ')), `the pad table gets a row from the engine's detector: ${JSON.stringify(row)}`);
     await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: null }); window.sim.remote.cmd({ cmd: 'planpin', on: false }); });
+  }
+
+  // ---- Music only banner, engine detector, the switches that said nothing (audit 15, 17, 19, 21, 22)
+  if (section('b3')) {
+    // another remote opens the Music tab: the engine is in Music only; this remote shows it on its own tab, with an exit
+    await r.evaluate(() => window.sim.view('arena')); await sleep(300);
+    const r2 = await open(PAGE, 390, 844, 'r2');
+    await until(() => r2.evaluate(() => window.sim.remote?.active), 5000);
+    await r2.evaluate(() => window.sim.view('music'));
+    check(await until(async () => (await es()).music.isolated, 4000), 'a remote on the Music tab puts the engine in Music only');
+    check(await until(() => r.evaluate(() => document.getElementById('musicOnlyBanner')?.hidden === false), 3000), 'the other remote (Arena tab) shows the Music only banner');
+    check(/Music only on the PC engine/.test(await r.evaluate(() => document.getElementById('musicOnlyText')?.textContent)), 'the banner says what is off');
+    if (process.env.SHOTS) await r.screenshot({ path: `${OUT}/music-only-banner.png`, clip: { x: 0, y: 0, width: 390, height: 300 } });
+    await r.evaluate(() => document.getElementById('musicOnlyExit')?.click());
+    check(await until(async () => !(await es()).music.isolated, 3000), 'Turn Music only off: the engine leaves Music only');
+    check(await until(() => r.evaluate(() => document.getElementById('musicOnlyBanner')?.hidden), 3000), 'the banner goes away');
+    await r2.evaluate(() => window.sim.remote.cmd({ cmd: 'musiconly', on: true })); await r2.evaluate(() => window.sim.view('arena')); await sleep(300); await r2.context().close();
+
+    // the Shout tab's detector on a remote shows the engine's detector (engine_state.det)
+    await r.evaluate(() => window.sim.view('shout')); await sleep(300);
+    const det = await until(async () => (await es()).det?.f, 4000);
+    check(!!det, `the engine publishes its detector (det.f band ${det?.band_db})`);
+    check(await until(async () => { const d = (await es()).det?.f; const t = await r.evaluate(() => document.getElementById('lvlVal').textContent); return d && t.includes(`floor ${d.noise_floor_db.toFixed(1)}`); }, 3000),
+      `the remote's detector panel shows the engine's floor (${await r.evaluate(() => document.getElementById('lvlVal').textContent)})`);
+    check(await r.evaluate(() => document.getElementById('micStatus').textContent) === 'PC engine detector', 'the detector panel says it is the PC engine\'s');
+    if (process.env.SHOTS) await r.locator('#detectorPanel').screenshot({ path: `${OUT}/shout-detector-remote.png` });
+
+    // switches that are on but do nothing say why; mode sliders show only in their mode
+    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    const unfold = (g) => r.evaluate((id) => { const f = document.querySelector(`.ctlGroup[data-group="${id}"] [aria-expanded]`); if (f?.getAttribute('aria-expanded') === 'false') f.click(); }, g);
+    const tun = (k, v) => r.evaluate(([key, x]) => window.sim.tunEls[key].set(x), [k, v]);
+    const gate = (id) => r.evaluate((i) => { const g = document.querySelector(`.ctlItem[data-id="${i}"] .ctlGate`); return g && !g.hidden ? g.textContent : ''; }, id);
+    const rowHidden = (k) => r.evaluate((key) => document.querySelector(`.ctlItem .tun[data-tkey="${key}"]`)?.closest('.tun').hidden, k);
+    const bd0 = (await es()).cfg.beat_dance, dh0 = (await es()).cfg.drum_hits;
+    await tun('beat_dance', 3); await tun('drum_hits', 0); await sleep(400);
+    check(/Lights hit with the drums.*0/.test(await gate('light.drums')), `drums on with drum hits 0: the drums switch says so (${await gate('light.drums')})`);
+    check(await rowHidden('beat_flash_mix') === true && await rowHidden('beat_smooth') === true, 'beat mode 3: the mode-5 mix and smoothness sliders are hidden');
+    await tun('beat_dance', 5); await tun('drum_hits', 2); await sleep(400);
+    check(await gate('light.drums') === '', 'drum hits 2: no note');
+    check(await rowHidden('beat_flash_mix') === false && await rowHidden('beat_smooth') === false, 'beat mode 5: the mix and smoothness sliders show');
+    if (process.env.SHOTS) { await unfold('music'); await tun('drum_hits', 0); await sleep(300); await r.locator('.ctlGroup[data-group="music"]').screenshot({ path: `${OUT}/controls-music-gates.png` }); }
+    await tun('beat_dance', bd0); await tun('drum_hits', dh0);
+    const moments = (await es()).ctl['leds.moments'];
+    if (moments) await r.evaluate(() => document.querySelector('.ctlItem[data-id="leds.moments"] input[type=checkbox]').click());
+    await until(async () => (await es()).ctl['leds.moments'] === false, 3000);
+    check(/Does nothing now/.test(await until(() => gate('light.victory'), 2000) || ''), 'victory finale on with the preset moments off (brain renderer): the switch says it does nothing');
+
+    // the warm-up heartbeat has its own mixer channel; the dead K.O. sound is gone
+    const mix = (await es()).mix;
+    check(!!mix.heartwarm && !mix.ko, `engine mixer: heartwarm channel ${!!mix.heartwarm}, no ko channel ${!mix.ko}`);
+    check(await r.evaluate(() => !document.querySelector('.ctlItem[data-id="sound.ko"]') && !!document.querySelector('.ctlItem[data-id="sound.heartwarm"] input[type=range]')), 'Controls: no K.O. row; the warm-up heartbeat has its own volume');
+    const hv = mix.heart.vol;
+    await slide(r, '.ctlItem[data-id="sound.heartwarm"] .ctlExtra > input[type=range]', 0.35);
+    check(await until(async () => { const m = (await es()).mix; return Math.abs(m.heartwarm.vol - 0.35) < 1e-6 && m.heart.vol === hv; }, 3000), 'the warm-up heartbeat volume moves only its own engine channel');
+    if (process.env.SHOTS) { await unfold('ambience'); await sleep(200); await r.locator('.ctlGroup[data-group="ambience"]').screenshot({ path: `${OUT}/controls-ambience-heartwarm.png` }); await unfold('shoutmeter'); await sleep(200); await r.locator('.ctlGroup[data-group="shoutmeter"]').screenshot({ path: `${OUT}/controls-shoutmeter-groups.png` }); }
+    if (moments) await r.evaluate(() => document.querySelector('.ctlItem[data-id="leds.moments"] input[type=checkbox]').click());
   }
 
   const failed = elog.join('').split('\n').filter((l) => /command \w+ failed|unknown command/.test(l));
