@@ -211,8 +211,8 @@ async fn run() -> Result<()> {
     // Default output sink (PipeWire/Pulse) for the dashboard's speaker card.
     let _sinks = services::audio_output::spawn(event_bus.clone());
     let _mdns = (!config.server.mdns_name.is_empty()).then(|| {
-        let station_port = config.station.udp_bind.as_deref().and_then(|b| b.rsplit(':').next()).and_then(|p| p.parse().ok());
-        services::mdns_advert::advertise(&config.server.mdns_name, config.server.port, station_port.filter(|_| config.station.enabled))
+        let station_port = config.station.udp_port().filter(|_| config.station.enabled);
+        services::mdns_advert::advertise(&config.server.mdns_name, config.server.port, station_port)
     });
     let _station = if config.station.enabled {
         match services::station_manager::spawn(

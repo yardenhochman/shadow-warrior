@@ -210,11 +210,21 @@ impl std::fmt::Debug for ProvisionConfig {
     }
 }
 
+/// UDP port the station firmware sends its frames to by default (`station.udp_bind`).
+pub const DEFAULT_STATION_UDP_PORT: u16 = 4210;
+
+impl StationConfig {
+    /// The port of `udp_bind` (`host:port`); None when unset or unparsable.
+    pub fn udp_port(&self) -> Option<u16> {
+        self.udp_bind.as_deref().and_then(|b| b.rsplit(':').next()).and_then(|p| p.parse().ok())
+    }
+}
+
 impl Default for StationConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            udp_bind: Some("0.0.0.0:4210".into()),
+            udp_bind: Some(format!("0.0.0.0:{DEFAULT_STATION_UDP_PORT}")),
             station_cmd_addr: None,
             serial_port: None,
             serial_baud: 115_200,

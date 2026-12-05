@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use station_proto::provision::{self, Config as WireConfig, Link as LinkState, Status};
 use tracing::{debug, info, warn};
 
-use crate::config::{ProvisionConfig, StationConfig};
+use crate::config::{ProvisionConfig, StationConfig, DEFAULT_STATION_UDP_PORT};
 use crate::core::{Event, SharedEventBus};
 
 /// A station seen while scanning.
@@ -240,9 +240,8 @@ pub fn build_config(cfg: &ProvisionConfig, brain_addr: &str) -> Result<WireConfi
     })
 }
 
-/// LAN address of this host toward the default route (no packet is sent), with `udp_bind`'s port.
-pub fn derive_brain_addr(udp_bind: Option<&str>) -> Result<String> {
-    let port = udp_bind.and_then(|b| b.rsplit(':').next()).and_then(|p| p.parse::<u16>().ok()).unwrap_or(4210);
+/// LAN address of this host toward the default route (no packet is sent), with `port`.
+pub fn derive_brain_addr(port: u16) -> Result<String> {
     let sock = std::net::UdpSocket::bind("0.0.0.0:0")?;
     sock.connect("192.0.2.1:9")?;
     let ip = sock.local_addr()?.ip();
@@ -254,7 +253,7 @@ pub fn derive_brain_addr(udp_bind: Option<&str>) -> Result<String> {
 
 pub fn resolve_brain_addr(st: &StationConfig) -> Result<String> {
     let a = st.provision.brain_addr.trim();
-    if a.is_empty() { derive_brain_addr(st.udp_bind.as_deref()) } else { Ok(a.to_string()) }
+    if a.is_empty() { derive_brain_addr(st.udp_port().unwrap_or(DEFAULT_STATION_UDP_PORT)) } else { Ok(a.to_string()) }
 }
 
 /// Passphrase: `provision_key` if set, else the shared `SYSTEM_SECRET` environment value.
@@ -764,7 +763,11 @@ mod tests {
 
     #[test]
     fn derived_brain_addr_uses_udp_bind_port() {
-        if let Ok(a) = derive_brain_addr(Some("0.0.0.0:4999")) {
+        let st = StationConfig { udp_bind: Some("0.0.0.0:4999".into()), ..StationConfig::default() };
+        assert_eq!(st.udp_port(), Some(4999));
+        assert_eq!(StationConfig::default().udp_port(), Some(DEFAULT_STATION_UDP_PORT));
+        assert_eq!(StationConfig { udp_bind: None, ..StationConfig::default() }.udp_port(), None);
+        if let Ok(a) = resolve_brain_addr(&st) {
             assert!(a.ends_with(":4999"), "{a}");
         }
     }
