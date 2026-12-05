@@ -176,6 +176,52 @@ fn sse_clients_listen_only_to_published_events() {
     assert!(unknown.is_empty(), "clients listen for events the brain never publishes: {unknown:?}");
 }
 
+/// The diagnostics panel looks issues up by key (`has('pi.temp')`), the tuners list the group ids
+/// of their parameter tables, and two texts quote thresholds. All of these are Rust values that
+/// the dashboard repeats as literals: a rename or a change on one side must fail here.
+#[test]
+fn dashboard_literals_match_their_rust_sources() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |rel: &str| fs::read_to_string(root.join(rel)).unwrap();
+    let js = read("src/web/app.js");
+    let quoted_after = |text: &str, marker: &str| -> Vec<String> {
+        text.split(marker).skip(1).filter_map(|r| r.split('\'').next().map(str::to_string)).collect()
+    };
+
+    // Diagnostics issue keys: every key the dashboard asks for is emitted by diagnostics/mod.rs.
+    let diagnostics = read("src/services/diagnostics/mod.rs");
+    let mut keys = quoted_after(&js, "has('");
+    keys.extend(quoted_after(&js, "i.key === '"));
+    assert!(keys.len() > 15, "parsed dashboard issue keys: {keys:?}");
+    for key in keys {
+        assert!(diagnostics.contains(&format!("\"{key}\".into()")), "app.js uses issue key {key:?} that diagnostics never emits");
+    }
+
+    // Tuner groups: the ids a Tuner renders (in its own order) are exactly the groups of its param! table.
+    for (base, table) in [("/api/audio/tuning", "src/services/audio_tuning.rs"), ("/api/arena/tuning", "src/services/arena_tuning.rs")] {
+        let tuner = js.split(&format!("base: '{base}'")).nth(1).unwrap_or_else(|| panic!("tuner {base}"));
+        let groups = tuner.split("groups: [").nth(1).and_then(|r| r.split("]],").next()).unwrap();
+        let mut in_js: Vec<&str> = groups.split("['").skip(1).filter_map(|g| g.split('\'').next()).collect();
+        let mut in_rust: Vec<&str> = Vec::new();
+        let rust = read(table);
+        for line in rust.lines().filter(|l| l.trim_start().starts_with("param!(")) {
+            let group = line.split('"').nth(1).unwrap();
+            if !in_rust.contains(&group) {
+                in_rust.push(group);
+            }
+        }
+        in_js.sort_unstable(); // the dashboard picks the display order
+        in_rust.sort_unstable();
+        assert_eq!(in_js, in_rust, "tuner groups of {base} (app.js) vs param! groups in {table}");
+    }
+
+    // Thresholds quoted in texts.
+    let signal_min = crate::core::audio_health::SIGNAL_MIN_DB;
+    assert!(js.contains(&format!("signal threshold ({signal_min:.0} dB)")), "app.js quotes audio_health::SIGNAL_MIN_DB");
+    let dt_cap_ms = crate::services::diagnostics::timing::DT_CAP.as_millis();
+    assert!(js.contains(&format!("Freezes ≥ {dt_cap_ms} ms")), "app.js quotes diagnostics::timing::DT_CAP");
+}
+
 /// The dashboard maps the pre-rework state names an old brain may still send; the map must be
 /// the brain's `ArenaState::LEGACY_NAMES`.
 #[test]
