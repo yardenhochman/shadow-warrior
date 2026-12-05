@@ -147,6 +147,7 @@ export function initEngine(api) {
       prefs: api.prefs?.() ?? null,
       plan: api.plan?.() ?? null,
       fx: api.fx?.() ?? null,
+      det: api.det?.() ?? null,
       picks: api.picks?.status() ?? null,
       spl: api.spl ? api.spl.state() : null,
       strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },

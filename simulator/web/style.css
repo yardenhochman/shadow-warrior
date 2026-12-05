@@ -479,3 +479,9 @@ body[data-view="music"] #actionBar { display: none; }
 .splRow { display: flex; gap: 6px; flex-wrap: wrap; }
 .splRow input { flex: 1 1 200px; min-width: 0; }
 .splMsg { min-height: 1.4em; font-weight: 600; }
+
+/* remote: the PC engine is in the Music tab's "Music only" isolation while this page shows another tab (main.js) */
+.musicOnlyBanner { position: sticky; top: 52px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 14px 0; padding: 10px 12px; border-radius: 10px; background: #2a2210; border: 1px solid #6b5420; color: var(--gold); font-size: 13.5px; line-height: 1.35; }
+.musicOnlyBanner[hidden] { display: none; }
+.musicOnlyBanner span { flex: 1 1 220px; min-width: 0; }
+.musicOnlyBanner .btn { flex: none; min-height: 40px; }

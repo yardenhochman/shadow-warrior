@@ -225,6 +225,7 @@ function showMicAvail() {
   const r = !!remote?.active;
   if (r && feats.micActive) { feats.stopMic(); $('micBtn').textContent = 'Enable mic'; $('micStatus').textContent = 'synthetic frames'; log('Mic stopped: this page is a remote now', 'ignored'); }
   for (const id of ['micBtn', 'resetFloor']) { $(id).disabled = r || (BRAIN && id === 'micBtn'); }
+  if (!feats.micActive) $('micStatus').textContent = r ? 'PC engine detector' : 'synthetic frames'; // a remote's detector panel shows the engine's
   $('micBtn').title = r ? MIC_REMOTE_NOTE : BRAIN ? 'Brain mode: the brain uses its own microphone' : 'Use the microphone for shout detection';
 }
 $('micBtn').onclick = async () => {
@@ -1095,8 +1096,20 @@ function updatePanels(info) {
   else $('effectLabel').textContent = `${st}: ${brainLeds.momentLabel() ?? (brainLeds.preset ? `${presetLabel(brainLeds.preset)} (brain renderer)` : EFFECT_LABELS.brain[st])}`;
   updateNowPlaying(st);
 
-  // shout detector
-  const f = lastFeat, d = detector.last;
+  drawDetector({ f: lastFeat, d: detector.last, score: detector.score, run: detector.runFrames * FRAME_SECS });
+}
+
+/** Remote: a banner on every tab but Music while the engine is in Music only (any remote's Music tab isolates it). */
+function renderMusicOnly() {
+  const mu = remote?.active ? remote.state.music : null, show = !!mu?.isolated && views.current !== 'music';
+  const b = $('musicOnlyBanner');
+  if (b.hidden === show) b.hidden = !show;
+  if (show) { const t = `Music only on the PC engine (its tab: ${mu.view}): only the music and its beat lights play; other sounds and the shout and punch lights are off.`; if ($('musicOnlyText').textContent !== t) $('musicOnlyText').textContent = t; }
+}
+$('musicOnlyExit').onclick = () => { if (remote?.active) { remote.cmd({ cmd: 'musiconly', on: false }); log('Music only switched off on the PC engine', 'state'); } };
+
+/** The Shout tab's detector meters: this page's detector, or on a remote the engine's (engine_state.det). */
+function drawDetector({ f, d, score, run }) {
   if (f) {
     $('lvlBar').style.width = pct(dbPos(f.band_db));
     $('floorMark').style.left = pct(dbPos(f.noise_floor_db));
@@ -1113,9 +1126,9 @@ function updatePanels(info) {
     $('checks').title = `${d.passed}/4 checks pass (need ${cfg.shout_min_features})`;
   }
   const thr = cfg.shout_score_threshold, scap = thr * 1.25;
-  $('scoreBar').style.width = pct(detector.score / scap); $('scoreThr').style.left = pct(thr / scap);
-  $('scoreVal').textContent = `${detector.score.toFixed(1)} / ${thr}${d ? `  (${d.passed}/4, need ${cfg.shout_min_features})` : ''}`;
-  const dur = detector.runFrames * FRAME_SECS, dcap = Math.max(cfg.shout_min_duration_sec * 1.5, 0.05);
+  $('scoreBar').style.width = pct(score / scap); $('scoreThr').style.left = pct(thr / scap);
+  $('scoreVal').textContent = `${score.toFixed(1)} / ${thr}${d ? `  (${d.passed}/4, need ${cfg.shout_min_features})` : ''}`;
+  const dur = run, dcap = Math.max(cfg.shout_min_duration_sec * 1.5, 0.05);
   $('runBar').style.width = pct(dur / dcap); $('runThr').style.left = pct(cfg.shout_min_duration_sec / dcap);
   $('runVal').textContent = `${dur.toFixed(2)} / ${cfg.shout_min_duration_sec} s`;
 }
@@ -1135,6 +1148,8 @@ function updateRemotePanels(info) {
   $('kos').textContent = info.kos ?? '-';
   const fresh = performance.now() - remote.frameAt < 1500;
   $('effectLabel').textContent = `${st}: the PC engine's strip${fresh ? '' : ' (no frames)'}`;
+  renderMusicOnly();
+  if (remote.state.det) drawDetector(remote.state.det); // the engine's detector (engine_state.det), not this page's
   const line = engineLine(remote.state);
   if ($('engineStatus').textContent !== line) $('engineStatus').textContent = line;
 }
@@ -1152,6 +1167,17 @@ function engineLine(es) {
   if (pl) parts.push(pl.pinned ? `Plan holds ${pl.hold || 'its switches'}` : 'no Plan hold');
   if (mu?.view) parts.push(`tab ${mu.view}${mu.isolated ? ' (music only)' : ''}`);
   return parts.length ? `PC engine: ${parts.join(' · ')}` : 'PC engine: waiting for its state';
+}
+
+/** The engine's detector reading for remotes' Shout tab (engine_state.det, ~4 per second). */
+function detSnapshot() {
+  const f = lastFeat, d = detector.last, r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : 0), r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : 0);
+  return {
+    f: f ? { band_db: r1(f.band_db), noise_floor_db: r1(f.noise_floor_db), db_above_floor: r1(f.db_above_floor), vad_prob: r2(f.vad_prob), pitch_hz: Math.round(f.pitch_hz || 0), pitch_conf: r2(f.pitch_conf),
+      spectral_centroid_hz: Math.round(f.spectral_centroid_hz || 0), spectral_tilt_db_per_khz: r1(f.spectral_tilt_db_per_khz), spectral_flatness: r2(f.spectral_flatness), synthetic: !!f.synthetic, playback_active: !!f.playback_active } : null,
+    d: d ? { margin: r1(d.margin), gate: !!d.gate, loud: !!d.loud, checks: { ...d.checks }, passed: d.passed } : null,
+    score: r1(detector.score), run: r2(detector.runFrames * FRAME_SECS),
+  };
 }
 
 /** The engine's view of the arena for remotes (engine.js). */
@@ -1193,7 +1219,7 @@ function remoteHooks() {
       else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; $('liveLayout').value = v.layout ? stripLayout(v.layout) : 'four'; showLayout(); }
     },
     onEngage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = false; $('fxRemoteNote').hidden = false; clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
-    onDisengage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = true; $('fxRemoteNote').hidden = true; presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
+    onDisengage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = true; $('musicOnlyBanner').hidden = true; $('fxRemoteNote').hidden = true; presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
   };
 }
 
@@ -1240,7 +1266,8 @@ function frame(tms) {
     if (t - game.lastHitAt > 1.0) game.combo = 0;
     if (pdown) scene.charge = { x: pdown.x, y: pdown.y, p: Math.min(1, (performance.now() - pdown.t) / 600) };
     else if (spaceDown) { const g = scene.bagGeom(); scene.charge = { x: scene.cx, y: (g.top + g.bot) / 2, p: Math.min(1, (performance.now() - spaceDown) / 600) }; }
-    const level = lastFeat ? Math.min(1, Math.max(0, lastFeat.db_above_floor / 30)) : 0;
+    const lf = R ? R.state.det?.f : lastFeat; // a remote's arena mic level is the engine's
+    const level = lf ? Math.min(1, Math.max(0, lf.db_above_floor / 30)) : 0;
     scene.micLevel = level;
     const coolTotal = BRAIN ? brain.tunables?.cooldown_duration_sec ?? 30 : cfg.cooldown_duration_sec;
     sfx.setMusicFade(st === S.Cooldown && info.cooldownRemainingSec != null ? cooldownGain(info.cooldownRemainingSec, coolTotal) : 1);
@@ -1415,7 +1442,7 @@ if (ENGINE_REQUESTED && live) {
     setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
-    preview: (m) => runPreview(m), plan: () => ({ pinned: !!planLease, hold: engineHold?.target ?? null }),
+    preview: (m) => runPreview(m), det: detSnapshot, plan: () => ({ pinned: !!planLease, hold: engineHold?.target ?? null }),
     prefs: prefValues, setPref: (k, v, o) => { if (!PREF_KEYS.includes(k)) throw new Error(`unknown setting ${k}`); setPref(k, v, o); },
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     fx: () => brainLeds.fx.status(), fxTest, fxRole: setFxRole,
