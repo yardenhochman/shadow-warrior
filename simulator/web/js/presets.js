@@ -385,12 +385,11 @@ export const PRESETS = {
   storm: {
     name: 'Storm', blurb: 'Rain and lightning: a dark sky that gets wilder the harder you hit.',
     accents: [48, 232, 262, 290, 40],
-    idle: { name: 'Drizzle and distant sheet lightning', fn(L, t, g, P) {
+    idle: { name: 'Distant sheet lightning', fn(L, t, g, P) {
       const flash = hash(Math.floor(t * 2), 7) > 0.93 ? 0.25 * (1 - fract(t * 2)) : 0;
       fill(L, (c, x) => scale(CLOUD(0.35 + 0.5 * x), 0.5 + flash * 3));
-      for (let c = 0; c < 4; c++) for (let k = 0; k < 4; k++) { const ph = phase(t, c, k, 0.55); L.glow(c, 1 - ph, 0.012, hsv(220, 0.35, 1), 0.35); L.glow(c, 1 - ph + 0.03 * P.size, 0.02 * P.size, hsv(225, 0.6, 1), 0.12); }
     } },
-    warming: { name: 'Gathering storm: clouds fill, rain, inner flashes, crawling bolts', fn(L, t, g, P) {
+    warming: { name: 'Gathering storm: clouds fill, inner flashes, crawling bolts', fn(L, t, g, P) {
       const { e, stage } = warmBase(L, t, g);
       const fl = stage >= 2 && hash(Math.floor(t * 5), 3) > 0.75 ? 1 - fract(t * 5) : 0;
       fill(L, (c, x, i) => {
@@ -400,24 +399,20 @@ export const PRESETS = {
         if (x < e + 0.012) return hsv(235, 0.45, 0.8 + 0.2 * Math.sin(t * 12));
         return scale(CLOUD(0.4), 0.25 * Math.max(0, 1 - (x - e) * 3));
       });
-      const drops = [2, 4, 7, 10][stage];
-      for (let c = 0; c < 4; c++) for (let k = 0; k < drops; k++) { const ph = phase(t, c, k, 0.6 + 0.5 * e), x = 1 - ph * (1 - e); L.glow(c, x, 0.011 * P.size, hsv(222, 0.3, 1), 0.4 + 0.3 * e); }
       if (stage >= 3) for (let c = 0; c < 4; c++) if (hash(c, Math.floor(t * 9)) > 0.7) for (let i = 0; i < L.n; i++) { const x = (i + 0.5) / L.n; if (Math.abs(x - e) < 0.08 && hash(c + i, Math.floor(t * 30)) > 0.4) L.glow(c, x, 0.006, hsv(50, 0.25, 1), 0.8); }
       kicks(L, e, hsv(230, 0.3, 1));
     } },
-    open: { name: 'First strike: one huge bolt, then the downpour', dur: 1.7, fx(L, f, a) {
+    open: { name: 'First strike: one huge bolt, then the dark sky', dur: 1.7, fx(L, f, a) {
       const A = 0.35;
       if (a < A) { L.dimAll(0.05 + 0.1 * (a / A)); return; }
       const ab = a - A; if (ab < 0.03) L.rage = Math.max(L.rage, 0.5);
       L.dimAll(0.15 + 0.85 * smooth(ab / 1.2));
       const fl = ab < 0.06 ? 1 : ab < 0.1 ? 0.2 : ab < 0.16 ? 0.8 : Math.exp(-(ab - 0.16) / 0.2);
-      for (let c = 0; c < 4; c++) { for (let i = 0; i < L.n; i++) { const x = (i + 0.5) / L.n, h = hash(c * 13, Math.floor(x * 16)); L.add(c, i, hsv(230 + 30 * h, h > 0.6 ? 0.2 : 0.6, 1), 0.9 * fl * (0.5 + 0.5 * h)); }
-        for (let k = 0; k < 6; k++) { const ph = fract(ab * 1.4 + hash(c, k)); L.blob(c, 1 - ph, 0.012, hsv(220, 0.3, 1), 0.6 * (1 - smooth(ab / 1.3))); } }
+      for (let c = 0; c < 4; c++) { for (let i = 0; i < L.n; i++) { const x = (i + 0.5) / L.n, h = hash(c * 13, Math.floor(x * 16)); L.add(c, i, hsv(230 + 30 * h, h > 0.6 ? 0.2 : 0.6, 1), 0.9 * fl * (0.5 + 0.5 * h)); } }
     } },
-    fight: { name: 'Downpour: rain and flashes grow with rage', fn(L, t, g, P) {
+    fight: { name: 'Dark sky: flashes grow with rage', fn(L, t, g, P) {
       const rg = L.rage, flash = hash(Math.floor(t * (1 + 6 * rg)), 11) > 0.9 - 0.1 * rg ? (0.15 + 0.35 * rg) * (1 - fract(t * (1 + 6 * rg))) : 0;
       fill(L, (c, x) => { const cl = CLOUD(Math.min(1, 0.3 + (0.3 + 0.4 * rg) * x * x)); return [cl[0] * (0.6 + 0.6 * rg) + flash * x * 0.8, cl[1] * (0.6 + 0.6 * rg) + flash * x * 0.85, cl[2] * (0.6 + 0.6 * rg) + flash * x]; });
-      for (let c = 0; c < 4; c++) for (let k = 0; k < 3 + Math.round(9 * rg); k++) { const ph = phase(t, c, k, 0.7 + 0.8 * rg); L.glow(c, 1 - ph, 0.01, hsv(222, 0.3, 1), 0.3 + 0.3 * rg); L.glow(c, 1 - ph + 0.03 * P.size, 0.02 * P.size, hsv(228, 0.6, 1), 0.1); }
     } },
     jab: { kinds: {
       drop: { name: 'Raindrop streak', dur: 0.4, fx(L, f, a) { const x = f.x0 - 1.2 * a, k = 1 - a / f.dur; L.blob(f.col, x, 0.018, hsv(f.hue, 0.5, 1), 0.9 * k); L.blob(f.col, x + 0.04, 0.03, hsv(f.hue, 0.8, 1), 0.3 * k); } },

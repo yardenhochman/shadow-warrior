@@ -513,8 +513,8 @@ synthesised drum loop in its place.
     shimmer, lava that rises with rage; hits ERUPTION, MELTDOWN, FIRESTORM.
   - *Ice / ghost*: ghost wisps and frost twinkle, a jagged frost line that crawls up with crystal
     spikes, ice that shatters at the fight start; hits AVALANCHE, GLACIER, SPECTRE.
-  - *Storm*: drizzle with distant sheet lightning, a bar of churning cloud with rain falling into it
-    and bolts at the line, a downpour with flashes that grows with rage; hits LIGHTNING,
+  - *Storm*: distant sheet lightning, a bar of churning cloud with bolts at the line, a dark sky
+    with flashes that grows with rage (no rain, Yarden 5.12); hits LIGHTNING,
     THUNDERCLAP, HAIL.
   - *Neon dojo*: thin neon outlines on black, a tick-marked meter with chasers, more and faster
     chasers with rage; hits KATANA, OVERDRIVE, NEON BURST.

@@ -790,3 +790,15 @@ fn each_layer_has_its_own_switch() {
         assert!(differing(&got, &base).iter().any(|d| !d.is_empty()), "layer ({a}, {s}, {c}) draws something at 80%");
     }
 }
+
+/// Yarden 5.12: "Storm's rain, remove it completely". The falling white-blue drops used to reach from the top of the strip
+/// down to the bar even at an empty bar; above the bar edge Storm's SHOUT is now only its dim cloud (sparks off here).
+#[test]
+fn storm_shout_has_no_rain_above_the_bar() {
+    for level in [0.0f32, 0.5] {
+        let frames = hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), level, 240);
+        let edge = (level * N as f32) as usize;
+        let worst = frames.iter().flat_map(|f| f[edge + 12..].iter().map(lum)).fold(0.0f32, f32::max);
+        assert!(worst < 0.12, "level {level}: a lit LED {worst} above the bar edge {edge}");
+    }
+}

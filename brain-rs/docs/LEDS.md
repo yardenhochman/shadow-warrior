@@ -386,7 +386,7 @@ and a small LCG over the input sequence, so the wasm build and the brain draw th
 | Preset (`name`) | SHOUT (energy bar look) | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
 |---|---|---|---|---|
 | Neon dojo (`neon_dojo`) | tick meter, colour shift, chasers, double line | chasers, more and faster with rage | blip, dash / slash, bracket / katana, overdrive, neon burst | thin teal lines |
-| Storm (`storm`) | clouds fill, rain, inner flashes, crawling bolts | downpour and flashes grow with rage | drop, spark / gust, rumble / lightning, thunderclap, hail | wind call |
+| Storm (`storm`) | clouds fill, inner flashes, crawling bolts | flashes grow with rage | drop, spark / gust, rumble / lightning, thunderclap, hail | wind call |
 | Retro arcade (`retro_arcade`) | 12 chunky blocks per column, level-up blink | equalizer bars + scanline | pixel, coin / block runner, combo stack / K.O. flash, pixel blast, fireball | 8-bit ping |
 | Ice / ghost (`ice_ghost`) | frost crawl, crystal spikes, cold-white shimmer | frostbite glow and crystals grow with rage | chip, flake / frost sweep, cold ring / avalanche, glacier, spectre | frost breath |
 | Inferno (`inferno`) | heat gauge: embers, flames, white-hot shimmer | rising lava, embers above | ember, cinder / flame lick, heat ring / eruption, meltdown, firestorm | steam ripple |
@@ -450,7 +450,7 @@ over the preset's own FIGHT ambient (the open kicks its rage like the sim), with
 | Preset | Idle | Fight start (s) | Victory (6.5 s: crimson freeze and shatter, build, climax 2.4 s, golden afterglow) |
 |---|---|---|---|
 | Neon dojo | neon outline, a slow chaser walks column to column | lines zip up column by column, then all flash (1.6) | racing neon chasers |
-| Storm | drizzle and distant sheet lightning | darkness, one huge bolt, then the downpour (1.7) | a storm of bolts |
+| Storm | distant sheet lightning | darkness, one huge bolt, then the dark sky (1.7) | a storm of bolts |
 | Retro arcade | insert coin: blinking blocks, scanline sweep | READY? blinks, then FIGHT! blocks fill (1.8) | block power-up |
 | Ice / ghost | ghost wisps and frost twinkle | the columns freeze, then the ice shatters (1.8) | ice crystals, cold crest |
 | Inferno | lava lamp | eruption from the floor (1.8) | fire fountains |

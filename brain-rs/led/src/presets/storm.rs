@@ -1,7 +1,7 @@
 //! Storm: rain and lightning, a dark sky that gets wilder the harder you hit.
 //! Port of `PRESETS.storm` (presets.js).
 use crate::math::DetMath;
-use super::rig::{fract, hash, hsv, hx, pal, phase, scale, smooth, Fx, Rgb, Rig, Tier};
+use super::rig::{fract, hash, hsv, hx, pal, scale, smooth, Fx, Rgb, Rig, Tier};
 use super::{kd, kicks, warm_base, KindDef, Look};
 
 pub struct Storm;
@@ -37,10 +37,6 @@ impl Look for Storm {
             }
             scale(cloud(0.4), 0.25 * (1.0 - (x - e) * 3.0).max(0.0))
         });
-        for k in 0..[2, 4, 7, 10][stage] {
-            let ph = phase(t, c, k as f32, 0.6 + 0.5 * e);
-            r.glow(1.0 - ph * (1.0 - e), 0.011, hsv(222.0, 0.3, 1.0), 0.4 + 0.3 * e);
-        }
         if stage >= 3 && hash(c, (t * 9.0).floor()) > 0.7 {
             for i in 0..r.n {
                 let x = r.x(i);
@@ -54,7 +50,6 @@ impl Look for Storm {
 
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;
-        let c = r.cf;
         let rate = 1.0 + 6.0 * rg;
         let flash = if hash((t * rate).floor(), 11.0) > 0.9 - 0.1 * rg { (0.15 + 0.35 * rg) * (1.0 - fract(t * rate)) } else { 0.0 };
         r.fill(|x, _| {
@@ -62,11 +57,6 @@ impl Look for Storm {
             let m = 0.6 + 0.6 * rg;
             [cl[0] * m + flash * x * 0.8, cl[1] * m + flash * x * 0.85, cl[2] * m + flash * x]
         });
-        for k in 0..(3 + (9.0 * rg).round() as i32) {
-            let ph = phase(t, c, k as f32, 0.7 + 0.8 * rg);
-            r.glow(1.0 - ph, 0.01, hsv(222.0, 0.3, 1.0), 0.3 + 0.3 * rg);
-            r.glow(1.0 - ph + 0.03, 0.02, hsv(228.0, 0.6, 1.0), 0.1);
-        }
     }
 
     fn kinds(&self, tier: Tier) -> &'static [KindDef] {

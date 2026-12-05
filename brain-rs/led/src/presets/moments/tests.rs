@@ -51,8 +51,8 @@ fn every_preset_draws_every_moment_on_every_column() {
         for (m, at) in &ages {
             for (f, a) in frames_at(id, *m, at).iter().zip(at) {
                 assert_eq!(f.len(), COLS * LEN * 3);
-                // storm's open is near black for its first 0.35 s on purpose (the breath before the strike)
-                let want = if *m == Moment::Open && *a < 0.35 { 1 } else { COLS };
+                // storm's open is black for its first 0.35 s on purpose (the breath before the strike; no rain there since 5.12)
+                let want = if *m == Moment::Open && *a < 0.35 && id == PresetId::Storm { 0 } else { COLS };
                 assert!(lit_cols(f) >= want, "{} {} at {a} s: {} of {want} columns lit", id.name(), m.as_str(), lit_cols(f));
             }
         }
