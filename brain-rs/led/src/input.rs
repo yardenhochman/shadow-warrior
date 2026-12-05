@@ -5,11 +5,11 @@ use crate::presets::accent::{Accent, AccentCall};
 
 /// How long a single shout event keeps the live level up (exponential time constant, seconds).
 const SHOUT_DECAY_TAU: f32 = 0.35;
-/// How fast punch activity ("rage") fades, seconds, and how much a full-power punch adds.
-/// A `ShoutLevel` is held this long (events come at ~30 Hz); if none arrives (audio stalled,
-/// a lost packet burst) the level then fades with `SHOUT_LEVEL_STALE_TAU` instead of sticking.
+/// A `ShoutLevel` is held this long, seconds (events come at ~30 Hz); if none arrives (audio
+/// stalled, a lost packet burst) the level then fades with `SHOUT_LEVEL_STALE_TAU` instead of sticking.
 const SHOUT_LEVEL_HOLD: f32 = 0.15;
 const SHOUT_LEVEL_STALE_TAU: f32 = 0.1;
+/// How fast punch activity ("rage") fades, seconds, and how much a full-power punch adds.
 const RAGE_DECAY_TAU: f32 = 4.0;
 const RAGE_PER_FULL_PUNCH: f32 = 0.35;
 /// Punches queued in one frame beyond this are dropped (a stalled loop must not flood).

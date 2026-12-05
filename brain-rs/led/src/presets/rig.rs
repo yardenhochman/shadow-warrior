@@ -268,7 +268,7 @@ impl Rig {
         }
     }
 
-    /// Compose the frame: `buf * dim + add`, clamped. `ambient_only` skips the effect buffers.
+    /// Compose the frame: `buf * dim + add`, not clamped. `with_fx = false` returns `buf` alone.
     pub fn compose(&self, out: &mut [[f32; 3]], with_fx: bool) {
         for (i, o) in out.iter_mut().enumerate() {
             let (b, a, d) = (self.buf[i], self.add[i], self.dim[i]);

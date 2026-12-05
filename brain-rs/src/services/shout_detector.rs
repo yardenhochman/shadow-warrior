@@ -11,7 +11,7 @@
 //! an absolute dB threshold.
 //!
 //! Phase-3 hook: a trained model (logistic regression / tiny CNN via tract) can
-//! replace `ShoutDetector::frame_is_shouty` (or be blended into it); the
+//! replace the `shouty` decision in `ShoutDetector::frame_verdict` (or be blended into it); the
 //! accumulator and gating stay as they are. Clips for training data come from
 //! the clip recorder (`AudioManager::record_clip`).
 
