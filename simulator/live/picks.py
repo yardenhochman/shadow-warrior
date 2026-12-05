@@ -153,6 +153,38 @@ def edit_yaml(text, entries):
     return "\n".join(lines), touched
 
 
+# ---------------------------------------------------------------- picks the page does not export (brain led: section)
+# The brain plays the gallery roles and the beat dance from these led: keys (brain-rs/src/led/roles.rs, docs/GAME.md
+# "Punch effects gallery"). The page's brainEntries() only sends non-sim tunables, so the roles (prefs fxBase /
+# fxrole:<id>) and the sim's beat_dance / drum_hits are derived here from the picks themselves.
+SIM_BEAT_DEFAULTS = {"beat_dance": 2, "drum_hits": 0}      # simulator/web/js/config.js
+BRAIN_LED_DEFAULTS = {"beat_dance": "2", "drum_hits": "2", "punch_base": '"base"', "punch_strong": '"strong"', "punch_barfull": '"explosion"'}
+DEFAULT_ROLES = {"strong": "strong", "explosion": "barfull"}  # simulator/web/js/punch_fx.js DEFAULT_ROLES
+ROLE_ID = re.compile(r"^[a-z0-9_]+(:[a-z0-9_]+)?$")
+
+
+def brain_led_entries(picks):
+    """edit_yaml entries for the brain's led: keys from a picks object: the base look, the strong / bar-full roles (comma
+    lists; the brain sorts them into the catalogue order and skips ids it does not know) and the beat dance mode."""
+    prefs, cfg = picks.get("prefs", {}), picks.get("cfg", {})
+    roles = dict(DEFAULT_ROLES)
+    for k, v in prefs.items():
+        if k.startswith("fxrole:") and ROLE_ID.match(k[7:]) and v in ("strong", "barfull", "off"):
+            roles[k[7:]] = v
+    base = prefs.get("fxBase", "base")
+    if not (isinstance(base, str) and ROLE_ID.match(base)):
+        base = "base"
+    vals = {
+        "punch_base": f'"{base}"',
+        "punch_strong": '"' + ",".join(sorted(i for i, r in roles.items() if r == "strong")) + '"',
+        "punch_barfull": '"' + ",".join(sorted(i for i, r in roles.items() if r == "barfull")) + '"',
+    }
+    for k, d in SIM_BEAT_DEFAULTS.items():
+        v = cfg.get(k, d)
+        vals[k] = str(int(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(d)
+    return [{"section": "led", "key": k, "text": t, "def_text": BRAIN_LED_DEFAULTS[k], "changed": t != BRAIN_LED_DEFAULTS[k]} for k, t in vals.items()]
+
+
 # ---------------------------------------------------------------- git
 def _git(repo, *args, timeout=20):
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=timeout)
@@ -199,7 +231,7 @@ def save(payload, repo, do_commit=True, who="engine"):
     log.info("picks: wrote %s (%d values, %d changed vs before, from %s)", picks_path.name, n, len(diff), who)
 
     paths = [str(picks_path.relative_to(repo))]
-    entries = payload.get("brain") or []
+    entries = (payload.get("brain") or []) + brain_led_entries(new)
     if entries and yaml_path.exists():
         try:
             dirty_before = _git(repo, "status", "--porcelain", "--", str(yaml_path.relative_to(repo))).stdout.strip() != ""

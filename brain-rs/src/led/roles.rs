@@ -32,8 +32,11 @@ impl Default for PunchRoles {
     }
 }
 
-/// Accent ids from a comma (or whitespace) separated list; unknown ones are logged and skipped, duplicates dropped.
+/// Accent ids from a comma (or whitespace) separated list, in the catalogue's order (the sim's `inRole`, so the strong
+/// rotation runs in the same order whatever order the list is written in); unknown ones are logged and skipped,
+/// duplicates dropped.
 fn accents(role: &str, list: &str) -> Vec<Accent> {
+    let all = Accent::all();
     let mut out: Vec<Accent> = Vec::new();
     for id in list.split([',', ' ', '\t', '\n']).map(str::trim).filter(|s| !s.is_empty()) {
         match Accent::parse(id) {
@@ -42,6 +45,7 @@ fn accents(role: &str, list: &str) -> Vec<Accent> {
             None => warn!("Punch roles: led.punch_{role} names '{id}', which the LED renderer does not have; skipped"),
         }
     }
+    out.sort_by_key(|a| all.iter().position(|x| x == a));
     out
 }
 
@@ -101,10 +105,10 @@ mod tests {
         };
         let r = PunchRoles::from_config(&led);
         assert_eq!(r.base, BaseLook::Comet, "a bad base falls back to the comet");
-        assert_eq!(r.strong.iter().map(Accent::id).collect::<Vec<_>>(), ["sig:thunder", "pulse"]);
+        assert_eq!(r.strong.iter().map(Accent::id).collect::<Vec<_>>(), ["pulse", "sig:thunder"], "catalogue order");
         assert!(r.barfull.is_empty(), "empty role = no accent");
         let seq: Vec<String> = (0..4).map(|_| r.next_strong().unwrap().id()).collect();
-        assert_eq!(seq, ["sig:thunder", "pulse", "sig:thunder", "pulse"]);
+        assert_eq!(seq, ["pulse", "sig:thunder", "pulse", "sig:thunder"]);
         let none = PunchRoles { strong: vec![], ..r };
         assert_eq!(none.next_strong(), None);
     }

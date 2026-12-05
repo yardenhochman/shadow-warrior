@@ -88,6 +88,25 @@ class SaveAndCommit(unittest.TestCase):
     def payload(self):
         return {"picks": {"cfg": {"energy_bar_size": 1500}}, "brain": [entry("arena", "energy_bar_size", "1500.0", "1000.0", True)]}
 
+    def test_roles_and_beat_mode_reach_the_brain_led_section(self):
+        y = "led:\n  beat_dance: 2\n  drum_hits: 2\n  punch_base: \"base\"\n  punch_strong: \"strong\"\n  punch_barfull: \"explosion\"\nsound:\n"
+        # Yarden's current picks (drum_hits 2) and the default roles: nothing to write
+        out, touched = picks.edit_yaml(y, picks.brain_led_entries({"cfg": {"beat_dance": 2, "drum_hits": 2}}))
+        self.assertEqual(out, y)
+        self.assertEqual(touched, [])
+        # roles picked in the gallery, drums back to the sim default (0)
+        p = {"prefs": {"fxBase": "base_white", "fxrole:sig:thunder": "strong", "fxrole:strong": "off", "fxrole:pulse": "barfull", "fxrole:bad id": "strong"}}
+        out, touched = picks.edit_yaml(y, picks.brain_led_entries(p))
+        self.assertIn('punch_base: "base_white"  # my pick (default "base")', out)
+        self.assertIn('punch_strong: "sig:thunder"', out)
+        self.assertIn('punch_barfull: "explosion,pulse"', out)
+        self.assertIn("drum_hits: 0  # my pick (default 2)", out)
+        self.assertNotIn("bad id", out)
+        self.assertEqual(sorted(touched), ["led.drum_hits", "led.punch_barfull", "led.punch_base", "led.punch_strong"])
+        # every strong accent off: an empty role
+        out, _ = picks.edit_yaml(y, picks.brain_led_entries({"prefs": {"fxrole:strong": "off"}}))
+        self.assertIn('punch_strong: ""', out)
+
     def test_commits_only_its_files(self):
         d = self.repo()
         (d / "music/segments.json").write_text('{"dirty": 1}\n')       # someone's unstaged work

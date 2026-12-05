@@ -4,7 +4,11 @@ Status: **agreed 2026-11-28. The modes, transitions and error indication are imp
 `ArenaState` Off / Standby / Shout / Fight / Cooldown). **Scoring is implemented** (bead `0da`): the two bars, shout and
 punch points with their strong-hit modifiers, the decay, `Event::FightBarFull`, and every number in the Tunables table
 (config section `arena`, dashboard card "Game scoring & timing", `/api/arena/tuning`). **Still pending:** `dgl` (effect
-presets, random preset; `FightBarFull` plays the explosion since 5.12), `c67` (SHOUT meter threshold). Other beads: `1cz` / `un7` (station
+presets, random preset; `FightBarFull` plays the explosion since 5.12), `c67` (SHOUT meter threshold).
+**Since 5.12 the brain drives the strip at the event** (not the PC simulator): brain-rs plays the FIGHT stage as the
+simulator does (punch base effect and accents from the gallery roles, rounds, the inactivity heartbeat, the beat dance mode 2
+with the punch duck, the SHOUT look, the cooldown fade); `brain-rs/src/services/wled_manager/stage_port.rs` checks it frame by
+frame against the simulator's engine path. Other beads: `1cz` / `un7` (station
 UI and mDNS), `civ` (bag power). `brain-rs/README.md` has a short summary.
 
 Decisions from the 2026-11-28 review are folded in below. Numbers marked **(initial)** are agreed starting values to calibrate on the real installation.
@@ -45,10 +49,17 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
   game depends on the microphone: with none (or not the configured `audio.device`), the arena is OFF with the red
   error light after the fault grace period, and the Microphone card says why.
 - **FIGHT to COOLDOWN** when the fight time is up, **or** the song is over, **or** the user neither punched nor
-  shouted for 12 seconds (`fight_inactivity_timeout_sec`, 5.12; the heartbeat warning from `fight_inactivity_warn_sec` 5 s stays).
+  shouted for 12 seconds (`fight_inactivity_timeout_sec`, 5.12; checked 4 times a second). In the last
+  `fight_inactivity_warn_sec` (5 s) a heartbeat plays at 60 bpm, starting at half level and fading to silence at the
+  timeout; a punch or shout stops it (brain: `services/heartbeat.rs`, synthesized, `sound.heartbeat` on).
 - **COOLDOWN to SHOUT** after the cooldown time (30 s). If the user has left, presence loss then takes it on to STANDBY. In the
   simulator the same step is COOLDOWN to IDLE (the red breath and wind), then WARMING again as soon as someone is present:
   a present player can shout to start the next round.
+- **Emergency: punches start the fight** (`arena.punch_starts_fight`, **off** by default; Yarden 5.12, Q4: "the mic shouldn't
+  die, avoid it"). Only for a dead microphone at the event, switched on by hand on the station
+  (`./shadow-warrior-brain config set arena.punch_starts_fight true`, service stopped, then start it; off again the same way),
+  never automatically. On: a punch in SHOUT starts the fight at once, and a lost microphone (or the station when it is
+  the microphone) no longer turns the arena OFF with the red light. The brain logs a warning at start while it is on.
 - Anything can go to OFF. OFF is not a game state: nothing is scored there.
 
 ## Scoring
@@ -94,8 +105,8 @@ One energy bar, **1000 points**.
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
   and is filled by punches and shouts. Nothing is carried over.
-- In FIGHT the bar does not change the fight length or the scoring. Each fill plays the explosion (below) and the bar
-  refills from 0. It may get more roles later.
+- In FIGHT the bar does not change the fight length or the scoring. Each fill plays the bar-full accents (the explosion,
+  below) and the bar refills from 0. Each fill is also a round (below): the next bar is bigger.
 
 ## Fight
 
@@ -136,7 +147,11 @@ One energy bar, **1000 points**.
   **base** (exactly one; always flash, rise, fall, the variants only change the rise: comet, filling column, white, amber), **strong
   accent** (after a strong punch; several rotate), **bar-full accent** (all play when the FIGHT bar fills) or **off**. Nothing in a
   role = no accent. The defaults are the rules above (comet; strong = the strong punch's colour, echo and sparks; bar full = the
-  explosion). Roles are picks (`prefs.fxBase`, `prefs.fxrole:<id>`). The brain itself still uses the defaults.
+  explosion). Roles are picks (`prefs.fxBase`, `prefs.fxrole:<id>`). **The brain uses the roles** (5.12): `led.punch_base`,
+  `led.punch_strong` and `led.punch_barfull` (comma-separated ids, played in the catalogue's order; the simulator's "Save my
+  picks" writes them into brain-rs/config.yaml, `simulator/live/picks.py`). Every effect of the gallery can be named
+  (`strong`, `explosion`, `pulse`, `sig:thunder`, `neon_dojo:katana`...); an id the renderer does not know is logged and
+  skipped, never an error.
 - **Timing (5.12):** after each punch one short segment falls down the strip, reaching the end `timing_fall_sec` (1 s) after the hit;
   it only becomes visible once the punch's own flash, rise and fall are over (at the latest 0.6 s into the fall) and then travels
   faster to still arrive on time. A punch landing as it
@@ -144,9 +159,11 @@ One energy bar, **1000 points**.
   the edge of the window; it never lifts a weak punch to the strong tier (the points are capped at those of power 74.99). A small
   green cue shows at the end. **Direction:** LED 0 is the bottom of the strip, the end the SHOUT bar fills from. The segment starts at
   the top (LED 179 on the 180-LED strip) and falls to LED 0 (`led.timing_fall_from_led0: false`, the one place that decides it).
-- **Rounds (simulator only, a proposal):** knocking out the shadow plays the victory finale and a tougher one rises: each round has
-  `round_hp_growth` (0.3) more health than the last, and from round 2 it heals `round_regen_per_sec` x (round - 1) HP/s while
-  nobody punches. The brain has no rounds.
+- **Rounds get harder:** in the simulator knocking out the shadow plays the victory finale and a tougher one rises: each round
+  has `round_hp_growth` (0.3) more health than the last, and from round 2 it heals `round_regen_per_sec` x (round - 1) HP/s
+  while nobody punches. **The brain** (5.12) plays the rounds on the FIGHT bar: each fill is a knock-out, the next bar is
+  `arena.round_hp_growth` (0.3) bigger (1000, 1300, 1690... points; the LED bar's size follows), and from round 2 the bar
+  drains `arena.round_regen_per_sec` (4.4 points/s, the sim's 4 HP/s on its 900 HP) x (round - 1) after 1 s without a punch.
 - **Effects:** when SHOUT starts and when FIGHT starts, the brain picks a **random effect** from the list for that
   mode. Presets come from the simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**.
 
@@ -176,7 +193,7 @@ One energy bar, **1000 points**.
 
 All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
 `shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
-`punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `cooldown_duration_sec`) and the dashboard
+`punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `fight_inactivity_warn_sec`, `round_hp_growth`, `round_regen_per_sec`, `cooldown_duration_sec`; `punch_starts_fight` is config only) and the dashboard
 tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
 
 | Tunable | Default | Note |
@@ -191,7 +208,9 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | shout loudness range | 30 to 65 dB **(initial)** | dB over the floor: 1x at the first, the strong max at the second |
 | punch strong modifier (max) | 5x | scales with punch power |
 | fight length | 180 s | |
-| fight inactivity | 12 s | heartbeat warning at 5 s unchanged |
+| fight inactivity | 12 s | heartbeat in the last 5 s (`fight_inactivity_warn_sec`) |
+| rounds | x1.3 per round, heals 4.4 pts/s x (round - 1) | `round_hp_growth`, `round_regen_per_sec` |
+| punches start the fight | off | `punch_starts_fight`: EMERGENCY switch for a dead microphone, manual only |
 | cooldown length | 30 s | strip and music fade out over it |
 | SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |
 | talk fill | from 20 dB, 20 pts/s at 30 dB, cap 0.15 | `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap` |

@@ -160,9 +160,9 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   beat_layer: true                 # FIGHT lights dance to the music beat (music/beats.json; docs/MUSIC.md); the brain drives the strip at the event (5.12)
   beat_dance: 2                    # the sim's "Lights dance to the beat": 1 wave, 2 strong, 3 subtle (4-6 not ported: drawn as 2)
   drum_hits: 2                     # the sim's "Lights hit with the drums": 0 off, 1 all together, 2 instruments (3 not ported: off)
-  punch_base: base                 # punch effects gallery: the base look (base = comet, base_fill, base_white, base_amber)
-  punch_strong: strong             # accent ids after a strong punch, comma separated, rotating ("" = none); ids: docs/GAME.md
-  punch_barfull: explosion         # accent ids that all play when the FIGHT bar fills ("" = none)
+  punch_base: "base"               # punch effects gallery: the base look (base = comet, base_fill, base_white, base_amber)
+  punch_strong: "strong"           # accent ids after a strong punch, comma separated, rotating ("" = none); ids: docs/GAME.md
+  punch_barfull: "explosion"       # accent ids that all play when the FIGHT bar fills ("" = none)
   beat_latency: 0.0                # s the speaker lags the player; Bluetooth ~0.15-0.25, measure on the station
 
 music:

@@ -505,51 +505,46 @@ build (`led_parity.mjs`); `presets::signatures::tests` check that the script rea
 the strips agree, and each signature's key moments. Filmstrips:
 `LED_PREVIEW_OUT=<dir> cargo test -p shadow-warrior-led render_signature_strips -- --ignored`.
 
-### Beat layer (`src/led/beat/`, off by default)
+### Beat layer (`src/led/beat/`, on by default since 5.12)
 
-Card 930: in FIGHT the lower lights pump with the music's beat and punches make that dance bigger. A port
-of the sim's `BeatLayer.apply()` (`simulator/web/js/beatlayer.js`) with `drums = 0` and `BEAT_STYLE` as
-is, the look Yarden picked on 4.12. It only adds light on top of the FIGHT frame, after the preset and
-the punch effects: a glow at the floor of every column that pumps on each beat (inner and outer columns
-take turns) and a band that runs up from the floor; a `PunchDetected` raises `boost` (stronger hits
-more), which makes the pump brighter and taller for ~1.5 s. The colour is the slow average of the
-column's own lower lights, so it fits every preset (ember when they are dark).
+Card 930: in FIGHT the lower lights dance to the music's beat and punches make that dance bigger. A port of the
+sim's `BeatLayer` (`simulator/web/js/beatlayer.js`, wave path and riff lead): since 5.12 the brain drives the strip at
+the event, so it runs the sim's default **beat dance 2 (strong)** with Yarden's saved **drum hits 2 (instruments)**. It
+only adds light on top of the FIGHT frame, after the preset and the punch effects: a glow at the floor of every column
+that pumps on each beat (inner and outer columns take turns) and a band that runs up from the floor; in instruments mode
+each column is one instrument in its own colour (kick ember flash, snare ice streak, melody violet band, hi-hat gold
+shimmer) over a faint shared pump, and a strong kick on an accented beat lights every column. Tracks whose grid has
+`lead: riff` (Walk, Break Stuff, Dragula, RATM, Metallica) pulse on the guitar riff and dim while the guitar stops. A
+`PunchDetected` raises `boost`, which makes the pump brighter and taller for ~1.5 s. While a punch's flash, rise and fall
+play, the whole layer **ducks to 10 %** and comes back over 0.25 s (the sim's `punchDuck`). The colour is the slow
+average of the column's own lower lights (ember when they are dark).
 
-Two config keys under `led:`:
-
-| Key | Default | Meaning |
+| Key (`led:`) | Default | Meaning |
 |---|---|---|
-| `beat_layer` | `false` | Draw the layer in FIGHT. Off = the FIGHT frames are byte-identical to before. |
+| `beat_layer` | `true` | Draw the layer in FIGHT. Off = the FIGHT frames are byte-identical to `golden.txt`. |
+| `beat_dance` | `2` | The sim's "Lights dance to the beat": 1 wave, 2 strong, 3 subtle. 4 flash, 5 mix, 6 smooth are not ported: drawn as 2, logged. |
+| `drum_hits` | `2` | The sim's "Lights hit with the drums": 0 off, 1 all together, 2 instruments. 3 (dance) is not ported: no drum hits, logged. |
 | `beat_latency` | `0.0` | Seconds the speaker plays behind the player's position (the sim's `BEAT_STYLE.latency`). A wired output needs ~0; **Bluetooth needs about 0.15-0.25 s, to be measured on the station** (raise it until the pump lands on the kick you hear). |
 
-The beat times come from `<music.playlist_dir>/beats.json` (`music/beats.py`; only `beats` and
-`accent` are read), copied next to the MP3s like `segments.json`; it is read at start, only when the
-flag is on. The play position comes from the music manager's lock-free clock (docs/MUSIC.md "Play
-position"). No music, or a file without a grid = the layer draws nothing.
+The simulator's "Save my picks" writes `beat_dance` and `drum_hits` here (simulator/live/picks.py). The beat times and
+drum / riff hits come from `<music.playlist_dir>/beats.json` (`music/beats.py`), copied next to the MP3s like
+`segments.json`; it is read at start. The play position comes from the music manager's lock-free clock (docs/MUSIC.md
+"Play position"). No music, or a file without a grid = the layer draws nothing. On the station, after changing a key
+(service stopped): `./shadow-warrior-brain config set led.beat_latency 0.2`, then start it again.
 
-**Enable after the event (from 2026-12-10).** Frozen off until the 9 Dec 2026 event. Then, on the
-station (service stopped):
+Differences from the sim: the brain draws strip by strip (`draw_column` per `ColumnLayout.column`), with the frame-wide
+part (beats and hits crossed, pump, bands, boost, riff gate) advanced once per frame; a new FIGHT starts a fresh layer
+(the sim keeps its boost and colour across fights); the duck scales beat and drum hits together (the sim scales them as
+two layers by the same factor). The layer lives in the brain, not in the `led` crate, so the sim's wasm build is
+unchanged; the sim keeps its JS original. The beat does not draw over COOLDOWN (the sim's jukebox beat over IDLE /
+COOLDOWN is not ported).
 
-```
-cd /opt/shadow-brain && ./shadow-warrior-brain config set led.beat_layer true
-./shadow-warrior-brain config set led.beat_latency 0.2   # Bluetooth speaker; measure
-```
-
-and start the service again (the LED config is read at start).
-
-Differences from the sim: the brain draws strip by strip (`draw_column` per `ColumnLayout.column`), with
-the frame-wide part (beats crossed, pump, bands, boost) advanced once per frame; a new FIGHT starts a
-fresh layer (the sim keeps its boost and colour across fights). The layer lives in the brain, not in
-the `led` crate, so the sim's wasm build is unchanged; the sim keeps its JS original.
-
-Tests: `led/testdata/beat_golden.json` is made by the sim's own layer (`node
-brain-rs/led/testdata/beat_golden.mjs > brain-rs/led/testdata/beat_golden.json`: 9 s of a real
-grid, a seek, a stretch without music, punches, latency 0.2 and 5 columns); `led::beat::layer::tests`
-match it within one byte per channel (today: exact). `wled_manager::led_golden` checks that the flag
-off leaves the frames byte-identical to `golden.txt` even with music playing, that on it only adds
-light, at the floor of forward and reversed strips, only in FIGHT with music and a grid, and that
-punches boost it; `fight_beat_layer_lights_the_floor_while_music_plays` runs it through the realtime
-UDP loop.
+Tests: `led/testdata/beat_golden.json` is made by the sim's own layer (`node brain-rs/led/testdata/beat_golden.mjs >
+brain-rs/led/testdata/beat_golden.json`: 11 scenarios, modes 1 and 2, drums 0 / 1 / 2 on Doom, the riff lead on Walk and
+Metallica, a seek, silence, punches, latency, 5 columns, gain 0.1); `led::beat::layer::tests` match it within one byte
+per channel (today: exact). `wled_manager::led_golden` checks that the flag off leaves the frames byte-identical to
+`golden.txt`, that on it only adds light at the floor, only in FIGHT with music and a grid; `stage_port::
+the_beat_ducks_under_a_punch` checks the duck.
 
 ### Shout meter latency budget (event to strip)
 

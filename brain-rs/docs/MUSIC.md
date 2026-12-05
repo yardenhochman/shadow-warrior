@@ -70,7 +70,7 @@ At -14 LUFS the music is quieter than the raw tracks (most were -7 to -10), so r
 
 ## Play position (beat layer, card 930; built)
 
-Status: **built** (card 930), behind `led.beat_layer` (off by default; docs/LEDS.md "Beat layer").
+Status: **built** (card 930), `led.beat_layer` (on by default since 5.12; docs/LEDS.md "Beat layer").
 As built: `AudioPlayer::position()` (`RodioPlayer`: window start of the sound playing + `get_pos()`),
 `queued_names` holds `(name, window start)`, and `MusicManager::clock()` hands `main.rs` a
 `MusicClock` (a `std::sync::Mutex` held for microseconds) that the WLED loop reads with

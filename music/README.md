@@ -167,8 +167,8 @@ dark columns, hi-hats sparkle on the lit ones. It reads `energy` (per-beat loudn
 `bar` (downbeat phase) and `sections` (section starts) from beats.json. Both only add light on top of the punch effects, and cost well under a millisecond per frame
 even at 6x CPU throttling.
 
-**brain-rs** has the first look (the beat pump, no drum hits: `drums = 0`, `BEAT_STYLE` as is) behind
-`led.beat_layer` in config.yaml, off by default until after the 9 Dec 2026 event; `led.beat_latency`
+**brain-rs** draws the beat dance in FIGHT (since 5.12, the brain drives the strip at the event): `led.beat_dance`
+2 (strong) and `led.drum_hits` 2 (instruments, with the riff lead), `led.beat_layer` on; `led.beat_latency`
 (seconds, default 0) is `BEAT_STYLE.latency`: Bluetooth needs about 0.15-0.25 s, measured on the
 station. The brain reads `<music.playlist_dir>/beats.json`, so copy this file next to the MP3s on the
 station as for `segments.json`. How to turn it on: brain-rs/docs/LEDS.md "Beat layer".
