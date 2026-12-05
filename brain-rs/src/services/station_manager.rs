@@ -19,10 +19,11 @@ use station_proto::{
     StreamSplitter, MAX_FRAME,
 };
 use tokio::net::UdpSocket;
-use tokio::sync::mpsc;
+use tokio::sync::mpsc::{self, error::TrySendError};
 use tracing::{debug, info, warn};
 
 use super::audio_manager::AudioManager;
+use super::diagnostics::counters::AudioInputStats;
 use crate::config::StationConfig;
 use crate::core::{Event, SharedEventBus};
 
@@ -38,6 +39,11 @@ const MAX_FILL_FRAMES: u32 = 5 * AUDIO_RATE;
 const RADAR_EVERY: Duration = Duration::from_millis(500);
 const LEVEL_EVERY: Duration = Duration::from_millis(500);
 const DIRECTION_EVERY: Duration = Duration::from_millis(200);
+/// Audio queue depth in chunks (10 ms each): 160 ms. Beyond that the newest chunks are dropped, not waited for.
+const AUDIO_QUEUE: usize = 16;
+const CONTROL_QUEUE: usize = 256;
+/// An audio chunk older than this when the consumer reaches it is not worth scoring: skipped, then silence-filled.
+const MAX_CHUNK_AGE: Duration = Duration::from_millis(150);
 
 /// What a transport hands to the state machine.
 #[derive(Debug)]
@@ -47,6 +53,48 @@ pub enum Input {
     Bad,
     /// Transport problem (open failed, read error), already de-duplicated by the transport.
     LinkError(String),
+}
+
+/// Transport side of the ingest queues. Audio chunks go to a short queue and everything else to a control
+/// queue, both with `try_send`: a reader never waits, so a slow consumer costs dropped (counted) audio instead
+/// of unbounded latency, and radar/hello/link events are never stuck behind audio.
+#[derive(Clone)]
+pub struct Ingest {
+    audio: mpsc::Sender<(Input, Instant)>,
+    control: mpsc::Sender<(Input, Instant)>,
+    stats: Arc<AudioInputStats>,
+}
+
+pub struct IngestRx {
+    audio: mpsc::Receiver<(Input, Instant)>,
+    control: mpsc::Receiver<(Input, Instant)>,
+}
+
+pub fn ingest_channel(stats: Arc<AudioInputStats>) -> (Ingest, IngestRx) {
+    let (audio, arx) = mpsc::channel(AUDIO_QUEUE);
+    let (control, crx) = mpsc::channel(CONTROL_QUEUE);
+    (Ingest { audio, control, stats }, IngestRx { audio: arx, control: crx })
+}
+
+impl Ingest {
+    /// Queue `i`. Returns false only when the consumer is gone.
+    pub fn send(&self, i: Input) -> bool {
+        let is_audio = matches!(&i, Input::Frame(e) if matches!(e.msg, Msg::AudioChunk(_)));
+        let q = if is_audio { &self.audio } else { &self.control };
+        match q.try_send((i, Instant::now())) {
+            Ok(()) => {
+                if is_audio {
+                    self.stats.ingest_depth(AUDIO_QUEUE - q.capacity());
+                }
+                true
+            }
+            Err(TrySendError::Full(_)) => {
+                self.stats.ingest_queue_drop();
+                true
+            }
+            Err(TrySendError::Closed(_)) => false,
+        }
+    }
 }
 
 /// What the state machine wants done.
@@ -115,6 +163,21 @@ fn radar_event(r: &RadarEvent) -> Event {
 impl StationState {
     pub fn on_bad(&mut self) {
         self.stats.bad_frames += 1;
+    }
+
+    /// Like [`Self::on_frame`] for a frame that waited `age` in the ingest queue: an audio chunk older than
+    /// [`MAX_CHUNK_AGE`] keeps the link bookkeeping but is not pushed, so the next fresh chunk fills the
+    /// skipped span with silence. Returns the outputs and whether a stale chunk was skipped.
+    pub fn on_frame_aged(&mut self, env: Envelope, now: Instant, age: Duration) -> (Vec<Out>, bool) {
+        if age <= MAX_CHUNK_AGE || !matches!(env.msg, Msg::AudioChunk(_)) {
+            return (self.on_frame(env, now), false);
+        }
+        let (next, gap) = (self.next_audio_frame, self.stats.audio_gap_frames);
+        let mut out = self.on_frame(env, now);
+        self.next_audio_frame = next;
+        self.stats.audio_gap_frames = gap;
+        out.retain(|o| !matches!(o, Out::Audio(_)));
+        (out, true)
     }
 
     /// Process one decoded frame received at `now`.
@@ -302,7 +365,8 @@ pub async fn spawn(
     audio: Option<Arc<AudioManager>>,
 ) -> anyhow::Result<StationHandle> {
     let stop = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = mpsc::channel::<Input>(512);
+    let ingest_stats = audio.as_ref().map(|a| a.input_stats()).unwrap_or_default();
+    let (tx, rx) = ingest_channel(ingest_stats.clone());
 
     let mut udp_local_addr = None;
     if let Some(bind) = cfg.udp_bind.as_deref() {
@@ -339,7 +403,7 @@ pub async fn spawn(
             .spawn(move || serial_loop(&port, baud, stream, &tx, &stop))?;
     }
     drop(tx);
-    tokio::spawn(consume(cfg, bus, audio, rx));
+    tokio::spawn(consume(cfg, bus, audio, rx, ingest_stats));
     Ok(StationHandle {
         udp_local_addr,
         stop,
@@ -350,7 +414,8 @@ async fn consume(
     cfg: StationConfig,
     bus: SharedEventBus,
     audio: Option<Arc<AudioManager>>,
-    mut rx: mpsc::Receiver<Input>,
+    mut rx: IngestRx,
+    ingest_stats: Arc<AudioInputStats>,
 ) {
     let mut st = StationState::default();
     let timeout = Duration::from_secs_f32(cfg.link_timeout_sec.max(0.2));
@@ -358,11 +423,26 @@ async fn consume(
     let mut stats = tokio::time::interval(Duration::from_secs_f32(cfg.stats_interval_sec.max(0.5)));
     loop {
         tokio::select! {
-            i = rx.recv() => {
-                let Some(i) = i else { break };
+            i = async {
+                tokio::select! {
+                    biased;
+                    c = rx.control.recv() => c,
+                    a = rx.audio.recv() => a,
+                }
+            } => {
+                let Some((i, queued)) = i else { break };
                 match i {
                     Input::Frame(env) => {
-                        for o in st.on_frame(*env, Instant::now()) {
+                        let now = Instant::now();
+                        let age = now.saturating_duration_since(queued);
+                        if matches!(env.msg, Msg::AudioChunk(_)) {
+                            ingest_stats.ingest_age(age);
+                        }
+                        let (outs, stale) = st.on_frame_aged(*env, now, age);
+                        if stale {
+                            ingest_stats.ingest_stale_drop();
+                        }
+                        for o in outs {
                             match o {
                                 Out::Event(e) => bus.publish(e),
                                 Out::Audio(a) => if let Some(m) = &audio { m.push_external(&a) },
@@ -390,7 +470,7 @@ async fn consume(
 
 async fn udp_reader(
     sock: Arc<UdpSocket>,
-    tx: mpsc::Sender<Input>,
+    tx: Ingest,
     peer: Arc<Mutex<Option<SocketAddr>>>,
     bus: SharedEventBus,
 ) {
@@ -410,18 +490,14 @@ async fn udp_reader(
                     true
                 });
                 for i in items {
-                    if tx.send(i).await.is_err() {
+                    if !tx.send(i) {
                         return;
                     }
                 }
             }
             Err(e) => {
                 warn!("Station UDP recv: {e}");
-                if tx
-                    .send(Input::LinkError(format!("udp recv: {e}")))
-                    .await
-                    .is_err()
-                {
+                if !tx.send(Input::LinkError(format!("udp recv: {e}"))) {
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -517,7 +593,7 @@ fn serial_loop(
     port: &str,
     baud: u32,
     stream_audio: bool,
-    tx: &mpsc::Sender<Input>,
+    tx: &Ingest,
     stop: &AtomicBool,
 ) {
     let mut last_err = String::new();
@@ -532,7 +608,7 @@ fn serial_loop(
                 let msg = format!("serial {port}: {e}");
                 if msg != last_err {
                     warn!("Station {msg}");
-                    if tx.blocking_send(Input::LinkError(msg.clone())).is_err() {
+                    if !tx.send(Input::LinkError(msg.clone())) {
                         return;
                     }
                     last_err = msg;
@@ -561,7 +637,7 @@ fn serial_loop(
             }
             match p.read(&mut buf) {
                 Ok(n) => {
-                    if !split_into(&mut splitter, &buf[..n], |i| tx.blocking_send(i).is_ok()) {
+                    if !split_into(&mut splitter, &buf[..n], |i| tx.send(i)) {
                         return;
                     }
                 }
@@ -571,7 +647,7 @@ fn serial_loop(
         };
         warn!("Station {err}; reopening");
         last_err = err.clone();
-        if tx.blocking_send(Input::LinkError(err)).is_err() {
+        if !tx.send(Input::LinkError(err)) {
             return;
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -772,6 +848,44 @@ mod tests {
         // absurd jump is a restart too
         let o = st.on_frame(env(6, chunk(1_000_000, 160, 1)), t);
         assert_eq!(audio_len(&o), 160);
+    }
+
+    #[test]
+    fn full_audio_queue_drops_chunks_but_not_radar() {
+        let stats = Arc::new(AudioInputStats::default());
+        let (tx, mut rx) = ingest_channel(stats.clone());
+        for i in 0..(AUDIO_QUEUE as u32 + 5) {
+            assert!(tx.send(Input::Frame(Box::new(env(i as u16, chunk(i * 160, 160, 1))))));
+        }
+        assert_eq!(stats.totals().ingest_queue_drops, 5);
+        assert_eq!(stats.ingest_depth_max(), AUDIO_QUEUE as u64);
+        assert!(tx.send(Input::Frame(Box::new(env(99, radar(true, 1))))));
+        let (i, _) = rx.control.try_recv().unwrap();
+        assert!(matches!(i, Input::Frame(e) if matches!(e.msg, Msg::Radar(_))));
+        let mut n = 0;
+        while rx.audio.try_recv().is_ok() {
+            n += 1;
+        }
+        assert_eq!(n, AUDIO_QUEUE);
+    }
+
+    #[test]
+    fn stale_chunks_are_skipped_then_silence_filled() {
+        let mut st = StationState::default();
+        let t = Instant::now();
+        let (o, stale) = st.on_frame_aged(env(0, chunk(0, 160, 16384)), t, Duration::from_millis(5));
+        assert!(!stale);
+        assert_eq!(audio_len(&o), 160);
+        let (o, stale) = st.on_frame_aged(env(1, chunk(160, 160, 16384)), t, MAX_CHUNK_AGE * 2);
+        assert!(stale);
+        assert_eq!(audio_len(&o), 0);
+        let (o, stale) = st.on_frame_aged(env(2, chunk(320, 160, 16384)), t, Duration::from_millis(5));
+        assert!(!stale);
+        assert_eq!(audio_len(&o), 320);
+        let Out::Audio(a) = o.last().unwrap() else { panic!() };
+        assert!(a[..160].iter().all(|&s| s == 0.0));
+        assert!(a[160] > 0.4);
+        assert_eq!(st.stats.audio_gap_frames, 160);
     }
 
     #[test]

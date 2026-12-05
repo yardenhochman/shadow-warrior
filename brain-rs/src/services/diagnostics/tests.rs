@@ -155,6 +155,8 @@ fn controller_and_pi_problems_are_flagged() {
     s.temp_c = Some(82.0);
     s.throttled = Some(Throttled::from_raw(0x4));
     r.audio.capture_rate = Some(12000.0);
+    r.audio.ingest_queue_drops_window = Some(3);
+    r.audio.ingest_stale_drops_window = Some(2);
     let keys: Vec<String> = assess(&r).into_iter().map(|i| format!("{}:{:?}", i.key, i.level)).collect();
     for want in [
         "wled.192.0.2.40.fps:Warn",
@@ -164,6 +166,8 @@ fn controller_and_pi_problems_are_flagged() {
         "pi.temp:Bad",
         "pi.throttled:Bad",
         "audio.rate:Warn",
+        "audio.ingest_drops:Warn",
+        "audio.ingest_stale:Warn",
     ] {
         assert!(keys.iter().any(|k| k == want), "{want} missing: {keys:?}");
     }
