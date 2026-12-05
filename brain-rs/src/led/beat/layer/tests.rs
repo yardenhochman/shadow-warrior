@@ -19,19 +19,45 @@ fn golden() -> Value {
 }
 
 fn floats(v: &Value) -> Vec<f64> {
-    v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect()
+    v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap()).collect()).unwrap_or_default()
 }
 
-/// Run the brain's layer over the golden script; returns (frame, bytes) for the recorded frames
-/// and the max |brain - sim| byte difference.
+fn hits(v: &Value) -> HitList {
+    HitList { t: floats(&v["t"]), a: floats(&v["a"]) }
+}
+
+/// A grid of the golden JSON (the shared `grid`, or a scenario's own window of a real track).
+fn grid_of(v: &Value) -> BeatGrid {
+    BeatGrid {
+        beats: floats(&v["beats"]),
+        accent: floats(&v["accent"]),
+        kick: hits(&v["kick"]),
+        snare: hits(&v["snare"]),
+        hat: hits(&v["hat"]),
+        mel: hits(&v["mel"]),
+        riff: hits(&v["riff"]),
+        gtr: floats(&v["gtr"]),
+        lead: v["lead"].as_str().map(str::to_string),
+    }
+}
+
+/// Run the brain's layer over the golden script; returns the max |brain - sim| byte difference
+/// and the number of compared frames.
 fn run(g: &Value, scenario: &Value) -> (usize, usize) {
     let k = scenario.get("k").unwrap_or(&g["k"]).as_u64().unwrap() as usize;
     let n = g["n"].as_u64().unwrap() as usize;
     let dt = g["dt"].as_f64().unwrap();
-    let grid = Arc::new(BeatGrid { beats: floats(&g["grid"]["beats"]), accent: floats(&g["grid"]["accent"]) });
+    let grid = Arc::new(grid_of(scenario.get("grid").unwrap_or(&g["grid"])));
     let latency = scenario["latency"].as_f64().unwrap();
-    let mut layer = BeatLayer::new(BeatStyle { latency, ..BeatStyle::default() });
+    let base_style = match scenario["style"].as_str() {
+        Some("stronger") => BeatStyle::variant(2).unwrap(),
+        _ => BeatStyle::default(),
+    };
+    let mut layer = BeatLayer::new(BeatStyle { latency, ..base_style });
+    assert!(layer.set_drums(scenario["drums"].as_u64().unwrap_or(0) as u8));
     layer.set_track(Some(grid));
+    let off = scenario["off"].as_f64().unwrap_or(0.0);
+    let gains = scenario.get("gains");
     let want: Vec<(usize, Vec<u8>)> = scenario["frames"]
         .as_array()
         .unwrap()
@@ -47,7 +73,8 @@ fn run(g: &Value, scenario: &Value) -> (usize, usize) {
         if let Some(p) = g["punches"].get(f.to_string()) {
             layer.punch(p.as_f64().unwrap() as f32);
         }
-        layer.begin_frame(g["positions"][f].as_f64(), dt, k);
+        layer.set_gain(gains.and_then(|m| m.get(f.to_string())).and_then(Value::as_f64).unwrap_or(1.0));
+        layer.begin_frame(g["positions"][f].as_f64().map(|t| t + off), dt, k);
         let mut frame = Vec::with_capacity(k * n * 3);
         for c in 0..k {
             let mut col: Vec<u8> = (0..n).flat_map(|i| base(f, c, i, n)).collect();
@@ -68,15 +95,21 @@ fn run(g: &Value, scenario: &Value) -> (usize, usize) {
         }
     }
     assert_eq!(compared, want.len(), "every golden frame compared");
-    assert!(lit > 100, "the script must make the layer draw (lit columns {lit})");
+    assert!(lit > 100, "{}: the script must make the layer draw (lit columns {lit})", scenario["name"]);
     (max_diff, compared)
 }
 
-/// The brain draws what the sim's BeatLayer.apply() draws (drums = 0, BEAT_STYLE), within one
-/// byte: real grid, seek, a stretch without music, punches, latency.
+/// The brain draws what the sim's BeatLayer.apply() draws, within one byte: BEAT_STYLE and the
+/// stronger style, drum hits 0, 1 and 2, real grids (kick, snare, hat, melody), the riff lead on
+/// Pantera's "Walk" with its guitar stops, the punch duck, seek, a stretch without music,
+/// punches, latency.
 #[test]
 fn matches_the_sim_golden_frames() {
     let g = golden();
+    let names: Vec<&str> = g["scenarios"].as_array().unwrap().iter().map(|sc| sc["name"].as_str().unwrap()).collect();
+    for want in ["stronger_drums0", "stronger_drums2_doom", "stronger_drums2_unison", "stronger_drums2_riff_walk", "stronger_drums2_riff_metallica", "default_drums1_doom", "stronger_drums2_gain"] {
+        assert!(names.contains(&want), "scenario {want} is in the golden file");
+    }
     for sc in g["scenarios"].as_array().unwrap() {
         let (max_diff, compared) = run(&g, sc);
         println!("beat golden {}: {compared} frames, max byte difference {max_diff}", sc["name"]);
@@ -103,42 +136,198 @@ fn golden_script_covers_music_silence_and_latency() {
     assert_ne!(sc[0]["frames"], sc[1]["frames"], "latency shifts the beats");
 }
 
-/// Only adds light: no byte goes below the base frame.
+/// A grid with every kind of hit, a riff lead and a guitar that stops.
+fn full_grid() -> Arc<BeatGrid> {
+    let t = |step: f64, n: usize| (1..=n).map(|i| i as f64 * step).collect::<Vec<f64>>();
+    Arc::new(BeatGrid {
+        beats: t(0.5, 40),
+        accent: vec![1.0; 40],
+        kick: HitList { t: t(0.5, 40), a: vec![1.0; 40] },
+        snare: HitList { t: t(1.0, 20), a: vec![0.9; 20] },
+        hat: HitList { t: t(0.25, 80), a: vec![0.8; 80] },
+        mel: HitList { t: t(2.0, 10), a: vec![0.9; 10] },
+        riff: HitList { t: t(0.5, 40), a: vec![1.0; 40] },
+        gtr: (0..600).map(|i| if (i / 50) % 2 == 0 { 0.8 } else { 0.0 }).collect(),
+        lead: Some("riff".into()),
+    })
+}
+
+fn no_riff(g: &BeatGrid) -> Arc<BeatGrid> {
+    Arc::new(BeatGrid { lead: None, ..g.clone() })
+}
+
+/// Only adds light: no byte goes below the base frame, in every dance, drum mode, with and without
+/// the riff lead and a punch duck.
 #[test]
 fn never_dims_the_frame() {
-    let mut layer = BeatLayer::new(BeatStyle::default());
-    layer.set_track(Some(Arc::new(BeatGrid { beats: (0..40).map(|i| i as f64 * 0.5).collect(), accent: vec![1.0; 40] })));
-    for f in 0..400 {
-        if f % 37 == 0 {
-            layer.punch(100.0);
-        }
-        layer.begin_frame(Some(f as f64 / 40.0), 1.0 / 40.0, 5);
-        for c in 0..5 {
-            let mut col: Vec<u8> = (0..60).flat_map(|i| base(f, c % 4, i, 60)).collect();
-            let before = col.clone();
-            layer.draw_column_bytes(&mut col, c);
-            assert!(col.iter().zip(&before).all(|(a, b)| a >= b), "frame {f} column {c}");
+    let full = full_grid();
+    for dance in 1..=3 {
+        for drums in 0..=2 {
+            for grid in [full.clone(), no_riff(&full)] {
+                let mut layer = BeatLayer::new(BeatStyle::variant(dance).unwrap());
+                assert!(layer.set_drums(drums));
+                layer.set_track(Some(grid));
+                for f in 0..400 {
+                    if f % 37 == 0 {
+                        layer.punch(100.0);
+                    }
+                    layer.set_gain(if f % 90 < 20 { 0.1 } else { 1.0 });
+                    layer.begin_frame(Some(f as f64 / 40.0), 1.0 / 40.0, 5);
+                    for c in 0..5 {
+                        let mut col: Vec<u8> = (0..60).flat_map(|i| base(f, c % 4, i, 60)).collect();
+                        let before = col.clone();
+                        layer.draw_column_bytes(&mut col, c);
+                        assert!(col.iter().zip(&before).all(|(a, b)| a >= b), "dance {dance} drums {drums} frame {f} column {c}");
+                    }
+                }
+            }
         }
     }
 }
 
-/// No grid, an empty grid or no music position: the frame is left exactly as it was.
+/// No grid, an empty grid or no music position: the frame is left exactly as it was, in every drum mode.
 #[test]
 fn no_grid_or_no_music_draws_nothing() {
     let col: Vec<u8> = (0..60).flat_map(|i| base(5, 0, i, 60)).collect();
-    for (grid, t) in [
-        (None, Some(1.0)),
-        (Some(BeatGrid::default()), Some(1.0)),
-        (Some(BeatGrid { beats: vec![0.5, 1.0], accent: vec![] }), None),
-    ] {
-        let mut layer = BeatLayer::new(BeatStyle::default());
-        layer.set_track(grid.map(Arc::new));
-        for _ in 0..10 {
-            layer.punch(100.0);
-            layer.begin_frame(t, 0.025, 4);
-            let mut c = col.clone();
-            layer.draw_column_bytes(&mut c, 0);
-            assert_eq!(c, col);
+    for drums in 0..=2 {
+        for (grid, t) in [
+            (None, Some(1.0)),
+            (Some(BeatGrid::default()), Some(1.0)),
+            (Some(BeatGrid { beats: vec![0.5, 1.0], ..Default::default() }), None),
+            (Some((*full_grid()).clone()), None),
+        ] {
+            let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
+            layer.set_drums(drums);
+            layer.set_track(grid.map(Arc::new));
+            for _ in 0..10 {
+                layer.punch(100.0);
+                layer.begin_frame(t, 0.025, 4);
+                for c in 0..4 {
+                    let mut x = col.clone();
+                    layer.draw_column_bytes(&mut x, c);
+                    assert_eq!(x, col, "drums {drums}");
+                }
+            }
         }
     }
+}
+
+/// Dark column, beats far apart so the layer rests between them: (lit LEDs, total light).
+fn rest_look(style: BeatStyle) -> (usize, u32) {
+    let mut layer = BeatLayer::new(style);
+    layer.set_track(Some(Arc::new(BeatGrid { beats: vec![100.0], accent: vec![1.0], ..Default::default() })));
+    let mut col = vec![0u8; 120];
+    for f in 0..20 {
+        layer.begin_frame(Some(f as f64 * 0.025), 0.025, 4);
+        col = vec![0u8; 120];
+        layer.draw_column_bytes(&mut col, 0);
+    }
+    (col.chunks(3).filter(|p| p.iter().any(|&x| x > 0)).count(), col.iter().map(|&x| x as u32).sum())
+}
+
+/// The stronger dance (beat_dance 2) is brighter and taller than the default at rest; the subtler is dimmer.
+#[test]
+fn stronger_is_taller_and_brighter_than_default_at_rest() {
+    let (h1, l1) = rest_look(BeatStyle::variant(1).unwrap());
+    let (h2, l2) = rest_look(BeatStyle::variant(2).unwrap());
+    let (h3, l3) = rest_look(BeatStyle::variant(3).unwrap());
+    assert!(h2 > h1 && l2 > l1, "stronger {h2} LEDs / {l2} vs default {h1} / {l1}");
+    assert!(h3 < h1 && l3 < l1, "subtler {h3} LEDs / {l3} vs default {h1} / {l1}");
+}
+
+#[test]
+fn variants_are_1_to_3_only() {
+    assert_eq!(BeatStyle::variant(1), Some(BeatStyle::default()));
+    assert_eq!(BeatStyle::variant(2).unwrap().pump, 0.85);
+    assert_eq!(BeatStyle::variant(3).unwrap().pump, 0.32);
+    for d in [0, 4, 5, 6, 7, 255] {
+        assert_eq!(BeatStyle::variant(d), None);
+    }
+}
+
+/// Drums 3 (dance) is not drawn: set_drums says so and the layer then draws as drums 0.
+#[test]
+fn drums_3_is_unsupported_and_acts_as_off() {
+    let draw = |drums: u8| {
+        let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
+        let ok = layer.set_drums(drums);
+        layer.set_track(Some(full_grid()));
+        let mut out = Vec::new();
+        for f in 0..120 {
+            layer.begin_frame(Some(0.2 + f as f64 * 0.025), 0.025, 4);
+            let mut col = vec![0u8; 120];
+            layer.draw_column_bytes(&mut col, 1);
+            out.push(col);
+        }
+        (ok, out)
+    };
+    let (ok3, d3) = draw(3);
+    let (ok0, d0) = draw(0);
+    let (ok2, d2) = draw(2);
+    assert!(!ok3 && ok0 && ok2);
+    assert_eq!(d3, d0);
+    assert_ne!(d2, d0, "instruments mode draws something else");
+}
+
+/// Dark column through a layer with drums 2 and the full grid; `gain` = set_gain, `None` = never called.
+fn gain_run(gain: Option<f64>) -> Vec<Vec<u8>> {
+    let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
+    layer.set_drums(2);
+    layer.set_track(Some(no_riff(&full_grid())));
+    let mut out = Vec::new();
+    for f in 0..160 {
+        if f % 30 == 0 {
+            layer.punch(80.0);
+        }
+        if let Some(g) = gain {
+            layer.set_gain(g);
+        }
+        layer.begin_frame(Some(0.2 + f as f64 * 0.025), 0.025, 4);
+        for c in 0..4 {
+            let mut col = vec![0u8; 120];
+            layer.draw_column_bytes(&mut col, c);
+            out.push(col);
+        }
+    }
+    out
+}
+
+/// Gain 1 is exactly no gain; gain 0.1 adds a tenth of the light (bytes round, so about).
+#[test]
+fn gain_scales_the_added_light() {
+    let plain = gain_run(None);
+    assert_eq!(gain_run(Some(1.0)), plain, "gain 1 == no gain");
+    let total = |v: &[Vec<u8>]| v.iter().flatten().map(|&x| x as f64).sum::<f64>();
+    let (full, tenth) = (total(&plain), total(&gain_run(Some(0.1))));
+    assert!(full > 5000.0, "the layer must add light ({full})");
+    assert!((tenth / full - 0.1).abs() < 0.01, "gain 0.1 adds {:.3} of the light", tenth / full);
+    assert_eq!(total(&gain_run(Some(0.0))), 0.0, "gain 0 adds nothing");
+}
+
+/// The riff gate dims the layer while the guitar is silent and opens again when it plays.
+#[test]
+fn riff_gate_dims_while_the_guitar_is_silent() {
+    let g = Arc::new(BeatGrid {
+        beats: vec![1.0],
+        accent: vec![1.0],
+        riff: HitList { t: (1..60).map(|i| i as f64 * 0.1).collect(), a: vec![0.8; 59] },
+        gtr: (0..200).map(|i| if i < 100 { 0.8 } else { 0.0 }).collect(), // plays 0..4 s, then silent
+        lead: Some("riff".into()),
+        ..Default::default()
+    });
+    let light = |lead: Option<&str>, from: f64| {
+        let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
+        layer.set_track(Some(Arc::new(BeatGrid { lead: lead.map(str::to_string), ..(*g).clone() })));
+        let mut sum = 0u32;
+        for f in 0..40 {
+            layer.begin_frame(Some(from + f as f64 * 0.025), 0.025, 4);
+            let mut col = vec![0u8; 120];
+            layer.draw_column_bytes(&mut col, 1);
+            sum += col.iter().map(|&x| x as u32).sum::<u32>();
+        }
+        sum
+    };
+    let (playing, stopped) = (light(Some("riff"), 2.0), light(Some("riff"), 4.5));
+    assert!(playing > 0 && stopped > 0);
+    assert!((stopped as f64) < playing as f64 * 0.5, "guitar silent: {stopped} vs playing {playing}");
 }

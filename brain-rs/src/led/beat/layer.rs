@@ -1,7 +1,9 @@
 //! Beat layer (card 930): the lower lights of every column pump with the music's beat, and
 //! punches make that dance bigger. A port of the simulator's `BeatLayer.apply()`
-//! (`simulator/web/js/beatlayer.js`) with `drums = 0` and `BEAT_STYLE` as is, the look Yarden
-//! picked on 2026-12-04.
+//! (`simulator/web/js/beatlayer.js`), `applyWave` path: beat dances 1 (as is), 2 (stronger) and
+//! 3 (subtler), drum hits 0 (off), 1 (kick and snare on every column) and 2 (instruments: one per
+//! column), and the riff lead (guitar hits pulse instead of the beat grid, the guitar's stops dim
+//! the layer). Not ported: drums 3 (dance) and beat dances 4-6 (flash, mix, smooth).
 //!
 //! Rules (same as the sim):
 //! - Only ADDS light on top of the FIGHT frame, so it never dims or hides a punch effect.
@@ -14,14 +16,12 @@
 //!
 //! Maths in f64 like the JS original. Brain-only (not in the `led` crate, so the sim's wasm build
 //! is unchanged); the sim keeps its JS original, and `tests.rs` checks the two agree.
-//! Frame-wide state (beats crossed, pump, bands, boost) advances once per frame in
-//! [`BeatLayer::begin_frame`]; [`BeatLayer::draw_column`] then draws each column. The sim's
-//! per-column pump array is two values here (inner and outer columns), which is the same thing:
-//! every column of a class gets the same updates from the same start.
+//! Frame-wide state (beats and drum hits crossed, pump, bands, boost, riff gate, frame number)
+//! advances once per frame in [`BeatLayer::begin_frame`]; [`BeatLayer::draw_column`] then draws
+//! each column. [`BeatLayer::set_gain`] scales the light the layer adds (the sim's `scaleLayer`).
 use std::sync::Arc;
 
-
-/// `BEAT_STYLE` of the sim (only the keys the `drums = 0` path reads).
+/// The sim's style keys the wave path (beat dances 1-3, drums 0-2) and the riff gate read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BeatStyle {
     /// Share of the column the lower lights cover at rest.
@@ -53,6 +53,54 @@ pub struct BeatStyle {
     pub fallback: [f64; 3],
     /// Seconds the speaker plays behind the music position (Bluetooth ~0.15-0.25).
     pub latency: f64,
+    /// Weaker drum hits (0..1 per track) are skipped.
+    pub drum_min: f64,
+    /// Brightness of a full kick flash.
+    pub kick: f64,
+    /// Height of a full kick flash (share of the column), +50% at full boost.
+    pub kick_h: f64,
+    /// Seconds.
+    pub kick_tau: f64,
+    /// Brightness of a full snare streak.
+    pub snare: f64,
+    /// Streak speed, columns per second.
+    pub snare_rise: f64,
+    /// Seconds.
+    pub snare_life: f64,
+    /// Drum hits mix this much white into the colour.
+    pub white: f64,
+    /// Instruments mode: the shared beat pump x this.
+    pub zone_beat: f64,
+    /// Instruments mode: share of the frame's own colour in an instrument's colour.
+    pub zone_tint: f64,
+    /// A kick at least this strong on an accented beat lights every column.
+    pub unison: f64,
+    /// Seconds, at most one all-together moment per this.
+    pub unison_gap: f64,
+    /// ... on a beat with at least this accent.
+    pub unison_accent: f64,
+    pub hat: f64,
+    pub hat_tau: f64,
+    pub mel: f64,
+    pub mel_tau: f64,
+    pub zone_kick_tau: f64,
+    pub zone_snare_tau: f64,
+    /// Riff lead: share of the layer's light left while the guitar is silent.
+    pub riff_gate: f64,
+    /// Guitar loudness at or under this = the gate at `riff_gate`.
+    pub riff_off: f64,
+    /// Guitar loudness from this = the gate fully open.
+    pub riff_on: f64,
+    /// Seconds.
+    pub riff_attack: f64,
+    /// Seconds.
+    pub riff_release: f64,
+    /// A riff hit at least this strong is the riff coming back: every column lights.
+    pub riff_back: f64,
+    /// Seconds, at most one all-columns riff return per this.
+    pub riff_back_gap: f64,
+    /// Seconds: drum hits further than this from a riff hit are dropped.
+    pub riff_near: f64,
 }
 
 impl Default for BeatStyle {
@@ -73,16 +121,117 @@ impl Default for BeatStyle {
             tint_tau: 1.5,
             fallback: [1.0, 0.32, 0.06],
             latency: 0.0,
+            drum_min: 0.45,
+            kick: 0.9,
+            kick_h: 0.24,
+            kick_tau: 0.085,
+            snare: 0.8,
+            snare_rise: 2.4,
+            snare_life: 0.2,
+            white: 0.35,
+            zone_beat: 0.3,
+            zone_tint: 0.25,
+            unison: 0.7,
+            unison_gap: 1.5,
+            unison_accent: 0.4,
+            hat: 0.75,
+            hat_tau: 0.06,
+            mel: 0.7,
+            mel_tau: 0.22,
+            zone_kick_tau: 0.11,
+            zone_snare_tau: 0.14,
+            riff_gate: 0.2,
+            riff_off: 0.1,
+            riff_on: 0.3,
+            riff_attack: 0.015,
+            riff_release: 0.05,
+            riff_back: 0.97,
+            riff_back_gap: 0.8,
+            riff_near: 0.07,
         }
     }
 }
 
-/// One track's beat grid: beat times (seconds in the file) and their accents (0..1).
+impl BeatStyle {
+    /// The sim's `beat_dance` tunable: 1 = as is, 2 = stronger, 3 = subtler. Others (flash, mix,
+    /// smooth, off) are not ported: `None`, the caller logs and falls back to 2.
+    pub fn variant(beat_dance: u8) -> Option<BeatStyle> {
+        let d = BeatStyle::default();
+        match beat_dance {
+            1 => Some(d),
+            2 => Some(BeatStyle { floor: 0.22, reach: 0.18, boost_reach: 0.45, rest: 0.08, pump: 0.85, boost_gain: 1.2, ..d }),
+            3 => Some(BeatStyle { floor: 0.12, reach: 0.07, boost_reach: 0.18, rest: 0.04, pump: 0.32, boost_gain: 0.6, ..d }),
+            _ => None,
+        }
+    }
+}
+
+/// Hit times (seconds in the file) with strengths 0..1.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HitList {
+    pub t: Vec<f64>,
+    /// Per hit; a missing entry counts as 0.6 (as in the sim).
+    pub a: Vec<f64>,
+}
+
+impl HitList {
+    fn strength(&self, i: usize) -> f64 {
+        self.a.get(i).copied().unwrap_or(0.6)
+    }
+}
+
+/// One track's beat grid: beat times (seconds in the file), their accents (0..1), the drum hits
+/// and the riff lead.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BeatGrid {
     pub beats: Vec<f64>,
     /// Per beat; missing entries count as 0.6 (as in the sim).
     pub accent: Vec<f64>,
+    pub kick: HitList,
+    pub snare: HitList,
+    pub hat: HitList,
+    pub mel: HitList,
+    /// Guitar hits (riff lead tracks).
+    pub riff: HitList,
+    /// Guitar loudness 0..1, one entry per 40 ms from the file start.
+    pub gtr: Vec<f64>,
+    /// `Some("riff")`: the guitar hits are the pulse.
+    pub lead: Option<String>,
+}
+
+/// The instruments of instruments mode (drums = 2); column `c` plays `ZONES[c % 4]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Kick,
+    Snare,
+    Mel,
+    Hat,
+}
+
+const ZONES: [Kind; 4] = [Kind::Kick, Kind::Snare, Kind::Mel, Kind::Hat];
+
+fn zone_color(k: Kind) -> [f64; 3] {
+    match k {
+        Kind::Kick => [1.0, 0.3, 0.05],
+        Kind::Snare => [0.35, 0.8, 1.0],
+        Kind::Mel => [0.75, 0.3, 1.0],
+        Kind::Hat => [1.0, 0.82, 0.3],
+    }
+}
+
+fn zone_of(c: usize) -> Kind {
+    ZONES[c % ZONES.len()]
+}
+
+/// Who a band is for.
+#[derive(Clone, Copy, Debug)]
+enum Share {
+    /// A beat band: the inner (or outer) columns lead.
+    Side(bool),
+    /// Every column.
+    All,
+    /// Only the columns of one instrument.
+    Zone(Kind),
 }
 
 #[derive(Clone, Debug)]
@@ -90,7 +239,24 @@ struct Band {
     age: f64,
     amp: f64,
     life: f64,
-    inner: bool,
+    share: Share,
+}
+
+#[derive(Clone, Debug)]
+struct Streak {
+    age: f64,
+    a: f64,
+    side: i32,
+    zone: bool,
+}
+
+/// A drum hit crossed this frame.
+struct Hit {
+    kind: Kind,
+    a: f64,
+    raw: f64,
+    n: usize,
+    t: f64,
 }
 
 /// Is column `c` of `k` one of the inner (nearest the bag) columns?
@@ -98,17 +264,38 @@ fn is_inner(c: usize, k: usize) -> bool {
     (c as f64 - (k as f64 - 1.0) / 2.0).abs() <= k as f64 / 4.0
 }
 
+/// Index of the first time in `list` after `t`.
+fn seek(list: &[f64], t: f64) -> usize {
+    list.partition_point(|&b| b <= t)
+}
+
 pub struct BeatLayer {
     s: BeatStyle,
     grid: Option<Arc<BeatGrid>>,
+    /// The grid has `lead == "riff"` with riff hits.
+    lead: bool,
+    drums: u8,
+    gain: f64,
     idx: usize,
     last_t: Option<f64>,
-    /// Pump of the [outer, inner] columns.
-    kick: [f64; 2],
+    /// Pump per column.
+    kick: Vec<f64>,
     bands: Vec<Band>,
     boost: f64,
     tau: Option<f64>,
     tint: Vec<[f64; 3]>,
+    /// Drum hits: next hit per instrument (`ZONES` order), own clock, strongest recent.
+    cur: [usize; 4],
+    hit_t: Option<f64>,
+    thump: f64,
+    zthump: f64,
+    streaks: Vec<Streak>,
+    ze: Vec<f64>,
+    last_unison: f64,
+    frame_no: u64,
+    /// Riff gate (1 = open) and whether this frame applies it.
+    gate: f64,
+    gated: bool,
     /// This frame: music position (latency applied), dt and column count.
     t: Option<f64>,
     dt: f64,
@@ -120,13 +307,26 @@ impl BeatLayer {
         BeatLayer {
             s: style,
             grid: None,
+            lead: false,
+            drums: 0,
+            gain: 1.0,
             idx: 0,
             last_t: None,
-            kick: [0.0; 2],
+            kick: Vec::new(),
             bands: Vec::new(),
             boost: 0.0,
             tau: None,
             tint: Vec::new(),
+            cur: [0; 4],
+            hit_t: None,
+            thump: 0.0,
+            zthump: 0.0,
+            streaks: Vec::new(),
+            ze: Vec::new(),
+            last_unison: -1e9,
+            frame_no: 0,
+            gate: 1.0,
+            gated: false,
             t: None,
             dt: 0.0,
             k: 0,
@@ -136,10 +336,40 @@ impl BeatLayer {
     /// The playing track's grid (`None` or an empty grid = draw nothing). Resets the dance.
     pub fn set_track(&mut self, grid: Option<Arc<BeatGrid>>) {
         self.grid = grid.filter(|g| !g.beats.is_empty());
+        self.lead = self.grid.as_ref().is_some_and(|g| g.lead.as_deref() == Some("riff") && !g.riff.t.is_empty());
+        self.gate = 1.0;
         self.idx = 0;
         self.last_t = None;
         self.bands.clear();
-        self.kick = [0.0; 2];
+        self.kick.fill(0.0);
+        self.thump = 0.0;
+        self.zthump = 0.0;
+        self.streaks.clear();
+        self.ze.fill(0.0);
+        self.last_unison = -1e9;
+        self.hit_t = None;
+    }
+
+    /// Drum hits: 0 off, 1 kick and snare on every column, 2 instruments (one per column).
+    /// 3 (dance) is not ported: the layer behaves as 0 and this returns false so the caller logs it.
+    pub fn set_drums(&mut self, drums: u8) -> bool {
+        let (d, ok) = if drums <= 2 { (drums, true) } else { (0, false) };
+        if d != self.drums {
+            self.drums = d;
+            self.hit_t = None;
+            self.thump = 0.0;
+            self.zthump = 0.0;
+            self.streaks.clear();
+            self.bands.clear();
+            self.ze.fill(0.0);
+        }
+        ok
+    }
+
+    /// Scale the light the layer adds from now on (the sim's `scaleLayer`: `before + (after -
+    /// before) x g`, clamped 0..1). 1 = as drawn; the brain ducks the layer while a punch plays.
+    pub fn set_gain(&mut self, gain: f64) {
+        self.gain = gain.max(0.0);
     }
 
     /// A counted punch (power 0..100): the dance gets stronger for a while.
@@ -148,32 +378,89 @@ impl BeatLayer {
         self.boost = self.s.boost_max.min(self.boost + 0.35 + 0.65 * p);
     }
 
-    /// Index of the first beat after `t`.
-    fn seek(beats: &[f64], t: f64) -> usize {
-        beats.partition_point(|&b| b <= t)
+    /// Is there a guitar hit within `riff_near` of `t`?
+    fn near_riff(&self, g: &BeatGrid, t: f64) -> bool {
+        let r = &g.riff.t;
+        let i = seek(r, t);
+        (i < r.len() && r[i] - t <= self.s.riff_near) || (i > 0 && t - r[i - 1] <= self.s.riff_near)
     }
 
-    /// Beats crossed since the last call: (index, accent, period).
+    /// Is `t` within 70 ms of a beat with accent >= `unison_accent`?
+    fn on_accent(&self, g: &BeatGrid, t: f64) -> bool {
+        let i = seek(&g.beats, t);
+        [i.wrapping_sub(1), i].into_iter().any(|j| {
+            j < g.beats.len() && (g.beats[j] - t).abs() < 0.07 && g.accent.get(j).copied().unwrap_or(0.0) >= self.s.unison_accent
+        })
+    }
+
+    /// Drum hits crossed since the last call; call before `advance`.
+    fn drum_hits(&mut self, t: Option<f64>) -> Vec<Hit> {
+        let mut out = Vec::new();
+        let (Some(g), Some(t)) = (self.grid.clone(), t) else {
+            self.hit_t = None;
+            return out;
+        };
+        // own clock: a seek must not burst the hits it skips
+        let jump = self.hit_t.is_none_or(|h| t < h || t - h > 0.5);
+        self.hit_t = Some(t);
+        let kinds: &[Kind] = if self.drums >= 2 { &ZONES } else { &ZONES[..2] };
+        for &kind in kinds {
+            let slot = ZONES.iter().position(|&z| z == kind).unwrap_or(0);
+            let is_lead = kind == Kind::Mel && self.lead;
+            let d = match kind {
+                _ if is_lead => &g.riff,
+                Kind::Kick => &g.kick,
+                Kind::Snare => &g.snare,
+                Kind::Mel => &g.mel,
+                Kind::Hat => &g.hat,
+            };
+            if d.t.is_empty() {
+                continue;
+            }
+            if jump {
+                self.cur[slot] = seek(&d.t, t);
+                self.last_unison = -1e9;
+                continue;
+            }
+            while self.cur[slot] < d.t.len() && d.t[self.cur[slot]] <= t {
+                let n = self.cur[slot];
+                self.cur[slot] += 1;
+                let (a, ht) = (d.strength(n), d.t[n]);
+                // riff lead: drums only on the riff
+                if self.lead && !is_lead && !self.near_riff(&g, ht) {
+                    continue;
+                }
+                if a >= self.s.drum_min {
+                    let dm = self.s.drum_min;
+                    out.push(Hit { kind, a: (a - dm) / (1.0 - dm) * 0.6 + 0.4, raw: a, n, t: ht });
+                }
+            }
+        }
+        out
+    }
+
+    /// Beats (or riff hits) crossed since the last call: (index, accent, period).
     fn advance(&mut self, t: Option<f64>) -> Vec<(usize, f64, f64)> {
         let mut out = Vec::new();
         let (Some(g), Some(t)) = (self.grid.clone(), t) else {
             self.last_t = None;
             return out;
         };
-        let b = &g.beats;
+        // riff lead: the guitar hits are the pulse (period clamped, riffs are uneven)
+        let (b, a) = if self.lead { (&g.riff.t, &g.riff.a) } else { (&g.beats, &g.accent) };
         match self.last_t {
             Some(last) if t >= last && t - last <= 0.5 => {}
             // start or seek: no burst
             _ => {
-                self.idx = Self::seek(b, t);
+                self.idx = seek(b, t);
                 self.last_t = Some(t);
                 return out;
             }
         }
         while self.idx < b.len() && b[self.idx] <= t {
             let i = self.idx;
-            let next = b.get(i + 1).copied().unwrap_or(b[i] + 0.5);
-            out.push((i, g.accent.get(i).copied().unwrap_or(0.6), next - b[i]));
+            let p = b.get(i + 1).copied().unwrap_or(b[i] + 0.5) - b[i];
+            out.push((i, a.get(i).copied().unwrap_or(0.6), if self.lead { p.clamp(0.2, 1.0) } else { p }));
             self.idx += 1;
         }
         self.last_t = Some(t);
@@ -184,26 +471,101 @@ impl BeatLayer {
     /// `columns` = how many columns the arena has. Call once per frame, before `draw_column`.
     pub fn begin_frame(&mut self, t: Option<f64>, dt: f64, columns: usize) {
         let s = self.s.clone();
+        // riff lead: everything this layer adds dims while the guitar is silent (the riff's stops)
+        self.gated = false;
+        if let (true, Some(g), Some(t)) = (self.lead, self.grid.clone(), t) {
+            if !g.gtr.is_empty() {
+                self.gated = true;
+                let x = (t - s.latency).max(0.0) / 0.04;
+                let e = g.gtr[(x.floor() as usize).min(g.gtr.len() - 1)]; // held, not interpolated
+                let want = s.riff_gate + (1.0 - s.riff_gate) * ((e - s.riff_off) / (s.riff_on - s.riff_off)).clamp(0.0, 1.0);
+                let tc = if want > self.gate { s.riff_attack } else { s.riff_release };
+                self.gate += (want - self.gate) * (1.0 - (-dt / tc).exp());
+            }
+        }
         if self.k != columns {
             self.k = columns;
-            self.kick = [0.0; 2];
+            self.kick = vec![0.0; columns];
             self.tint = vec![s.fallback; columns];
         }
         self.boost *= (-dt / s.boost_tau).exp();
         let t = t.map(|t| t - s.latency);
-        for (n, accent, period) in self.advance(t) {
+        let hits = if self.drums > 0 { self.drum_hits(t) } else { Vec::new() };
+        let beats = self.advance(t);
+        let zones = self.drums == 2;
+        if self.ze.len() != columns {
+            self.ze = vec![0.0; columns];
+        }
+        self.thump *= (-dt / s.kick_tau).exp();
+        self.zthump *= (-dt / s.kick_tau).exp();
+        for c in 0..columns {
+            let tau = match zone_of(c) {
+                Kind::Kick => s.zone_kick_tau,
+                Kind::Snare => s.zone_snare_tau,
+                Kind::Hat => s.hat_tau,
+                Kind::Mel => s.mel_tau,
+            };
+            self.ze[c] *= (-dt / tau).exp();
+        }
+        for st in &mut self.streaks {
+            st.age += dt;
+        }
+        self.streaks.retain(|st| st.age < s.snare_life);
+        let grid = self.grid.clone();
+        for h in hits {
+            if !zones {
+                if h.kind == Kind::Kick {
+                    self.thump = self.thump.max(h.a);
+                } else {
+                    self.streaks.push(Streak { age: 0.0, a: h.a, side: (h.n % 2) as i32, zone: false });
+                }
+                continue;
+            }
+            for c in 0..columns {
+                if zone_of(c) == h.kind {
+                    self.ze[c] = self.ze[c].max(h.a);
+                }
+            }
+            let back = self.lead && h.kind == Kind::Mel && h.raw >= s.riff_back && h.t - self.last_unison >= s.riff_back_gap;
+            if back {
+                // riff lead: the riff coming back after a stop lights every column
+                self.last_unison = h.t;
+                self.thump = self.thump.max(h.a);
+                self.bands.push(Band { age: 0.0, amp: h.a, life: s.band_life * 1.3, share: Share::All });
+            } else if h.kind == Kind::Kick {
+                let unison = !self.lead
+                    && h.a >= s.unison
+                    && h.t - self.last_unison >= s.unison_gap
+                    && grid.as_ref().is_some_and(|g| self.on_accent(g, h.t));
+                if unison {
+                    self.last_unison = h.t;
+                    self.thump = self.thump.max(h.a);
+                    self.bands.push(Band { age: 0.0, amp: h.a, life: s.band_life * 1.3, share: Share::All });
+                } else {
+                    self.zthump = self.zthump.max(h.a);
+                }
+            } else if h.kind == Kind::Snare {
+                self.streaks.push(Streak { age: 0.0, a: h.a, side: (h.n % 2) as i32, zone: true });
+            } else if h.kind == Kind::Mel {
+                self.bands.push(Band { age: 0.0, amp: h.a * s.mel, life: s.band_life * 1.4, share: Share::Zone(Kind::Mel) });
+            }
+        }
+        self.frame_no += 1;
+        for (n, accent, period) in beats {
             let amp = 0.45 + 0.55 * accent;
             let inner_turn = n % 2 == 0;
-            for inner in [false, true] {
-                let v = amp * if inner == inner_turn { 1.0 } else { s.other_side };
-                self.kick[inner as usize] = self.kick[inner as usize].max(v);
+            for c in 0..columns {
+                let v = amp * if is_inner(c, columns) == inner_turn { 1.0 } else { s.other_side };
+                self.kick[c] = self.kick[c].max(v);
             }
-            self.bands.push(Band {
-                age: 0.0,
-                amp,
-                life: s.band_life * (1.0 + 0.6 * self.boost.min(1.0)),
-                inner: inner_turn,
-            });
+            if !zones {
+                self.bands.push(Band {
+                    age: 0.0,
+                    amp,
+                    life: s.band_life * (1.0 + 0.6 * self.boost.min(1.0)),
+                    share: Share::Side(inner_turn),
+                });
+            }
             self.tau = Some((0.4 * period).clamp(0.08, 0.25));
         }
         let tau = self.tau.unwrap_or(0.15);
@@ -225,14 +587,28 @@ impl BeatLayer {
 
     /// Add this frame's light to column `c`: `a` is RGB 0..1, LED 0 at the floor (n = a.len() / 3).
     pub fn draw_column(&mut self, a: &mut [f64], c: usize) {
-        if !self.active() || c >= self.k {
+        if !self.active() || c >= self.k || a.len() < 3 {
             return;
         }
+        let scaled = self.gated || self.gain != 1.0;
+        let before = if scaled { a.to_vec() } else { Vec::new() };
+        self.draw_wave(a, c);
+        if !scaled {
+            return;
+        }
+        let gate = if self.gated { self.gate } else { 1.0 };
+        for (v, b) in a.iter_mut().zip(&before) {
+            let mut x = *b + (*v - *b) * gate;
+            if self.gain != 1.0 {
+                x = (*b + (x - *b) * self.gain).clamp(0.0, 1.0);
+            }
+            *v = x;
+        }
+    }
+
+    fn draw_wave(&mut self, a: &mut [f64], c: usize) {
         let s = &self.s;
         let n = a.len() / 3;
-        if n == 0 {
-            return;
-        }
         let nf = n as f64;
         let boost = self.boost;
         let gain = 1.0 + s.boost_gain * boost;
@@ -252,11 +628,35 @@ impl BeatLayer {
         for j in 0..3 {
             tc[j] += (want[j] - tc[j]) * kt;
         }
-        let col = *tc;
+        let tint = *tc;
 
+        // instruments mode: this column's instrument sets its colour, height and pulse
+        let zone = (self.drums == 2).then(|| zone_of(c));
+        let col = match zone {
+            Some(z) => {
+                let zc = zone_color(z);
+                [0, 1, 2].map(|j| zc[j] * (1.0 - s.zone_tint) + tint[j] * s.zone_tint)
+            }
+            None => tint,
+        };
+        let zr = match zone {
+            Some(Kind::Mel) => 1.6,
+            Some(Kind::Hat) => 0.6,
+            _ => 1.0,
+        };
+        let kc = match zone {
+            Some(z) => {
+                let w = match z {
+                    Kind::Hat => s.hat,
+                    Kind::Mel => s.mel,
+                    _ => 0.85,
+                };
+                (s.zone_beat * self.kick[c]).max(self.ze[c] * w)
+            }
+            None => self.kick[c],
+        };
         let inner = is_inner(c, self.k);
-        let kc = self.kick[inner as usize];
-        let h = s.floor + kc * (s.reach + s.boost_reach * boost.min(1.0));
+        let h = s.floor + kc * (s.reach + s.boost_reach * boost.min(1.0)) * zr;
         let lvl = (s.rest + s.pump * kc) * gain;
         let hi = n.min(((h + s.edge) * nf).ceil() as usize + 1);
         let add = |a: &mut [f64], i: usize, rgb: [f64; 3], v: f64| {
@@ -272,6 +672,19 @@ impl BeatLayer {
                 add(a, i, col, v);
             }
         }
+        // hi-hats: a shimmer, a few LEDs above the floor glow twinkling while the hats play
+        if zone == Some(Kind::Hat) && self.ze[c] > 0.05 {
+            let lo = (s.floor * 0.5 * nf).floor() as usize;
+            let span = 1usize.max((0.3 * nf).ceil() as usize);
+            for i in lo..n.min(lo + span) {
+                let hash = (i as u64).wrapping_mul(2_654_435_761).wrapping_add(self.frame_no.wrapping_mul(40_503)) as u32;
+                let r = (hash % 1000) as f64 / 1000.0;
+                if r > 0.82 {
+                    let v = self.ze[c] * s.hat * (r - 0.82) / 0.18 * gain;
+                    add(a, i, [col[0] * 0.6 + 0.4, col[1] * 0.6 + 0.4, col[2] * 0.6 + 0.4], v);
+                }
+            }
+        }
         // rising bands: from the floor up to ~2x the glow, fading as they go
         let band_col = [
             (col[0] * 0.6 + 0.4).min(1.0),
@@ -279,9 +692,22 @@ impl BeatLayer {
             (col[2] * 0.6 + 0.4 * col[2]).min(1.0),
         ];
         for b in &self.bands {
+            let share = match b.share {
+                Share::All => 1.0,
+                Share::Zone(z) => (zone == Some(z)) as u8 as f64,
+                Share::Side(side) => {
+                    if inner == side {
+                        1.0
+                    } else {
+                        s.other_side
+                    }
+                }
+            };
+            if share == 0.0 {
+                continue;
+            }
             let u = b.age / b.life;
             let y0 = u * (2.0 * s.floor + s.boost_reach * boost.min(1.0) * 1.5);
-            let share = if inner == b.inner { 1.0 } else { s.other_side };
             let bv = b.amp * (1.0 - u) * 0.5 * gain * share;
             let lo = ((y0 - 2.0 * s.band) * nf).floor().max(0.0) as usize;
             let up = ((y0 + 2.0 * s.band) * nf).ceil().min(nf - 1.0);
@@ -291,6 +717,55 @@ impl BeatLayer {
             for i in lo..=up as usize {
                 let d = (i as f64 / nf - y0) / s.band;
                 add(a, i, band_col, bv * (-d * d).exp());
+            }
+        }
+        // drums: a kick flashes every column from the floor, a snare shoots a streak up the outer
+        // columns (left and right take turns); white-mixed so they stand out of the beat glow
+        let w = s.white;
+        let hc = col.map(|x| x * (1.0 - w) + w);
+        let th = self.thump.max(if zone == Some(Kind::Kick) { self.zthump } else { 0.0 });
+        if th > 0.02 {
+            let kh = s.kick_h * (0.6 + 0.4 * th) * (1.0 + 0.5 * boost.min(1.0));
+            let top = n.min((kh * nf).ceil() as usize);
+            let kv = s.kick * th * (1.0 + 0.4 * boost);
+            for i in 0..top {
+                add(a, i, hc, kv * (1.0 - 0.7 * i as f64 / top as f64));
+            }
+        }
+        let mid = (self.k as f64 - 1.0) / 2.0;
+        let side = if (c as f64) < mid {
+            0
+        } else if (c as f64) > mid {
+            1
+        } else {
+            -1
+        };
+        for st in &self.streaks {
+            let share = if st.zone {
+                (zone == Some(Kind::Snare)) as u8 as f64
+            } else if inner {
+                0.35
+            } else if side == st.side {
+                1.0
+            } else {
+                0.6
+            };
+            if share == 0.0 {
+                continue;
+            }
+            let u = st.age / s.snare_life;
+            let y0 = s.floor * 0.5 + u * s.snare_life * s.snare_rise * (1.0 + 0.4 * boost.min(1.0));
+            let sv = s.snare * st.a * (1.0 - u) * share * (1.0 + 0.3 * boost);
+            let tail = 0.12;
+            let lo = ((y0 - tail) * nf).floor().max(0.0) as usize;
+            let up = ((y0 + 0.02) * nf).ceil().min(nf - 1.0);
+            if up < 0.0 {
+                continue;
+            }
+            for i in lo..=up as usize {
+                let y = i as f64 / nf;
+                let f = if y > y0 { 1.0 - (y - y0) / 0.02 } else { 1.0 - (y0 - y) / tail };
+                add(a, i, hc, sv * f.max(0.0));
             }
         }
     }
