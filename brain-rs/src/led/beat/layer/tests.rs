@@ -465,3 +465,59 @@ fn fight_dance_swings_with_the_beat_and_punches_raise_it() {
     let mean_j = hj.iter().sum::<f64>() / hj.len() as f64;
     assert!(mean_j > mean_punch, "the jukebox stands at the full height: {mean_j:.3}");
 }
+
+/// Dance edge cases against the sim (testdata/beat_dance_edge_golden.mjs): one to five columns, 37 and 180 LEDs,
+/// music before the first beat (negative steps), a track's end (ri = riff length, no next beat), a riff lead before
+/// its first hit (ri = 0), a first section after beat 0 (negative block, negative hash input), a drop, a seek forward
+/// into the drop's block 0, a seek back, and a track change mid-song with a stretch without music.
+#[test]
+fn dance_matches_the_sim_edge_golden_frames() {
+    let g: Value = serde_json::from_str(include_str!("../../../../led/testdata/beat_dance_edge_golden.json")).unwrap();
+    let dt = g["dt"].as_f64().unwrap();
+    let scenarios = g["scenarios"].as_array().unwrap();
+    assert!(scenarios.len() >= 8);
+    for sc in scenarios {
+        let name = sc["name"].as_str().unwrap();
+        let (n, k) = (sc["n"].as_u64().unwrap() as usize, sc["k"].as_u64().unwrap() as usize);
+        let grids: Vec<Arc<BeatGrid>> =
+            sc["grids"].as_array().unwrap().iter().map(|x| Arc::new(grid_of(&g["grids"][x.as_str().unwrap()]))).collect();
+        let mut layer = BeatLayer::new(BeatStyle::variant(2).unwrap());
+        assert!(layer.set_drums(3));
+        layer.set_punch_reach(sc["punch_reach"].as_bool().unwrap());
+        layer.set_track(Some(grids[0].clone()));
+        let want: HashMap<usize, Vec<u8>> = sc["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| (f["f"].as_u64().unwrap() as usize, f["rgb"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect()))
+            .collect();
+        let (mut compared, mut lit) = (0usize, 0usize);
+        for (f, p) in sc["positions"].as_array().unwrap().iter().enumerate() {
+            if let Some(i) = sc["tracks"].get(f.to_string()).and_then(Value::as_u64) {
+                layer.set_track(Some(grids[i as usize].clone()));
+            }
+            if let Some(pw) = sc["punches"].get(f.to_string()) {
+                layer.punch(pw.as_f64().unwrap() as f32);
+            }
+            layer.begin_frame(p.as_f64(), dt, k);
+            let mut frame = Vec::with_capacity(k * n * 3);
+            for c in 0..k {
+                let mut col: Vec<u8> = (0..n).flat_map(|i| base(f, c, i, n)).collect();
+                let before = col.clone();
+                layer.draw_column_bytes(&mut col, c);
+                lit += (col != before) as usize;
+                frame.extend(col);
+            }
+            if let Some(rgb) = want.get(&f) {
+                assert_eq!(rgb.len(), frame.len(), "{name} frame {f}: size");
+                if let Some(j) = frame.iter().zip(rgb).position(|(a, b)| a != b) {
+                    panic!("{name} frame {f} byte {j} (column {}, led {}): brain {} sim {}", j / (n * 3), j % (n * 3) / 3, frame[j], rgb[j]);
+                }
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, want.len(), "{name}: every golden frame compared");
+        assert!(lit > 100, "{name}: the dance must draw (lit columns {lit})");
+        println!("dance edge golden {name}: {compared} frames match");
+    }
+}

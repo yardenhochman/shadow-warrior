@@ -713,3 +713,47 @@ fn unported_beat_modes_fall_back() {
     let wave = frames(&LedConfig { beat_dance: 1, ..led() });
     assert_ne!(wave, base, "mode 1 is its own dance");
 }
+
+/// Dance mode (drum_hits 3) on the brain's path: the FIGHT layer pumps (punch reach on: between punches the dance stays
+/// low, near danceFightHi 0.42 of the strip, not the jukebox's full 0.82 at energy 0.6), it ducks under a punch as the
+/// other modes do, and SHOUT and COOLDOWN get no beat layer.
+#[test]
+fn dance_mode_pumps_low_in_fight_and_ducks_under_a_punch() {
+    let d = LedConfig { drum_hits: 3, ..led() };
+    let mut with = Rig::new(ArenaState::Fight, &d, true);
+    let mut without = Rig::new(ArenaState::Fight, &d, false);
+    // the light the beat layer adds (FIGHT is dark between punches, so the layer's own LEDs)
+    let added = |a: &Frame, b: &Frame| -> Frame {
+        a.iter().zip(b).map(|(x, y)| [(x[0] - y[0]).max(0.0), (x[1] - y[1]).max(0.0), (x[2] - y[2]).max(0.0)]).collect()
+    };
+    let mut tops = Vec::new();
+    let mut calm = Vec::new();
+    for _ in 0..140 {
+        let f = added(&with.frame(&[]), &without.frame(&[]));
+        tops.push(f.iter().rposition(|p| lum(*p) > 0.03).map_or(0, |i| i + 1));
+        calm.push(f.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>());
+    }
+    let (lo, hi) = (*tops[35..].iter().min().unwrap(), *tops[35..].iter().max().unwrap());
+    println!("dance in FIGHT, no punch: lit top {lo}..{hi} of {N}");
+    assert!(hi > 0, "the dance draws in FIGHT");
+    assert!(hi <= N * 45 / 100, "punch reach on: the idle dance peaks near 0.42 of the strip, not the full height ({hi})");
+    assert!(hi - lo >= N * 12 / 100, "it swings with the beat ({lo}..{hi})");
+    let calm = calm[35..].iter().sum::<f32>() / 105.0;
+    let ev = [punch_detected(50.0), scored(50.0)];
+    let mut during = Vec::new();
+    for k in 0..40 {
+        let e: &[Event] = if k == 0 { &ev } else { &[] };
+        let f = added(&with.frame(e), &without.frame(e));
+        during.push(f.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>());
+    }
+    let ducked = during[3..18].iter().sum::<f32>() / 15.0;
+    let back = during[32..].iter().sum::<f32>() / 8.0;
+    println!("dance duck: calm {calm:.1}, ducked {ducked:.1}, back {back:.1}");
+    assert!(ducked < calm * 0.25, "the dance ducks while the punch plays: {ducked} vs {calm}");
+    assert!(back > calm * 0.6, "and comes back (raised by the punch's boost): {back} vs {calm}");
+    for state in [ArenaState::Shout, ArenaState::Cooldown] {
+        let mut a = Rig::new(state, &d, true);
+        let mut b = Rig::new(state, &d, false);
+        assert_eq!(a.run(80), b.run(80), "{state}: no beat layer outside FIGHT");
+    }
+}
