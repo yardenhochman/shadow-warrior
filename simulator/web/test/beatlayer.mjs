@@ -341,6 +341,20 @@ for (const mode of [1, 2]) {
     if (!(inStop < 0.5 * playing)) problems.push(`riff ${name}: the stops do not dim (${inStop.toFixed(3)} vs ${playing.toFixed(3)} while playing)`);
     console.log(`riff ${name}: rise on riff ${avg(onRiff).toFixed(3)} vs beats without ${avg(onBeatOnly).toFixed(3)}, stop ${inStop.toFixed(3)} vs playing ${playing.toFixed(3)}`);
   }
+  // 5. dance (drums 3): columns turn on only on riff hits, not on the beat grid
+  {
+    const L = new BeatLayer(beatStyle('')); L.setTrack(lead); L.drums = 3;
+    const changes = []; let prev = null;
+    for (let t = 0.9; t < 9; t += dt) {
+      const c = cols(); L.apply(c, N, t, dt);
+      const on = c.map((a) => lum(a, Math.round(N * 0.4)) > 0.3 ? 1 : 0).join('');
+      if (prev != null && t > 1.2 && [...on].some((x, k) => x === '1' && prev[k] === '0')) changes.push(+t.toFixed(3)); // a column turns on
+      prev = on;
+    }
+    const offRiff = changes.filter((t) => !rt.some((r) => t - r >= -0.005 && t - r < 0.06));
+    if (!(changes.length >= 4 && offRiff.length === 0)) problems.push(`riff dance: column pattern changes off the riff ${JSON.stringify(offRiff)} (of ${changes.length})`);
+    console.log(`riff dance: ${changes.length} pattern changes, ${offRiff.length} off the riff`);
+  }
   // 4. instruments (drums 2): the melody column's hits are the riff's; the riff coming back lights every column
   {
     const L = new BeatLayer(beatStyle('')); L.setTrack(lead); L.drums = 2;

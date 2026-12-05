@@ -53,6 +53,7 @@
 //   the beat grid, and everything this layer adds dims to `riffGate` while the guitar is silent
 //   (grid.gtr, the riff's stops). In instruments mode the melody column plays the riff, and the
 //   riff coming back after a stop (a hit of strength 1) lights every column instead of a kick.
+//   In dance mode (drums 3) the column pattern steps on every guitar hit instead of the grid.
 //   Kick, snare and hi-hat hits only draw when they land on a riff hit (within riffNear): on Walk
 //   the drum detection mostly misses the riff (20 % of kicks near a guitar hit).
 
@@ -255,7 +256,7 @@ export class BeatLayer {
     if (!this.lead || !this.grid?.gtr?.length || t == null) { this.mixApply(cols, n, t, dt); return; }
     // riff lead: everything this layer adds dims while the guitar is silent (the riff's stops)
     const s = this.s, gt = this.grid.gtr, x = Math.max(0, t - s.latency) / 0.04, i = Math.min(gt.length - 1, Math.floor(x));
-    const e = i + 1 < gt.length ? gt[i] + (gt[i + 1] - gt[i]) * (x - i) : gt[gt.length - 1];
+    const e = gt[i]; // held, not interpolated: the gate must not open before the riff comes back
     const want = s.riffGate + (1 - s.riffGate) * Math.min(1, e / s.riffOn);
     this.gate += (want - this.gate) * (1 - Math.exp(-dt / (want > this.gate ? s.riffAttack : s.riffRelease)));
     const before = cols.map((a) => a.slice());
@@ -519,8 +520,10 @@ export class BeatLayer {
     }
     const dropOn = d.drop >= 0 && i - d.drop < 4;
     const rate = dropOn ? 2 : d.rate;
-    const step = Math.floor((pos - bar) * rate);
-    const stepLen = period / rate;
+    // riff lead: the pattern steps on every guitar hit (and the drop strobe stays on the grid)
+    const ri = this.lead && !dropOn ? this.seek(t, this.lead.t) : -1;
+    const step = ri >= 0 ? ri : Math.floor((pos - bar) * rate);
+    const stepLen = ri >= 0 ? Math.min(1, Math.max(0.15, (this.lead.t[ri] ?? t + 0.5) - (this.lead.t[ri - 1] ?? t - 0.5))) : period / rate;
     const fn = DANCE_PATTERNS[dropOn ? 'pulse' : d.pat] || DANCE_PATTERNS.swap;
     const fall = Math.exp(-dt / Math.max(0.03, s.danceDecay * stepLen));
     let kick = 0;
