@@ -1,0 +1,10 @@
+#!/bin/bash
+# Shadow Warrior brain: field helpers (defined in ~warrior/.bash_aliases)
+cat <<'TXT'
+
+Shadow Warrior speaker pairing (stops/starts the brain service):
+  speaker-status               read-only, safe while the brain runs
+  speaker-scan [secs] [--all]  stop brain, scan for speakers (default 15 s)
+  speaker-pair <addr|name>     stop brain, pair + trust + connect, save to config
+  speaker-done                 start the brain again (reads the new speaker config)
+TXT

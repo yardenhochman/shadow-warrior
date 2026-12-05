@@ -14,6 +14,10 @@ seed, copied on the first install and imported by the brain on its first start. 
 the database. --config copies the repo config.yaml and runs `config import` on it (it replaces
 the sections the file contains).
 
+Every deploy also (re)installs the field helpers `speaker-scan/-pair/-status/-done` (deploy/speaker-helpers.sh, a
+managed block in the ssh user's ~/.bash_aliases) and the login banner listing them (Armbian only). They name no
+adapter: the speaker CLI uses the station's stored `speaker.adapter`, so each Pi keeps its own.
+
 Music metadata (`music/segments.json`, `loudness.json`, `beats.json`, `schedule.json`) always goes along into
 `<dir>/music/` (the brain's playlist_dir; the MP3s are not deployed here). `loudness.json` is
 re-measured first for every track whose section changed (music/package.py) and the deploy stops
@@ -77,6 +81,9 @@ def main():
     unit = (ROOT / "deploy/shadow-brain.service").read_text().replace("@USER@", a.user).replace("@UID@", uid)
     run(ssh + [f"mkdir -p ~/{STAGE}/src"])
     run(ssh + [f"cat > ~/{STAGE}/shadow-brain.service"], input=unit, text=True)
+    helpers = (ROOT / "deploy/speaker-helpers.sh").read_text().replace("@DIR@", a.dir)
+    run(ssh + [f"cat > ~/{STAGE}/speaker-helpers.sh"], input=helpers, text=True)
+    run(["rsync", "-az", "-e", rsh, str(ROOT / "deploy/motd-shadow-brain"), f"{target}:{STAGE}/"])
     run(["rsync", "-az", "-e", rsh, str(BIN), str(ROOT / "config.yaml"), f"{target}:{STAGE}/"])
     run(["rsync", "-az", "--delete", "-e", rsh, str(ROOT / "src/web"), f"{target}:{STAGE}/src/"])
     if music_stage:
@@ -93,6 +100,12 @@ def main():
         *([f"sudo install -d -o {u} -g {u} {d}/music", f"sudo install -m 644 -o {u} -g {u} ~/{STAGE}/music-meta/*.json {d}/music/"] if music_stage else []),
         f"sudo install -m 644 ~/{STAGE}/shadow-brain.service /etc/systemd/system/shadow-brain.service",
         *([f"cd {d} && sudo -u {u} ./shadow-warrior-brain config import ~/{STAGE}/config.yaml"] if a.config else []),
+        # Field helpers: speaker-scan/-pair/-status/-done in ~/.bash_aliases (managed block, replaced on every
+        # deploy) and a login banner on Armbian. They name no adapter: the CLI uses the stored speaker.adapter.
+        "touch ~/.bash_aliases",
+        f"sed -i '/>>> shadow-brain speaker helpers/,/<<< shadow-brain speaker helpers/d' ~/.bash_aliases",
+        f"cat ~/{STAGE}/speaker-helpers.sh >> ~/.bash_aliases",
+        f"{{ [ ! -d /etc/update-motd.d ] || sudo install -m 755 ~/{STAGE}/motd-shadow-brain /etc/update-motd.d/40-shadow-brain; }}",
         "sudo systemctl daemon-reload",
         "sudo systemctl enable shadow-brain",
     ]
