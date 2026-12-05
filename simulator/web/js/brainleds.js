@@ -397,9 +397,10 @@ export class BrainLeds {
     const age = pv ? performance.now() / 1000 - pv.t0 : 0;
     if (pv) { energy = pv.energy(age); maxEnergy = 1; this.stepPreview(pv, age); }
     const dtc = Math.min(Math.max(dt, 0), 0.25); // the brain caps dt at 0.25 s
-    let frame;
-    if (r) { r.energy(energy, maxEnergy); frame = r.render(dtc); } // under a one-shot moment FIGHT keeps running (its punches, rage)
-    if (mo) frame = mo.render(dtc);
+    let frame, flash = false;
+    if (r) { r.energy(energy, maxEnergy); frame = r.render(dtc); flash = r.flash_active(); } // under a one-shot moment FIGHT keeps running (its punches, rage)
+    // a punch flash is the whole strip and nothing else (Yarden 5.12): it wins over a moment and the beat layer too
+    if (mo) { const m = mo.render(dtc); if (!flash) frame = m; }
     const n = rig.n, k = Math.min(this.columns, rig.cols.length);
     let sum = 0;
     for (let c = 0; c < k; c++) {
@@ -415,7 +416,7 @@ export class BrainLeds {
     this.lastLevel = sum / (255 * k * n * 3);
     // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
     const song = pv ? null : this.music();
-    if (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (this.beatOn && (mode === 'fight' || song))) {
+    if (!flash && (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (this.beatOn && (mode === 'fight' || song)))) {
       const m = pv ? { file: null, t: age } : song;
       const file = m ? m.file : null;
       const dtc = Math.min(Math.max(dt, 0), 0.25);

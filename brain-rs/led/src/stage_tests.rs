@@ -106,10 +106,10 @@ fn every_punch_is_a_flash_then_a_rise_then_a_fall() {
     for power in [20.0f32, 50.0, 80.0, 100.0] {
         let mut sc = fight_rise();
         let fr = after_punch(&mut sc, &l, power, false, 50);
-        // the first frame after the hit is the flash: bright over the lower 30 %, nothing at the top yet
-        let low = fr[0][..54].iter().map(|p| p[0]).sum::<f32>() / 54.0;
-        assert!(low > 0.25, "power {power}: flash in the first frame, got {low}");
-        assert!(top_lit(&fr[0], 0.2) < 110, "power {power}: the flash stays in the lower part");
+        // the first frame after the hit is the flash: every LED lit, the whole strip one colour
+        let low = fr[0].iter().map(|p| p[0]).sum::<f32>() / N as f32;
+        assert!(low > 0.5, "power {power}: flash in the first frame, got {low}");
+        assert!(fr[0].iter().all(|p| *p == fr[0][0]), "power {power}: the flash is one colour on every LED");
         // then (flash gone after 4 frames) the lit region climbs, peaks, and comes back: no punch starts by going down
         let tops: Vec<i32> = fr[4..].iter().map(|f| top_lit(f, 0.2)).collect();
         let (pk, hi) = peak_of(&tops);
@@ -120,32 +120,33 @@ fn every_punch_is_a_flash_then_a_rise_then_a_fall() {
     }
 }
 
-/// Yarden 5.12 evening, on the real strip: "I'm still missing the flash you get when you land the punch, before the upward
-/// wave". The flash held full strength for only half of `led.punch_flash_ms` (40 ms) and the rise began at 60 % of it, inside
-/// the flash zone, so one column at 30 fps (the brain) showed one full flash frame and the strong flash was the scene's own
-/// magenta. Now, at every power: 3 frames (0, 33 and 67 ms) of a steady, bright, whitish flash over the lower part, nothing
-/// of the rise above it yet, and only then the climb.
-/// A bug this still misses: a flash that is right in the renderer but cut by the bridge, WLED or the power limiter.
+/// Yarden 5.12 evening, on the real strip: "the flash itself, and only it, on the whole strip". For the flash's whole length
+/// (80 ms: frames 0, 33 and 67 ms at 30 fps) every one of the 180 LEDs shows one colour, near-white for a strong punch and
+/// the punch colour for a weak one, steady and bright, whatever the base (ember and the beat's under-layer, the rise,
+/// echoes). The frame after it is back to normal: the rise starts, from the bottom.
+/// A bug this still misses: a flash that is right in the renderer but cut by the bridge, WLED or the power limiter, or a
+/// beat layer drawn over it outside this crate (the brain and the simulator keep it off while `flash_active`).
 #[test]
-fn the_flash_holds_for_its_whole_length_before_the_rise() {
+fn the_flash_is_the_whole_strip_and_nothing_else_for_its_whole_length() {
     let l = layout();
-    for power in [30.0f32, 55.0, 80.0, 95.0] {
+    for (power, strong) in [(30.0f32, false), (55.0, false), (80.0, true), (95.0, true)] {
         let mut sc = fight_rise();
-        let fr = after_punch(&mut sc, &l, power, power >= 75.0, 30);
-        let low = |f: &[[f32; 3]]| f[..54].iter().map(|p| p[0].max(p[1]).max(p[2])).sum::<f32>() / 54.0;
-        let white = |f: &[[f32; 3]]| f[..54].iter().map(|p| p[0].min(p[1]).min(p[2]) / p[0].max(p[1]).max(p[2]).max(1e-3)).sum::<f32>() / 54.0;
-        let lows: Vec<f32> = fr[..3].iter().map(|f| low(f)).collect();
-        for (k, f) in fr[..3].iter().enumerate() {
-            assert!(lows[k] > 0.55, "power {power}: frame {k} ({} ms) is the full flash, lower part at {:.2} ({lows:?})", k * 33, lows[k]);
-            assert!(lows[k] > 0.9 * lows[0], "power {power}: the flash holds steady for 67 ms, {lows:?}");
-            assert!(white(f) > 0.4, "power {power}: frame {k} flash is whitish (min/max channel {:.2})", white(f));
-            assert!(top_lit(f, 0.2) < 110, "power {power}: frame {k}: nothing of the rise above the flash yet (top {})", top_lit(f, 0.2));
+        let fr = after_punch(&mut sc, &l, power, strong, 30);
+        for k in 0..3 {
+            assert!(fr[k].iter().all(|p| *p == fr[k][0]), "power {power}: frame {k} ({} ms) is one colour on all {N} LEDs", k * 33);
+            assert_eq!(fr[k][0], fr[0][0], "power {power}: the flash holds steady for 67 ms");
+            let c = fr[k][0];
+            assert!(c[0].max(c[1]).max(c[2]) > 0.85, "power {power}: frame {k} is bright: {c:?}");
+            let white = c[0].min(c[1]).min(c[2]) / c[0].max(c[1]).max(c[2]);
+            if strong {
+                assert!(white > 0.7, "power {power}: a strong flash is near-white (min/max {white:.2})");
+            }
         }
-        // then the flash is gone and the rise climbs above where it was
-        let tops: Vec<i32> = fr[4..].iter().map(|f| top_lit(f, 0.2)).collect();
+        // then the flash is gone: the base frame again, the rise climbing from the bottom
+        assert!(fr[3].iter().any(|p| *p != fr[3][0]), "power {power}: the frame after the flash is the normal one");
+        let tops: Vec<i32> = fr[3..].iter().map(|f| top_lit(f, 0.2)).collect();
         let (_, hi) = peak_of(&tops);
-        assert!(low(&fr[4]) < 0.7 * lows[0], "power {power}: the flash is over by 133 ms ({:.2} vs {:.2})", low(&fr[4]), lows[0]);
-        assert!(hi > tops[0] + 10, "power {power}: then the rise climbs {tops:?}");
+        assert!(tops[0] < 100 && hi > tops[0] + 10, "power {power}: then the rise climbs {tops:?}");
     }
 }
 
@@ -183,7 +184,7 @@ fn accents_follow_strong_punches_and_bar_full_only() {
     let means: Vec<f32> = (0..40).map(|k| mean(&frame(&mut sc, &l2, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0); s.inputs().on_burst(1.0) }))).collect();
     let calm = fight_rise();
     drop(calm);
-    let (first_big, _) = means.iter().enumerate().find(|(_, m)| **m > 0.5).expect("explosion");
+    let (first_big, _) = means.iter().enumerate().skip(3).find(|(_, m)| **m > 0.5).expect("explosion"); // frames 0-2 are the flash
     assert!(first_big >= 4, "the explosion starts after the flash and the climb, at frame {first_big}: {means:?}");
 }
 
@@ -470,6 +471,9 @@ fn nothing_falls_between_the_hit_and_the_end_of_the_base_punch() {
     let mut sc = fight();
     for k in 0..16 {
         let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(25.0, false, false, 1.0) });
+        if k < 3 {
+            continue; // the flash covers the whole strip
+        }
         let top = f[(N * 3 / 4)..].iter().map(|p| p[0].max(p[1]).max(p[2])).fold(0.0f32, f32::max);
         assert!(top < 0.12, "frame {k}: light in the top quarter right after the hit ({top})");
     }

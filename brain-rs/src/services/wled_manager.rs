@@ -1511,7 +1511,10 @@ impl Scene {
                 let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
                 for (j, strip) in strips.iter().enumerate() {
                     let mut rgb = scene.render_strip(idx, j, strip, inputs, dt).to_vec();
-                    b.layer.draw_column_bytes(&mut rgb, strip.column);
+                    // a punch flash holds the whole strip: nothing else is drawn on it (Yarden 5.12)
+                    if !scene.flash_active(idx, j) {
+                        b.layer.draw_column_bytes(&mut rgb, strip.column);
+                    }
                     shadow_warrior_led::layout::append_strip(&mut frame, &rgb, strip.reverse);
                 }
                 frame

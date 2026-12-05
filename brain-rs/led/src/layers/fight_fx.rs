@@ -20,6 +20,7 @@
 //! There is no HP, progress or energy fill here: between punches the strip shows the preset's own
 //! ambient and the music beat only.
 use crate::layer::{Ctx, Layer};
+use std::sync::{Arc, Mutex};
 use crate::math::DetMath;
 use crate::presets::accent::Accent;
 use crate::px::Px;
@@ -84,7 +85,8 @@ pub fn peak_after_hit(k: f32, flash_sec: f32) -> f32 {
 /// How far the impact flash of a strong punch is lifted from the strong colour toward white (Yarden 5.12, "I'm still
 /// missing the flash before the upward wave"): in its own colour, the strong flash was the same magenta as the fight
 /// scene and the beat dance under it and read as the dance brightening. Its echoes keep the pure strong colour.
-pub const STRONG_IMPACT_WHITE: f32 = 0.4;
+/// 0.85: near-white, with a trace of the strong colour left.
+pub const STRONG_IMPACT_WHITE: f32 = 0.85;
 
 /// When echo `e` (1..) of a punch that hit at `hit` starts: `echo_gap` apart, after the impact flash's extra hold (it holds its
 /// whole `flash_sec`, the echoes half of it), so the stutter keeps its dark gaps instead of merging into the flash.
@@ -157,7 +159,7 @@ pub struct FightFxStyle {
     pub burst_sec: f32,
     /// Height of the shockwave source, fraction of the strip (the bag).
     pub bag_height: f32,
-    /// 0 at the bag, 1 at the outermost column: the flashes start `bag_distance * 80 ms` late, like the punch pulses (inner columns first).
+    /// 0 at the bag, 1 at the outermost column: the rise and the accents start `bag_distance * 80 ms` late, like the punch pulses (inner columns first); the flash itself is the same for all columns.
     pub bag_distance: f32,
     /// How the rise is drawn (`BaseLook::Comet` = as always).
     pub base: BaseLook,
@@ -246,6 +248,11 @@ fn hash01(a: u32, b: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
+/// Where a [`FightFx`] says that a flash is on: `Some(colour)` while one holds (the whole strip shows that colour and nothing
+/// else, Yarden 5.12 "the flash itself, and only it, on the whole strip"), else `None`. The scene reads it after the frame is
+/// composed and replaces the frame; the simulator and the brain also keep the beat layer off the strip while it is `Some`.
+pub type FlashTakeover = Arc<Mutex<Option<[f32; 3]>>>;
+
 struct Flash {
     t0: f32,
     amp: f32,
@@ -271,13 +278,20 @@ pub struct FightFx {
     /// (hit time, fall seconds, time the segment becomes visible): it only shows once the punch's own flash, rise and fall are over.
     segment: Option<(f32, f32, f32)>,
     cue: Option<f32>,
+    takeover: Option<FlashTakeover>,
 }
 
 const MAX_FLASHES: usize = 24;
 
 impl FightFx {
     pub fn new(style: FightFxStyle) -> Self {
-        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None }
+        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, takeover: None }
+    }
+
+    /// Report the flash that holds (if any) to `handle` each frame, for the scene to draw it over the whole strip.
+    pub fn with_takeover(mut self, handle: FlashTakeover) -> Self {
+        self.takeover = Some(handle);
+        self
     }
 
     fn push(&mut self, f: Flash) {
@@ -327,7 +341,7 @@ impl Layer for FightFx {
                 if self.dissolve.as_ref().is_some_and(|d| d.t0 > t) {
                     self.dissolve = None;
                 }
-                let amp = (0.6 + 0.4 * k) * lv.flash;
+                let amp = (0.85 + 0.15 * k) * lv.flash;
                 // the impact flash holds full strength for its whole length (`led.punch_flash_ms`), so even one column at
                 // 30 fps shows it for 2-3 frames; the echoes are the short stutter after it
                 let (hold, echo_hold) = (st.flash_sec, 0.5 * st.flash_sec);
@@ -418,23 +432,25 @@ impl Layer for FightFx {
         let mut acc = vec![[0.0f32; 3]; n];
         let nf = n as f32;
         let bag = st.bag_height * (nf - 1.0);
-        // ---- flashes: the whole column, a little stronger around the bag
+        // ---- flashes: while one holds, the whole strip shows its colour and nothing else (the scene replaces the frame with
+        // it, `takeover`); the quick fall after the hold is not drawn, so the frame is back to normal at once. The brightest
+        // channel of the flashes that hold wins (the impact flash and an echo never hold together: `echo_t0`).
+        // The columns flash together: a column's `t0` is late by its bag-distance stagger (inner columns first), but the flash
+        // covers the strip, and the one-column strip the simulator sends takes the brightest of its columns, so a staggered
+        // flash would last 80 ms longer.
+        let stagger = st.bag_distance.clamp(0.0, 1.0) * 0.08;
+        let mut hold_col: Option<[f32; 3]> = None;
         for f in &self.flashes {
-            let a = t - f.t0;
-            if a < 0.0 {
-                continue;
-            }
-            // full strength while it holds, then a quick fall: a frame sampler (the simulator sends the strip at ~35 fps, the
-            // brain at 30, the bridge dithers) catches the impact flash at full strength in 2-3 frames
-            let env = if a <= f.hold { 1.0 } else { (-(a - f.hold) / (st.flash_sec * 0.15)).exp_d() };
-            for (i, px) in acc.iter_mut().enumerate() {
-                // the lower part of the strip: full below 30 %, gone by 60 %, so the top stays free for the rise
-                let x = i as f32 / nf;
-                let near = 1.0 - ((x - 0.30) / 0.30).clamp(0.0, 1.0);
-                for c in 0..3 {
-                    px[c] += f.color[c] * f.amp * env * near;
+            let a = t - (f.t0 - stagger);
+            if (0.0..=f.hold).contains(&a) {
+                let c = hold_col.get_or_insert([0.0; 3]);
+                for i in 0..3 {
+                    c[i] = c[i].max((f.color[i] * f.amp).min(1.0));
                 }
             }
+        }
+        if let Some(h) = &self.takeover {
+            *h.lock().unwrap_or_else(|e| e.into_inner()) = hold_col;
         }
         // ---- the rise and fall of the latest punch
         if let Some(r) = &self.rise {

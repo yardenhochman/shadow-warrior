@@ -99,6 +99,14 @@ export class LedRenderer {
         wasm.ledrenderer_energy(this.__wbg_ptr, energy, max_energy);
     }
     /**
+     * A punch flash holds on any column in the last `render`: the frame is one colour on every LED and the beat layer stays off it.
+     * @returns {boolean}
+     */
+    flash_active() {
+        const ret = wasm.ledrenderer_flash_active(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @returns {number}
      */
     leds() {

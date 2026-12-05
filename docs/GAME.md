@@ -147,10 +147,15 @@ One energy bar, **1000 points**.
   Code: js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); tests: test/beatlayer.mjs 7b, 7c and
   test/fight_beat_reach_e2e.mjs. brain-rs ports dance mode with this FIGHT pump (`led.drum_hits` 3; src/led/beat/layer/dance.rs,
   byte-exact against the sim in `led::beat::layer::tests`).
-- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms at
-  full strength, then a quick fall, so even one column at 30 fps shows it in 2-3 frames; brightness 0.6-1.0 by power; over the
-  lower 30-60 % of the strip so the top stays free; warm white, a strong punch's lifted 40 % from its colour toward white so it
-  stands out from the scene and the beat dance), then a light **rises** from the bottom (LED 0) and **falls** back; the rise
+- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms,
+  so even one column at 30 fps shows it in 2-3 frames) that is **the whole strip and nothing else** (Yarden 5.12 evening: "the flash
+  itself, and only it, on the whole strip"): for its length every LED shows one colour, with no preset base, beat dance, drum hit or
+  rise under or over it (the led crate replaces the frame, `FightScene::flash_active`; the simulator's JS beat layer and the brain's
+  beat layer are kept off the strip meanwhile, and the flash also wins over a fight-start / victory moment). Warm white for a plain
+  punch, near-white (the strong colour lifted 85 % toward white) for a strong one; brightness 0.85-1.0 by power; all columns flash
+  together. Under WLED's 1800 mA limit a full-strip white stays bright: the bridge's brightness 0.7 and WLED's bus brightness (37) put
+  it near 1 A by estimate. A strong or festive punch's **echoes** are the same kind of flash (whole strip, one colour, 40 ms each,
+  dimmer) after it, in the strong colour. Then a light **rises** from the bottom (LED 0) and **falls** back; the rise
   begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the
   wave: "I'm still missing the flash before the upward wave"). Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
   beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.27 s;

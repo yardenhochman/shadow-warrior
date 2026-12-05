@@ -613,8 +613,10 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
             for (h, half) in f.chunks(60 * 3).enumerate() {
                 peak[h] += half.iter().map(|&b| u32::from(b)).sum::<u32>(); // light summed over the capture: heavy gives more than a jab
                 // the LED at bag height (0.45 of the strip) has no ember at rest
-                let at_bag = half[26 * 3..26 * 3 + 3].iter().max().unwrap();
-                if *at_bag > 60 && first[h].is_none() {
+                let at_bag = half[8 * 3..40 * 3].iter().max().unwrap(); // the rise's head climbing through the lower part
+                // the punch flash is one colour on the whole strip, the same time on every column: not the pulse's arrival
+                let flash = half.chunks(3).all(|p| p == &half[..3]);
+                if *at_bag > 60 && !flash && first[h].is_none() {
                     first[h] = Some(k);
                 }
             }

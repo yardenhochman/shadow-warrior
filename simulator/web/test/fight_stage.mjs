@@ -65,6 +65,7 @@ function topRun(f, thr = 0.2) {
 }
 const isolated = (f) => { const on = lit(f, 0.3); let n = 0; for (let i = 1; i < N - 1; i++) if (on[i] && !on[i - 1] && !on[i + 1]) n++; return n; };
 const lowMean = (f) => { let s = 0; for (let i = 0; i < 54; i++) s += lum(led(f, i)); return s / 54; };
+const wholeStrip = (f) => { for (let i = 1; i < N; i++) for (let c = 0; c < 3; c++) if (f[i * 3 + c] !== f[c]) return false; return true; };
 const punchFrames = (preset, power, strong, frames, extra = () => {}) => {
   const r = fight(preset, [1, 1, 0, 1, 0]); run(r, 20);
   return run(r, frames, (k, rr) => { if (k === 0) { rr.punch_scored(power, strong, false, 1); extra(rr); } });
@@ -72,8 +73,8 @@ const punchFrames = (preset, power, strong, frames, extra = () => {}) => {
 t('punch: a flash first, then the light climbs from the bottom and falls back (every preset, every power)', 'a rise that is the right shape but the wrong colour for its preset (shape only)', () => {
   for (const preset of ['classic', ...PRESETS]) for (const power of [20, 50, 80, 100]) {
     const fr = punchFrames(preset, power, false, 70);
-    assert.ok(lowMean(fr[0]) > 0.25, `${preset} ${power}: first frame is a flash (${lowMean(fr[0])})`);
-    assert.ok(topRun(fr[0]) < 110, `${preset} ${power}: the flash stays in the lower part`);
+    assert.ok(lowMean(fr[0]) > 0.5, `${preset} ${power}: first frame is a flash (${lowMean(fr[0])})`);
+    assert.ok(wholeStrip(fr[0]), `${preset} ${power}: the flash is one colour on the whole strip`);
     const tops = fr.slice(6).map((f) => topRun(f));
     const hi = Math.max(...tops), pk = tops.indexOf(hi);
     assert.ok(tops[0] < hi - 3 && pk >= 2, `${preset} ${power}: climbs first ${tops.slice(0, 12)}`);
@@ -95,7 +96,8 @@ t('punch accents: strong punches (colour, echoes, dissolve) and bar-full only; n
   const flashes = (strong) => { const m = [0, ...punchFrames('classic', strong ? 95 : 40, strong, 100).map(lowMean)]; return peaks(m, 0.1); };
   assert.equal(flashes(false), 1); const e = flashes(true); assert.ok(e >= 3 && e <= 5, `strong flash + echoes: ${e}`);
   const fr = punchFrames('classic', 30, false, 40, (rr) => rr.burst(1)).map(mean);
-  const first = fr.findIndex((m) => m > 0.5); assert.ok(first >= 4, `bar-full explosion after the rise started: frame ${first}`);
+  const first = 6 + fr.slice(6).findIndex((m) => m > 0.5); assert.ok(first >= 6, // frames 0-5: the 80 ms flash, the whole strip
+     `bar-full explosion after the rise started: frame ${first}`);
 });
 t('festive ramp (Yarden 5.12): power 30 plain, 55 one echo and a few sparks, 70 two echoes and more, 80+ the strong look exactly as before', 'a ramp whose counts are right but whose colour blend reads ugly on the real strip (counts and hue distance only, no camera)', () => {
   const c = defaults();

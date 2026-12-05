@@ -180,6 +180,11 @@ impl LedRenderer {
         self.scene.set_fight_fx(echoes, fall_from_led0, flash_ms);
     }
 
+    /// A punch flash holds on any column in the last `render`: the frame is one colour on every LED and the beat layer stays off it.
+    pub fn flash_active(&self) -> bool {
+        (0..self.strips.len()).any(|c| self.scene.flash_active(c, 0))
+    }
+
     /// The next frame, `dt` seconds after the previous one: every column in order, each
     /// `leds * 3` RGB bytes from the bottom LED up.
     pub fn render(&mut self, dt: f32) -> Vec<u8> {

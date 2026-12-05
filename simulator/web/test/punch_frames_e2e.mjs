@@ -2,7 +2,7 @@
 // the page is opened with ?live=1 against a bridge, every binary frame it sends over the live WebSocket is captured (what LiveLink.frame
 // writes to the strip, after the 35 fps limit), then a series of punches of every power and spacing is played and checked on those frames:
 //  (a) every punch produces a flash frame (lower part of the strip lit, rising over the frame before) within 110 ms of the hit;
-//  (b) after an isolated weak punch nothing lights the top quarter (where the timing segment starts) until its flash, rise and fall are over,
+//  (b) after an isolated weak punch (apart from its flash, one colour on the whole strip) nothing lights the top quarter (where the timing segment starts) until its flash, rise and fall are over,
 //      and then the lit region first climbs, then falls;
 //  (c) with the beat and drum lights on, they duck while a punch plays and the flash still shows.
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1
@@ -24,10 +24,10 @@ await page.addInitScript(() => {
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (d) {
     if (d instanceof Uint8Array && d.length >= 540) {
-      const n = d.length / 3; let low = 0, top = 0, all = 0;
-      for (let i = 0; i < n; i++) { const v = Math.max(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]) / 255; all += v; if (i < n * 0.3) low += v; if (i >= n * 0.75) top += v; }
+      const n = d.length / 3; let low = 0, top = 0, all = 0, uni = true;
+      for (let i = 0; i < n; i++) { if (d[i * 3] !== d[0] || d[i * 3 + 1] !== d[1] || d[i * 3 + 2] !== d[2]) uni = false; const v = Math.max(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]) / 255; all += v; if (i < n * 0.3) low += v; if (i >= n * 0.75) top += v; }
       let hi = -1; for (let i = 0; i < n; i++) if (Math.max(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]) / 255 > 0.2) hi = i;
-      window.__frames.push({ t: performance.now(), low: low / (n * 0.3), top: Math.max(0, top / (n * 0.25)), all: all / n, hi });
+      window.__frames.push({ t: performance.now(), low: low / (n * 0.3), top: Math.max(0, top / (n * 0.25)), all: all / n, hi, uni });
     }
     return send.call(this, d);
   };
@@ -44,7 +44,7 @@ const t0 = await punchAt(25); await sleep(1600);
 let fr = (await frames()).filter((f) => f.t >= t0 - 100);
 const after = fr.filter((f) => f.t >= t0);
 check(after.length > 10, `frames reach the bridge socket while fighting (${after.length} in 1.6 s)`);
-const base = after.filter((f) => f.t < t0 + 330);
+const base = after.filter((f) => f.t < t0 + 330 && !f.uni); // the flash is the whole strip (one colour), not the timing segment
 check(Math.max(...base.map((f) => f.top)) < 0.12, `no light in the top quarter during the flash, rise and fall (max ${Math.max(...base.map((f) => f.top)).toFixed(2)})`);
 const his = after.filter((f) => f.t >= t0 + 110 && f.t < t0 + 580).map((f) => f.hi); // after the flash
 while (his.length > 1 && (his[0] >= 80 || his[1] < his[0] - 10)) his.shift(); // the tail of the flash

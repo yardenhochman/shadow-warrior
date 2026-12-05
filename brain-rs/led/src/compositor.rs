@@ -67,6 +67,11 @@ impl Compositor {
         self.master = k.clamp(0.0, 1.0);
     }
 
+    /// The bytes of the last `render`.
+    pub fn output(&self) -> &[u8] {
+        &self.out
+    }
+
     /// Render one frame; returns `len * 3` RGB bytes valid until the next call.
     pub fn render(&mut self, dt: f32, inputs: &Inputs) -> &[u8] {
         self.acc.iter_mut().for_each(|p| *p = [0.0; 3]);

@@ -339,7 +339,7 @@ plays the explosion (below). Every change is published as `Event::PresetChanged 
 **The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::Add`), draws
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
 (the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with
-`ArenaScene`/`FightScene` style). Per punch: an instant flash of the lower part of the strip (`led.punch_flash_ms`), then a
+`ArenaScene`/`FightScene` style). Per punch: an instant flash of the whole strip and nothing else (`led.punch_flash_ms`; `FightFx` reports it through `FlashTakeover`, `FightScene` replaces the frame with one colour on every LED, `flash_active` keeps the beat layer off it), then a
 light rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
 a new punch interrupting the old and starting from the lit height. A strong punch (`Punch::strong`, decided by the scoring)
 adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top. Below it `Punch::festive` (0..1, set

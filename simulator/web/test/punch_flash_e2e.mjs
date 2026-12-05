@@ -1,16 +1,18 @@
-// The impact flash on the home strip's real settings (Yarden 5.12 evening, watching the strip: "I'm still missing the flash you get
-// when you land the punch, before the upward wave"). An engine page (?engine=1&picks=0) on its own bridge with what the live engine
-// ran: Controls all on, beat_dance 2, drum_hits 3 (and 2), the fight song playing, preset neon_dojo; punches of power 30 / 55 / 80 / 95.
-// Checked on the frames sent to the bridge (the one-column home strip, <= 35 fps): from the first frame after the hit, >= 3 flash frames spanning >= 60 ms in which the
-// lower 30 % is >= 0.6 and whitish (min/max channel >= 0.4; before the fix a strong punch flashed in the scene's own magenta),
-// with nothing of the rise above LED 120 yet, and the rise climbing above the flash zone afterwards. One column's own flash
-// length (what a station strip shows; before the fix 40 ms full) is checked frame-exactly in brain-rs led stage_tests
-// `the_flash_holds_for_its_whole_length_before_the_rise` (page frames jitter too much for it here).
-//   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.7
+// The impact flash on the home strip's real settings (Yarden 5.12 evening, watching the strip: "the flash itself, and only it, on the
+// whole strip"). An engine page (?engine=1&picks=0) on its own bridge with what the live engine ran: Controls all on,
+// beat_dance 2, drum_hits 3 (and 2), the fight song playing, preset neon_dojo; punches of power 30 / 55 / 80 / 95.
+// Checked on the frames sent to the bridge (the one-column home strip, <= 35 fps): from the first frame after the hit, >= 2 flash
+// frames spanning >= 40 ms in which ALL 180 LEDs are one and the same colour (no beat dance, no preset base, no rise, no drum
+// hits), bright (brightest channel >= 0.85), near-white for a strong punch (min/max channel >= 0.7); then the first frame after
+// them is a normal one (not one colour) with the rise low on the strip, and the rise climbs. The flash frames stay under a
+// quarter second (the echoes of a strong or festive punch come later as short flashes of the same kind). One column's own flash
+// length (80 ms) is checked frame-exactly in brain-rs led stage_tests `the_flash_is_the_whole_strip_and_nothing_else_for_its_whole_length`.
+//   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.61
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/punch_flash_e2e.mjs
 // Needs the untracked music/*.mp3 (skips clearly without them).
-// A bug this still misses: a flash that leaves the bridge right but is dimmed on the strip (WLED's power limiter, 1800 mA here:
-// the flash frames estimate ~1.1-1.5 A, under it) or that the eye merges with the beat; check it on the strip.
+// A bug this still misses: a flash that leaves the bridge right but is dimmed on the strip (WLED's power limiter, 1800 mA: the
+// bridge's brightness 0.7 and WLED's bus brightness keep a full-strip white near 1 A by estimate, under it) or cut by the
+// controller; check it on the strip.
 import { createRequire } from 'module';
 import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -34,13 +36,14 @@ for (const drums of [3, 2]) {
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (d) {
       if (d instanceof Uint8Array && d.length >= 540) {
-        const n = d.length / 3, nl = Math.floor(n * 0.3); let low = 0, white = 0, hi = -1;
+        const n = d.length / 3; let uni = true, hi = -1, mxs = 0, mns = 0;
         for (let i = 0; i < n; i++) {
           const r = d[i * 3], g = d[i * 3 + 1], b = d[i * 3 + 2], mx = Math.max(r, g, b);
-          if (i < nl) { low += mx / 255; white += Math.min(r, g, b) / Math.max(mx, 1); }
+          if (r !== d[0] || g !== d[1] || b !== d[2]) uni = false;
           if (mx > 51) hi = i;
         }
-        window.__wire.push({ t: performance.now(), low: low / nl, white: white / nl, hi });
+        const mx0 = Math.max(d[0], d[1], d[2]);
+        window.__wire.push({ t: performance.now(), uni, level: mx0 / 255, white: Math.min(d[0], d[1], d[2]) / Math.max(mx0, 1), hi });
       }
       return send.call(this, d);
     };
@@ -64,14 +67,16 @@ for (const drums of [3, 2]) {
   const mt = Math.min(...hits.map((h) => h.mt ?? 0)); // the song plays at every punch (the beat dance is drawn)
   check(st === 'FIGHT' && preset === 'neon_dojo' && mt > 1 && cfg.b === 2 && cfg.d === drums, `drums ${drums}: ${st}, ${preset}, the fight's song playing at every punch (from ${mt.toFixed(1)} s), beat_dance ${cfg.b}, drum_hits ${cfg.d}`);
   for (const h of hits) {
-    // the bridge frames: >= 3 bright whitish flash frames over >= 60 ms, nothing above LED 120 yet, then the rise above the flash
+    // the bridge frames: the flash (one colour on all LEDs) first, then the normal frame with the rise low on the strip, then the climb
     const wf = wire.filter((f) => f.t >= h.t - 1 && f.t <= h.t + 700);
-    const fl = []; for (const f of wf) { if (f.low >= 0.6 && f.white >= 0.4 && f.hi < 120) fl.push(f); else if (fl.length) break; }
+    const fl = []; for (const f of wf) { if (f.uni) fl.push(f); else break; }
     const span = fl.length ? fl[fl.length - 1].t - fl[0].t : 0;
-    const desc = wf.slice(0, 7).map((f) => `${(f.t - h.t).toFixed(0)}ms ${f.low.toFixed(2)}/${f.white.toFixed(2)}/${f.hi}`).join(', ');
-    check(fl.length >= 3 && span >= 60 && fl[0] === wf[0], `drums ${drums}, power ${h.p}: ${fl.length} flash frames over ${span.toFixed(0)} ms on the bridge socket (low/white/top: ${desc})`);
+    const desc = wf.slice(0, 7).map((f) => `${(f.t - h.t).toFixed(0)}ms ${f.uni ? 'ONE' : 'mixed'} ${f.level.toFixed(2)}/${f.white.toFixed(2)}/${f.hi}`).join(', ');
+    const strong = h.p >= 75;
+    check(fl.length >= 2 && span >= 40 && fl[0] === wf[0] && fl.every((f) => f.level >= 0.85 && (!strong || f.white >= 0.7)), `drums ${drums}, power ${h.p}: ${fl.length} whole-strip flash frames over ${span.toFixed(0)} ms on the bridge socket, bright${strong ? ' and near-white' : ''} (level/white/top: ${desc})`);
     const after = wf.filter((f) => fl.length && f.t > fl[fl.length - 1].t);
-    check(after.some((f) => f.hi > Math.max(...fl.map((x) => x.hi)) + 10), `drums ${drums}, power ${h.p}: then the rise climbs above the flash (top LEDs ${after.slice(0, 8).map((f) => f.hi).join(',')})`);
+    check(after.length > 0 && !after[0].uni && after[0].hi < 120, `drums ${drums}, power ${h.p}: the frame after the flash is a normal one with the rise low (top LED ${after[0]?.hi})`);
+    check(after.some((f) => !f.uni && f.hi > after[0].hi + 10), `drums ${drums}, power ${h.p}: then the rise climbs (top LEDs ${after.filter((f) => !f.uni).slice(0, 8).map((f) => f.hi).join(',')})`);
   }
   await browser.close();
   await sleep(500);

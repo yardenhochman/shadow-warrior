@@ -1,7 +1,7 @@
 // Headless check of the punch effects gallery (Yarden 5.12), from a phone remote to the PC engine to the fake WLED:
 //  (a) every effect's test button (the remote's {cmd: 'fxtest'}, three of them clicked as real buttons on a 390 px phone) puts
 //      frames on the wire to WLED that differ from the empty arena's red breath, and the strip goes back to the breath after;
-//  (b) every base look keeps the flash at the hit (lower part lit within 110 ms on the WLED wire), then the rise;
+//  (b) every base look keeps the flash at the hit (the whole strip lit within 110 ms on the WLED wire), then the rise;
 //  (c) the roles change the fight: a strong punch plays the effect in the strong role (rotating through several), nothing
 //      when the role is empty; a full FIGHT bar plays the bar-full ones; the fill base lights more of the strip than the comet;
 //  (d) the roles persist through "Save my picks" (picks.json prefs keys) and "Revert to saved", with the unsaved dot;
@@ -54,6 +54,7 @@ const effectness = (px) => { let gb = 0, rmax = 0, rmin = 255; for (let i = 0; i
 const lowLevel = (px) => { let s = 0; const n = Math.round(N * 0.3); for (let i = 0; i < n; i++) s += Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) / 255; return s / n; };
 const litCount = (px, thr = 40) => { let c = 0; for (let i = 0; i < N; i++) if (Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) > thr) c++; return c; };
 const topLit = (px, thr = 50) => { let hi = -1; for (let i = 0; i < N; i++) if (Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) > thr) hi = i; return hi; };
+const whole = (px) => { let lo = 255, hi = 0; for (let i = 0; i < N; i++) { const m = Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]); lo = Math.min(lo, m); hi = Math.max(hi, m); } return hi > 40 && lo >= 0.75 * hi; }; // the punch flash (and a strong punch's echoes): one colour on every LED, the wire dithers it a little
 const framesSince = (t0, t1 = Infinity) => wire.filter((f) => f.t >= t0 && f.t <= t1);
 
 const backup = { picks: existsSync(PICKS) ? readFileSync(PICKS) : null, yaml: readFileSync(YAML) };
@@ -138,7 +139,7 @@ try {
   const heights = {};
   for (const [k, p] of Object.entries({ weak: 25, strong: 90 })) {
     const t0 = Date.now(); await cmd({ cmd: 'fxtest', id: 'base', power: p }); await sleep(900);
-    heights[k] = Math.max(...framesSince(t0).map((f) => topLit(f.px)));
+    heights[k] = Math.max(...framesSince(t0).filter((f) => !whole(f.px)).map((f) => topLit(f.px)));
     await sleep(1100);
   }
   check(heights.strong > heights.weak + 30, `a strong test rises higher than a weak one (top LED ${heights.weak} vs ${heights.strong})`);
@@ -156,13 +157,13 @@ try {
   for (const b of catalogue.filter((f) => f.kind === 'base')) {
     await r.selectOption(`#fxGallery .fxGalRow[data-fx="${b.id}"] .fxGalRole`, 'base');
     check(!!await until(async () => (await engineState()).fx.base === b.id, 3000), `phone picks ${b.id} as the base: the engine has it`);
-    await sleep(300);
+    await sleep(1300); // the pick may play a preview punch: let it end
     const prev = framesSince(Date.now() - 200).at(-1);
     const t = await punch(25); await sleep(900);
     const fr = framesSince(t);
     const flash = fr.filter((f) => f.t <= t + 160).map((f) => lowLevel(f.px)); // + the bridge hop
     const tops = fr.filter((f) => f.t > t + 120).map((f) => topLit(f.px));
-    check(Math.max(0, ...flash) >= 0.25 && Math.max(0, ...flash) > lowLevel(prev.px) + 0.08, `${b.id}: flash on the wire at the hit (lower-part ${flash.map((x) => x.toFixed(2)).join(',')})`);
+    check(Math.max(0, ...flash) >= 0.25 && fr.filter((f) => f.t <= t + 160 && whole(f.px)).length >= 2, `${b.id}: flash on the wire at the hit (the whole strip for >= 2 frames, lower-part ${flash.map((x) => x.toFixed(2)).join(',')}; before ${lowLevel(prev.px).toFixed(2)})`);
     check(Math.max(...tops) > 25, `${b.id}: then the rise (top LED up to ${Math.max(...tops)})`);
     await sleep(500);
   }
@@ -170,8 +171,9 @@ try {
   const spread = async (id) => {
     await r.selectOption(`#fxGallery .fxGalRow[data-fx="${id}"] .fxGalRole`, 'base');
     await until(async () => (await engineState()).fx.base === id, 3000); await sleep(400);
-    const t = await punch(70); await sleep(700);
-    return Math.max(...framesSince(t + 150).map((f) => litCount(f.px)));
+    const t = await punch(70); await sleep(900);
+    // from 350 ms: the flash and the echoes (whole strip, one colour) are over
+    return Math.max(...framesSince(t + 350).filter((f) => !whole(f.px)).map((f) => litCount(f.px)));
   };
   const comet = await spread('base'), fill = await spread('base_fill');
   check(fill > comet + 15, `the filling-column base lights more LEDs than the comet (${fill} vs ${comet})`);

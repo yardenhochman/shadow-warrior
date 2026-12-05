@@ -124,8 +124,8 @@ const frameStats = (t0, t1) => page.evaluate(([a, b]) => {
   const fs = window.__frames.filter((f) => f.t >= a && f.t < b);
   const hue = (r, g, bl) => { const M = Math.max(r, g, bl), m = Math.min(r, g, bl); if (M - m < 1e-6) return null; let h = M === r ? ((g - bl) / (M - m)) % 6 : M === g ? (bl - r) / (M - m) + 2 : (r - g) / (M - m) + 4; return (h * 60 + 360) % 360; };
   return fs.map((f) => {
-    const d = f.d, n = d.length / 3; let lit = 0, top = -1, top40 = -1, sum = 0, R = 0, G = 0, B = 0, art = '', above = 0;
-    for (let i = 0; i < n; i++) { const r = d[i * 3], g = d[i * 3 + 1], bl = d[i * 3 + 2], m = Math.max(r, g, bl); sum += r + g + bl; R += r; G += g; B += bl; if (m > 25) { lit++; top = i; if (i >= n * 0.35) above++; } if (m > 40) top40 = i; }
+    const d = f.d, n = d.length / 3; let uni = true, lit = 0, top = -1, top40 = -1, sum = 0, R = 0, G = 0, B = 0, art = '', above = 0;
+    for (let i = 0; i < n; i++) { const r = d[i * 3], g = d[i * 3 + 1], bl = d[i * 3 + 2], m = Math.max(r, g, bl); if (r !== d[0] || g !== d[1] || bl !== d[2]) uni = false; sum += r + g + bl; R += r; G += g; B += bl; if (m > 25) { lit++; top = i; if (i >= n * 0.35) above++; } if (m > 40) top40 = i; }
     for (let i = 0; i < n; i += 5) { let m = 0; for (let j = i; j < Math.min(n, i + 5); j++) m = Math.max(m, d[j * 3], d[j * 3 + 1], d[j * 3 + 2]); art += ' .:-=+*#%@'[Math.min(9, Math.floor(m / 26))]; }
     // the SHOUT bar's fill (WARMING): energy e fills LEDs 0 .. e*n; the voice meter may draw above it while shouting.
     // fill hue and whiteness (min / max channel): LEDs 20 % .. 90 % of the fill line (the body of the fill, not its edge); below: share of LEDs lit under 90 % of it
@@ -137,7 +137,7 @@ const frameStats = (t0, t1) => page.evaluate(([a, b]) => {
       for (let i = 0; i < Math.floor(line * 0.9); i++) { cnt++; if (Math.max(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]) > 25) on++; }
       below = cnt ? on / cnt : null;
     }
-    return { t: f.t, st: f.st, e: f.e, n, lit: lit / n, top: top / n, top40: top40 / n, above: above / n, mean: sum / (n * 3 * 255), R, G, B, fillHue: hue(fr, fg, fb), white: wn ? white / wn : null, below, art };
+    return { t: f.t, st: f.st, e: f.e, n, uni, lit: lit / n, top: top / n, top40: top40 / n, above: above / n, mean: sum / (n * 3 * 255), R, G, B, fillHue: hue(fr, fg, fb), white: wn ? white / wn : null, below, art };
   });
 }, [t0, t1]);
 const p90 = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(0.9 * (s.length - 1))] ?? 0; };
@@ -254,7 +254,8 @@ async function punchesStage(round) {
     await sleep(2400);
     const fr = await frameStats(tp, tp + 1300), lg = await logSince(tp, tp + 1300);
     // the rise: 100-500 ms after the hit (the flash first, the timing segment only after the rise and fall); beat lights are ducked to 10 %
-    const tops = fr.filter((f) => f.t > tp + 100 && f.t < tp + 500).map((f) => f.top40), means = fr.map((f) => f.mean);
+    // (the punch flash and the echoes of a strong or festive punch are one colour on the whole strip: not the rise)
+    const tops = fr.filter((f) => f.t > tp + 100 && f.t < tp + 500 && !f.uni).map((f) => f.top40), means = fr.map((f) => f.mean);
     // flashes: local maxima of the mean brightness, each at least 15 % of the window's peak above the dip before it
     let peaks = 0, dip = Infinity; const pk = Math.max(...means, 1e-6);
     for (let i = 1; i < means.length - 1; i++) { dip = Math.min(dip, means[i]); if (means[i] >= means[i - 1] && means[i] > means[i + 1] && means[i] - dip > 0.15 * pk) { peaks++; dip = means[i]; } }

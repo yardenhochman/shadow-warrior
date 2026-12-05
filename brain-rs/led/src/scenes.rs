@@ -6,6 +6,7 @@ use super::layers::{
 use super::presets::signatures::SignatureLayer;
 use super::presets::accent::AccentLayer;
 use super::presets::{Mode, PresetId, PresetLayer, ShoutLook};
+use super::layers::fight_fx::FlashTakeover;
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
 /// Most one-shot layers alive at once in warming (it spawns none today).
@@ -133,6 +134,10 @@ pub struct FightScene {
     layout: ColumnLayout,
     style: FightStyle,
     last_punch: u64,
+    /// The punch flash that holds now (set by `FightFx` while the compositor renders) and the frame that replaces the strip.
+    takeover: FlashTakeover,
+    flash_frame: Vec<u8>,
+    flashing: bool,
 }
 
 impl FightScene {
@@ -144,6 +149,7 @@ impl FightScene {
                 style.fx.base_color = crate::presets::rig::hsv(*h, 0.85, 1.0);
             }
         }
+        let takeover: FlashTakeover = Default::default();
         let mut comp = Compositor::new(layout.leds, style.max_pulses);
         if let Some(preset) = style.preset {
             // The preset draws ambient, punches and shout ripples itself.
@@ -163,9 +169,9 @@ impl FightScene {
             if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
             }
-            comp.push(Box::new(FightFx::new(style.fx.clone())), Blend::Add, 1.0);
+            comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone())), Blend::Add, 1.0);
             comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
-            return FightScene { comp, layout, style, last_punch: 0 };
+            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false };
         }
         comp.push(
             Box::new(Ember::new(style.ember.clone())),
@@ -197,14 +203,22 @@ impl FightScene {
             );
             comp.push(Box::new(sig), Blend::DimAdd, 1.0);
         }
-        comp.push(Box::new(FightFx::new(style.fx.clone())), Blend::Add, 1.0);
+        comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone())), Blend::Add, 1.0);
         comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
         FightScene {
             comp,
             layout,
             style,
             last_punch: 0,
+            takeover,
+            flash_frame: Vec::new(),
+            flashing: false,
         }
+    }
+
+    /// A punch flash holds now: the frame is that colour on every LED and the beat layer stays off it.
+    pub fn flash_active(&self) -> bool {
+        self.flashing
     }
 
     pub fn layout(&self) -> &ColumnLayout {
@@ -218,11 +232,29 @@ impl FightScene {
 
     /// Spawn pulses for punches not seen yet, then render; `len * 3` RGB bytes, LED 0 = bottom.
     pub fn render(&mut self, dt: f32, inputs: &Inputs) -> &[u8] {
+        self.render_layers(dt, inputs);
+        let hold = *self.takeover.lock().unwrap_or_else(|e| e.into_inner());
+        self.flashing = hold.is_some();
+        match hold {
+            Some(c) => {
+                let px = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                self.flash_frame.clear();
+                for _ in 0..self.layout.leds {
+                    self.flash_frame.extend_from_slice(&px);
+                }
+                &self.flash_frame
+            }
+            None => self.comp.output(),
+        }
+    }
+
+    fn render_layers(&mut self, dt: f32, inputs: &Inputs) {
         let seen = self.last_punch;
         if self.style.preset.is_some() {
             // the preset layer reads the punches itself
             self.last_punch = inputs.punches.iter().map(|p| p.id).fold(seen, u64::max);
-            return self.comp.render(dt, inputs);
+            self.comp.render(dt, inputs);
+            return;
         }
         for p in inputs.punches.iter().filter(|p| p.id > seen) {
             self.last_punch = self.last_punch.max(p.id);
@@ -240,7 +272,7 @@ impl FightScene {
             );
             self.comp.spawn(Box::new(pulse), Blend::Add, 1.0);
         }
-        self.comp.render(dt, inputs)
+        self.comp.render(dt, inputs);
     }
 }
 

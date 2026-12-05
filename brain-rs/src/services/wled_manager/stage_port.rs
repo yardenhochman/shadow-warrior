@@ -147,9 +147,9 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         let mut r = Rig::fight(&led());
         assert!(r.run(3).iter().all(|f| mean(f) < 0.002), "dark between punches (led.fight_ambient off)");
         let fr = r.punch(power, 40);
-        // the 80 ms flash: full strength for all of it, so the first 2-3 samples have it
-        assert!(lower(&fr[0]) > 0.3, "power {power}: flash in the first frame ({})", lower(&fr[0]));
-        assert!(fr[0][N - 30..].iter().all(|p| lum(*p) < 0.12), "power {power}: the top stays free during the flash");
+        // the 80 ms flash: full strength for all of it, so the first 2-3 samples have it, one colour on every LED
+        assert!(lower(&fr[0]) > 0.5, "power {power}: flash in the first frame ({})", lower(&fr[0]));
+        assert!(fr[..3].iter().all(|f| f.iter().all(|p| *p == fr[0][0])), "power {power}: the whole strip is the flash, nothing else");
         // after the flash (frames 0-2: the flash covers the lower part) the rise starts from LED 0; the timing segment
         // enters at the top only once the base punch is over (after frame ~26), so measure the rise before it
         let tops: Vec<i32> = fr[4..26].iter().map(|f| top_lit(f, 0.2)).collect();
@@ -163,29 +163,28 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         peaks.push(hi);
     }
     for power in [74.0, 100.0] {
-        peaks.push(Rig::fight(&led()).punch(power, 26)[2..].iter().map(|f| top_lit(f, 0.2)).max().unwrap());
+        // the flashes (the impact and the echoes of a festive or strong punch) are one colour on the whole strip: not the rise
+        peaks.push(Rig::fight(&led()).punch(power, 26).iter().filter(|f| f.iter().any(|p| *p != f[0])).map(|f| top_lit(f, 0.2)).max().unwrap());
     }
     let share = |p: i32| p as f32 / (N - 1) as f32;
     assert!((0.15..=0.5).contains(&share(peaks[0])), "weak jab: 15-45 % of the strip, got {:.2}", share(peaks[0]));
     assert!(share(peaks[3]) >= 0.85, "power 100: about 95 %, got {:.2}", share(peaks[3]));
     assert!(peaks.windows(2).all(|w| w[0] < w[1]), "harder rises higher {peaks:?}");
-    // brightness of the flash rises with power
-    // brightness 0.6-1.0 and reach 30-60 % of the strip by power: more light in all
+    // the flash is bright at every power (0.85-1.0 of its colour) on the whole strip
     let flash = |p: f32| mean(&Rig::fight(&led()).punch(p, 1)[0]);
-    // (74: the hardest non-strong punch; a strong one flashes in its own, less white colour)
-    assert!(flash(74.0) > flash(25.0) * 1.2, "{} vs {}", flash(74.0), flash(25.0));
+    assert!(flash(25.0) > 0.7 && flash(74.0) >= flash(25.0), "{} vs {}", flash(74.0), flash(25.0));
 }
 
 /// A new punch interrupts the last: its own flash at once, and its rise starts from the height already lit.
 #[test]
 fn a_new_punch_interrupts_and_rises_from_the_lit_height() {
     let mut r = Rig::fight(&led());
-    let first = r.punch(60.0, 7);
+    let first = r.punch(60.0, 6); // frames 0-2 the flash, 3-5 the rise (the echoes come after)
     let lit = top_lit(first.last().unwrap(), 0.2);
     assert!(lit > 20, "the first punch is rising: {lit}");
-    let second = r.punch(60.0, 6);
+    let second = r.punch(60.0, 8);
     assert!(lower(&second[0]) > lower(first.last().unwrap()) + 0.1, "the new flash shows at once");
-    let low = second.iter().skip(2).map(|f| top_lit(f, 0.2)).min().unwrap();
+    let low = second.iter().skip(3).take(2).map(|f| top_lit(f, 0.2)).min().unwrap();
     assert!(low >= lit - 12, "the rise continues from the lit height {lit}, not from LED 0 (lowest {low})");
 }
 
@@ -248,7 +247,8 @@ fn the_bar_full_explosion_waits_for_the_top_of_the_rise() {
     let mut fr = vec![r.frame(&[punch_detected(80.0), scored(80.0), Event::FightBarFull { n: 1 }])];
     fr.extend(r.run(40));
     let means: Vec<f32> = fr.iter().map(|f| mean(f)).collect();
-    let big = means.iter().position(|&m| m > 0.45).expect("an explosion");
+    // frames 0-2 are the punch flash (the whole strip)
+    let big = 3 + means[3..].iter().position(|&m| m > 0.45).expect("an explosion");
     assert!(big >= 4, "the explosion starts after the flash and the climb, frame {big}: {means:?}");
     assert!(means[big..].iter().copied().fold(0.0, f32::max) > 0.6, "and is a big white moment");
 }
@@ -279,7 +279,7 @@ fn the_brain_plays_the_gallery_roles() {
     // bar full: the default explosion vs the pulse only vs none
     let pulse = LedConfig { punch_barfull: "pulse".into(), ..d.clone() };
     let nobar = LedConfig { punch_barfull: "".into(), ..d.clone() };
-    let peak = |fr: &[Frame]| fr.iter().map(|f| mean(f)).fold(0.0, f32::max);
+    let peak = |fr: &[Frame]| fr[3..].iter().map(|f| mean(f)).fold(0.0, f32::max); // after the flash (frames 0-2)
     let (pe, pp, pn) = (peak(&frames(&d, true)), peak(&frames(&pulse, true)), peak(&frames(&nobar, true)));
     assert!(pe > pp + 0.1 && pe > pn + 0.2, "the explosion is the big one: {pe} vs pulse {pp} vs none {pn}");
     assert_ne!(frames(&pulse, true), frames(&nobar, true), "the pulse plays on a full bar");
@@ -325,6 +325,27 @@ fn the_beat_ducks_under_a_punch() {
     let back = during[32..].iter().sum::<f32>() / 8.0;
     assert!(ducked < calm * 0.25, "ducked to about 10 % while the punch plays: {ducked} vs {calm}");
     assert!(back > calm * 0.6, "back after it: {back} vs {calm}");
+}
+
+/// The punch flash is the whole strip and nothing else: with the beat layer on, frames 0-2 after a punch are exactly the
+/// frames without it (one colour on every LED), and the beat is back on the frames after (ducked, but drawn).
+/// A bug this still misses: the beat layer drawn over the flash outside this scene (the simulator's JS layer: punch_flash_e2e).
+#[test]
+fn the_flash_keeps_the_beat_layer_off_the_strip() {
+    let d = led();
+    let mut with = Rig::new(ArenaState::Fight, &d, true);
+    let mut without = Rig::new(ArenaState::Fight, &d, false);
+    for _ in 0..70 {
+        with.frame(&[]);
+        without.frame(&[]);
+    }
+    let ev = [punch_detected(80.0), scored(80.0)];
+    for k in 0..3 {
+        let e: &[Event] = if k == 0 { &ev } else { &[] };
+        let (a, b) = (with.frame(e), without.frame(e));
+        assert_eq!(a, b, "frame {k}: the flash alone, the beat layer is off");
+        assert!(a.iter().all(|p| *p == a[0]), "frame {k}: one colour on every LED");
+    }
 }
 
 /// FIGHT: a detected shout shows its short ripple (`light.shout`, Yarden: keep it); without one the strip stays dark.

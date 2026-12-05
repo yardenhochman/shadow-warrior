@@ -267,6 +267,14 @@ impl ArenaScene {
         self.inputs.frame(dt)
     }
 
+    /// A punch flash holds on strip `j` of controller `idx` (its last frame is one colour on every LED): the beat layer is kept off it.
+    pub fn flash_active(&self, idx: usize, j: usize) -> bool {
+        match &self.strips {
+            Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).is_some_and(|s| s.flash_active()),
+            Strips::Shout { .. } => false,
+        }
+    }
+
     /// RGB bytes of controller `idx`: each of its `strips` rendered on its own, then
     /// concatenated in LED order (flipped for `reverse` strips). A changed strip length (the
     /// device reported its real count) rebuilds that strip.
