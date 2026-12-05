@@ -50,3 +50,7 @@ system.env
 # Voice bank audio (downloaded by sounds/voice-bank/fetch.sh, not committed; manifest.tsv IS tracked)
 sounds/voice-bank/raw/
 sounds/voice-bank/clips/
+
+# Local ctags index and recorded shout clips (brain-rs)
+brain-rs/tags
+brain-rs/clips/

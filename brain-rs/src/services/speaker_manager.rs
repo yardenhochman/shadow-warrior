@@ -220,6 +220,7 @@ mod bluez_link {
         // Not inherited from ble.adapter: the bag and the speaker normally use different radios.
         let idx = crate::services::ble_manager::select_adapter(&names, cfg.adapter.as_deref())
             .map_err(anyhow::Error::msg)?;
+        tracing::info!("Speaker adapter: {} (config {:?}, available {:?})", names[idx], cfg.adapter, names);
         let adapter = session.adapter(&names[idx]).context("opening adapter")?;
         adapter.set_powered(true).await.context("powering adapter")?;
         let device = adapter.device(address).context("opening speaker")?;
