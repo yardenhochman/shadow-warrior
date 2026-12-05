@@ -707,7 +707,7 @@ impl WledManager {
         let mut events = matches!(state, ArenaState::Shout | ArenaState::Fight)
             .then(|| self.event_bus.subscribe());
 
-        let handle = tokio::spawn(async move {
+        let handle = crate::core::rt::spawn_realtime(async move {
             let mut ticker = interval(period);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut scene = Scene::with_presets(state, &led, presets);
