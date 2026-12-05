@@ -223,7 +223,7 @@ impl RodioOutput {
     }
 
     fn mixer(&mut self) -> Result<rodio::mixer::Mixer> {
-        super::shared_mixer::mixer().context("no audio output for sound cues")
+        super::shared_mixer::try_mixer().context("no audio output for sound cues")
     }
 }
 
