@@ -10,7 +10,7 @@
 // shout_margin_db and of the shout meter's shout_lo_db / shout_hi_db; the tag next to it = the detector's per-frame
 // shout state. "pad out" = the pad's own output level (dBFS RMS).
 import { TONES, TONE_IDS, BED_DB } from './shout_voice.js';
-import { padToParams, xFromF0, yFromDb, PAD_F0_MIN, PAD_F0_MAX, PAD_DB_MIN, PAD_DB_MAX, brainIntensity, PadRun, makeRecord, recordLine } from './shout_pad.js';
+import { padToParams, xFromF0, yFromDb, PAD_F0_MIN, PAD_F0_MAX, PAD_DB_MIN, PAD_DB_MAX, brainIntensity, PadRun, makeRecord, engineRecord, recordLine } from './shout_pad.js';
 import { initRecordedVoices } from './shout_pad_bank.js';
 import { clipGain } from './voice_bank.js';
 import { earPlan, synthSource, predict as splPredict } from './spl_cal.js';
@@ -26,7 +26,7 @@ export const PAD_LOST_MS = 500;   // engine: no update for this long = the remot
 const PAD_STATE_KEEP_MS = 2000;   // engine: keep reporting the detector reading this long after a remote shout
 const METER_HOLD_FRAMES = 6;      // readout = the loudest of the last ~100 ms of frames (a steady number)
 
-export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null, prepare = () => {}, spl = null }) {
+export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null, prepare = () => {}, spl = null, onCfg = () => {} }) {
   const pad = $('padArea'), mark = $('padMark');
   const state = { tone: prefs.padTone && TONES[prefs.padTone] ? prefs.padTone : 'AH', speaker: prefs.padSpeaker ?? 0.6, offsetDb: prefs.padOffsetDb ?? 0 };
   const records = [];
@@ -191,7 +191,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     render(h.last, false);
     $('padHeld').textContent = `${heldS.toFixed(2)} s`;
     if (h.pending) return; // a remote's clip still loading: nothing plays yet
-    if (h.sendTimer) { const r = remote(); if (r?.active) r.cmd({ cmd: 'pad', id: h.streamId, on: false }); return; }
+    if (h.sendTimer) { const r = remote(); if (r?.active) r.cmd({ cmd: 'pad', id: h.streamId, on: false }); finishRemote(h, heldS); return; }
     send({ gate: false }); h.player?.stop();
     if (!h.demo && h.extra !== undefined) applyExtra(0);
     if (h.remoteId) padStateUntil = performance.now() + PAD_STATE_KEEP_MS;
@@ -205,12 +205,33 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
     const tick = () => {
       const r = R();
       if (held !== h) return;
+      noteEngine(h);
       const ok = r && r.cmd({ cmd: 'pad', id: h.streamId, on: true, f0: +h.last.f0.toFixed(1), db: +h.last.db.toFixed(1), tone: state.tone, clip: h.clip?.id ?? null, ...(h.extra ? { extra_db: +h.extra.toFixed(1) } : {}) });
       if (!ok) { log('Shout pad: the PC engine is not reachable, pad released', 'ignored'); clearInterval(h.sendTimer); h.sendTimer = null; held = null; render(h.last, false); }
     };
     h.sendTimer = setInterval(tick, PAD_SEND_MS);
     h.maxTimer = setTimeout(() => { if (held === h) { log('Shout pad: hold limit reached, released', 'ignored'); end(h); } }, PAD_MAX_HOLD_MS);
     tick();
+  }
+
+  /** A remote's hold: keep the engine detector's report for it (engine_state.pad with this hold's id). */
+  function noteEngine(h) {
+    const pd = R()?.state.pad;
+    if (!pd || pd.id !== h.streamId) return;
+    const e = h.eng ||= { peak: NaN, detections: 0, why: '' };
+    if (Number.isFinite(pd.above)) e.peak = Number.isFinite(e.peak) ? Math.max(e.peak, pd.above) : pd.above;
+    e.detections = Math.max(e.detections, pd.detections || 0); if (pd.why) e.why = pd.why;
+  }
+  /** A remote's hold ended: once the engine's detector settled, a table row from its report (the engine hears, not this page). */
+  function finishRemote(h, heldS) {
+    if (h.demo) return;
+    const poll = setInterval(() => noteEngine(h), 100);
+    setTimeout(() => {
+      clearInterval(poll); noteEngine(h);
+      const e = h.eng, clip = h.clip ? { id: h.clip.id, class: h.clip.class } : null;
+      if (!e) { log(`Shout pad: no report from the PC engine for this shout (held ${heldS.toFixed(2)} s); not added to the table`, 'ignored'); return; }
+      push(engineRecord({ f0: h.last.f0, tone: state.tone, db: h.last.db, held: heldS, offsetDb: state.offsetDb, clip, peak: e.peak, detections: e.detections, why: e.why }));
+    }, SETTLE_MS + 300);
   }
 
   // ---- the Arena SHOUT button (js/shout_drag.js): hold + vertical drag = a recorded shout at a chosen dB above the background
@@ -447,8 +468,15 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   spk.value = state.speaker; off.value = state.offsetDb;
   const showVals = () => { $('padSpeakerVal').textContent = `${Math.round(state.speaker * 100)} %`; $('padOffsetVal').textContent = `${state.offsetDb > 0 ? '+' : ''}${state.offsetDb} dB`; };
   showVals();
-  spk.oninput = () => { state.speaker = +spk.value; prefs.padSpeaker = state.speaker; savePrefs(); showVals(); if (engine && !(held?.ear?.calibrated)) engine.spk.gain.value = state.speaker; };
-  off.oninput = () => { state.offsetDb = +off.value; prefs.padOffsetDb = state.offsetDb; savePrefs(); showVals(); if (engine) engine.det.gain.value = lin(state.offsetDb); };
+  /** Speaker volume / detector level offset: this page's (or, from main.js, the PC engine's on a remote) values. */
+  function setCfg({ speaker, offsetDb }) {
+    if (Number.isFinite(speaker)) { state.speaker = Math.max(0, Math.min(1, speaker)); prefs.padSpeaker = state.speaker; spk.value = state.speaker; if (engine && !(held?.ear?.calibrated)) engine.spk.gain.value = state.speaker; }
+    if (Number.isFinite(offsetDb)) { state.offsetDb = Math.max(-30, Math.min(30, offsetDb)); prefs.padOffsetDb = state.offsetDb; off.value = state.offsetDb; if (engine) engine.det.gain.value = lin(state.offsetDb); }
+    savePrefs(); showVals();
+  }
+  // on a remote these are the engine's settings (main.js sends them as a 'prefs' command)
+  spk.oninput = () => { setCfg({ speaker: +spk.value }); onCfg('padSpeaker', state.speaker); };
+  off.oninput = () => { setCfg({ offsetDb: +off.value }); onCfg('padOffsetDb', state.offsetDb); };
   rec = initRecordedVoices({ anchor: toneRow, prefs, savePrefs, onChange: (s) => {
     toneRow.style.display = s === 'synth' ? '' : 'none';
     const n = document.querySelector('.padHead .padNote'); if (n) n.textContent = s === 'synth' ? 'hold to shout: left-right = pitch, down-up = loudness' : 'hold to play the recording: down-up = level (left-right unused)';
@@ -456,7 +484,7 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   render(padToParams(0.4, 0.4, 1, 1), false);
   renderHelp();
 
-  return { onFrame, records, state, recorded: rec, holdStart, measuredDb, earInfo, get engine() { return engine; }, renderHelp,
+  return { onFrame, records, state, setCfg, recorded: rec, holdStart, measuredDb, earInfo, get engine() { return engine; }, renderHelp,
     /** Engine page: run remotes' pad commands; `warn(level, msg)` goes to the engine log. */
     attachEngine(warn) { engineWarn = warn; return { cmd: engineCmd, state: padState, demo: (kind) => { runDemo(String(kind)).catch(() => {}); } }; },
     runDemo, demoStart, demoReading, demoRow };

@@ -89,6 +89,15 @@ export function makeRecord({ f0, tone, db, held, offsetDb = 0, run, cfg, brain =
   };
 }
 
+/** A remote's pad shout as the PC engine's detector reported it (engine_state.pad): peak dB above the floor, detections. */
+export function engineRecord({ f0, tone, db, held, offsetDb = 0, clip = null, peak, detections, why = '', at = Date.now() }) {
+  const r = { at: new Date(at).toISOString(), f0_hz: clip ? null : Math.round(f0), tone: clip ? `${clip.class}:${clip.id}` : tone, level_dbfs: +db.toFixed(1), held_s: +held.toFixed(2), detector_offset_db: offsetDb };
+  if (clip) { r.clip = clip.id; r.clip_class = clip.class; }
+  const pk = Number.isFinite(peak) ? +peak.toFixed(1) : null;
+  return { ...r, mode: 'engine', detected: detections > 0, detections, intensity: detections > 0 ? `x${detections}` : null, duration_sec: '-',
+    level_db: pk != null ? `${pk} dB over floor (engine)` : 'engine', peak_above_floor_db: pk, reason: detections > 0 ? '' : `${why || 'not detected'} (engine)` };
+}
+
 export function recordLine(r) {
   const head = r.clip
     ? `Pad clip: ${r.clip} (${r.clip_class}), pad ${r.level_dbfs} dB, held ${r.held_s} s`
@@ -97,6 +106,7 @@ export function recordLine(r) {
     if (r.clip) return `${head} -> ${r.note}`;
     return `${head} -> brain POST intensity ~${r.approx_intensity} (approximate)${r.approx_intensity ? '' : `: not sent, ${r.note}`}`;
   }
+  if (r.mode === 'engine') return `${head} -> PC engine: ${r.detected ? `ShoutDetected x${r.detections}` : `not detected: ${r.reason}`}, peak ${r.peak_above_floor_db ?? '-'} dB over the floor`;
   const tail = r.note ? ` (${r.note})` : '';
   return r.detected
     ? `${head} -> ShoutDetected x${r.detections}: intensity ${r.intensity}, ${r.duration_sec} s, level ${r.level_db} dB (${r.db_above_floor} above floor)${tail}`
