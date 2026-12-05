@@ -113,7 +113,10 @@ One energy bar, **1000 points**.
 - **Length:** tunable, default **3 minutes**. The fight also ends when the **song is over**, whichever is first.
   3 minutes is only a default: a 2-minute song ends the fight at 2 minutes. The brain never changes songs mid-fight.
 - **Cooldown length:** tunable, default **30 seconds** (5.12). The strip fades slowly out over the whole cooldown in the colour
-  of the scene that ran (`light.cooldown` in the simulator, brain scene `led::cooldown`); the music fades out with it.
+  of the scene that ran (`light.cooldown` in the simulator, brain scene `led::cooldown`). The fight music fades out in the
+  first **4 seconds** of the cooldown and stops, whatever ended the fight (time up, song over, win, game over, no punches); the
+  empty-arena night wind (wind and crickets) comes back in during the cooldown, so it is there by its end (5.12). In the
+  simulator the arena owns the music: SHOUT and FIGHT end a song left playing (or paused) from the Music tab, and FIGHT plays its own track.
 - **Inactivity:** 12 seconds without a punch or shout ends the fight (5.12).
 - **The FIGHT bar (5.12):** full means one peak: an **explosion** (white flash, a shockwave from the bag height, an orange afterglow;
   `light.barfull`), and the bar restarts at 0. It has no other meaning (it no longer cuts to another preset). The same explosion
@@ -222,7 +225,7 @@ tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save
 | fight inactivity | 12 s | heartbeat in the last 5 s (`fight_inactivity_warn_sec`) |
 | rounds | x1.3 per round, heals 4.4 pts/s x (round - 1) | `round_hp_growth`, `round_regen_per_sec` |
 | punches start the fight | off | `punch_starts_fight`: EMERGENCY switch for a dead microphone, manual only |
-| cooldown length | 30 s | strip and music fade out over it |
+| cooldown length | 30 s | the strip fades out over it; the music in its first 4 s |
 | SHOUT fill curve | 0.35 | gain 1.35 on an empty bar down to 0.65 on a full one |
 | talk fill | from 20 dB, 20 pts/s at 30 dB, cap 0.15 | `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap` |
 | strong punch | power 75 | `strong_punch_power` |

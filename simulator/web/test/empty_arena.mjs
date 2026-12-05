@@ -3,7 +3,7 @@
 //    never dark: min >= 30% of max, peak > 0.182), the night wind's gain target is up; the light.idle switch blanks both looks;
 //  - IDLE, every rendered frame for 7.5 s: no frame-to-frame change above 2/255 (smooth), and within 0.25 s of the
 //    peak the red moves under 8/255 per s on each side (a smooth turn; the old triangle's corner gave ~21/255 per s);
-//  - WARMING / FIGHT / COOLDOWN: the wind target is down and the strip is not the red breath.
+//  - WARMING / FIGHT: the wind target is down; COOLDOWN: up (the wind comes back in, 5.12); none of the three is the red breath.
 // Needs the bridge without hardware (it serves the page):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.3
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/empty_arena.mjs
@@ -51,7 +51,8 @@ for (const s of ['SUSPENDED', 'IDLE']) {
   const rise = (pk[2] - at(-0.25)[2]) / 0.25, fall = (pk[2] - at(0.25)[2]) / 0.25;
   check(rise < 8 && fall < 8, `IDLE: smooth turn at the peak (red ${pk[2].toFixed(1)}/255 at ${pk[0].toFixed(2)} s; ${rise.toFixed(1)}/255 per s before, ${fall.toFixed(1)} after)`);
 }
-for (const s of ['WARMING', 'FIGHT', 'COOLDOWN']) { await go(s); const r = await sample(500); check(r.wind <= 0.0001, `${s}: wind target down (${r.wind})`); }
+for (const s of ['WARMING', 'FIGHT']) { await go(s); const r = await sample(500); check(r.wind <= 0.0001, `${s}: wind target down (${r.wind})`); }
+{ await go('COOLDOWN'); const r = await sample(500); check(r.wind > 0.001, `COOLDOWN: wind target up, coming back in (${r.wind})`); }
 console.log(results.join('\n'));
 if (problems.length) { console.log('PROBLEMS:\n' + problems.join('\n')); process.exitCode = 1; } else console.log('NO PROBLEMS');
 await browser.close();

@@ -157,18 +157,13 @@ await block('jukebox', async () => {
   await sleep(300);
   const N = await page.evaluate(() => window.sim.playlist.tracks.length);
   await playSong(page, 0);
-  // pause, switch views, come back: still paused, same song, position kept
+  // pause, switch views: the arena takes the music back (5.12: a paused jukebox song left on kept the next fight silent)
   await page.click('#musicPlay'); await sleep(200);
-  const t0 = await page.evaluate(() => window.sim.playlist.audio.currentTime);
   await page.evaluate(() => window.sim.view('punch')); await sleep(300);
+  const p = await page.evaluate(() => ({ jukebox: window.sim.engine?.snapshot().music.jukebox ?? null, playing: window.sim.playlist.playing, paused: window.sim.playlist.audio.paused, mini: !document.getElementById('miniPlayer').hidden }));
+  check(!p.playing && p.paused && !p.mini, `leaving the Music view ends the jukebox song, paused or not (${JSON.stringify(p)})`);
   await page.evaluate(() => window.sim.view('music')); await sleep(300);
-  const p = await page.evaluate(() => ({ paused: window.sim.playlist.audio.paused, t: window.sim.playlist.audio.currentTime, idx: window.sim.playlist.idx, label: document.getElementById('musicPlay').getAttribute('aria-label'), mini: document.getElementById('mpToggle').getAttribute('aria-label') }));
-  check(p.paused && p.idx === 0 && Math.abs(p.t - t0) < 0.5 && p.label === 'Play' && p.mini === 'Play', `pause + switch views keeps the pause (${JSON.stringify(p)})`);
-  // resume from the mini player in another view
-  await page.evaluate(() => window.sim.view('punch'));
-  await page.click('#mpToggle'); await sleep(500);
-  check(await page.evaluate(() => !window.sim.playlist.audio.paused), 'mini player resumes the song from another view');
-  await page.evaluate(() => window.sim.view('music'));
+  await playSong(page, 0);
   // Prev from the first song wraps to the last; Next from the last wraps to the first
   await page.click('button[aria-label="Previous song"]'); await sleep(600);
   check(await page.evaluate(() => window.sim.playlist.idx) === N - 1, `Prev on song 1 wraps to the last (idx ${await page.evaluate(() => window.sim.playlist.idx)} of ${N})`);
@@ -222,7 +217,7 @@ await block('jukebox', async () => {
   // Stop during FIGHT: the song stops; the game gets music at the next FIGHT
   await page.evaluate(() => window.sim.view('arena'));
   await page.evaluate(() => window.sim.jump('FIGHT')); await sleep(800);
-  check(await page.evaluate(() => !window.sim.playlist.audio.paused), 'FIGHT with a jukebox song: the song plays on');
+  check(await page.evaluate(() => !window.sim.playlist.audio.paused && !window.sim.playlist.current?.candidate), 'FIGHT after a jukebox song: the arena plays its own track (5.12)');
   await page.evaluate(() => window.sim.view('music'));
   await page.click('button[aria-label="Stop and give the music back to the game"]'); await sleep(500);
   check(await page.evaluate(() => window.sim.playlist.audio.paused && !window.sim.playlist.playing), 'Stop during FIGHT stops the song');
@@ -387,7 +382,7 @@ await block('beat-any-state', async () => {
     }
     return best;
   }, on);
-  for (const st of ['IDLE', 'WARMING', 'COOLDOWN']) {
+  for (const st of ['IDLE']) { // WARMING / FIGHT take the music back from the jukebox (5.12), so a song plays on only in IDLE
     await page.evaluate((st) => window.sim.jump(st), st); await sleep(400);
     const off = await peak(false), on = await peak(true);
     check(on > off * 1.05 + 1, `${st} with a song playing: the beat adds light (peak ${off.toFixed(0)} -> ${on.toFixed(0)})`);

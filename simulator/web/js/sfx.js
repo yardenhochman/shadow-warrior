@@ -30,10 +30,15 @@ export const MIX_CHANNELS = [
 export const MIX_DEFAULT = () => Object.fromEntries(MIX_CHANNELS.map((c) => [c.id, { on: true, vol: 1 }]));
 export const MIX_MAX = 1.5;
 
-/** Fight-music gain 1..0 while COOLDOWN runs: linear in the time left (sim seconds) of the cooldown. */
-export function cooldownGain(remainingSec, totalSec) {
+/** How long the fight music takes to fade out once COOLDOWN starts (Yarden 5.12: the music ends on entering the
+ *  cooldown, whatever ended the fight; the lights keep their slow 30 s fade). */
+export const COOLDOWN_MUSIC_FADE_SEC = 4;
+/** Fight-music gain 1..0 while COOLDOWN runs: linear over the first `fadeSec` (sim seconds) of the cooldown, then 0.
+ *  (Before 5.12 it was linear over the whole cooldown: at half-way the song still played at -6 dB.) */
+export function cooldownGain(remainingSec, totalSec, fadeSec = COOLDOWN_MUSIC_FADE_SEC) {
   if (!Number.isFinite(remainingSec) || !Number.isFinite(totalSec) || totalSec <= 0) return 1;
-  return Math.max(0, Math.min(1, remainingSec / totalSec));
+  const elapsed = totalSec - remainingSec, fade = Math.min(fadeSec, totalSec);
+  return fade > 0 ? Math.max(0, Math.min(1, 1 - elapsed / fade)) : 0;
 }
 
 export class Sfx {
@@ -211,6 +216,9 @@ export class Sfx {
     };
     this.music = setInterval(tick, 50); tick();
   }
+
+  /** True while the fight music (playlist song or synth loop) is on. */
+  get musicPlaying() { return !!this.music || !!this.playlist?.playing; }
 
   /** Stop for good. After a COOLDOWN fade the song is cut at once (it is silent already) and the bus is restored just after, for the next fight. */
   stopMusic() {

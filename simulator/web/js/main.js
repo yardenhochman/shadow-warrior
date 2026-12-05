@@ -19,7 +19,7 @@ import { PRESETS, PRESET_IDS, STAGES, STAGE_BY_ID, FX_PARAMS, hitTable } from '.
 import { LiveAmbience, warnLevel } from './ambience_live.js';
 import { initMusicView } from './focus_music.js';
 import { initViews } from './views.js';
-import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
+import { IMPACT_CHOICES, OPEN_CHOICES, cooldownGain, COOLDOWN_MUSIC_FADE_SEC, Sfx, MIX_CHANNELS, MIX_DEFAULT, MIX_MAX } from './sfx.js';
 import { Playlist } from './music.js';
 import { LiveLink, LIVE_REQUESTED, BRAIN_REQUESTED, ENGINE_REQUESTED, unstripFrame, stripLayout, DEFAULT_STRIP_LAYOUT } from './live.js';
 import { RemoteMode } from './remote.js';
@@ -170,6 +170,7 @@ bus.subscribe((e) => {
     case 'FightStarted':
       if (prefs.musicPlayback && sfx.isOn('music')) { feats.setPlaybackActive(true); log('MusicStarted -> playback_active = true', 'ignored'); }
       sfx.startMusic();
+      gameLog(`music: ${sfx.musicPlaying ? `start ${songName()}` : `not started (${musicHeld() || (!sfx.enabled ? 'sound off' : !sfx.isOn('music') ? 'music channel off' : 'no music')})`}`);
       break;
     case 'SessionEnded':
       if (feats.playbackActive) { feats.setPlaybackActive(false); log('MusicStopped -> playback_active = false', 'ignored'); }
@@ -178,7 +179,22 @@ bus.subscribe((e) => {
   }
 });
 
-function onStateEnter(to) {
+// The game's journal lines (the engine's console goes to the sw-sim-engine journal): one per state change and per music
+// start / stop, with a run id (page boot + fight number), so a game can be followed afterwards (5.12: the cooldown music case
+// could not be read back from the journal).
+const BOOT_ID = Math.random().toString(36).slice(2, 6);
+let fightNo = 0, fadeStopRun = null;
+const runId = () => `${BOOT_ID}.${fightNo}`;
+/** Why the game cannot start, fade or stop its music now: a jukebox song from the Music view (focus_music.js), else null. */
+const musicHeld = () => { try { return musicView?.jukebox ? 'jukebox song' : null; } catch { return null; } };
+const songName = () => (playlist.playing ? playlist.current?.file : sfx.music ? 'synth loop' : 'none');
+function gameLog(msg) { console.log(`[game] run ${runId()} ${msg}`); }
+
+function onStateEnter(to, from) {
+  if (to === S.Fight) fightNo++;
+  // SHOUT / FIGHT belong to the arena: a jukebox song left on (Music view, 5.12: the fight then had no music) ends here
+  if (to === S.Warming || to === S.Fight) { try { musicView?.release(`arena ${to}`); } catch { /* before the Music view exists */ } }
+  const wasPlaying = sfx.musicPlaying;
   brainLeds.enter(to, rig.n);
   if (to === S.Fight) {
     game.punches = 0; game.maxPower = 0; game.endReason = null;
@@ -197,11 +213,14 @@ function onStateEnter(to) {
     const title = { KnockOut: 'VICTORY', TimeElapsed: 'TIME UP', InactivityTimeout: 'TOO QUIET' }[endReason] || 'FIGHT OVER';
     scene.showBanner(title, game.summary, 3.5);
     if (!game.kos) { sfx.defeat(); log('Defeat stinger (no K.O. this game)', 'state'); } // Yarden 20.11
+    const held = musicHeld();
+    gameLog(`${from} -> COOLDOWN (${endReason || 'jump'}; ${game.summary}); music: ${held && wasPlaying ? `keeps playing (${held})` : !wasPlaying ? 'none playing' : !game.kos ? 'stop with the defeat stinger' : `fade out over ${COOLDOWN_MUSIC_FADE_SEC} s`}`);
   } else if (to === S.Warming) {
     scene.showBanner('WAKE IT UP', 'shout!', 1.6);
   }
   if (to !== S.Fight) { game.respawnAt = null; if (to !== S.Cooldown) scene.vic = null; }
   if (to !== S.Fight && to !== S.Cooldown) sfx.stopMusic();
+  if (to !== S.Cooldown) gameLog(`${from} -> ${to}${to === S.Fight ? '' : wasPlaying ? `; music: ${sfx.musicPlaying ? `keeps playing (${musicHeld() || 'not stopped'})` : 'stopped'}` : ''}`);
 }
 
 // ------------------------------------------------------------------ features / shouts
@@ -1270,7 +1289,12 @@ function frame(tms) {
     const level = lf ? Math.min(1, Math.max(0, lf.db_above_floor / 30)) : 0;
     scene.micLevel = level;
     const coolTotal = BRAIN ? brain.tunables?.cooldown_duration_sec ?? 30 : cfg.cooldown_duration_sec;
-    sfx.setMusicFade(st === S.Cooldown && info.cooldownRemainingSec != null ? cooldownGain(info.cooldownRemainingSec, coolTotal) : 1);
+    const musicGain = st === S.Cooldown && info.cooldownRemainingSec != null ? cooldownGain(info.cooldownRemainingSec, coolTotal) : 1;
+    sfx.setMusicFade(musicGain);
+    // faded out in COOLDOWN: stop the song for real (it would play on silently, and the next one after it)
+    if (!R && musicGain === 0 && sfx.musicPlaying && !musicHeld() && fadeStopRun !== runId()) { // once per run: a stop that does not take must not log every frame
+      fadeStopRun = runId(); sfx.stopMusic(); gameLog(`music: ${sfx.musicPlaying ? 'did NOT stop after' : 'stopped,'} the cooldown fade done`);
+    }
     const cooldownProgress = st === S.Cooldown && info.cooldownRemainingSec != null ? 1 - info.cooldownRemainingSec / Math.max(1, coolTotal) : 0;
     const pvl = lightPv && t < lightPv.until ? lightPv : (lightPv = null); // a ▶ base-look preview in progress
     const bpv = brainLeds.hasPreview(); // a ▶ layer preview on the brain renderer replaces the base look
@@ -1357,7 +1381,7 @@ window.sim.remote = remote;
 // A remote keeps its non-Arena view alive on the engine (engine.js viewLease): a closed phone must not leave Music isolation on.
 setInterval(() => { if (remote?.active && viewNow && viewNow !== 'arena') remote.cmd({ cmd: 'view', view: viewNow }); }, 2000);
 // Engine: the state a remote's Plan tab asked to keep (cmd 'hold'); dropped when not refreshed for 6 s.
-let engineHold = null, engineRejump = 0;
+let engineHold = null, engineRejump = 0, holdWarnAt = -1e9;
 setInterval(() => {
   if (!engine || !engineHold) return;
   if (performance.now() > engineHold.until) { engineHold = null; return; }
@@ -1451,7 +1475,7 @@ if (ENGINE_REQUESTED && live) {
     pad: padUi, spl,
     pin: planPin,
     // a hold only counts inside a Plan pin (a page that still runs the old Plan code holds without one and would pin the arena for good)
-    hold: (s) => { if (s && !planLease) { console.warn('[plan] hold ignored: no Plan pin (stale Plan page?)'); return; } engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
+    hold: (s) => { if (s && !planLease) { if (performance.now() - holdWarnAt > 60000) { holdWarnAt = performance.now(); console.warn('[plan] hold ignored: no Plan pin (stale Plan page?) (said once a minute)'); } return; } engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {
       if ('serpentine' in m) { live.serpentine = prefs.liveSerp = $('liveSerp').checked = !!m.serpentine; savePrefs(); }

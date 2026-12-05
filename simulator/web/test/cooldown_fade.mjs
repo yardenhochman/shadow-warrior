@@ -1,21 +1,26 @@
-// The fight music fades out linearly over COOLDOWN (sfx.js cooldownGain + Sfx.setMusicFade/stopMusic),
-// then stops for real and the music bus is restored for the next fight. No audio device: a fake
-// AudioContext records the gain node's scheduled values.
+// The fight music fades out over the first COOLDOWN_MUSIC_FADE_SEC (4 s) of COOLDOWN (sfx.js cooldownGain + Sfx.setMusicFade/stopMusic;
+// Yarden 5.12: the music ends on entering the cooldown, the lights keep their 30 s fade), then stops for real and the music bus is
+// restored for the next fight. No audio device: a fake AudioContext records the gain node's scheduled values.
+// The engine page end to end (every way into COOLDOWN, the wind back by its end): test/cooldown_music_e2e.mjs.
 //   node simulator/web/test/cooldown_fade.mjs
 import assert from 'node:assert/strict';
-import { cooldownGain, Sfx } from '../js/sfx.js';
+import { cooldownGain, COOLDOWN_MUSIC_FADE_SEC, Sfx } from '../js/sfx.js';
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok', name); };
 
-ok('cooldownGain is linear in the time left and clamped', () => {
+ok('cooldownGain fades linearly over the first 4 s of the cooldown, then 0, clamped', () => {
+  assert.equal(COOLDOWN_MUSIC_FADE_SEC, 4);
   assert.equal(cooldownGain(30, 30), 1);
-  assert.equal(cooldownGain(15, 30), 0.5);
+  assert.equal(cooldownGain(28, 30), 0.5);
+  assert.equal(cooldownGain(26, 30), 0);
+  assert.equal(cooldownGain(15, 30), 0, 'half-way through the cooldown the music is long gone (was 0.5 before 5.12)');
   assert.equal(cooldownGain(0, 30), 0);
   assert.equal(cooldownGain(-1, 30), 0);
   assert.equal(cooldownGain(40, 30), 1);
   assert.equal(cooldownGain(5, 0), 1, 'no cooldown length: no fade');
   assert.equal(cooldownGain(NaN, 30), 1);
+  assert.equal(cooldownGain(2, 3), 1 - 1 / 3, 'a cooldown shorter than the fade: the fade takes the whole cooldown');
   let prev = 2; for (let r = 30; r >= 0; r -= 0.5) { const g = cooldownGain(r, 30); assert.ok(g <= prev); prev = g; }
 });
 

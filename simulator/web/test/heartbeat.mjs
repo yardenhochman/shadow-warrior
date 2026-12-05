@@ -82,11 +82,11 @@ function windRig() {
   const to = (state) => { ctx.currentTime += 1; a.update(state, 0, null); return ramps[ramps.length - 1]; };
   return { to, a };
 }
-t('wind target is up in SUSPENDED and IDLE, down in WARMING / FIGHT / COOLDOWN', () => {
+t('wind target is up in SUSPENDED, IDLE and COOLDOWN (back in slowly, 5.12), down in WARMING / FIGHT', () => {
   const { to } = windRig(); let v = null;
   assert.ok(to('SUSPENDED') > 0.001, 'SUSPENDED up'); v = to('IDLE'); assert.ok(v > 0.001, 'IDLE up');
   assert.ok(to('WARMING') <= 0.0001, 'WARMING down'); assert.ok(to('FIGHT') <= 0.0001, 'FIGHT down');
-  assert.ok(to('COOLDOWN') <= 0.0001, 'COOLDOWN down'); assert.ok(to('SUSPENDED') > 0.001, 'back up');
+  assert.ok(to('COOLDOWN') > 0.001, 'COOLDOWN up'); assert.ok(to('WARMING') <= 0.0001, 'down again'); assert.ok(to('SUSPENDED') > 0.001, 'back up');
 });
 t('wind stays silent with the sound switch off', () => {
   const { to, a } = windRig(); a.sfx.enabled = false; assert.ok(to('SUSPENDED') <= 0.0001);

@@ -1,11 +1,13 @@
 // Live ambience under the game (Yarden 20.11):
 //  - IDLE: the sound lab's "Dojo night wind" as a long seamless loop (still night: soft wind, crickets).
+//  - COOLDOWN (Yarden 5.12): the same wind comes back in slowly (COOL_IN_SEC) while the fight music fades out, so the
+//    empty-arena ambience is there by the end of the cooldown even when a present player goes straight on to WARMING.
 //  - Fight about to time out (FIGHT, nobody punching): a steady heartbeat that starts at 50 % when the remaining
 //    inactivity time drops below `warnSec` and fades to silence by the moment the fight ends (Yarden 4.12).
 //    Any punch resets the timer and so stops it. Sim only: the brain has no heartbeat cue.
 //  - Someone present (WARMING): a heartbeat that starts barely audible and slow, and grows louder
 //    and faster as the shout meter fills. Behind its own switch (`warmOn`, default off).
-// Everything fades in/out with the state; COOLDOWN is silent here (music takes over in FIGHT).
+// Everything fades in/out with the state (music takes over in FIGHT).
 import { dojoWind } from '../sound-lab/js/ambience.js';
 
 export const WARN_START_LEVEL = 0.5, WARN_BPM = 60;
@@ -16,7 +18,7 @@ export function warnLevel(left, window) {
   return WARN_START_LEVEL * Math.max(0, left) / window;
 }
 
-const LOOP_SEC = 60, XFADE_SEC = 4, WIND_LEVEL = 0.55, FADE = 1.5;
+const LOOP_SEC = 60, XFADE_SEC = 4, WIND_LEVEL = 0.55, FADE = 1.5, COOL_IN_SEC = 8; // COOL_IN_SEC: the wind's slow way back in COOLDOWN
 
 /** Render the wind once and make it loop seamlessly (the tail is crossfaded into the head). */
 async function renderWindLoop(sampleRate) {
@@ -59,9 +61,13 @@ export class LiveAmbience {
     if (!c || c.state !== 'running') return;
     this.setup();
     const on = this.sfx.enabled, t = c.currentTime;
-    // wind: while nobody is there (SUSPENDED = presence false, IDLE = present-less standby); off from WARMING on
-    const wantWind = on && (state === 'IDLE' || state === 'SUSPENDED' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
-    if (this.windTarget !== wantWind) { this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t); g.exponentialRampToValueAtTime(wantWind, t + FADE); }
+    // wind: while nobody is there (SUSPENDED = presence false, IDLE = present-less standby) and back in during COOLDOWN; off from WARMING on
+    const wantWind = on && (state === 'IDLE' || state === 'SUSPENDED' || state === 'COOLDOWN' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
+    if (this.windTarget !== wantWind) {
+      this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t);
+      g.exponentialRampToValueAtTime(wantWind, t + (state === 'COOLDOWN' && wantWind > 0.001 ? COOL_IN_SEC : FADE));
+      console.log(`[ambience] wind ${wantWind > 0.001 ? 'in' : 'out'} (${state})`);
+    }
     // heartbeat: someone is here and the meter is filling
     const warming = state === 'WARMING' && this.warmOn && this.sfx.isOn('heartwarm'), warn = state === 'FIGHT' && this.warnOn && this.sfx.isOn('heart') ? warnLevel(inactivityLeft, this.warnSec) : 0;
     if (!on || !(warming || warn > 0)) { this.nextBeat = 0; return; }

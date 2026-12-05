@@ -1,9 +1,9 @@
 // Music view (card 930; Yarden 4.12): every song in one list, a player that keeps playing while you
 // switch views, a seek bar, the fight section of each song, and the lights that dance to it.
 // - One player for the whole page: the game's own Playlist (music.js). Pressing play here starts
-//   "jukebox" playback: the playlist plays nonstop, track after track, and the game's fight start
-//   and end no longer start or stop it, so you can go to Arena or Punch and fight to the song.
-//   Stop hands the music back to the game.
+//   "jukebox" playback: the playlist plays nonstop, track after track, while the view is open.
+//   The arena owns the music otherwise (5.12): leaving the view, or the arena's WARMING / FIGHT,
+//   ends the jukebox (release()), and the fight plays its own track. Stop hands the music back too.
 // - Music only (on by default, remembered): while the Music view is open, every other sound is
 //   silent and the LEDs show only the beat layer (js/beatlayer.js) on black, in every state. The
 //   "Lights dance to the beat" and "Lights hit with the drums" tunables apply live. Leaving the
@@ -38,7 +38,9 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     if (KEEP.has(k) || typeof sfx[k] !== 'function') continue;
     const orig = sfx[k].bind(sfx);
     const game = k === 'startMusic' || k === 'stopMusic' || k === 'setMusicFade';
-    sfx[k] = (...a) => ((isolated() || (game && jukebox)) ? undefined : orig(...a));
+    // the game's own fight music starts, fades and stops under Music only too (5.12: it played on past the fight, or never
+    // started); only a jukebox song is out of the game's hands, and the arena's WARMING / FIGHT end the jukebox (release)
+    sfx[k] = (...a) => ((game ? jukebox : isolated()) ? undefined : orig(...a));
   }
   for (const k of ['setup', 'update', 'beat']) {
     if (typeof ambience[k] !== 'function') continue;
@@ -82,14 +84,16 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
   const startJukebox = (idx) => {
     const r = remote(); if (r) { r.cmd(idx != null ? { cmd: 'play', idx } : { cmd: 'resume' }); return; }
     if (!playlist.available) { status('No songs loaded yet'); return; }
-    sfx.ensure(); sfx.ctx?.resume?.(); jukebox = true;
+    sfx.ensure(); sfx.ctx?.resume?.(); if (!jukebox) console.log(`[music] jukebox on (${idx != null ? `song ${idx} picked` : 'play pressed'})`); jukebox = true;
     if (idx != null) { playlist.idx = idx; playlist.play(); }
     else if (playlist.playing && a.paused) a.play().catch(() => {});
     else if (!playlist.playing) playlist.play();
     render();
   };
   const pause = () => { if (remote()) { remote().cmd({ cmd: 'pause' }); return; } a.pause(); render(); };
-  const stop = () => { if (remote()) { remote().cmd({ cmd: 'stop' }); return; } jukebox = false; playlist.stop(true); playlist.idx = (playlist.idx - 1 + playlist.tracks.length) % Math.max(1, playlist.tracks.length); render(); log('Music: stopped, the game plays music in FIGHT again', 'state'); };
+  // the arena takes the music back (5.12): leaving the Music view (or its lease running out), the arena's WARMING / FIGHT
+  const release = (why) => { if (!jukebox) return; jukebox = false; playlist.stop(true); console.log(`[music] jukebox off (${why}): the arena owns the music again`); render(); };
+  const stop = () => { if (remote()) { remote().cmd({ cmd: 'stop' }); return; } if (jukebox) console.log('[music] jukebox off (stop pressed)'); jukebox = false; playlist.stop(true); playlist.idx = (playlist.idx - 1 + playlist.tracks.length) % Math.max(1, playlist.tracks.length); render(); log('Music: stopped, the game plays music in FIGHT again', 'state'); };
   const step = (d) => { if (remote()) { remote().cmd({ cmd: 'step', d }); return; } const n = playlist.tracks.length; if (!n) return; startJukebox((playlist.idx + d + n) % n); };
   const playing = () => playlist.playing && !clk().paused;
 
@@ -287,6 +291,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     setActive(open) {
       if (open === viewOpen) return;
       viewOpen = open; applyIsolation(); render();
+      if (!open) release('left the Music view');
       if (open && musicOnly) log('Music view: music only (other sounds off, the LEDs show just the beat and drums)', 'state');
     },
     reapply() { if (isolated()) applyIsolation(); },
@@ -300,6 +305,7 @@ export function initMusicView({ brainLeds, rig, playlist, sfx, ambience, log, re
     /** The mixer as the user set it (a copy, without this view's borrowed mutes), for saving. */
     mixForSave() { return Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m, on: borrowed.has(id) ? true : m.on }])); },
     get jukebox() { return jukebox; },
+    release,
   };
 }
 

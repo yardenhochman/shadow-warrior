@@ -98,6 +98,7 @@ export class Playlist {
       }, 60);
     } else this.audio.volume = 1;
     this.audio.play().catch(() => {});
+    console.log(`[music] track start ${this.current.file}`);
     this.playing = true; this.onchange(); return true;
   }
 
@@ -109,6 +110,7 @@ export class Playlist {
 
   stop(now = false) {
     if (!this.playing) return;
+    console.log(`[music] track stop ${this.current?.file} (${now ? 'cut' : 'fade out'})`);
     this.playing = false; this.idx = (this.idx + 1) % this.tracks.length; this.onchange();
     clearInterval(this.fade); this.fade = null;
     if (now) { this.audio.pause(); return; }

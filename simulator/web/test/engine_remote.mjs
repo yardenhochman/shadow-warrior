@@ -126,7 +126,12 @@ try {
   check(await until(() => r1.evaluate(() => document.getElementById('liveLayout').value === 'four' && window.sim.rig.n === 45), 3000), 'r1 follows: 4 columns of 45 LEDs');
   await r2.selectOption('#liveLayout', 'one');
   check(await until(async () => (await engineState()).strip.layout === 'one', 3000), 'r2 Strip layout one column -> engine');
+  // r2 left the Music view, so the engine did too: the arena took the music back (5.12), the jukebox song stopped
+  const released = await engineState();
+  check(!released.music.jukebox && !released.music.playing, `the engine leaving the Music view ends the jukebox (jukebox ${released.music.jukebox}, playing ${released.music.playing})`);
   await r2.evaluate(() => window.sim.view('music'));
+  await r1.click('#songList .songBtn[data-idx="3"]');
+  await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused ? s : null; }, 6000);
   // pause from r1's mini player / deck button
   await r1.click('#musicPlay');
   const paused = await until(async () => { const s = await engineState(); return s.music.paused ? s : null; }, 3000);
