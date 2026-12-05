@@ -19,7 +19,7 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
 import { PunchRoles, catalogue, DEFAULT_BASE } from './punch_fx.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
@@ -461,7 +461,14 @@ export class BrainLeds {
         // only its style object and boost are set here)
         const level = mode === 'fight' && r ? r.meter_background() : 0;
         this.meterBeat(mode === 'fight' && r ? r : null, level);
-        { const duck = level > 0 ? r.meter_duck(this.punchDuck()) : this.punchDuck(); this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck); }
+        const duck = level > 0 ? r.meter_duck(this.punchDuck()) : this.punchDuck();
+        // with the meter up the dance's light moves in eased envelopes (fast attack, ~110 ms release), as in the brain:
+        // the real strip flickered on its frame cuts (Yarden 5.12)
+        const before = level > 0 ? cols.map((a) => Float32Array.from(a)) : null;
+        this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck);
+        this.calm ??= new BackgroundEnvelope();
+        if (before) cols.forEach((a, c) => this.calm.apply(c, before[c], a, dtc, level));
+        else this.calm.reset();
       }
     }
     return true;

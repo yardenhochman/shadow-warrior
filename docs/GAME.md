@@ -221,8 +221,11 @@ One energy bar, **1000 points**.
   around a third however long they go on) and drains within a few seconds without punches. It drives two things:
   - **The background** (5.12 evening: "around punches the whole strip is lit, by the participation level"): the beat dance is
     the fight's background. At an empty meter it is today's look, the lower part dancing to the music. As the meter rises the lit,
-    dancing region grows up the strip (nearly all of it near full), pumps harder on the beat and goes darker between beats
-    (bouncier), and ducks less around punches; less punching = less full and calmer, easing back as the meter drains. In the
+    dancing region grows up the strip (nearly all of it near full), pumps harder on the beat and dips between beats (bouncier),
+    and ducks less around punches; less punching = less full and calmer, easing back as the meter drains. Calm on the real
+    strip (Yarden 5.12: the fight flickered on hardware while the sim looked fine): with the meter up, every LED of the dance
+    follows an envelope (35 ms attack, 110 ms release), so beat pumps, dips and pattern steps swell and fade instead of cutting
+    on/off between frames; the only full-strip blink is the punch flash. In the
     wave and instruments modes (`drum_hits` 0-2) its colour follows the tier palette (one scene with the punches); in dance mode
     (`drum_hits` 3, the live pick) the columns keep the song sections' own colours (beatlayer.js has no palette hook yet).
   - **Tiers** (capped by `meter_max_tier`), added one at a time over the normal flash and ring; the punch colours (ring,
@@ -236,7 +239,8 @@ One energy bar, **1000 points**.
   | 2 | 50 % | arcade (green ring, yellow strong) | a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) on punches of power 75+ |
   | 3 | 80 % | storm (blue ring, ice-blue strong) | a storm heavy (LIGHTNING, THUNDERCLAP, HAIL) on 75+, a storm hook (GUST, RUMBLE) on 45+ |
 
-  Accents start at the top of the punch's ring, so nothing of the meter draws during the punch flash. Tunables (`led:` config,
+  Accents start at the top of the punch's ring and the flash replaces the whole frame (beat layer included), so nothing of
+  the meter draws during the punch flash; the background's envelope keeps its state through the flash and resumes after it. Tunables (`led:` config,
   simulator Controls > "Punch: flash, rise and fall", saved with "Save my picks"): `meter_max_tier` (**1**; 0 = the meter
   changes nothing, not even the background), `meter_fill_sec` (20: seconds of sustained full-intensity punching to fill it),
   `meter_drain_sec` (3: seconds a full meter takes to empty). With the defaults, punching at power 85-90 twice a second

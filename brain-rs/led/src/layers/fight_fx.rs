@@ -233,6 +233,11 @@ impl Rise {
 /// Half the height of the punch ring (share of the strip; at least 2 LEDs) and its soft edge in LEDs: 180 LEDs = a 6-LED band.
 const RING_HALF: f32 = 0.016;
 const RING_EDGE: f32 = 1.5;
+/// Seconds the rise fades in over once the flash is over: the sim engine folds a frame it does not send into the next one
+/// (per-LED max, live.js), and a rise at full strength in the first frame after the flash broke the flash's one-colour frame
+/// on the wire (punch_flash_e2e); a soft start also suits the real strip. A rise that continues an interrupted one (`h0` > 0)
+/// is lit already and does not fade in.
+const RISE_IN_SEC: f32 = 0.05;
 
 /// Seconds a rise of power `k` (0..1) takes to climb, the height it reaches (fraction of the strip) and the fall time.
 fn rise_up_sec(k: f32) -> f32 {
@@ -467,7 +472,7 @@ impl Layer for FightFx {
             if a >= 0.0 {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
                 let (head, _) = r.head(t);
-                let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else { 1.0 };
+                let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else if r.h0 > 0.0 { 1.0 } else { (a / RISE_IN_SEC).min(1.0) };
                 let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive)) };
                 let fill = st.base == BaseLook::Fill;
                 for (i, px) in acc.iter_mut().enumerate() {

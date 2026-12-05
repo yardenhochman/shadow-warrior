@@ -473,11 +473,19 @@ punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Me
   come from the wasm `meter_beat_targets`). At level 0 and fire the style is exactly the one it was built with. Dance mode
   (`drum_hits` 3) grows and bounces through the `danceFight*` fields, but its colours are beatlayer.js's `DANCE_PALETTES`
   (no hook), so they do not follow the tier palette.
-- The ring: `BaseLook::Comet` ("base") draws the rise as a 6-LED band (`RING_HALF`) with soft edges and no tail; it goes up
+- Calm on hardware: `meter::BackgroundEnvelope` eases the dance's light (the frame after the beat layer minus the frame
+  before it) per LED and channel, attack `ENV_ATTACK_SEC` 35 ms, release `ENV_RELEASE_SEC` 110 ms, blended in by level
+  (full from 0.2; level 0 = the raw frame, today's look). Brain: wled_manager `render` around `draw_column_bytes`, one buffer
+  per (controller, strip), skipped while the flash holds; sim: `BrainLeds` around `drawBeat` through the wasm
+  `BackgroundEnvelope`. `danceFightBeatDim` goes to 0.45 at a full meter (a dip, not a blackout). Without it a full meter
+  stepped 81 % of the strip by more than a quarter in one frame in dance mode; with it none.
+- The ring: `BaseLook::Comet` ("base") draws the rise as a 6-LED band (`RING_HALF`) with soft edges and no tail, fading in over
+  its first 50 ms after the flash (`RISE_IN_SEC`; at full strength at once it broke the flash's one-colour frame on the wire,
+  where the sim engine folds an unsent frame into the next by per-LED max; a continued combo rise does not fade in); it goes up
   to the power's height and comes back down, an overlay over the background (the beat is added on top, ducked while it plays).
 - Readouts: wasm `LedRenderer.meter_level/meter_tier/meter_palette/meter_background`, sim `BrainLeds.status().meter`.
 - Tests: `meter::tests` (fill / drain curve, one hit, tier times, idle drain, max tier), brain
-  `wled_manager::meter_strip` (the realtime path's colours, tiers and background growth), `simulator/web/test/meter_e2e.mjs`
+  `wled_manager::meter_strip` (the realtime path's colours, tiers, background growth, and `meter_background_is_calm_frame_to_frame`: at most a 90/255 step per LED and 10 % of the strip stepping by a quarter between two background frames), `simulator/web/test/meter_e2e.mjs`
   (bridge frames). Time strips (x = time, LED 0 at the bottom, meter level under it in the tier's colour):
   `METER_STRIP_OUT=<dir> cargo test render_meter_time_strips -- --ignored`, then `ffmpeg -i x.ppm x.png`.
 

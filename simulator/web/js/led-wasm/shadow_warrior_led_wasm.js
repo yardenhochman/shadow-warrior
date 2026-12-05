@@ -1,4 +1,56 @@
 /**
+ * The meter background eased for the real strip (`meter::BackgroundEnvelope`): the sim runs the brain's envelope on the
+ * beat dance's light, column by column.
+ */
+export class BackgroundEnvelope {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        BackgroundEnvelopeFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_backgroundenvelope_free(ptr, 0);
+    }
+    /**
+     * Column `column`: `after` (RGB 0..1 with the dance drawn) becomes `before` + the eased dance light.
+     * @param {number} column
+     * @param {Float32Array | number[]} before
+     * @param {Float32Array} after
+     * @param {number} dt
+     * @param {number} level
+     */
+    apply(column, before, after, dt, level) {
+        const val3 = +column;
+        const val4 = +dt;
+        const val5 = +level;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayF32ToWasm0(before, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(after, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        wasm.backgroundenvelope_apply(this.__wbg_ptr, val3, ptr0, len0, ptr1, len1, after, val4, val5);
+    }
+    constructor() {
+        const ret = wasm.backgroundenvelope_new();
+        this.__wbg_ptr = ret;
+        BackgroundEnvelopeFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    reset() {
+        wasm.backgroundenvelope_reset(this.__wbg_ptr);
+    }
+}
+if (Symbol.dispose) BackgroundEnvelope.prototype[Symbol.dispose] = BackgroundEnvelope.prototype.free;
+
+/**
  * The COOLDOWN look (`led::cooldown`): the strip fades out in the colour of the preset the fight ran in.
  */
 export class CooldownRenderer {
@@ -810,6 +862,9 @@ function __wbg_get_imports() {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return ret;
         },
+        __wbg___wbindgen_copy_to_typed_array_680b191e71920dc1: function(arg0, arg1, arg2) {
+            new Uint8Array(arg2.buffer, arg2.byteOffset, arg2.byteLength).set(getArrayU8FromWasm0(arg0, arg1));
+        },
         __wbg___wbindgen_string_get_7ce8eee7fd327545: function(arg0, arg1) {
             const obj = arg1;
             const ret = typeof(obj) === 'string' ? obj : undefined;
@@ -841,6 +896,9 @@ function __wbg_get_imports() {
     };
 }
 
+const BackgroundEnvelopeFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_backgroundenvelope_free(ptr, 1));
 const CooldownRendererFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_cooldownrenderer_free(ptr, 1));
@@ -912,6 +970,13 @@ function getUint8ArrayMemory0() {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayJsValueToWasm0(array, malloc) {

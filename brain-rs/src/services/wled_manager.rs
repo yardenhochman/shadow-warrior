@@ -1282,6 +1282,8 @@ struct BeatState {
     source: BeatSource,
     /// File whose grid the layer has (`None` = no music).
     file: Option<Arc<str>>,
+    /// The meter background eased for the real strip (fast attack, ~110 ms release; docs/GAME.md "Activity meter").
+    calm: shadow_warrior_led::meter::BackgroundEnvelope,
 }
 
 /// The renderer's style from the brain's `led:` config.
@@ -1383,7 +1385,7 @@ impl Scene {
                 }
                 // FIGHT: the dance mode's columns pump with the beat, punches drive their reach (the sim's punchReach)
                 layer.set_punch_reach(true);
-                *beat = Some(Box::new(BeatState { layer, base: style, source, file: None }));
+                *beat = Some(Box::new(BeatState { layer, base: style, source, file: None, calm: Default::default() }));
             }
         }
     }
@@ -1524,7 +1526,20 @@ impl Scene {
                     let mut rgb = scene.render_strip(idx, j, strip, inputs, dt).to_vec();
                     // a punch flash holds the whole strip: nothing else is drawn on it (Yarden 5.12)
                     if !scene.flash_active(idx, j) {
-                        b.layer.draw_column_bytes(&mut rgb, strip.column);
+                        let level = scene.meter().map_or(0.0, |m| m.background());
+                        if level > 0.0 {
+                            // the meter background moves in eased envelopes, not frame cuts (the real strip flickered)
+                            let before: Vec<f32> = rgb.iter().map(|&x| x as f32 / 255.0).collect();
+                            b.layer.draw_column_bytes(&mut rgb, strip.column);
+                            let mut after: Vec<f32> = rgb.iter().map(|&x| x as f32 / 255.0).collect();
+                            b.calm.apply((idx as u32, j as u32), &before, &mut after, dt, level);
+                            for (o, v) in rgb.iter_mut().zip(after) {
+                                *o = (v * 255.0).round() as u8;
+                            }
+                        } else {
+                            b.layer.draw_column_bytes(&mut rgb, strip.column);
+                            b.calm.reset();
+                        }
                     }
                     shadow_warrior_led::layout::append_strip(&mut frame, &rgb, strip.reverse);
                 }

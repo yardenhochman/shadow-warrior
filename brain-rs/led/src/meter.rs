@@ -93,7 +93,7 @@ pub const BEAT_TARGETS: [(&str, f32); 12] = [
     ("danceFightHi", 1.0),
     ("danceFightLoPunch", 0.8),
     ("danceFightDim", 1.0),
-    ("danceFightBeatDim", 0.25),
+    ("danceFightBeatDim", 0.45),
 ];
 /// The beat dance's own fallback colour (beatlayer.js `fallback`, ember): what it shows when the frame under it is dark.
 pub const BEAT_FALLBACK: Rgb = [1.0, 0.32, 0.06];
@@ -147,6 +147,48 @@ pub fn beat_fallback(palette: [f32; 2]) -> Option<Rgb> {
 /// The beat duck while a punch plays at meter `level` (`duck` = the plain duck, 0.1 .. 1).
 pub fn duck_with(duck: f32, level: f32) -> f32 {
     duck.max(DUCK_FULL * level.clamp(0.0, 1.0))
+}
+
+/// Attack time constant of the background envelope: a new beat light comes up within about one frame.
+pub const ENV_ATTACK_SEC: f32 = 0.035;
+/// Release time constant: a beat light that goes off fades over ~110 ms (Yarden 5.12: the real strip flickered on hard cuts).
+pub const ENV_RELEASE_SEC: f32 = 0.11;
+/// Meter level from which the envelope is fully on; below it the dance blends from its raw (today's) frames.
+const ENV_FULL_AT: f32 = 0.2;
+
+/// The meter background calmed for the real strip (Yarden 5.12): the beat dance's light per LED and channel follows an
+/// envelope with a fast attack and a ~110 ms release, so its pumps, blackouts and steps become eased swells instead of
+/// on/off frame cuts. It works on the dance's contribution (the frame after the dance minus the frame before it), one
+/// buffer per strip (controller, strip); at meter level 0 the frame is exactly the raw one. Brain (wled_manager) and sim (brainleds.js via
+/// led-wasm) run this same code.
+#[derive(Debug, Default)]
+pub struct BackgroundEnvelope {
+    env: std::collections::BTreeMap<(u32, u32), Vec<f32>>,
+}
+
+impl BackgroundEnvelope {
+    /// `after` (RGB 0..1, the frame with the dance) is replaced by `before` + the eased dance light of `strip`
+    /// (controller, strip on it).
+    pub fn apply(&mut self, strip: (u32, u32), before: &[f32], after: &mut [f32], dt: f32, level: f32) {
+        let env = self.env.entry(strip).or_default();
+        if env.len() != after.len() {
+            *env = after.iter().zip(before).map(|(a, b)| a - b).collect();
+        }
+        let w = (level / ENV_FULL_AT).clamp(0.0, 1.0);
+        let (up, down) = (1.0 - (-dt / ENV_ATTACK_SEC).exp_d(), 1.0 - (-dt / ENV_RELEASE_SEC).exp_d());
+        for ((e, a), b) in env.iter_mut().zip(after.iter_mut()).zip(before) {
+            let raw = *a - *b;
+            *e += (raw - *e) * if raw > *e { up } else { down };
+            if w > 0.0 {
+                *a = (*b + raw + (*e - raw) * w).clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    /// Forget the light (a new fight): the next frame starts from the raw dance.
+    pub fn reset(&mut self) {
+        self.env.clear();
+    }
 }
 
 /// Which palette a tier shows: 0 = own (fire), 1 = arcade, 2 = storm.
@@ -278,6 +320,42 @@ impl ActivityMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_envelope_attacks_fast_and_releases_over_about_110_ms() {
+        let dt = 1.0 / 30.0;
+        let mut e = BackgroundEnvelope::default();
+        let (before, mut out) = (vec![0.1f32; 3], vec![0.1f32; 3]);
+        e.apply((0, 0), &before, &mut out, dt, 1.0);
+        // a beat light comes on: most of it in the first frame, all of it in three
+        let mut on = vec![0.9f32; 3];
+        e.apply((0, 0), &before, &mut on, dt, 1.0);
+        assert!(on[0] > 0.1 + 0.55 * 0.8 && on[0] < 0.9, "attack {}", on[0]);
+        for _ in 0..3 {
+            let mut x = vec![0.9f32; 3];
+            e.apply((0, 0), &before, &mut x, dt, 1.0);
+            on = x;
+        }
+        assert!((on[0] - 0.9).abs() < 0.02);
+        // it goes off: no cut, a fade to 1/e of the light within 80-150 ms
+        let mut t = 0.0;
+        loop {
+            let mut x = vec![0.1f32; 3];
+            e.apply((0, 0), &before, &mut x, dt, 1.0);
+            t += dt;
+            if t <= dt + 1e-6 {
+                assert!(x[0] > 0.1 + 0.6 * 0.8, "first frame after the cut keeps most of it: {}", x[0]);
+            }
+            if x[0] - 0.1 < 0.8 / std::f32::consts::E {
+                break;
+            }
+        }
+        assert!((0.08..=0.15).contains(&t), "release to 1/e in {t} s");
+        // level 0: the raw frame, untouched
+        let mut raw = vec![0.9f32; 3];
+        e.apply((0, 0), &before, &mut raw, dt, 0.0);
+        assert_eq!(raw, vec![0.9f32; 3]);
+    }
 
     const DT: f32 = 1.0 / 30.0;
 

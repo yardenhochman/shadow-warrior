@@ -340,6 +340,29 @@ pub fn meter_beat_targets() -> Vec<String> {
     meter::BEAT_TARGETS.iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
+/// The meter background eased for the real strip (`meter::BackgroundEnvelope`): the sim runs the brain's envelope on the
+/// beat dance's light, column by column.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct BackgroundEnvelope(meter::BackgroundEnvelope);
+
+#[wasm_bindgen]
+impl BackgroundEnvelope {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> BackgroundEnvelope {
+        BackgroundEnvelope::default()
+    }
+
+    /// Column `column`: `after` (RGB 0..1 with the dance drawn) becomes `before` + the eased dance light.
+    pub fn apply(&mut self, column: u32, before: &[f32], after: &mut [f32], dt: f32, level: f32) {
+        self.0.apply((0, column), before, after, dt, level);
+    }
+
+    pub fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
 /// Every accent id of the effect gallery, in catalogue order (`strong`, `explosion`, `pulse`, `sig:*`, `<preset>:*`).
 #[wasm_bindgen]
 pub fn accent_ids() -> Vec<String> {

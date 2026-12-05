@@ -93,7 +93,9 @@ t('punch accents: strong punches (colour, echoes, dissolve) and bar-full only; n
   const sparks = (power, strong) => Math.max(...punchFrames('classic', power, strong, 50).map(isolated));
   assert.equal(sparks(30, false), 0); assert.equal(sparks(70, false), 0);
   assert.ok(sparks(90, true) >= 3, 'strong: the dissolve');
-  const flashes = (strong) => { const m = [0, ...punchFrames('classic', strong ? 95 : 40, strong, 100).map(lowMean)]; return peaks(m, 0.1); };
+  // a flash (impact or echo) takes over the whole strip in one colour: count those runs (the ring coming back down to the
+  // bottom also lifts the lower part, so lower-part peaks no longer count flashes)
+  const flashes = (strong) => { let n = 0, was = false; for (const f of punchFrames('classic', strong ? 95 : 40, strong, 100)) { const on = wholeStrip(f) && mean(f) > 0.05; n += on && !was; was = on; } return n; };
   assert.equal(flashes(false), 1); const e = flashes(true); assert.ok(e >= 3 && e <= 5, `strong flash + echoes: ${e}`);
   const fr = punchFrames('classic', 30, false, 40, (rr) => rr.burst(1)).map(mean);
   const first = 6 + fr.slice(6).findIndex((m) => m > 0.5); assert.ok(first >= 6, // frames 0-5: the 80 ms flash, the whole strip

@@ -4,6 +4,8 @@
 //! * `meter_climbs_tiers_changes_palette_and_drains_back`: sustained strong punching climbs to tier 3, the rise colour
 //!   moves from fire to arcade green to storm blue, and after the punching stops the tier falls to 0 and a probe punch is
 //!   fire again; the max tier (default 1) keeps it all fire.
+//! * `meter_background_is_calm_frame_to_frame`: with the meter up the background moves in eased envelopes on the real
+//!   strip's frames (no hard per-LED cuts, no strip-wide blinks besides the punch flash).
 //! * `render_meter_time_strips` (ignored, `METER_STRIP_OUT=<dir>`): time strips for the docs / review (x = time, y = the
 //!   strip, LED 0 at the bottom; a band under it shows the meter level in the tier's colour).
 use super::*;
@@ -163,6 +165,42 @@ fn meter_climbs_tiers_changes_palette_and_drains_back() {
     assert!(all.iter().all(|f| f.1 .2 == [0.0, 0.0]));
     let late = rise_colour(&all[all.len() - 60..].iter().map(|f| f.0.clone()).collect::<Vec<_>>());
     assert!(late[0] >= 0.99 && late[1] < 0.6, "still fire at max tier 1: {late:?}");
+}
+
+/// Largest per-LED channel step between two consecutive frames (0..255) and the largest share of the strip that steps by more
+/// than a quarter in one frame (a "blink").
+fn steps(frames: &[(Vec<u8>, (f32, u32, [f32; 2]))]) -> (u8, f32) {
+    let (mut big, mut blink) = (0u8, 0.0f32);
+    for w in frames.windows(2) {
+        let (a, b) = (&w[0].0, &w[1].0);
+        let mut n = 0;
+        for (p, q) in a.chunks(3).zip(b.chunks(3)) {
+            let d = (0..3).map(|j| p[j].abs_diff(q[j])).max().unwrap();
+            big = big.max(d);
+            n += (d > 64) as usize;
+        }
+        blink = blink.max(n as f32 / N as f32);
+    }
+    (big, blink)
+}
+
+#[test]
+fn meter_background_is_calm_frame_to_frame() {
+    // Yarden 5.12: on the real strip the fight already flickers; the lit background must move in eased envelopes (fast
+    // attack, ~80-150 ms release), no hard on/off cuts and no full-strip blinks besides the punch flash. Measured on the
+    // background alone: the window from 1.1 s after the last punch (ring, echoes, sparks and the falling timing segment over)
+    // while the meter is still up.
+    for drums in [2u8, 3] {
+        let mut r = Run::new(&LedConfig { meter_max_tier: 3, drum_hits: drums, ..LedConfig::default() });
+        r.play(90.0, 0.45, 20.0);
+        let after = r.play(0.0, 1.0, 2.1);
+        let bg = &after[(1.1 / DT) as usize..];
+        assert!(bg.iter().all(|f| f.1 .0 > 0.4), "drums {drums}: the meter is still up in the window");
+        let (big, blink) = steps(bg);
+        eprintln!("drums {drums}: background frame-to-frame step max {big}/255, blink share {blink:.2}");
+        assert!(big <= 90, "drums {drums}: a per-LED step of {big}/255 in one frame (hard cut)");
+        assert!(blink <= 0.1, "drums {drums}: {:.0} % of the strip stepped by > 1/4 in one frame", blink * 100.0);
+    }
 }
 
 /// x = frame, y = LED (0 at the bottom, 2 px each), then a 3 px gap and a 16 px band with the meter level.
