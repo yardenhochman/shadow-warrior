@@ -4,9 +4,12 @@
 //! (the running brain keeps its loaded copy and would not see the change anyway).
 
 use super::config_store::{parse_value, ConfigStore};
-use super::database_manager::{database_url, DatabaseManager};
+use super::database_manager::DatabaseManager;
 use anyhow::{anyhow, bail, Result};
 use std::path::Path;
+
+/// Where the installed service keeps its database (it runs with this as working directory).
+const SERVICE_DB: &str = "/opt/shadow-brain/shadow_warrior.db";
 
 const USAGE: &str = "usage: shadow-warrior-brain config <command>
   get <key>              value at a dotted key (audio.shout_margin_db); stored, else effective
@@ -16,11 +19,63 @@ const USAGE: &str = "usage: shadow-warrior-brain config <command>
   history [N]            last N changes (default 20)
   restore <history-id>   undo that change (key goes back to its previous value)
   reset                  delete all stored sections (history kept; built-in defaults apply)
-DATABASE_URL selects the database (default sqlite:shadow_warrior.db). Stop the service first.";
+Options (before the command): --db <file> | --create
+Database: --db, else DATABASE_URL, else ./shadow_warrior.db, else /opt/shadow-brain/shadow_warrior.db.
+A missing database is an error (never silently created); --create makes a new one. Stop the service first.";
+
+/// The database the CLI works on, and whether it may create it. Pure, so it is testable:
+/// `exists` says whether a file is there. The order is `--db`, `DATABASE_URL`, `./shadow_warrior.db`,
+/// the service's own database; none of them existing is an error unless `--create` was given.
+fn resolve_db(
+    explicit: Option<&str>,
+    env_url: Option<String>,
+    create: bool,
+    exists: impl Fn(&Path) -> bool,
+) -> Result<String> {
+    if let Some(path) = explicit {
+        if !create && !exists(Path::new(path)) {
+            bail!("database {path} does not exist (--create makes a new one)");
+        }
+        return Ok(format!("sqlite:{path}"));
+    }
+    if let Some(url) = env_url {
+        let file = url.strip_prefix("sqlite://").or_else(|| url.strip_prefix("sqlite:")).unwrap_or(&url);
+        let file = file.split('?').next().unwrap_or(file);
+        if !create && !exists(Path::new(file)) {
+            bail!("DATABASE_URL points at {file}, which does not exist (--create makes a new one)");
+        }
+        return Ok(url);
+    }
+    for candidate in ["shadow_warrior.db", SERVICE_DB] {
+        if exists(Path::new(candidate)) {
+            return Ok(format!("sqlite:{candidate}"));
+        }
+    }
+    if create {
+        return Ok("sqlite:shadow_warrior.db".to_string());
+    }
+    bail!(
+        "no database found (looked for ./shadow_warrior.db and {SERVICE_DB}); pass --db <file> or set DATABASE_URL. \
+         --create makes a new empty one in the current directory"
+    )
+}
 
 pub async fn cli(args: &[String]) -> Result<()> {
-    let db = DatabaseManager::new(&database_url()).await?;
-    run(&db.config(), args).await
+    let (mut explicit, mut create, mut rest) = (None, false, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--db" => explicit = Some(it.next().ok_or_else(|| anyhow!("--db needs a file\n{USAGE}"))?.clone()),
+            "--create" => create = true,
+            _ => rest.push(a.clone()),
+        }
+    }
+    let url = resolve_db(explicit.as_deref(), std::env::var("DATABASE_URL").ok(), create, |p| p.exists())?;
+    eprintln!("config: using {url}");
+    // `create_if_missing` is on inside DatabaseManager; resolve_db has already refused to reach it
+    // for a missing file unless --create was given.
+    let db = DatabaseManager::new(&url).await?;
+    run(&db.config(), &rest).await
 }
 
 pub async fn run(store: &ConfigStore, args: &[String]) -> Result<()> {
@@ -78,5 +133,30 @@ fn brief(s: &str) -> String {
         format!("{}...", s.chars().take(160).collect::<String>())
     } else {
         s.to_string()
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_database_is_never_created_silently() {
+        let none = |_: &Path| false;
+        assert!(resolve_db(None, None, false, none).is_err());
+        assert!(resolve_db(Some("/x/a.db"), None, false, none).is_err());
+        assert!(resolve_db(None, Some("sqlite:b.db".into()), false, none).is_err());
+        assert_eq!(resolve_db(None, None, true, none).unwrap(), "sqlite:shadow_warrior.db");
+        assert_eq!(resolve_db(Some("/x/a.db"), None, true, none).unwrap(), "sqlite:/x/a.db");
+    }
+
+    #[test]
+    fn existing_databases_are_found_in_order() {
+        let only_service = |p: &Path| p == Path::new(SERVICE_DB);
+        assert_eq!(resolve_db(None, None, false, only_service).unwrap(), format!("sqlite:{SERVICE_DB}"));
+        let both = |_: &Path| true;
+        assert_eq!(resolve_db(None, None, false, both).unwrap(), "sqlite:shadow_warrior.db");
+        assert_eq!(resolve_db(None, Some("sqlite:e.db".into()), false, both).unwrap(), "sqlite:e.db");
+        assert_eq!(resolve_db(Some("a.db"), Some("sqlite:e.db".into()), false, both).unwrap(), "sqlite:a.db");
     }
 }
