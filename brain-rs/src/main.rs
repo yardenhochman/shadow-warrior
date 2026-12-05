@@ -375,7 +375,7 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
     let presence = Arc::new(AtomicBool::new(false));
     {
         let presence = presence.clone();
-        let mut rx = state.event_bus.subscribe();
+        let mut rx = state.event_bus.subscribe_named("main.tap");
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {

@@ -114,7 +114,7 @@ pub async fn get_diagnostics(State(state): State<AppState>) -> Json<ApiResponse<
 
 /// GET /api/events - SSE stream for real-time events
 pub async fn get_events(State(state): State<AppState>) -> impl IntoResponse {
-    let stream = state.event_bus.subscribe().into_stream().filter_map(|event| {
+    let stream = state.event_bus.subscribe_named("sse").into_stream().filter_map(|event| {
         let json_data = serde_json::to_string(&event).ok()?;
         Some(Ok::<_, Infallible>(Event::default().event(event.event_type()).data(json_data)))
     });

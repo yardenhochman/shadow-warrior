@@ -151,7 +151,7 @@ impl BleManager {
 
         // Mirror arena FIGHT state onto the bag's fight-mode characteristic.
         let manager = self.clone_for_task();
-        let mut rx = self.event_bus.subscribe();
+        let mut rx = self.event_bus.subscribe_named("ble");
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {

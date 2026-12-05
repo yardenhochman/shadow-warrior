@@ -170,7 +170,7 @@ impl ArenaManager {
         self.state_machine.register_hook(Box::new(ArenaStateHook(Arc::downgrade(&self)))).await;
 
         // Subscribe to events
-        let mut event_rx = self.event_bus.subscribe();
+        let mut event_rx = self.event_bus.subscribe_named("arena");
         let manager = self.clone();
 
         tokio::spawn(async move {

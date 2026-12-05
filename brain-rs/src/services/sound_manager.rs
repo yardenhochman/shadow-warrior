@@ -279,7 +279,7 @@ impl SoundManager {
 
     /// Spawn the loop: game events trigger cues, a 50 ms tick reaps them and releases the duck.
     pub fn start(self: Arc<Self>) {
-        let mut rx = self.event_bus.subscribe();
+        let mut rx = self.event_bus.subscribe_named("sound");
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(50));
             loop {

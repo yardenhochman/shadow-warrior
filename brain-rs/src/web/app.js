@@ -1170,6 +1170,7 @@ function renderDiagnostics(d) {
         ['Music output errors', `${a.music_output_errors_window ?? '-'} / ${a.music_output_errors_total}`, has('audio.music')],
         ['Timer lateness p99 / max', r.lateness ? `${fx(r.lateness.p99_ms, 1)} / ${fx(r.lateness.max_ms, 0)} ms` : '-', has('rt.lag')],
         ['Event bus skips (30 s / total)', `${r.bus_skipped_window ?? '-'} / ${r.bus_skipped_total}`, has('rt.bus')],
+        ['Event bus lag by subscriber', (r.bus_lag_by_subscriber || []).slice(0, 3).map((l) => `${l.name} ${l.control_skipped}c/${l.telemetry_skipped}t`).join(', ') || 'none', has('rt.bus')],
     ]));
 
     $('perfCards').replaceChildren(...cards);

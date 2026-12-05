@@ -197,7 +197,7 @@ impl<S: Scanner> Provisioner<S> {
             return Outcome::Failed(format!("cannot read station id from info {info:?}"));
         };
         // Subscribe before the write so a fast reboot cannot be missed.
-        let mut rx = self.bus.subscribe();
+        let mut rx = self.bus.subscribe_named("provisioner.requests");
         self.publish(key, "provisioning", None);
         match link.write_config(&sealed).await {
             Ok(()) => {}
@@ -277,7 +277,7 @@ pub fn spawn(
     let adapter = st.provision.adapter.clone().or(ble_adapter);
     let interval = Duration::from_secs_f32(st.provision.scan_interval_sec.max(1.0));
     let mut p = Provisioner::new(st.provision.clone(), brain, bt::BtScanner::new(adapter), bus)?;
-    let mut sub = p.bus.subscribe();
+    let mut sub = p.bus.subscribe_named("provisioner.cycle");
     Ok(tokio::spawn(async move {
         loop {
             if let Err(e) = p.cycle(Instant::now()).await {

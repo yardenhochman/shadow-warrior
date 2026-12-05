@@ -194,7 +194,7 @@ impl Heartbeat {
 
     /// Listen on the bus and poll every 50 ms.
     pub fn spawn(mut self, bus: SharedEventBus) {
-        let mut rx = bus.subscribe();
+        let mut rx = bus.subscribe_named("heartbeat");
         info!("Heartbeat: plays when a fight is about to end for inactivity");
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(50));
