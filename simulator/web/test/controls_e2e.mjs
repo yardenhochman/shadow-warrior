@@ -1,4 +1,4 @@
-// Headless check of the Controls panel: presets gate the layers, the gate reaches the strip frame
+// Headless check of the Controls panel (the Controls section of the right-hand panel, #sec-controls, always whole): presets gate the layers, the gate reaches the strip frame
 // (live.js stripFrame of the rig = what the bridge mirrors), persistence, no-storage fallback,
 // search / tag filter, and screenshots. Serve the repo root first (python3 -m http.server PORT):
 //   SIM_URL=http://127.0.0.1:PORT/simulator/web/index.html SHOTS=dir PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/controls_e2e.mjs
@@ -19,8 +19,9 @@ const open = async (w, h, init) => {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) problems.push(`console.error: ${m.text()}`); });
-  await page.goto(URL + '#controls'); // the whole Controls panel is the All controls view
-  await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE'); await sleep(500);
+  await page.goto(URL);
+  await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE' && document.getElementById('sec-controls')); await sleep(500);
+  await page.evaluate(() => { document.getElementById('sec-controls').open = true; }); await sleep(200); // the whole Controls panel is its section
   return { ctx, page };
 };
 // brightest LED value of the rig and of the frame sent to the strip

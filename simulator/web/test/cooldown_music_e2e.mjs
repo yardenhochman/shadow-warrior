@@ -7,10 +7,10 @@
 //   timeout        : the fight length runs out (fight_duration_sec set to 10 s), a K.O. before
 //   ko-ends        : "knocking out ends the fight" on, the K.O. ends it
 //   jump           : a remote's / the Plan's jump to COOLDOWN, after a K.O.
-//   music-only     : the Music view open with Music only during the fight (no wind there by design: every other sound is off)
-//   jukebox-left   : a candidate played and paused in the Music view, then the tab left (Yarden's 5.12 11:43 fight had no music:
+//   music-only     : the Music only switch turned on during the fight (no wind there by design: every other sound is off)
+//   jukebox-left   : a candidate played and paused from the Music section, then left (Yarden's 5.12 11:43 fight had no music:
 //                    jukebox stayed on, paused, and the arena could not start its track): the fight plays an arena track
-//   jukebox-in-view: a jukebox song still playing in the Music view when the fight starts: the arena's track replaces it
+//   jukebox-in-view: a jukebox song still playing when the fight starts: the arena's track replaces it
 // The page this opens IS the engine (?engine=1, the URL engine.mjs loads), on its own test bridge, never :8091:
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.3
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/cooldown_music_e2e.mjs [path ...]
@@ -33,11 +33,11 @@ const PATHS = {
   timeout: { ko: true, setup: (p) => p.evaluate(() => window.sim.tunEls.fight_duration_sec.set(10)), keepPunching: true },
   'ko-ends': { ko: true, setup: (p) => p.evaluate(() => { const b = document.getElementById('koEnds'); if (!b.checked) b.click(); }) },
   jump: { ko: true, end: (p) => p.evaluate(() => window.sim.jump('COOLDOWN')) },
-  'music-only': { ko: true, during: (p) => p.evaluate(() => window.sim.view('music')), noWind: true },
-  'jukebox-left': { ko: true, pre: (p) => p.evaluate(async () => { const s = window.sim; window.sim.engine.onMessage({ type: 'cmd', cmd: 'view', view: 'music' }); const c = s.playlist.tracks.findIndex((t) => t.candidate);
+  'music-only': { ko: true, during: (p) => p.evaluate(() => window.sim.engine.onMessage({ type: 'cmd', cmd: 'musiconly', on: true })), noWind: true },
+  'jukebox-left': { ko: true, pre: (p) => p.evaluate(async () => { const s = window.sim; const c = s.playlist.tracks.findIndex((t) => t.candidate);
     window.sim.engine.onMessage({ type: 'cmd', cmd: 'play', idx: c >= 0 ? c : 3 }); await new Promise((r) => setTimeout(r, 1500)); window.sim.engine.onMessage({ type: 'cmd', cmd: 'pause' });
-    const on = window.sim.engine.snapshot().music.jukebox; window.sim.engine.onMessage({ type: 'cmd', cmd: 'view', view: 'controls' }); return on; }) },
-  'jukebox-in-view': { ko: true, noWind: true, pre: (p) => p.evaluate(async () => { const s = window.sim; window.sim.engine.onMessage({ type: 'cmd', cmd: 'view', view: 'music' }); const c = s.playlist.tracks.findIndex((t) => t.candidate);
+    const on = window.sim.engine.snapshot().music.jukebox; return on; }) },
+  'jukebox-in-view': { ko: true, pre: (p) => p.evaluate(async () => { const s = window.sim; const c = s.playlist.tracks.findIndex((t) => t.candidate);
     window.sim.engine.onMessage({ type: 'cmd', cmd: 'play', idx: c >= 0 ? c : 3 }); await new Promise((r) => setTimeout(r, 1500)); return window.sim.engine.snapshot().music.jukebox; }) },
 };
 const only = process.argv.slice(2);
@@ -65,7 +65,8 @@ async function run(name, P) {
   await P.setup?.(page);
   let wasJukebox = false;
   if (P.pre) { // nobody there while the songs are reviewed (a present player's WARMING would take the music back at once)
-    await page.waitForFunction(() => window.sim.playlist.tracks.some((t) => t.candidate), null, { timeout: 10000 });
+    // a candidate if music/candidates.tsv lists one (none open since 5.12), else a playlist track (the pre's fallback)
+    await page.waitForFunction(() => window.sim.playlist.tracks.some((t) => t.candidate), null, { timeout: 5000 }).catch(() => {});
     await page.evaluate(() => window.sim.jump('IDLE')); await sleep(300);
     wasJukebox = await P.pre(page);
   }

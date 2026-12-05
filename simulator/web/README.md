@@ -178,47 +178,30 @@ private-network requests), so the Pages build doesn't try. **Connect to device**
 brain mode. Defaults: `shadow-warrior.local`, port 8090; the last address is remembered, and
 `?device=<host[:port]>` pre-fills it (deep link).
 
-## Layout: views
+## Layout: one view
 
-One page with a view per area of the game, so each part can be examined on its own (Yarden 4.12).
-Everything stays one page, so music and the game keep running when you switch (`js/views.js`):
+One page, one view (Yarden 5.12: the Plan, Music, Punch, Shout, Heartbeat, Game flow and All controls tabs are gone):
 
-- **Left column, every view:** the arena state chips (click to jump), the 3D arena with the
-  Someone-in-arena / SHOUT / punch buttons under it, and the LED columns (with the live strip
-  status in live mode). The arena and the LED columns each fold away (**Hide**); each view
-  remembers its own folds. On a phone this column comes first and the view follows it.
-- **Right column, one view at a time** (tabs in the top bar, `#<view>` in the URL; the last view is
-  remembered):
-  - **Arena:** the whole game end to end, with the arena status and the event log.
-  - **Plan:** a guided tuning session, one card per step (Hebrew text): 1 music alone, 2a idle
-    breathing, 2b shout alone (with the shout pad and the SHOUT bar drain), 3 punch alone (Weak /
-    Strong punch: `POST /live/punch` in live mode, the in-page punch otherwise; bag state and threshold
-    from the bridge), 4 the real modes combined (IDLE, WARMING, FIGHT, COOLDOWN), 5 heartbeat.
-    **Start** isolates the step's layers (the Controls state, everything else off), forces its game
-    state and starts the music where needed. The toggles, strengths, volumes and tunables in a card
-    are the same state as All controls (`js/plan.js` writes through the Controls panel and the
-    tunable rows). **Stay in this state** keeps the game there (no fight timeout, no cooldown end,
-    a drifted game is brought back; a full SHOUT bar may still start its fight). **Restore
-    everything** = preset Everything. **Copy my changes** copies a JSON of every switch, strength,
-    volume and tunable that differs from the defaults, to paste to the agent. On a phone the steps
-    come first and the arena follows. **Plan pins only while the tab is open**: the first Start
-    snapshots the Controls switches and the sensor on the engine; leaving the tab, **Exit plan** or a closed
-    page puts them back, drops the hold and sends an empty arena to its breath. The pin is a 6 s lease
-    the Plan tab refreshes every 2 s (a dead phone releases itself); any non-Arena view a remote
-    shows on the engine (Music isolation) is leased the same way, and the engine boots on the Arena
-    view. `test/plan_exit.mjs` covers it, including the strip's red breath after an engine start.
-  - **Music:** every song (playlist and candidates), a player with a waveform and seek bar, the
-    fight section of each song, Keep / Skip for candidates, and the Music group of the Controls
-    panel (beat dance, drum hits). See "Fight music" below.
-  - **Punch**, **Shout** (shout pad, detector), **Heartbeat** (wind and heartbeat), **Game flow**
-    (states, flow sounds, base LED looks, the game tunables, Export YAML): each shows only its own
-    rows of the Controls panel, with the group's switch and **Solo** to isolate it.
-  - **All controls:** the whole Controls panel, with presets and search.
-  - **Sound lab** opens in a new tab, so the music here keeps playing.
-- The header **mini player** shows the playing song in every view (pause, next; click the title
-  for the Music view).
-- `?focus=music` opens the Music view. The Controls panel, the arena status and the event log are
-  single elements that move into the open view.
+- **The arena** (left; on a phone on top, 28% of the screen) stays on screen: the state chips (click to
+  jump), the 3D arena and the Someone-in-arena / SHOUT / Jab / Hook / Heavy bar under it.
+- **The panel** (right; on a phone below the arena) has its own scroll and holds every control
+  (`js/side.js`, `side.css`):
+  - **Header** (sticky): the game state (OFF / STANDBY / SHOUT / FIGHT / COOLDOWN) and its time, the
+    connection, a chip for layers switched off (tap: everything on), unsaved picks, the song and the
+    LED preset.
+  - **Force** off / STANDBY / SHOUT / FIGHT / COOL (`js/force.js`): the game stays in that state, with no
+    timeout, inactivity, presence or time-up transition; punches and shouts play and draw as usual. A
+    red banner with **Stop forcing** shows while it is on, on every page. Nothing is isolated or
+    saved. On the PC engine it is a 6 s lease the page renews every 2 s, so a closed phone never
+    leaves the game forced; another page's Stop forcing ends it for good.
+  - **Music only** banner with its exit while the switch is on (see "Music section").
+  - Sections that fold and remember it: **Strip** (LED columns, preset), **Controls** (presets,
+    search, every switch, strength, volume and tunable, Save my picks, the punch effects gallery),
+    **Shout** (loudness and calibration, shout pad, detector), **Music** (songs, player, fight
+    sections, Keep / Skip, the Music only switch), **Arena status**, **Event log**, and the Sound lab
+    link (a new tab, so the music keeps playing).
+- The header **mini player** shows the playing song (pause, next; the title opens the Music section).
+- Old URLs with `#plan`, `#music` or `?focus=music` open this view.
 
 ## Controls
 
@@ -261,12 +244,12 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   *Sound only* (lights keep only idle glow, cooldown fire, SHOUT bar and FIGHT look). *Custom* shows
   after a manual change; **Reset to everything** goes back. **Reset volumes** restores the 100 % levels.
 - **Groups** (collapsible): Reactions, Shout meter, Music, Ambience, Game flow, Base LED looks, Input, Game tuning.
-- **Shout meter** (the SHOUT LEDs; Plan step 2b shows the same controls): *Points bar (and FIGHT look)*, the
+- **Shout meter** (the SHOUT LEDs): *Points bar (and FIGHT look)*, the
   `light.background` switch with *Brightness* (its strength) and **▶ Full bar moment** (the SHOUT renderer at a full
   bar for 3 s: the white flash); *Voice level on the LEDs*, the `light.meter` switch with *Height* (its strength),
   *Prominence over the points bar* (brain `led.shout_meter_shout_scale`, 0.4, set live in the wasm renderer),
   *Points bar fill brightness* (`led.shout_fill_boost`) and *Low flame above the bar* (`led.shout_low_flame`), then *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
-  (`audio.shout_meter_release_ms`). These are brain tunables: **Copy my changes** (Plan) names them as in
+  (`audio.shout_meter_release_ms`). These are brain tunables: the My picks change list names them as in
   config.yaml (`led.…`, `audio.…`, `arena.…`; simulator-only keys stay bare).
   Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).
   Every item has its own switch, a one-line description, tag chips and its existing slider (volume,
@@ -279,8 +262,8 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   layer once on the LED columns (and so the real strip), ignoring its on/off switch but not its strength; the beat
   and drum previews use a made-up 120 bpm track. Sound items have volume and ▶ (music plays 8 s, wind 5 s).
   Strengths are kept in this browser; in brain mode (`?brain`) the light sliders and ▶ are disabled.
-  The Music view's *Music only* mode draws its own LEDs and ignores the strengths.
-- **Heartbeat** (sim only: the brain has no heartbeat cue): two switches on one *Heartbeat* channel. *Heartbeat before the fight
+  The *Music only* mode draws its own LEDs and ignores the strengths.
+- **Heartbeat** (the brain plays the FIGHT one too: a synthesized lub-dub, `sound.heartbeat`, brain-rs/src/services/heartbeat.rs; it has no warming heartbeat): two switches on one *Heartbeat* channel. *Heartbeat before the fight
   times out* (default on): in FIGHT, when the no-punch countdown drops below `fight_inactivity_warn_sec` (5 s), a 1 beat/s
   heartbeat starts at 50 % and fades to silence as the fight ends; a punch stops it. *Heartbeat while warming up*
   (default off): the WARMING one that grows with the shout bar. Only a sound exists (the LEDs have no heartbeat, their pulses are the FIGHT red throb
@@ -604,7 +587,7 @@ Move sliders (changed keys turn yellow; values persist in localStorage), play, t
 **Export YAML** and merge the printed keys into `brain-rs/config.yaml`. Keys under
 "simulator only" are never exported.
 
-To keep your values for good (profile wipe, new machine, the station), press **Save my picks** (Controls or Plan tab): it writes
+To keep your values for good (profile wipe, new machine, the station), press **Save my picks** (Controls section): it writes
 `simulator/web/picks.json` and the brain keys in `brain-rs/config.yaml` and commits them locally. See
 `simulator/live/README.md`, "My picks".
 
@@ -623,23 +606,25 @@ Naruto, Pantera, Metallica, RATM, Mortal Kombat…). Audio files are not committ
   fight starts the next track (a sim proposal; brain-rs restarts from track 1).
 - The same folder works for brain-rs: see [music/README.md](../../music/README.md).
 
-### Music view
+### Music section
 
 - **Songs:** the playlist and the candidates (`music/candidates.tsv`, files in
   `music/candidates/`), with each song's fight section and the candidates' Keep / Skip.
   Click a song to play it.
 - **Player:** play, pause, previous, next, and a waveform plus seek bar to jump anywhere. Once
   started here, the music plays nonstop, track after track, and fight start and end no longer
-  stop it, so you can switch to Arena or Punch and fight to it. **Stop** hands the music back to
+  stop it, so you can fight to it. **Stop** hands the music back to
   the game. The game's own fights skip the candidates.
 - **Fight section:** *Start here* and *End here* set it at the play position; *Whole song* clears
   it; *As in a fight* plays it with the fight's fades. A seek past the section end plays on until
   the next song. Saves go to `music/segments.json` through the bridge: the page reloads the file
   and changes only that song, so picks made elsewhere stay. Without a bridge they stay in this
   browser. `music.html` remains the page with every waveform and suggested sections.
-- **Music only** (on by default, remembered): while the Music view is open, every other sound is
-  off and the LEDs show only the beat dance and drum hits on black, in every state. Leaving the
-  view brings the whole game back, with the switches as they were.
+- **Music only** (off by default; a switch in the Music section, kept in the picks): every other sound is
+  off and the LEDs show only the beat dance and drum hits on black, in every state, until you switch
+  it off (the switch or the banner's exit). Opening the Music section never turns it on. A song
+  started from the Music section plays nonstop; closing the section (or the page) hands the music
+  back to the game.
 
 
 ## Test
@@ -651,10 +636,14 @@ running bridge: frame rate, sent frames equal to the rendered LEDs, the resample
 punch counted in FIGHT and, with `WLED_HOST` set, WLED in realtime mode. `test/brain.mjs`
 drives a running brain through the page in brain mode (presence and SHOUT to FIGHT, LED columns
 equal to the brain's UDP frames, a page punch counted by the brain, state buttons).
-`test/plan.mjs` checks the Plan tab (isolation and state per Start, Plan = All controls both ways,
-hold, restore, copy, the live test punch, 375 px; screenshots). `test/views.mjs` checks the views (each view's panels and Controls rows, folds, the URL hash), the
-Music view (music across views, Music only on and off, seeking past a section end, Start here
-through the bridge, the fight skipping candidates after Stop) and the phone width.
+`test/force_unit.mjs` (plain node) checks Force on the real state machine (each state held past its
+timers, punches and shouts still count, the lease).
+`test/force_engine.mjs` checks Force on the PC engine from remotes (the banner on a second page, Stop
+forcing, the lease after a closed page), that opening Music never isolates, that closing it stops a
+jukebox song, that an old page is told to reload, and that a deliberate switch solo stays when the last
+remote leaves and across an engine restart (no heuristic repair: old pages are refused by protocol). `test/views.mjs` checks the single view (the
+panel and its sections, the header, Force, the Music section: music across sections, Music only on
+and off, seeking past a section end, Start here through the bridge) and the phone width.
 `test/connect.mjs` checks the static build offline and the Connect to device navigation.
 `test/led_parity.mjs` (plain node, also in CI) runs `brain-rs/led/testdata/script.json` through
 the wasm build and must hash exactly like `brain-rs/led/testdata/golden.txt`, which the brain's

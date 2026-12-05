@@ -38,10 +38,9 @@ try {
   check((await st()).moment === null, 'default: FIGHT starts without a preset opening');
   await jump('COOLDOWN'); await jump('IDLE');
 
-  await page.evaluate(() => window.sim.view('controls'));
+  await page.evaluate(() => window.sim.section('controls'));
   await page.evaluate(() => document.querySelector('.ctlItem[data-id="leds.moments"] input[type=checkbox]').click());
   check((await st()).moments === true, 'Controls switch turns the moments on');
-  await page.evaluate(() => window.sim.view('arena'));
   const names = await page.evaluate(() => [...document.getElementById('brainPreset').options].map((o) => o.value).filter((v) => v !== 'random' && v !== 'classic'));
   check(names.length === 5, `five presets in the picker: ${names.join(', ')}`);
 

@@ -11,15 +11,14 @@ const problems = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
 try {
-  for (const where of ['plan', 'music']) {
+  for (const where of ['music']) {
     const page = await browser.newPage();
     let release; const held = new Promise((ok) => { release = ok; });
     await page.route(/music\/beats\.json/, async (r) => { await held; await r.continue(); });
     await page.goto(`${URL}?picks=0`);
-    await page.waitForFunction(() => window.sim?.plan && document.getElementById('t_beat_dance'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.sim?.force && document.getElementById('t_beat_dance'), null, { timeout: 30000 });
     await page.evaluate(() => { for (const [id, v] of [['t_beat_dance', '6'], ['t_drum_hits', '2']]) { const r = document.getElementById(id); r.value = v; r.dispatchEvent(new Event('input')); } });
-    if (where === 'plan') await page.evaluate(() => { window.sim.view('plan'); window.sim.plan.start('music'); });
-    else await page.evaluate(() => { window.sim.view('music'); window.sim.playlist.play(); });
+    await page.evaluate(() => { window.sim.section('music'); window.sim.playlist.play(); });
     await page.waitForFunction(() => { const m = window.sim.brainLeds.music(); return m && m.t > 0.3; }, null, { timeout: 15000 });
     await page.waitForTimeout(500);
     const lit = () => page.evaluate(() => Math.max(...window.sim.rig.cols.map((a) => Math.max(...a))));

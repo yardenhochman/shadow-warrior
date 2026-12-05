@@ -96,7 +96,7 @@ try {
   check(catalogue.length === 48 && catalogue.every((f) => f.desc), `the gallery lists ${catalogue.length} effects (4 base looks, 44 accents), each with a description`);
 
   // ---- the gallery on the phone: rows, 44 px targets, screenshot
-  await r.evaluate(() => window.sim.view('controls'));
+  await r.evaluate(() => window.sim.section('controls'));
   await r.evaluate(() => { const d = document.getElementById('fxGallery'); d.open = true; d.scrollIntoView(); });
   await sleep(500);
   const ui = await r.evaluate(() => {
@@ -144,9 +144,9 @@ try {
   check(heights.strong > heights.weak + 30, `a strong test rises higher than a weak one (top LED ${heights.weak} vs ${heights.strong})`);
 
   // ---- into FIGHT (held), timing segment and ambient do not matter: punches through the engine
-  await cmd({ cmd: 'planpin', on: true });
-  const keep = setInterval(() => { cmd({ cmd: 'planpin', on: true }); cmd({ cmd: 'hold', state: 'FIGHT' }); }, 1500);
-  await cmd({ cmd: 'hold', state: 'FIGHT' }); await cmd({ cmd: 'jump', state: 'FIGHT' });
+  const force = () => cmd({ cmd: 'force', state: 'FIGHT', token: 'punch_gallery' }); // Force FIGHT (6 s lease, renewed)
+  const keep = setInterval(force, 1500);
+  await force();
   check(!!await until(async () => (await engineState()).arena.currentState === 'FIGHT', 6000), 'engine in FIGHT');
   await cmd({ cmd: 'controls', state: { 'light.timing': false } });
   await sleep(2600); // past the fight-start explosion
@@ -213,12 +213,12 @@ try {
   for (let i = 0; i < 25 && !filled; i++) { await punch(100); await sleep(250); const l = await leds(); if (l.barfull && JSON.stringify(l.barfull) !== JSON.stringify(fullBefore.barfull)) filled = l.barfull; }
   if (!filled) { const l = await leds(); filled = l.barfull; }
   check(Array.isArray(filled) && filled.length === 2 && filled.includes('inferno:eruption') && filled.includes('sig:gold_rush'), `a full FIGHT bar plays the bar-full accents (${JSON.stringify(filled)})`);
-  clearInterval(keep);
+  clearInterval(keep); await cmd({ cmd: 'force', state: null, token: 'punch_gallery' });
 
   // ---- (d) Save / Revert through the picks layer
   const pst = async () => (await engineState()).picks;
   check(!!await until(async () => { const p = await pst(); return p?.dirty?.some((c) => c.key === 'fxrole:explosion'); }, 3000), 'the role changes are unsaved picks (fxrole:explosion in the change list)');
-  check(await r.evaluate(() => !document.querySelector('.viewTab[data-view="controls"] .picksDot').hidden), 'the Controls tab shows the unsaved dot');
+  check(await r.evaluate(() => document.getElementById('ehPicks').dataset.dirty === 'true'), 'the panel header shows unsaved picks');
   await cmd({ cmd: 'picks_save' });
   const saved = await until(async () => { const p = await pst(); return p?.saved?.ok && !p.dirtyN ? p : null; }, 8000);
   check(!!saved, `Save my picks: saved, nothing unsaved (${JSON.stringify((await pst())?.saved)})`);

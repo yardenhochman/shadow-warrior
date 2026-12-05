@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const status = async () => (await fetch(`${BASE}live/status`)).json();
 
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-// A 409 is GET /live/threshold under --no-ble (the Plan tab asks for the bag threshold): expected here, as in engine_remote.mjs.
+// A 409 is GET /live/threshold under --no-ble (the Shout section asks for the bag threshold): expected here, as in engine_remote.mjs.
 page.on('console', (m) => { if (m.type() === 'error' && !/status of 409/.test(m.text())) problems.push(`console.error: ${m.text()}`); });
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 await page.goto(BASE); // bridge redirects to index.html?live=1

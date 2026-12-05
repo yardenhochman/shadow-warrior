@@ -3,7 +3,7 @@
 // speakers, runs the game and the LEDs, and always drives the strip. Other pages are remotes
 // (js/remote.js):
 // - about 4 times per second it sends {type: 'engine_state', ...} through the bridge: music (track,
-//   position, play state, Music only, view) and arena every time; tracks, tunables (cfg), Controls
+//   position, play state, Music only) and arena every time; tracks, tunables (cfg), Controls
 //   (ctl), strengths (str), mixer (mix), the LED preset (leds: pin and what the strip shows) and strip settings only when they change (the bridge merges
 //   them, so a remote that connects later gets everything);
 // - it runs the commands remotes send ({type: 'cmd', cmd, ...}, list in CMDS below);
@@ -15,10 +15,10 @@
 const ALWAYS = new Set(['music', 'arena']);
 
 /**
- * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
+ * api: { live, log, musicView, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
  *        fx() -> gallery roles, fxTest(id, power), fxRole(id, role),
- *        punch(p), jump(state), hold(state|null), sensor(on), forcePresence(on), song({idx}|{next}) (Plan song pick), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
+ *        punch(p), jump(state), force() -> status, setForce({state, token}) (js/force.js lease), sensor(on), forcePresence(on), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
  *        prefs() -> mirrored settings, setPref(key, v, {play}),
  *        picks: the picks manager (js/picks.js), spl: SplCal (js/spl_cal.js),
  *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
@@ -54,14 +54,6 @@ export function initEngine(api) {
 
   // ---- commands from remotes
   const n = () => playlist.tracks.length;
-  // A non-Arena view (Music isolation, Plan) lives only while a remote refreshes it; a closed or crashed remote must not leave the engine pinned.
-  let viewUntil = 0;
-  setInterval(() => {
-    if (!viewUntil || performance.now() < viewUntil) return;
-    viewUntil = 0;
-    elog('warn', `no remote refreshed the ${api.views.current} view for 6 s: back to the Arena view (isolation released)`);
-    try { api.views.show('arena'); } catch (e) { elog('error', `view release failed: ${e?.message || e}`); }
-  }, 500);
   const CMDS = {
     play: (m) => { const i = Number(m.idx); if (!Number.isInteger(i) || i < 0 || i >= n()) throw new Error(`no track ${m.idx}`); userPaused = false; mv.control.play(i); checkSound(); },
     resume: () => { userPaused = false; mv.control.play(); checkSound(); },
@@ -71,9 +63,8 @@ export function initEngine(api) {
     next: () => CMDS.step({ d: 1 }),
     prev: () => CMDS.step({ d: -1 }),
     seek: (m) => { const t = Number(m.t); if (!Number.isFinite(t)) throw new Error(`bad position ${m.t}`); mv.control.seek(t); },
-    musiconly: (m) => mv.control.setMusicOnly(!!m.on),
-    // a remote's tab is the engine's tab, but only while that remote keeps saying so (refreshed every 2 s): see viewLease below
-    view: (m) => { const v = String(m.view || ''); api.views.show(v); viewUntil = api.views.current === 'arena' ? 0 : performance.now() + 6000; },
+    // Music only is an explicit switch (5.12), off by default, on every tab until switched off; main.js setMusicOnly keeps it
+    musiconly: (m) => { if (typeof m.on !== 'boolean') throw new Error(`bad musiconly ${m.on}`); api.setMusicOnly(m.on); },
     // several tunables in one command (a remote's Reset tunables): {values: {key: value}}
     tunables: (m) => {
       if (!m.values || typeof m.values !== 'object') throw new Error('no values');
@@ -87,15 +78,12 @@ export function initEngine(api) {
     volume: (m) => { if (!sfx.mix[m.id] || !Number.isFinite(Number(m.value))) throw new Error(`bad volume ${m.id}`); api.setVolume(m.id, Number(m.value)); },
     punch: (m) => api.punch(Number(m.power) || 50),
     jump: (m) => api.jump(String(m.state)),
-    // a remote's Plan "Stay in this state": keep this state (null = stop); refreshed every 2 s, dropped after 6 s
-    hold: (m) => { const s = m.state == null ? null : String(m.state); if (s && !['IDLE', 'WARMING', 'FIGHT', 'COOLDOWN'].includes(s)) throw new Error(`bad hold state ${m.state}`); api.hold(s); },
-    // a remote's Plan tab pins the engine (Controls isolation, state, sensor): on = take/refresh the 6 s pin, off = release everything
-    planpin: (m) => api.pin(!!m.on),
+    // Force (js/force.js): {state: 'IDLE' | 'WARMING' | 'FIGHT' | 'COOLDOWN', token} keeps the game there; the page renews it every
+    // 2 s and the engine drops it 6 s after the last renewal; {state: null} = back to the normal flow
+    force: (m) => api.setForce(m),
     sensor: (m) => api.sensor(!!m.on),
     // Force present / absent from a remote: the engine's presence fusion
     presence: (m) => { if (typeof m.force !== 'boolean') throw new Error(`bad presence ${m.force}`); api.forcePresence(m.force); },
-    // the Plan tab's song pick: {idx} = the next fight's song (switches now if the fight music plays), {next: true}
-    song: (m) => { if (m.next) { api.song({ next: true }); checkSound(); return; } const i = Number(m.idx); if (!Number.isInteger(i) || i < 0 || i >= n()) throw new Error(`no track ${m.idx}`); api.song({ idx: i }); checkSound(); },
     shout: (m) => api.shout(Math.max(50, Math.min(2000, Number(m.ms) || 450))),
     segments: () => api.reloadSegments(),
     // "My picks" (js/picks.js): save the live settings to picks.json through the bridge / put them back to the saved picks
@@ -125,11 +113,17 @@ export function initEngine(api) {
   };
   // pad: streamed ~25 per second, engine_state.pad reports the result (below); splCal: the reference keep-alive comes every second, its state goes out with the next regular publish
   const QUIET = new Set(['pad', 'splCal']);
+  const failSaid = new Map(); // command failure -> when it was last logged
   function onMessage(m) {
     if (m.type !== 'cmd') return;
     const fn = CMDS[m.cmd];
     if (!fn) { elog('warn', `unknown command ${JSON.stringify(m).slice(0, 120)}`); return; }
-    try { fn(m); } catch (e) { elog('error', `command ${m.cmd} failed: ${e?.message || e}`); }
+    try { fn(m); } catch (e) {
+      // the page that sent it hears why (bridge cmd_reply -> cmd_result; reload: a stale page); the log says it once a minute
+      const key = `${m.cmd}:${m.from}:${e?.message}`, t = performance.now();
+      if (!(t - (failSaid.get(key) ?? -1e9) < 60000)) { failSaid.set(key, t); elog('error', `command ${m.cmd} from page ${m.from ?? '?'} failed: ${e?.message || e}${e?.reload ? ' (the page is told to reload; said once a minute)' : ''}`); }
+      if (m.from) live.send({ type: 'cmd_reply', to: m.from, cmd: m.cmd, error: String(e?.message || e), reload: !!e?.reload });
+    }
     if (!QUIET.has(m.cmd)) publish(); // remotes see the result at once
   }
 
@@ -138,14 +132,14 @@ export function initEngine(api) {
     const t = playlist.current, d = audio.duration;
     return {
       music: { idx: playlist.idx, title: t?.title ?? null, file: t?.file ?? null, t: audio.currentTime || 0, dur: Number.isFinite(d) ? d : null,
-        playing: !!playlist.playing, paused: audio.paused, jukebox: !!mv.jukebox, musicOnly: mv.musicOnly, isolated: mv.isolated, view: api.views.current },
+        playing: !!playlist.playing, paused: audio.paused, jukebox: !!mv.jukebox, musicOnly: mv.musicOnly, isolated: mv.isolated },
       arena: api.arena(),
       tracks: playlist.tracks.map((x) => ({ title: x.title, file: x.file, url: x.url, candidate: !!x.candidate })),
       cfg: { ...api.cfg }, ctl: api.controls(), str: { ...api.strengths },
       mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, x]) => [id, { on: x.on, vol: x.vol }])),
       leds: api.leds?.() ?? null,
       prefs: api.prefs?.() ?? null,
-      plan: api.plan?.() ?? null,
+      force: api.force?.() ?? null,
       fx: api.fx?.() ?? null,
       det: api.det?.() ?? null,
       picks: api.picks?.status() ?? null,

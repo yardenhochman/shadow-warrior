@@ -20,15 +20,17 @@ the strip. Pages only control it, so a phone that sleeps, hides or closes change
 | Engine log | `journalctl --user -u sw-sim-engine -f` (page console, autoplay and command failures); the bridge logs connects, disconnects and every command |
 | Install the unit | `ln -sf ~/dev/shadow-warrior/simulator/live/sw-sim-engine.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now sw-sim-engine` |
 | By hand | `node simulator/live/engine.mjs [--url http://127.0.0.1:8091] [--mute] [--profile DIR]` |
-| Remote (phone) | `https://yarden-omarchy.tailca6b5d.ts.net:19400/simulator/web/index.html?live=1&focus=music` |
+| Remote (phone) | `https://yarden-omarchy.tailca6b5d.ts.net:19400/simulator/web/index.html?live=1` |
 
 `engine.mjs` starts Chromium (`/usr/bin/chromium`, through playwright-core in
 `~/.local/opt/vikunja/shots/node_modules`) headless, with `DISPLAY` and `WAYLAND_DISPLAY` removed, so it
-never shows a window. It opens `index.html?live=1&engine=1&focus=music`. Audio goes to the default
+never shows a window. It opens `index.html?live=1&engine=1`. Audio goes to the default
 PipeWire sink. `--autoplay-policy=no-user-gesture-required` lets the music start without a click, and
 Playwright's default `--mute-audio` is dropped. `--mute` keeps it, which tests use. The browser profile
-in `~/.local/state/sw-sim-engine/profile` keeps the engine's tunables, Controls, Music only and view
-across restarts. On stop (SIGTERM; the unit uses `KillMode=mixed`, so only node gets it) the script waits until the page's
+in `~/.local/state/sw-sim-engine/profile` keeps the engine's tunables, Controls and Music only
+across restarts. At boot, and when the last remote disconnects, a Controls state that looks like an old Plan tab
+isolation (a few layers of one Plan step on, the rest off) goes back to the picks or the defaults (5.12: a stale Plan
+page left the engine muted for hours). On stop (SIGTERM; the unit uses `KillMode=mixed`, so only node gets it) the script waits until the page's
 last settings write is 6 s old, at most 8 s, so a value set just before a restart is on disk. When the page crashes, closes or never loads, the script exits non-zero and systemd
 restarts it after 5 s. The page reconnects to the bridge by itself.
 
@@ -43,24 +45,25 @@ is connected).
   says "driven by the PC engine". The page plays no audio (its AudioContext stays suspended) and never
   drives the strip. A click or a key does not take the strip either. These controls send commands to
   the engine:
-  - the Music view (song list, play/pause, next/previous, seek bar and waveform, stop, Music only, Start
+  - the Music section (song list, play/pause, next/previous, seek bar and waveform, stop, Music only, Start
     here / End here, which also make the engine reload the sections) and the header mini player;
   - tunables, Controls toggles and strengths, mixer volumes, and the Mirror, Serpentine and Strip layout settings;
   - punches, the SHOUT button, the presence switch (it shows the engine's sensor), Force present / absent and the state chips;
-  - the Plan tab: its switches, strength and volume sliders, tunables and the music step's song (Start plays the
-    picked song as the fight music on the engine). A remote never saves the engine's values as its own settings;
+  - Force (off / STANDBY / SHOUT / FIGHT / COOL, `force {state, token}`): a 6 s lease the page renews every 2 s, so the
+    engine drops it 6 s after the page closes; every page shows the banner and can stop it. A remote never saves the
+    engine's values as its own settings;
   - Sound on/off, the punch and fight-start sounds, the Game flow fixes, the pad's Speaker volume and Detector
     offset and the design sandbox switch: the engine's own, shown and changed from the remote;
   - every ▶ (sound tests, light previews, Effects previews): played on the engine, so you hear it from the PC and
     see it on the strip. The Microphone controls are off on a remote (the engine has no mic). The Live panel's
-    "PC engine:" line shows its sound, LED renderer, preset, Plan hold and tab.
+    "PC engine:" line shows its sound, LED renderer, preset, a force and Music only.
   - the Shout pad: while held it streams its position (pitch, level, tone, recorded clip) to the engine
     about 25 times per second. The engine plays that voice or clip to the PC speakers and its own detector
     hears it, as when the pad is used on the engine. The pad's "detector hears" readout is the engine's
     number. The engine stops the voice by itself when updates stop for 0.5 s (a closed page or a lost
     connection) and says so in its log.
 
-  The Music view, Controls and arena panels show the engine's state. The arena and the LED columns draw
+  The Music, Controls and arena sections show the engine's state. The arena and the LED columns draw
   the engine's strip frames, so you see what the real strip shows. Click the tag to use the page on its
   own (**Local (PC engine on)**). The engine keeps the strip either way.
 - **Engine lost:** the page goes back to local mode and restores its own settings. The tag reads
@@ -74,21 +77,23 @@ The engine keeps its settings only in its Chromium profile (`~/.local/state/sw-s
 Yarden's choices survive a wiped profile, a new machine or the station sim, they are also kept in git:
 
 - `simulator/web/picks.json`: tunables (`cfg`), Controls switches (`ctl`), strengths (`str`), volumes (`vol`) and a few
-  engine prefs (`prefs`: LED preset pin, impact and fight-open sound), only values that differ from the code defaults.
+  engine prefs (`prefs`: LED preset pin, impact and fight-open sound, Music only), only values that differ from the code defaults.
   Load order everywhere: code defaults (config.js, controls.js, sfx.js) -> picks.json -> the browser's own saved values
   (for the engine: its live overrides). `?picks=0` ignores the file (tests; the engine honours `SW_ENGINE_PICKS=0`).
-- **Save my picks** (Controls tab and Plan tab, works from a remote): the remote sends `picks_save`, the engine POSTs its
+- **Save my picks** (Controls section, works from a remote): the remote sends `picks_save`, the engine POSTs its
   settings to `POST /live/picks`, and the bridge (`picks.py`) writes picks.json (pretty, sorted), edits the matching values
   in `brain-rs/config.yaml`, and commits exactly those paths locally (never `-a`, never other files, never pushes). If git
   is busy or config.yaml has other uncommitted changes, it says "saved, not yet committed" (config.yaml is then left out of the commit).
   `--no-picks-commit` turns committing off (tests).
-- The Controls tab shows a dot while the live values differ from picks.json; the bar lists the unsaved changes and, after a
+- The panel header shows "N unsaved" while the live values differ from picks.json; the bar lists the unsaved changes and, after a
   save, what changed against the previous picks. **Revert to saved** (`picks_revert`) puts every value back to the picks (else its default).
 - **Brain export:** config.yaml is edited in place, not an overlay file. The station only reads config.yaml through
   `deploy.py --config` (`config import`, which replaces whole sections), so an overlay would have needed a brain loader and a merge
   in the import; an in-place edit works with the existing deploy and the file stays readable. Each picked line ends with
   `# my pick (default X)` (the original comment follows after `; `); a pick that goes back to its default is restored exactly
-  (lines the edit added are removed). Sim-only keys (`beat_dance`, `drum_hits`, ...) are not exported.
+  (lines the edit added are removed). Sim-section keys the brain also has are derived by picks.py itself
+  (`brain_pick_entries`): the gallery roles, `beat_dance` and `drum_hits` into `led:`, `festive_from_power` into `arena:`;
+  other sim-only keys are not exported.
 - Seed or refresh from a running engine without sending it commands:
   `node simulator/web/tools/picks_from_engine.mjs [--set cfg.key=value] [--dry]`.
 - Tests: `python3 simulator/live/test_picks.py` (YAML edit, commit safety) and `simulator/web/test/picks_e2e.mjs` (engine + remote + local page).
@@ -97,15 +102,16 @@ Yarden's choices survive a wiped profile, a new machine or the station sim, they
 
 | Direction | Message |
 | --- | --- |
-| engine → bridge | connects with `/live/ws?role=engine`. From then on it is the strip owner; a second engine replaces the first. |
+| engine → bridge | connects with `/live/ws?proto=2&role=engine`. From then on it is the strip owner; a second engine replaces the first. |
 | engine → bridge | binary strip frame (`count` x RGB, as before) → WLED, and relayed to each remote as `[3, seq u32 BE, RGB...]`. A remote still receiving the previous frame skips one (no queue). |
-| engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated, view}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror, layout}, "prefs": {sound, impact, open, fixInactivity, fixRearm, koEnds, musicPlayback, padSpeaker, padOffsetDb, ledSandbox}, "plan": {pinned, hold}, "det": {f: {band_db, noise_floor_db, db_above_floor, vad_prob, pitch_hz, ...}, d: {margin, gate, loud, checks, passed}, score, run}}` about 4 times per second (`det`: the engine's shout detector, drawn in a remote's Shout tab detector panel). `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. While a remote's pad shout is on, and 2 s after, `"pad": {on, id, clip, above, shouty, why, detections, out_db, f0}` (the engine detector's dB above the floor, its shout state) comes in its own messages up to 10 times per second; `null` when it ends. |
+| engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror, layout}, "prefs": {sound, impact, open, fixInactivity, fixRearm, koEnds, musicPlayback, padSpeaker, padOffsetDb, ledSandbox}, "force": {target, token, leftMs}|null, "det": {f: {band_db, noise_floor_db, db_above_floor, vad_prob, pitch_hz, ...}, d: {margin, gate, loud, checks, passed}, score, run}}` about 4 times per second (`det`: the engine's shout detector, drawn in a remote's Shout section detector panel). `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. While a remote's pad shout is on, and 2 s after, `"pad": {on, id, clip, above, shouty, why, detections, out_db, f0}` (the engine detector's dB above the floor, its shout state) comes in its own messages up to 10 times per second; `null` when it ends. |
 | engine → bridge | `{"type": "engine_log", "level": "info"|"warn"|"error", "msg"}` → bridge log (autoplay failures, failed commands). |
-| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `tunables {values: {key: value}}` (Reset tunables: one command), `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `presence {force: true|false}` (Force present / absent), `song {idx}|{next: true}` (the Plan music step's song: the next fight's song, switched at once while the fight music plays), `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`, `prefs {set: {sound?, impact?, open?, fixInactivity?, fixRearm?, koEnds?, musicPlayback?, padSpeaker?, padOffsetDb?, ledSandbox?}, play?}` (the engine's own settings; `play`: the new punch / fight-start sound plays once), `preview {kind: "sound"|"light"|"stage", id, arg?}` (a remote's ▶ plays on the engine), `pad {id, on, f0, db, tone, clip, extra_db?}` (Shout pad; `extra_db` = extra detector-path gain for loud SHOUT-button drags; ~25 per second while held; `on: false` on release; logged at debug level by the bridge). |
-| bridge → remote | `{"type": "cmd_result", "ok": false, "cmd", "error"}` when no engine is connected, the relay failed, or a remote sent `take` while the engine owns the strip. |
+| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}` (Music only, off by default), `force {state: IDLE|WARMING|FIGHT|COOLDOWN|null, token}`, `tunable {key, value}`, `tunables {values: {key: value}}` (Reset tunables: one command), `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `presence {force: true|false}` (Force present / absent), `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`, `prefs {set: {sound?, impact?, open?, fixInactivity?, fixRearm?, koEnds?, musicPlayback?, padSpeaker?, padOffsetDb?, ledSandbox?}, play?}` (the engine's own settings; `play`: the new punch / fight-start sound plays once), `preview {kind: "sound"|"light"|"stage", id, arg?}` (a remote's ▶ plays on the engine), `pad {id, on, f0, db, tone, clip, extra_db?}` (Shout pad; `extra_db` = extra detector-path gain for loud SHOUT-button drags; ~25 per second while held; `on: false` on release; logged at debug level by the bridge). |
+| page → bridge | connects with `/live/ws?proto=N` (`REMOTE_PROTO` in `js/live.js`, 2 since 5.12). The bridge names each page (`p1`, `p2`, ...) and adds `from` to its commands. A page whose protocol differs from the engine's gets its commands refused with `reload: true`, and it reloads itself (at most once a minute): an old Plan page can no longer isolate the engine. |
+| bridge → remote | `{"type": "cmd_result", "ok": false, "cmd", "error", "reload"?}` when no engine is connected, the relay failed, the page is an old version, a remote sent `take` while the engine owns the strip, or the engine refused the command (`cmd_reply` from the engine, routed to the page in `from`). |
 | bridge → all | `status` (as before) plus `engine: {connected, for_s, owns_strip, remotes, cmds, cmd_errors}` and, per page, `you_engine`. |
 
-While the engine is in Music only (`music.isolated`: a remote's Music tab is open with Music only on), every other remote shows a banner on its other tabs with a **Turn Music only off** button (`musiconly {on: false}`).
+While the engine is in Music only (`music.musicOnly`), every page shows a banner in the panel header with **Turn Music only off** (`musiconly {on: false}`). Closing a remote's Music section, or the page, stops a song it started (`stop`), so the game gets its music back.
 
 `POST /live/picks` is the picks save (above); `engine_state.picks` carries `{n, dirtyN, dirty, saved}`. `GET /live/engine` returns the merged engine state, or 404 without an engine. `GET /live/status` has the
 `engine` block.

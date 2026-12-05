@@ -60,7 +60,10 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   for (let i = 0; i < 4; i++) { await page.mouse.click(sc.x + sc.width * (0.45 + 0.1 * (i % 2)), sc.y + sc.height * 0.5); await sleep(180); }
   if (tag === 'desktop') { for (const k of ['j', 'k', 'j', 'k']) { await page.keyboard.press(k); await sleep(150); } }
   else { for (const sel of ['.btn.punch[data-power="25"]', '.btn.punch[data-power="55"]']) { await page.tap(sel); await sleep(150); } }
-  await page.mouse.move(sc.x + sc.width * 0.42, sc.y + sc.height * 0.5); await page.mouse.down(); await sleep(650); await page.mouse.up();
+  // the taps may have scrolled the page (the sticky engine header, 5.12): measure the scene again for the charged punch
+  await page.evaluate(() => document.getElementById('scene').scrollIntoView({ block: 'end' }));
+  const sc2 = await (await page.$('#scene')).boundingBox();
+  await page.mouse.move(sc2.x + sc2.width * 0.42, sc2.y + sc2.height * 0.5); await page.mouse.down(); await sleep(650); await page.mouse.up();
   await sleep(70);
   await page.screenshot({ path: `${OUT}/${tag}-3-fight-hit.png` });
   const fightStats = await page.evaluate(() => ({ punches: window.sim.arena.currentSessionPunches, max: window.sim.arena.currentSessionMaxPower, hp: window.sim.game.hp }));
@@ -110,7 +113,7 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   results.push(`[${tag}] after cooldown: ${await st()}`);
 
   await page.evaluate(() => { const el = document.getElementById('t_fight_duration_sec'); el.value = 120; el.dispatchEvent(new Event('input')); });
-  await page.evaluate(() => window.sim.view('controls')); // the full Controls panel lives in the All controls view
+  await page.evaluate(() => window.sim.section('controls'));
   await page.click('[data-group="tuning"] .ctlFold'); // Game tuning starts folded
   await page.click('#exportBtn');
   const yaml = await page.inputValue('#yamlOut');

@@ -24,7 +24,7 @@ const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[
 const BASE = (opt('--url', process.env.SW_ENGINE_URL || 'http://127.0.0.1:8091')).replace(/\/$/, '');
 const MUTE = argv.includes('--mute') || process.env.SW_ENGINE_MUTE === '1';
 const PROFILE = opt('--profile', `${process.env.XDG_STATE_HOME || `${homedir()}/.local/state`}/sw-sim-engine/profile`);
-const URL = `${BASE}/simulator/web/index.html?live=1&engine=1${process.env.SW_ENGINE_PICKS === '0' ? '&picks=0' : ''}#arena`; // boots on the Arena view: never pinned (no Music isolation) until a remote opens another tab
+const URL = `${BASE}/simulator/web/index.html?live=1&engine=1${process.env.SW_ENGINE_PICKS === '0' ? '&picks=0' : ''}#arena`;
 const stamp = () => new Date().toISOString().slice(11, 23);
 const say = (...a) => console.log(stamp(), ...a);
 

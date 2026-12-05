@@ -1,18 +1,23 @@
 // Headless check that a remote page (index.html?live=1 while the PC engine runs) really reaches the engine and shows
 // the engine's state, for each item of the remote-vs-engine audit (5.12):
-//  - Plan tab: strength / volume sliders and the song pick reach the engine; Plan writes nothing into the remote's own storage;
+//  - the page is one view (arena + a side panel of <details> sections, no tabs): Controls strength / volume sliders and
+//    switches reach the engine and write nothing into the remote's own storage; the Music section's song list plays on the
+//    engine (a jukebox song) and closing the section stops it;
 //  - Controls: Reset volumes resets the engine's volumes; Reset tunables is one command, not one per tunable;
 //  - presence: the "Someone in arena" toggle follows the engine's sensor; Force present / absent act on the engine;
 //  - settings the engine kept invisible (engine_state.prefs): Sound on/off, punch and fight-start sound, the Game flow fixes,
 //    the pad's speaker / offset and the design sandbox go to the engine and follow it (another remote's change shows);
 //  - ▶ previews play on the engine (a light preview lights the engine's strip frames); the pad table fills from the engine;
 //  - a remote has no mic controls; an engine echo of an older value never moves a slider back; the engine status line;
-//  - b3: the Music only banner and its exit, the engine's detector on the Shout tab, switches that are on but do nothing
+//  - Force mode (header buttons) reaches the engine (engine_state.force) and shows on another remote;
+//  - Music only is an explicit switch, off on a fresh engine; opening the Music section does not isolate; the switch on one
+//    remote shows the banner on another, and the banner's exit turns it off on the engine;
+//  - b3: the engine's detector in the Shout section, switches that are on but do nothing
 //    say why, mode-only sliders hide, the warm-up heartbeat's own mixer channel;
 // Run (fake WLED on its own address, your own free port; the engine is started by this test, muted, picks off):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.47
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/remote_audit.mjs
-// Env: SHOTS (screenshot dir), ONLY (comma list of section names to run). Exits 1 on any problem.
+// Env: SHOTS (screenshot dir), ONLY (comma list of section names to run: plan, song, reset, presence, prefs, fx, preview, misc, pad, force, b3). Exits 1 on any problem.
 import { createRequire } from 'module';
 import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { spawn } from 'child_process';
@@ -50,6 +55,8 @@ const open = async (url, w = 390, h = 844, tag = 'page') => {
 const slide = (page, sel, v) => page.evaluate(([s, x]) => { const r = typeof s === 'string' ? document.querySelector(s) : s; r.value = String(x); r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }, [sel, v]);
 /** Pick a select option and fire change (the select may sit in a folded group). */
 const pick = (page, sel, v) => page.evaluate(([s, x]) => { const el = document.querySelector(s); el.value = x; el.dispatchEvent(new Event('change')); }, [sel, v]);
+/** Open (or close) a side-panel section: <details id="sec-<name>">. */
+const sec = (page, name, open = true) => page.evaluate(([n, o]) => { const d = document.getElementById(`sec-${n}`); d.open = o; }, [name, open]);
 let engine = null, profile = null;
 const cmdsSeen = []; // engine log lines
 
@@ -66,49 +73,53 @@ try {
   check(await until(() => r.evaluate(() => window.sim.remote?.active), 5000), 'remote mode engaged');
   const storage = (k) => r.evaluate((key) => localStorage.getItem(key), k);
 
-  // ---- Plan sliders (audit 2) and the remote's own storage (audit 18)
+  // ---- Controls strength / volume sliders and switches (audit 2) and the remote's own storage (audit 18)
   if (section('plan')) {
-    await r.evaluate(() => window.sim.view('plan')); await sleep(300);
+    await sec(r, 'controls'); await sleep(300);
     const str0 = await storage('sw-sim-strengths-v1'), prefs0 = await storage('sw-sim-prefs-v1');
-    await slide(r, '.planStep[data-step="music"] .planItem[data-id="light.beat"] .planSlider input[type=range]', 0.6);
-    check(await until(async () => (await es()).str['light.beat'] === 0.6, 3000), 'Plan strength slider (Lights dance) -> engine strength 0.6');
-    await slide(r, '.planStep[data-step="music"] .planItem[data-id="sound.music"] .planSlider input[type=range]', 0.7);
-    check(await until(async () => Math.abs((await es()).mix.music.vol - 0.7) < 1e-6, 3000), 'Plan volume slider (Fight music) -> engine volume 0.7');
+    await slide(r, '.ctlItem[data-id="light.beat"] .ctlStr input[type=range]', 0.6);
+    check(await until(async () => (await es()).str['light.beat'] === 0.6, 3000), 'Controls strength slider (Lights dance) -> engine strength 0.6');
+    await slide(r, '.ctlItem[data-id="sound.music"] .ctlExtra input[type=range]', 0.7);
+    check(await until(async () => Math.abs((await es()).mix.music.vol - 0.7) < 1e-6, 3000), 'Controls volume slider (Fight music) -> engine volume 0.7');
     await sleep(800);
-    check(await r.evaluate(() => document.querySelector('.planStep[data-step="music"] .planItem[data-id="light.beat"] .planSlider .planVal').textContent) === '60%', 'Plan still shows 60% after the engine echo');
-    check(await storage('sw-sim-strengths-v1') === str0, 'Plan strength on a remote leaves the remote\'s own saved strengths alone');
-    check(await storage('sw-sim-prefs-v1') === prefs0, 'Plan volume on a remote leaves the remote\'s own saved prefs alone');
-    // a Plan toggle commits the Controls state: not into the remote's own storage either
+    check(await r.evaluate(() => document.querySelector('.ctlItem[data-id="light.beat"] .ctlStr input[type=range]').value) === '0.6', 'the strength slider still shows 0.6 after the engine echo');
+    check(await storage('sw-sim-strengths-v1') === str0, 'a strength on a remote leaves the remote\'s own saved strengths alone');
+    check(await storage('sw-sim-prefs-v1') === prefs0, 'a volume on a remote leaves the remote\'s own saved prefs alone');
+    // a Controls switch goes to the engine, not into the remote's own storage
     const ctl0 = await storage('sw-sim-controls-v1');
-    await r.click('.planStep[data-step="idle"] .planItem[data-id="sound.wind"] .planToggle');
-    check(await until(async () => (await es()).ctl['sound.wind'] === false, 3000), 'Plan toggle (Night wind off) -> engine');
-    check(await storage('sw-sim-controls-v1') === ctl0, 'Plan toggle on a remote leaves the remote\'s own saved Controls alone');
-    await r.click('.planStep[data-step="idle"] .planItem[data-id="sound.wind"] .planToggle');
-    check(await until(async () => (await es()).ctl['sound.wind'] === true, 3000), 'Plan toggle (Night wind on) -> engine');
+    const wind = () => r.evaluate(() => document.querySelector('.ctlItem[data-id="sound.wind"] input[type=checkbox]').click());
+    await wind();
+    check(await until(async () => (await es()).ctl['sound.wind'] === false, 3000), 'Controls switch (Night wind off) -> engine');
+    check(await storage('sw-sim-controls-v1') === ctl0, 'a Controls switch on a remote leaves the remote\'s own saved Controls alone');
+    await wind();
+    check(await until(async () => (await es()).ctl['sound.wind'] === true, 3000), 'Controls switch (Night wind on) -> engine');
+    await slide(r, '.ctlItem[data-id="light.beat"] .ctlStr input[type=range]', 1); await slide(r, '.ctlItem[data-id="sound.music"] .ctlExtra input[type=range]', 1);
   }
 
-  // ---- Plan song pick (audit 1): the chosen song plays on the engine
+  // ---- the Music section's song list (audit 1): the picked song plays on the engine; closing the section stops it
   if (section('song')) {
-    await r.evaluate(() => window.sim.view('plan')); await sleep(300);
+    await sec(r, 'music'); await sleep(300);
     const tracks = (await es()).tracks, pick = tracks.findIndex((t, i) => i > 1 && !t.candidate);
-    await r.selectOption('#planSong-music', String(pick));
-    check(await until(async () => (await es()).music.idx === pick, 3000), `Plan song select (${tracks[pick].title}) -> engine's next song`);
+    await r.click(`#songList .songBtn[data-idx="${pick}"]`);
+    const playing = await until(async () => { const s = await es(); return s.music.playing && s.music.idx === pick ? s : null; }, 6000);
+    check(!!playing, `Music section song list (${tracks[pick].title}) -> engine plays it (${playing?.music?.title ?? JSON.stringify((await es()).music)})`);
+    check(!!(await es()).music.jukebox, 'a song picked in the list plays as a jukebox song');
+    check(!(await es()).music.isolated, 'playing a song from the list does not isolate (Music only is a switch)');
     await sleep(700);
-    check(await r.evaluate(() => document.getElementById('planSong-music').value) === String(pick), 'Plan song select keeps the pick after the engine echo');
-    await r.click('.planStep[data-step="music"] .planStart');
-    const playing = await until(async () => { const s = await es(); return s.arena.currentState === 'FIGHT' && s.music.playing && s.music.idx === pick ? s : null; }, 6000);
-    check(!!playing, `Plan Start -> engine FIGHT playing the picked song (${playing?.music?.title ?? JSON.stringify((await es()).music)})`);
-    check(!(await es()).music.jukebox, 'the Plan song plays as the game\'s fight music (not the Music tab jukebox)');
-    await r.click('.planStep[data-step="music"] .planNext');
+    const deck = await r.evaluate(() => document.querySelector('#musicView .deckTitle')?.textContent);
+    check(deck === `${pick + 1}. ${tracks[pick].title}`, `the deck keeps the pick after the engine echo (deck "${deck}", engine "${tracks[pick].title}")`);
+    await r.click('#musicView button[aria-label="Next song"]');
     const want = tracks.findIndex((t, i) => i > pick && !t.candidate);
-    check(await until(async () => { const s = await es(); return s.music.idx === want && s.music.playing; }, 4000), `Plan Next song -> engine plays the next song (${want})`);
+    check(await until(async () => { const s = await es(); return s.music.idx === want && s.music.playing; }, 4000), `Next song -> engine plays the next song (${want})`);
+    await sec(r, 'music', false);
+    check(await until(async () => { const s = await es(); return !s.music.playing && !s.music.jukebox; }, 4000), 'closing the Music section stops the jukebox song on the engine');
     await r.evaluate(() => window.sim.jump('IDLE'));
     await until(async () => (await es()).arena.currentState === 'IDLE', 4000);
   }
 
   // ---- Controls: Reset volumes (audit 3), Reset tunables as one command (audit 14)
   if (section('reset')) {
-    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    await sec(r, 'controls'); await sleep(300);
     await slide(r, '.ctlItem[data-id="sound.wind"] .ctlExtra input[type=range]', 0.4);
     check(await until(async () => Math.abs((await es()).mix.wind.vol - 0.4) < 1e-6, 3000), 'Controls wind volume 40% -> engine');
     await r.evaluate(() => document.getElementById('mixReset').click());
@@ -125,7 +136,7 @@ try {
 
   // ---- presence (audit 7, 8)
   if (section('presence')) {
-    await r.evaluate(() => window.sim.view('arena')); await sleep(200);
+    await sleep(200);
     // this page turns the sensor off, another remote turns it on: this page's toggle follows the engine
     await r.evaluate(() => window.sim.setSensor(false));
     check(await until(async () => (await es()).arena.sensor === false, 3000), 'r sensor off -> engine');
@@ -151,7 +162,7 @@ try {
 
   // ---- settings mirrored with the engine (audit 4, 5, 10, 11, 12, 20)
   if (section('prefs')) {
-    await r.evaluate(() => window.sim.view('arena')); await sleep(200);
+    await sleep(200);
     const prefs0 = await storage('sw-sim-prefs-v1');
     const p0 = (await es()).prefs;
     check(!!p0 && typeof p0.sound === 'boolean' && p0.impact && p0.open, `engine_state.prefs: ${JSON.stringify(p0)}`);
@@ -176,7 +187,7 @@ try {
     check(await until(async () => { const p = (await es()).prefs; return p.padSpeaker === 0.3 && p.padOffsetDb === 6; }, 3000), 'pad Speaker volume 30 % and Detector offset +6 dB -> engine');
     await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = true; el.dispatchEvent(new Event('change')); });
     check(await until(async () => (await es()).prefs.ledSandbox === true, 3000), 'design sandbox on -> engine');
-    check(await r.evaluate(() => !document.getElementById('fxRemoteNote').hidden), 'the Effects panel says its stage choices stay on this page');
+    check(await r.evaluate(() => !document.getElementById('fxRemoteNote').hidden), 'the Effects panel says its stage choices change the engine');
     await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = false; el.dispatchEvent(new Event('change')); });
     check(await until(async () => (await es()).prefs.ledSandbox === false, 3000), 'design sandbox off -> engine');
     check(await storage('sw-sim-prefs-v1') === prefs0, 'none of these went into the remote\'s own saved prefs');
@@ -189,15 +200,52 @@ try {
     check(await until(async () => (await r.evaluate(() => document.getElementById('koEnds').checked)) === p0.koEnds, 3000), 'r2 flips koEnds: r\'s toggle follows the engine');
     await r2.context().close();
     const line = await r.evaluate(() => document.getElementById('engineStatus').textContent);
-    check(/^PC engine: sound on · brain renderer/.test(line) && /preset /.test(line) && /tab /.test(line), `engine status line: "${line}"`);
+    check(/^PC engine: sound on · brain renderer/.test(line) && /preset /.test(line) && /forced/.test(line), `engine status line: "${line}"`);
     await r.evaluate(() => { for (const id of ['fixRearm']) { const el = document.getElementById(id); el.checked = !el.checked; el.dispatchEvent(new Event('change')); } });
     await slide(r, '#padSpeaker', 0.6); await slide(r, '#padOffset', 0);
     await sleep(600);
   }
 
+  // ---- the design sandbox's effect choices reach the engine (verifier 5.12: they changed only the remote's hidden rig)
+  if (section('fx')) {
+    await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = true; el.dispatchEvent(new Event('change')); });
+    check(await until(async () => (await es()).prefs.ledSandbox === true, 3000), 'fx: design sandbox on -> engine');
+    const fx0 = (await es()).prefs;
+    check(typeof fx0.ledMode === 'string' && fx0.fxOverrides && fx0.fxParams, `fx: engine_state.prefs has the sandbox look (${JSON.stringify({ m: fx0.ledMode, o: fx0.fxOverrides, p: fx0.fxParams })})`);
+    const mode = await r.evaluate((cur) => [...document.getElementById('ledMode').options].map((o) => o.value).find((v) => v !== cur), fx0.ledMode);
+    await pick(r, '#ledMode', mode);
+    check(await until(async () => (await es()).prefs.ledMode === mode, 3000), `fx: effect preset ${mode} -> engine`);
+    const stage = await r.evaluate(() => document.querySelector('#fxStages .fxStage').dataset.stage);
+    const other = await r.evaluate((st) => [...document.getElementById(`fxsel_${st}`).options].map((o) => o.value).find((v) => v && v !== document.getElementById('ledMode').value), stage);
+    await pick(r, `#fxsel_${stage}`, other);
+    check(await until(async () => (await es()).prefs.fxOverrides[stage] === other, 3000), `fx: ${stage} stage preset ${other} -> engine`);
+    const rng = await r.evaluate((st) => { const el = document.querySelector(`.fxStage[data-stage="${st}"] input[type=range]`); return { id: el.id, min: Number(el.min), max: Number(el.max), v: Number(el.value) }; }, stage);
+    const key = rng.id.slice(`fx_${stage}_`.length), want = rng.v === rng.max ? rng.min : rng.max;
+    await slide(r, `#${rng.id}`, want);
+    check(await until(async () => (await es()).prefs.fxParams[stage]?.[key] === want, 3000), `fx: fine-tune ${stage}.${key} = ${want} -> engine`);
+    check(await r.evaluate(([id, w]) => Number(document.getElementById(id).value) === w, [rng.id, want]), 'fx: the slider stays where it was put (the echo does not rebuild it)');
+    await r.evaluate(() => document.getElementById('fxReset').click()); // inside the closed Effects fold
+    check(await until(async () => { const p = (await es()).prefs; return !Object.keys(p.fxOverrides).length && !Object.keys(p.fxParams).length; }, 3000), 'fx: Reset effects -> the engine\'s stage presets and fine-tuning are cleared');
+    await pick(r, '#ledMode', fx0.ledMode);
+    await until(async () => (await es()).prefs.ledMode === fx0.ledMode, 3000);
+    await r.evaluate(() => { const rm = window.sim.remote, on = rm.onMessage.bind(rm); window.__fails = []; rm.onMessage = (m) => { if (m.type === 'cmd_result' && !m.ok) window.__fails.push(m); on(m); }; rm.cmd({ cmd: 'prefs', set: { fxOverrides: { nope: 'x' } } }); });
+    const bad = await until(() => r.evaluate(() => window.__fails.find((m) => m.cmd === 'prefs')), 3000);
+    check(!!bad && /unknown stage/.test(bad.error) && Object.keys((await es()).prefs.fxOverrides).length === 0, `fx: an unknown stage is refused by the engine (${bad?.error})`);
+    await r.evaluate(() => { const el = document.getElementById('ledSandbox'); el.checked = false; el.dispatchEvent(new Event('change')); });
+    await until(async () => (await es()).prefs.ledSandbox === false, 3000);
+    check(await r.evaluate(() => { const b = document.getElementById('fxReset'); return !b.offsetParent; }), 'fx: Reset effects is hidden with the design sandbox off');
+    // the Fight music bar's next button steps the engine's playlist; Load music (local files) is not offered on a remote
+    const i0 = (await es()).music.idx;
+    await r.evaluate(() => document.getElementById('musicNext').click());
+    check(await until(async () => (await es()).music.idx !== i0, 3000), `fx: the music bar's next button steps the engine (${i0} -> ${(await es()).music.idx})`);
+    check(await r.evaluate(() => document.getElementById('musicFiles').closest('label').hidden), 'fx: Load music is hidden on a remote');
+    await r.evaluate(() => window.sim.remote.cmd({ cmd: 'stop' }));
+    await sleep(300);
+  }
+
   // ---- previews play on the engine (audit 6)
   if (section('preview')) {
-    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    await sec(r, 'controls'); await sleep(300);
     await r.evaluate(() => window.sim.jump('IDLE'));
     await until(async () => (await es()).arena.currentState === 'IDLE', 4000);
     // idle glow off: the engine's strip is dark in IDLE
@@ -217,7 +265,7 @@ try {
 
   // ---- mic (audit 9), echo hold (audit 13)
   if (section('misc')) {
-    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    await sec(r, 'controls'); await sleep(300);
     const mic = await r.evaluate(() => ({ btn: document.getElementById('micBtn').disabled, row: document.querySelector('.ctlItem[data-id="input.mic"] input').disabled, note: document.querySelector('.ctlItem[data-id="input.mic"] small').textContent }));
     check(mic.btn && mic.row && /no microphone/.test(mic.note), `remote: the mic controls are off with a note (${mic.note.slice(0, 60)})`);
     // a late engine echo of an older slider position (bridge/engine lag of 1-2 s) does not move the slider back:
@@ -238,34 +286,61 @@ try {
 
   // ---- the pad table on a remote fills from the engine's detector (audit 11)
   if (section('pad')) {
-    await r.evaluate(() => window.sim.view('shout')); await sleep(400);
-    await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'planpin', on: true }); window.sim.remote.cmd({ cmd: 'hold', state: 'WARMING' }); window.sim.jump('WARMING'); });
+    await sec(r, 'shout'); await sleep(400);
+    await r.evaluate(() => { window.sim.force.set('WARMING'); window.sim.jump('WARMING'); });
     await until(async () => (await es()).arena.currentState === 'WARMING', 4000);
     const el = r.locator('#padArea'); await el.scrollIntoViewIfNeeded(); const b = await el.boundingBox();
     await r.mouse.move(b.x + b.width * 0.55, b.y + b.height * 0.08); await r.mouse.down(); await sleep(1500); await r.mouse.up();
     const row = await until(() => r.evaluate(() => { const tr = document.querySelector('#padRows tr'); return tr ? [...tr.cells].map((c) => c.textContent) : null; }), 3000);
     check(!!row && /engine/.test(row.join(' ')), `the pad table gets a row from the engine's detector: ${JSON.stringify(row)}`);
-    await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'hold', state: null }); window.sim.remote.cmd({ cmd: 'planpin', on: false }); });
+    await r.evaluate(() => window.sim.force.set(null));
   }
 
-  // ---- Music only banner, engine detector, the switches that said nothing (audit 15, 17, 19, 21, 22)
-  if (section('b3')) {
-    // another remote opens the Music tab: the engine is in Music only; this remote shows it on its own tab, with an exit
-    await r.evaluate(() => window.sim.view('arena')); await sleep(300);
+  // ---- Force mode (header buttons): reaches the engine, shows on another remote, Stop forcing ends it
+  if (section('force')) {
     const r2 = await open(PAGE, 390, 844, 'r2');
     await until(() => r2.evaluate(() => window.sim.remote?.active), 5000);
-    await r2.evaluate(() => window.sim.view('music'));
-    check(await until(async () => (await es()).music.isolated, 4000), 'a remote on the Music tab puts the engine in Music only');
-    check(await until(() => r.evaluate(() => document.getElementById('musicOnlyBanner')?.hidden === false), 3000), 'the other remote (Arena tab) shows the Music only banner');
-    check(/Music only on the PC engine/.test(await r.evaluate(() => document.getElementById('musicOnlyText')?.textContent)), 'the banner says what is off');
+    check(await until(async () => (await es()).force === null, 3000), 'engine: no force on a fresh engine');
+    await r.click('#forceRow .forceBtn[data-force="FIGHT"]');
+    check(await until(async () => { const s = await es(); return s.force?.target === 'FIGHT' && s.arena.currentState === 'FIGHT'; }, 5000), 'Force FIGHT button -> engine forced and in FIGHT');
+    check(await until(() => r2.evaluate(() => document.getElementById('forceBanner').hidden === false), 3000), 'the other remote shows the force banner');
+    check(await until(() => r2.evaluate(() => document.querySelector('#forceRow .forceBtn[data-force="FIGHT"]').classList.contains('on')), 3000), 'the other remote marks Force FIGHT as on');
+    await sleep(8000); // past the engine's 6 s lease: the page renews it
+    check((await es()).force?.target === 'FIGHT', 'the remote renews the force: still FIGHT after 8 s');
+    await r2.click('#forceExit');
+    check(await until(async () => (await es()).force === null, 3000), 'Stop forcing on the other remote -> the engine\'s force is off');
+    check(await until(() => r.evaluate(() => document.getElementById('forceBanner').hidden), 3000), 'the first remote\'s banner goes away');
+    await r2.context().close();
+    await r.evaluate(() => window.sim.jump('IDLE')); await until(async () => (await es()).arena.currentState === 'IDLE', 4000);
+  }
+
+  // ---- Music only, engine detector, the switches that said nothing (audit 15, 17, 19, 21, 22)
+  if (section('b3')) {
+    // Music only is an explicit switch, off by default; opening the Music section does not isolate
+    const r2 = await open(PAGE, 390, 844, 'r2');
+    await until(() => r2.evaluate(() => window.sim.remote?.active), 5000);
+    const m0 = (await es()).music;
+    check(m0.musicOnly === false && m0.isolated === false, `a fresh engine: Music only off (musicOnly ${m0.musicOnly}, isolated ${m0.isolated})`);
+    check(m0.view === undefined, 'engine_state.music has no view any more');
+    await sec(r2, 'music'); await sleep(1500);
+    check(await r2.evaluate(() => document.getElementById('musicOnly').checked) === false, 'the Music only switch shows off on a remote');
+    const m1 = (await es()).music;
+    check(m1.isolated === false && m1.musicOnly === false, `opening the Music section does not isolate (isolated ${m1.isolated})`);
+    check(await r.evaluate(() => document.getElementById('musicOnlyBanner').hidden), 'no Music only banner while it is off');
+    // r2 turns it on: the engine isolates; the other remote shows the banner with an exit
+    await r2.evaluate(() => document.getElementById('musicOnly').click());
+    check(await until(async () => { const m = (await es()).music; return m.musicOnly && m.isolated; }, 4000), 'the Music only switch on a remote -> the engine is in Music only');
+    check(await until(() => r.evaluate(() => document.getElementById('musicOnlyBanner')?.hidden === false), 3000), 'the other remote shows the Music only banner');
+    check(/Music only on the PC engine/i.test(await r.evaluate(() => document.getElementById('musicOnlyText')?.textContent)), 'the banner says what is off');
     if (process.env.SHOTS) await r.screenshot({ path: `${OUT}/music-only-banner.png`, clip: { x: 0, y: 0, width: 390, height: 300 } });
     await r.evaluate(() => document.getElementById('musicOnlyExit')?.click());
-    check(await until(async () => !(await es()).music.isolated, 3000), 'Turn Music only off: the engine leaves Music only');
+    check(await until(async () => { const m = (await es()).music; return !m.musicOnly && !m.isolated; }, 3000), 'Turn off in the banner: the engine leaves Music only');
     check(await until(() => r.evaluate(() => document.getElementById('musicOnlyBanner')?.hidden), 3000), 'the banner goes away');
-    await r2.evaluate(() => window.sim.remote.cmd({ cmd: 'musiconly', on: true })); await r2.evaluate(() => window.sim.view('arena')); await sleep(300); await r2.context().close();
+    check(await until(() => r2.evaluate(() => document.getElementById('musicOnly').checked === false), 3000), 'the other remote\'s switch follows (off)');
+    await sec(r2, 'music', false); await sleep(300); await r2.context().close();
 
-    // the Shout tab's detector on a remote shows the engine's detector (engine_state.det)
-    await r.evaluate(() => window.sim.view('shout')); await sleep(300);
+    // the Shout section's detector on a remote shows the engine's detector (engine_state.det)
+    await sec(r, 'shout'); await sleep(300);
     const det = await until(async () => (await es()).det?.f, 4000);
     check(!!det, `the engine publishes its detector (det.f band ${det?.band_db})`);
     check(await until(async () => { const d = (await es()).det?.f; const t = await r.evaluate(() => document.getElementById('lvlVal').textContent); return d && t.includes(`floor ${d.noise_floor_db.toFixed(1)}`); }, 3000),
@@ -274,7 +349,7 @@ try {
     if (process.env.SHOTS) await r.locator('#detectorPanel').screenshot({ path: `${OUT}/shout-detector-remote.png` });
 
     // switches that are on but do nothing say why; mode sliders show only in their mode
-    await r.evaluate(() => window.sim.view('controls')); await sleep(300);
+    await sec(r, 'controls'); await sleep(300);
     const unfold = (g) => r.evaluate((id) => { const f = document.querySelector(`.ctlGroup[data-group="${id}"] [aria-expanded]`); if (f?.getAttribute('aria-expanded') === 'false') f.click(); }, g);
     const tun = (k, v) => r.evaluate(([key, x]) => window.sim.tunEls[key].set(x), [k, v]);
     const gate = (id) => r.evaluate((i) => { const g = document.querySelector(`.ctlItem[data-id="${i}"] .ctlGate`); return g && !g.hidden ? g.textContent : ''; }, id);
