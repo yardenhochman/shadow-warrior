@@ -59,6 +59,11 @@ pub struct Cue {
 }
 
 impl Cue {
+    /// A SHOUT cue: the detector should fire in its window. Every other kind is a distractor.
+    pub fn is_shout(&self) -> bool {
+        self.kind == "SHOUT"
+    }
+
     /// NEAR / MID / FAR when the prompt mentions it.
     pub fn block(&self) -> Option<&'static str> {
         let p = self.prompt.as_deref()?.to_uppercase();
@@ -173,7 +178,7 @@ pub struct Eval {
 
 impl Eval {
     pub fn shout_cues(&self) -> impl Iterator<Item = &CueResult> {
-        self.cues.iter().filter(|c| c.cue.kind == "SHOUT")
+        self.cues.iter().filter(|c| c.cue.is_shout())
     }
     pub fn n_shout(&self) -> usize {
         self.shout_cues().count()
@@ -208,7 +213,7 @@ pub fn evaluate_cues(cues: &[Cue], dets: &[Detection], frames: &[FrameFeatures],
     for cue in cues {
         let first = dets.iter().find(|d| in_window(cue, d.t)).map(|d| d.t);
         let mut r = CueResult { cue: cue.clone(), hit: false, det_t: first, onset_t: None };
-        if cue.kind == "SHOUT" {
+        if cue.is_shout() {
             r.hit = first.is_some();
             let lo = cue.t - WINDOW_PRE;
             let hi = first.unwrap_or(cue.t + WINDOW_POST);
@@ -223,7 +228,7 @@ pub fn evaluate_cues(cues: &[Cue], dets: &[Detection], frames: &[FrameFeatures],
         ev.cues.push(r);
     }
     for d in dets {
-        if cues.iter().any(|c| c.kind == "SHOUT" && in_window(c, d.t)) {
+        if cues.iter().any(|c| c.is_shout() && in_window(c, d.t)) {
             continue;
         }
         let kind = cues.iter().find(|c| in_window(c, d.t)).map_or("none".to_string(), |c| c.kind.clone());
@@ -344,7 +349,7 @@ pub fn format_eval(ev: &Eval) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "  cue  kind   t(s)   result  det_t   from_cue(ms)  onset_t  latency(ms)  prompt");
     for (i, r) in ev.cues.iter().enumerate() {
-        let result = if r.cue.kind == "SHOUT" {
+        let result = if r.cue.is_shout() {
             if r.hit { "HIT" } else { "MISS" }
         } else if r.det_t.is_some() {
             "FP"
