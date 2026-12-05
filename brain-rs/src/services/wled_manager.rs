@@ -846,7 +846,9 @@ impl WledManager {
             }
             Err(e) => {
                 self.stats.record_poll_failure(ip);
-                self.link.fail(ip, &e)
+                let why = health::describe_error(&anyhow::Error::from(e), sent.elapsed());
+                warn!("WLED {ip} health poll failed: {why}");
+                self.link.fail(ip, &why)
             }
         }
     }

@@ -83,9 +83,10 @@ async fn drain(client: Client, ip: String, slot: Arc<Mutex<Slot>>) {
                 }
             }
         };
+        let started = std::time::Instant::now();
         let res = match post_state(&client, &ip, &job.payload).await {
             Ok(()) => Push::Ok,
-            Err(e) => Push::Failed(e.to_string()),
+            Err(e) => Push::Failed(super::health::describe_error(&e, started.elapsed())),
         };
         let _ = job.tx.send(res);
     }

@@ -8,6 +8,31 @@ use std::sync::Mutex;
 
 use crate::core::{Event, SharedEventBus};
 
+/// A WLED HTTP failure as one log line: what failed (connect, timeout, request, body, status),
+/// how long the call ran before it failed, and the full cause chain. "error sending request"
+/// alone cannot tell a refused connection from a timeout from a reset, and the three point at
+/// different culprits (controller out of sockets, Wi-Fi gone, controller busy).
+pub(super) fn describe_error(e: &anyhow::Error, elapsed: std::time::Duration) -> String {
+    let kind = e
+        .downcast_ref::<reqwest::Error>()
+        .map(|r| {
+            if r.is_timeout() {
+                "timeout"
+            } else if r.is_connect() {
+                "connect"
+            } else if r.is_body() || r.is_decode() {
+                "body"
+            } else if r.is_request() {
+                "request"
+            } else {
+                "http"
+            }
+        })
+        .unwrap_or("other");
+    let chain = e.chain().map(|c| c.to_string()).collect::<Vec<_>>().join(": ");
+    format!("{kind} after {} ms: {chain}", elapsed.as_millis())
+}
+
 /// Consecutive failures before a controller is declared disconnected.
 pub(super) const FAIL_THRESHOLD: u32 = 3;
 
@@ -92,6 +117,15 @@ impl LinkHealth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describe_error_names_kind_elapsed_and_chain() {
+        let plain = anyhow::anyhow!("boom").context("while pushing");
+        assert_eq!(
+            describe_error(&plain, std::time::Duration::from_millis(5)),
+            "other after 5 ms: while pushing: boom"
+        );
+    }
     use crate::core::EventBus;
     use std::sync::Arc;
 
