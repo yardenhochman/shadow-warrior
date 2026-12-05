@@ -107,12 +107,12 @@ impl Default for ShoutLook {
 }
 
 /// Pleasant fill hues (degrees): no white, nothing near the idle breath (red, 0; the old purple 250..300 stays out too) and nothing in the teal band
-/// (150..200) that belongs to shouts and the cyan voice meter. Ordered so that stepping by 3 visits all and
-/// neighbours in the list look different.
+/// (150..200) that belongs to shouts and the cyan voice meter. Ordered so that stepping by 1 visits all and
+/// list neighbours (wrapping) differ by 72 deg or more, like the simulator's palette.
 pub const FILL_HUES: [f32; 8] = [68.0, 215.0, 48.0, 330.0, 105.0, 28.0, 232.0, 140.0];
 
-/// The fill hue of WARMING session `seed`: callers advance `seed` by 3 per session (and start at a random value), so
-/// two consecutive sessions never repeat a hue.
+/// The fill hue of WARMING session `seed`: callers advance `seed` by 1 per session (and start at a random value), so
+/// two consecutive sessions differ by 72 deg or more (see `FILL_HUES`).
 pub fn fill_hue_for(seed: u32) -> f32 {
     FILL_HUES[seed as usize % FILL_HUES.len()]
 }
@@ -483,5 +483,33 @@ impl Layer for PresetLayer {
                 *o = Px::opaque([0.0; 3]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod fill_hue_tests {
+    use super::*;
+
+    /// The brain steps the seed by 1 per session (wled_manager `next_fill_seed`), like the simulator's brainleds.js.
+    #[test]
+    fn consecutive_session_hues_differ_by_at_least_72_deg() {
+        let mut prev = fill_hue_for(0);
+        for seed in 1..=(2 * FILL_HUES.len() as u32 + 1) {
+            let h = fill_hue_for(seed);
+            let d = (h - prev).abs();
+            let d = d.min(360.0 - d);
+            assert!(d >= 72.0, "seed {seed}: {prev} -> {h} is only {d} deg apart");
+            prev = h;
+        }
+        // across the u32 wrap too (8 divides 2^32, so the palette cycle stays aligned)
+        let d = (fill_hue_for(u32::MAX) - fill_hue_for(0)).abs();
+        assert!(d.min(360.0 - d) >= 72.0);
+    }
+
+    /// The simulator sequence from a fresh session counter of 0 (brainleds.js: +1 per session, FILL_HUES order).
+    #[test]
+    fn sequence_matches_simulator_palette_order() {
+        let got: Vec<f32> = (0..8).map(fill_hue_for).collect();
+        assert_eq!(got, vec![68.0, 215.0, 48.0, 330.0, 105.0, 28.0, 232.0, 140.0]);
     }
 }
