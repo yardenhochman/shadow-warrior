@@ -142,7 +142,8 @@ impl FrameTx {
                     udp_ok = true;
                     net::UDP_SENT.fetch_add(1, Ordering::Relaxed);
                 }
-                Err(_) => {
+                Err(e) => {
+                    net::UDP_LAST_ERRNO.store(e.raw_os_error().unwrap_or(-1) as u32, Ordering::Relaxed);
                     net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
                 }
             }
@@ -542,11 +543,12 @@ fn main() -> anyhow::Result<()> {
             );
         }
         info!(
-            "net: {} rssi {} dBm udp_sent={} udp_dropped={} connects={}",
+            "net: {} rssi {} dBm udp_sent={} udp_dropped={} (last errno {}) connects={}",
             if net::UP.load(Ordering::Relaxed) { "up" } else { "down" },
             net::RSSI.load(Ordering::Relaxed),
             net::UDP_SENT.load(Ordering::Relaxed),
             net::UDP_DROPPED.load(Ordering::Relaxed),
+            net::UDP_LAST_ERRNO.load(Ordering::Relaxed) as i32,
             net::CONNECTS.load(Ordering::Relaxed),
         );
         info!(
