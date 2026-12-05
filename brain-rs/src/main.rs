@@ -20,6 +20,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use std::future::IntoFuture;
 use std::sync::Arc;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
@@ -36,8 +37,13 @@ use crate::services::{
 fn main() -> Result<()> {
     let rt = core::rt::build_main()?;
     // Realtime loops (LED, station DSP) get their own threads; kept alive until exit.
-    let _realtime = core::rt::install_realtime()?;
-    rt.block_on(run())
+    let realtime = core::rt::install_realtime()?;
+    let result = rt.block_on(run());
+    // Dropping a runtime waits for its blocking threads (BLE, audio, file I/O) without limit; a
+    // stuck one would hold the process until systemd SIGKILLs it. Bound the wait.
+    realtime.shutdown_timeout(core::rt::RUNTIME_EXIT);
+    rt.shutdown_timeout(core::rt::RUNTIME_EXIT);
+    result
 }
 
 async fn run() -> Result<()> {
@@ -343,9 +349,15 @@ async fn run() -> Result<()> {
     info!("🌐 Dashboard available at http://localhost:{}", config.server.port);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // Open SSE/WebSocket streams never end, so axum's graceful drain alone can wait forever:
+    // give it a short grace after the signal, then carry on with the cleanup below.
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let serve = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal(stop.clone()))
+        .into_future();
+    if let Some(served) = core::rt::serve_with_grace(serve, stop.notified(), core::rt::SHUTDOWN_DRAIN).await {
+        served?;
+    }
 
     // Cleanup on shutdown
     info!("Shutting down...");
@@ -359,7 +371,7 @@ async fn run() -> Result<()> {
 }
 
 /// Resolves on SIGINT or SIGTERM so `main` can run its cleanup.
-async fn shutdown_signal() {
+async fn shutdown_signal(stop: Arc<tokio::sync::Notify>) {
     use tokio::signal::unix::{signal, SignalKind};
     let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
     tokio::select! {
@@ -367,6 +379,7 @@ async fn shutdown_signal() {
         _ = term.recv() => {}
     }
     info!("Shutdown signal received");
+    stop.notify_one();
 }
 
 // Serve index.html at root
