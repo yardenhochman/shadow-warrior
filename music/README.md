@@ -139,8 +139,18 @@ track. Like `segments.json` it is tracked: beat times are not copyrighted.
 - **Grid shift**: librosa's beat grid trailed the drums by about 45 ms on most tracks. `shift` (s) is
   already added to `beats`: the grid is moved onto the most common kick/snare offset.
 - Tempos under 80 bpm are doubled (half-time tracking).
+- **Guitar riff** (Yarden 5.12: on guitar-led tracks the lights should sit on the riff, not the
+  drums): `riff` (guitar attacks, `{"t", "a"}`) and `gtr` (guitar loudness 0..1, every 40 ms) for
+  every track; `lead: "riff"` for the `RIFF_LEAD` tracks whose guitar shows a riff (≥ 20 hits a
+  minute). The guitar comes from a Demucs stem: `uv run music/stems.py` (the `RIFF_LEAD` tracks, ~15 s
+  each on the GPU) writes `~/.cache/sw-stems/<track>.other.flac` (regenerable, not tracked; `SW_STEMS`
+  moves it), then run `beats.py` for the same tracks. Without a stem the riff comes from the full
+  mix and the track gets no lead. Today Walk, Break Stuff, Dragula, RATM and Metallica lead with the
+  riff; Godsmack's wall of guitar has no riff attacks (~11 a minute), so it keeps the beat. With lead
+  the lights pulse on the riff, dim in its stops, and drop drum hits that miss it (`js/beatlayer.js`).
 - `uv run music/test_beats.py` checks timing on a synthetic 120 bpm track with known kicks and
-  snares (recall ≥ 95 %, every hit and the grid within 20 ms).
+  snares (recall ≥ 95 %, every hit and the grid within 20 ms), and the riff on a synthetic distorted
+  guitar with stops, from the mix and from the guitar alone.
 
 The simulator's **Lights dance to the beat** tunable (prototype, card 930, `js/beatlayer.js`)
 reads it: in FIGHT the lower lights pump on each beat and a punch makes the dance bigger (0 off,

@@ -43,11 +43,13 @@ riff, the most important part of the song"):
         coming back after a stop (loudness from under 0.25 to over 0.55), always a = 1;
     "gtr": [...], the loudness of that band every GTR_STEP s, 5th..95th percentile mapped to 0..1,
         so a riff's stops (the guitar cuts out) read near 0;
-    "lead": "riff" for the tracks in RIFF_LEAD: the lights follow the riff instead of the beat grid
-        (js/beatlayer.js). Other tracks get riff and gtr too but keep following the beats.
+    "lead": "riff" for the tracks in RIFF_LEAD whose guitar stem (music/stems.py, Demucs) shows a
+        riff (RIFF_MIN_RATE): the lights follow the riff instead of the beat grid (js/beatlayer.js).
+        With a stem, riff and gtr come from the guitar alone. Other tracks keep following the beats.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -67,7 +69,19 @@ GTR_STEP = 0.04        # s per "gtr" loudness value (25/s)
 RIFF_BAND = (150, 2500)
 RIFF_STOP, RIFF_BACK = 0.25, 0.55   # guitar loudness (0..1) of a stop, and of the riff coming back
 # tracks whose lights follow the guitar riff, not the drums (Yarden 5.12)
-RIFF_LEAD = {"07-pantera-walk.mp3"}
+# guitar-led tracks (Yarden 5.12): their lights follow the riff when their guitar stem (music/stems.py)
+# shows one: at least RIFF_MIN_RATE hits a minute (Godsmack's wall of guitar has ~9, so it keeps the beat)
+RIFF_LEAD = {"07-pantera-walk.mp3", "08-limp-bizkit-break-stuff.mp3", "09-godsmack-i-stand-alone.mp3",
+             "13-rob-zombie-dragula.mp3", "14-ratm-killing-in-the-name.mp3", "15-metallica-master-of-puppets.mp3"}
+RIFF_MIN_RATE = 20
+RIFF_PLAYING = 0.25     # stem: a hit counts only when the guitar gets this loud (0..1) within the next 60 ms
+RIFF_FLOOR_DB = 1.0     # stem: smallest flux peak (dB) that counts; a real stem's median is ~1.3 dB, a clean one ~0.1
+STEMS_DIR = Path(os.environ.get("SW_STEMS", Path.home() / ".cache" / "sw-stems"))
+
+
+def stem_path(track: Path) -> Path:
+    """Where music/stems.py keeps a track's guitar ("other") stem."""
+    return STEMS_DIR / f"{track.stem}.other.flac"
 DRUM_RATE = {"kick": (1.0, 0.45), "snare": (0.5, 0.9), "hat": (2.0, 0.22), "mel": (1.0, 0.4)}  # at most per beat, min spacing in beats
 
 
@@ -189,31 +203,46 @@ def shape(y: np.ndarray, sr: int, frames: np.ndarray, accent: np.ndarray):
     return energy, bar, sections
 
 
-def _band_flux(y: np.ndarray, sr: int, n_fft: int, n_mels: int):
-    """Positive spectral flux (dB, log mel) and power in RIFF_BAND, per DRUM_HOP frame."""
+def _band_flux(y: np.ndarray, sr: int, n_fft: int, n_mels: int, rng: tuple[int, int] = RIFF_BAND):
+    """Positive spectral flux (dB, log mel) and power in `rng` (Hz), per DRUM_HOP frame."""
     S = librosa.feature.melspectrogram(y=y, sr=sr, hop_length=DRUM_HOP, n_fft=n_fft, n_mels=n_mels, fmin=60, fmax=8000)
     mf = librosa.mel_frequencies(n_mels=n_mels, fmin=60, fmax=8000)
-    band = S[(mf >= RIFF_BAND[0]) & (mf < RIFF_BAND[1])]
+    band = S[(mf >= rng[0]) & (mf < rng[1])]
     L = librosa.power_to_db(band)
     return np.maximum(0, np.diff(L, axis=1, prepend=L[:, :1])).mean(0), band.sum(0)
 
 
-def riff(y: np.ndarray, sr: int) -> dict:
+def riff(y: np.ndarray, sr: int, guitar: np.ndarray | None = None) -> dict:
     """Guitar attacks and guitar loudness (see the module doc).
+
+    With `guitar` (the track's Demucs "other" stem, music/stems.py): attacks and loudness of that
+    stem alone, so vocals and drums cannot pass for the riff (Break Stuff: the drums and vocals fill
+    the guitar's gaps). A hit in a silent stop (RIFF_PLAYING) does not count; the lights dim
+    there anyway (js/beatlayer.js riff gate).
+    Without it, the full mix:
 
     Found in the harmonic part (HPSS), so kicks and snares in the same band don't count; HPSS
     smears the timing, so each hit then moves to the sharpest attack within 50 ms in a short
     (23 ms) window of the full track. A long window would put a riff's return after a stop
     ~35 ms early (in dB any energy entering the window is a jump)."""
-    harm, _ = librosa.effects.hpss(y, margin=1.0)
-    fh, _ = _band_flux(harm, sr, 2048, 96)
-    fs, power = _band_flux(y, sr, 512, 40)
-    pk = librosa.util.peak_pick(fh, pre_max=4, post_max=4, pre_avg=20, post_avg=8,
-                                delta=float(np.median(fh)) * 1.5, wait=int(0.08 * sr / DRUM_HOP))
+    if guitar is not None:
+        fs, power = _band_flux(guitar, sr, 512, 40, (80, 6000))
+        fh = fs
+        pk = librosa.util.peak_pick(fs, pre_max=3, post_max=3, pre_avg=10, post_avg=5,
+                                    delta=max(float(np.median(fs)) * 2.0, RIFF_FLOOR_DB), wait=int(0.08 * sr / DRUM_HOP))
+    else:
+        harm, _ = librosa.effects.hpss(y, margin=1.0)
+        fh, _ = _band_flux(harm, sr, 2048, 96)
+        fs, power = _band_flux(y, sr, 512, 40)
+        pk = librosa.util.peak_pick(fh, pre_max=4, post_max=4, pre_avg=20, post_avg=8,
+                                    delta=float(np.median(fh)) * 1.5, wait=int(0.08 * sr / DRUM_HOP))
     w = int(0.05 * sr / DRUM_HOP)
     loud = librosa.power_to_db(power + 1e-10)
     lo, hi = np.percentile(loud, [5, 95])
     env = np.clip((loud - lo) / max(hi - lo, 1e-6), 0, 1)
+    if guitar is not None and len(pk):  # stem: no hits in the stops (bleed, pick noise)
+        ahead = int(np.ceil(0.06 * sr / DRUM_HOP))
+        pk = np.array([p for p in pk if env[p:p + ahead + 1].max() >= RIFF_PLAYING], dtype=int)
     # the riff coming back after a stop (HPSS smooths over a short stop): the loudness was under
     # RIFF_STOP within the last 150 ms and now climbs past RIFF_BACK; these are the strongest hits
     back = int(0.15 * sr / DRUM_HOP)
@@ -254,6 +283,14 @@ def grid(path: Path) -> dict:
     ref = np.percentile(peak, 95) if len(peak) else 1.0
     accent = np.clip(peak / max(ref, 1e-6), 0, 1)
     energy, bar, sections = shape(y, sr, frames, accent)
+    # the riff: from the guitar stem when there is one (music/stems.py), else the full mix
+    sp = stem_path(path)
+    guitar = librosa.load(sp, sr=sr, mono=True)[0] if sp.exists() else None
+    rf = riff(y, sr, guitar)
+    rate = len(rf["riff"]["t"]) / max(len(y) / sr / 60, 1e-6)
+    lead = path.name in RIFF_LEAD and guitar is not None and rate >= RIFF_MIN_RATE
+    if path.name in RIFF_LEAD and not lead:
+        print(f"{path.name}: no riff lead ({'no guitar stem, run music/stems.py' if guitar is None else f'{rate:.0f} riff hits/min < {RIFF_MIN_RATE}'})", flush=True)
     return {
         "bpm": round(float(np.atleast_1d(tempo)[0]), 1),
         "shift": round(shift, 3),
@@ -263,8 +300,8 @@ def grid(path: Path) -> dict:
         "bar": bar,
         "sections": [round(float(times[i] + shift), 3) for i in sections],
         **dr,
-        **riff(y, sr),
-        **({"lead": "riff"} if path.name in RIFF_LEAD else {}),
+        **rf,
+        **({"lead": "riff"} if lead else {}),
     }
 
 

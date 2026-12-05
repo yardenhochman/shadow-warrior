@@ -51,7 +51,8 @@
 //   (the floor glow alone; Meta 5.12).
 // - Riff lead (Yarden 5.12, Pantera "Walk": "the effect doesn't sit on the sound; maybe on the
 //   guitar riff, the most important part of the song"): a track whose grid has lead 'riff'
-//   (music/beats.py RIFF_LEAD) pumps / swells / flashes on its guitar hits (grid.riff) instead of
+//   (music/beats.py RIFF_LEAD; riff and loudness from the guitar stem, music/stems.py; Walk, Break
+//   Stuff, Dragula, RATM, Metallica) pumps / swells / flashes on its guitar hits (grid.riff) instead of
 //   the beat grid, and everything this layer adds dims to `riffGate` while the guitar is silent
 //   (grid.gtr, the riff's stops). In instruments mode the melody column plays the riff, and the
 //   riff coming back after a stop (a hit of strength 1) lights every column instead of a kick.
@@ -123,7 +124,8 @@ export const BEAT_STYLE = {
   smoothMix: 0.55,    // the swell's level in mix at full share
   // riff lead (grid.lead === 'riff')
   riffGate: 0.2,      // share of the layer's light left while the guitar is silent
-  riffOn: 0.5,        // guitar loudness (0..1) at which the layer is at full light
+  riffOff: 0.1, riffOn: 0.3, // guitar loudness (0..1): at or under riffOff the layer is at riffGate, from riffOn at full
+                      // light; only real stops dim, not the dips between the notes of a fast riff (Metallica)
   riffAttack: 0.015, riffRelease: 0.05, // seconds
   riffBack: 0.97,     // a riff hit at least this strong is the riff coming back: every column lights
   riffBackGap: 0.8,   // s, at most one all-columns riff return per this (Walk's stops come ~1 s apart)
@@ -259,7 +261,7 @@ export class BeatLayer {
     // riff lead: everything this layer adds dims while the guitar is silent (the riff's stops)
     const s = this.s, gt = this.grid.gtr, x = Math.max(0, t - s.latency) / 0.04, i = Math.min(gt.length - 1, Math.floor(x));
     const e = gt[i]; // held, not interpolated: the gate must not open before the riff comes back
-    const want = s.riffGate + (1 - s.riffGate) * Math.min(1, e / s.riffOn);
+    const want = s.riffGate + (1 - s.riffGate) * Math.min(1, Math.max(0, (e - s.riffOff) / (s.riffOn - s.riffOff)));
     this.gate += (want - this.gate) * (1 - Math.exp(-dt / (want > this.gate ? s.riffAttack : s.riffRelease)));
     const before = cols.map((a) => a.slice());
     this.mixApply(cols, n, t, dt);

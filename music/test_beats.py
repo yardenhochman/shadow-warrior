@@ -13,7 +13,8 @@ or if the shifted beat grid is more than 20 ms off the kicks: the lights would l
 Riff (Yarden 5.12, Pantera "Walk": the lights should sit on the guitar riff): the same loop with
 a distorted guitar playing a syncopated riff with stops. Fails if a guitar note onset is missed or
 more than 25 ms off, if fewer than 80 % of the riff hits land on a guitar note (drums leaking in),
-or if the guitar loudness does not drop in the stops.
+or if the guitar loudness does not drop in the stops. The same from the guitar alone as its stem
+(music/stems.py), where at least 95 % of the hits must land on a note.
 """
 
 import sys
@@ -72,14 +73,16 @@ def guitar(n: int) -> tuple[np.ndarray, np.ndarray, list[tuple[float, float]]]:
     return y, np.array(notes), stops
 
 
-def riff_check(problems: list[str]) -> None:
+def riff_check(problems: list[str], stem: bool = False) -> None:
+    """The riff from the full mix, or (stem) from the guitar alone as music/stems.py gives it."""
     y, kicks, snares = synth()
     g, notes, stops = guitar(len(y))
     y = y + g
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "riff.wav"
-        sf.write(wav, y / np.abs(y).max() * 0.9, SR)
-        r = beats.riff(*beats.librosa.load(wav, sr=SR, mono=True))
+        peak = np.abs(y).max()
+        sf.write(wav, y / peak * 0.9, SR)
+        r = beats.riff(*beats.librosa.load(wav, sr=SR, mono=True), guitar=g / peak * 0.9 if stem else None)
     recall, worst = match(r["riff"]["t"], notes, tol=0.05)
     found = np.array(r["riff"]["t"])
     prec = np.mean([np.min(np.abs(notes - x)) <= 0.05 for x in found]) if len(found) else 0.0
@@ -87,14 +90,15 @@ def riff_check(problems: list[str]) -> None:
     at = lambda a, b: env[int(a / beats.GTR_STEP):int(b / beats.GTR_STEP) + 1]
     quiet = np.concatenate([at(a, b) for a, b in stops[1:-1]])
     play = np.concatenate([at(n + 0.05, n + 0.15) for n in notes[5:-5]])
-    print(f"riff: {len(found)} found / {len(notes)} notes, recall {recall:.0%}, on a note {prec:.0%}, worst error {worst * 1000:.0f} ms, "
+    name = "riff (stem)" if stem else "riff"
+    print(f"{name}: {len(found)} found / {len(notes)} notes, recall {recall:.0%}, on a note {prec:.0%}, worst error {worst * 1000:.0f} ms, "
           f"loudness in the stops {np.median(quiet):.2f} vs playing {np.median(play):.2f}")
     if recall < 0.9 or worst > 0.025:
-        problems.append(f"riff recall {recall:.0%} worst {worst * 1000:.0f} ms")
-    if prec < 0.8:
-        problems.append(f"riff hits on a guitar note only {prec:.0%}")
+        problems.append(f"{name} recall {recall:.0%} worst {worst * 1000:.0f} ms")
+    if prec < (0.95 if stem else 0.8):
+        problems.append(f"{name} hits on a guitar note only {prec:.0%}")
     if not (np.median(quiet) < 0.25 and np.median(play) > 0.6):
-        problems.append(f"guitar loudness does not drop in the stops ({np.median(quiet):.2f} vs {np.median(play):.2f})")
+        problems.append(f"{name}: guitar loudness does not drop in the stops ({np.median(quiet):.2f} vs {np.median(play):.2f})")
 
 
 def match(found: list[float], truth: np.ndarray, tol: float = 0.05) -> tuple[float, float]:
@@ -123,6 +127,7 @@ def main() -> int:
     if np.median(off) > 0.02:
         problems.append(f"grid {np.median(off) * 1000:.0f} ms off the kicks")
     riff_check(problems)
+    riff_check(problems, stem=True)
     print("PROBLEMS: " + "; ".join(problems) if problems else "ok")
     return 1 if problems else 0
 

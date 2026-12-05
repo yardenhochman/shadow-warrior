@@ -351,6 +351,13 @@ for (const mode of [1, 2]) {
     if (!(inStop < 0.5 * playing)) problems.push(`riff ${name}: the stops do not dim (${inStop.toFixed(3)} vs ${playing.toFixed(3)} while playing)`);
     console.log(`riff ${name}: rise on riff ${avg(onRiff).toFixed(3)} vs beats without ${avg(onBeatOnly).toFixed(3)}, stop ${inStop.toFixed(3)} vs playing ${playing.toFixed(3)}`);
   }
+  // 6. a fast riff (loudness dipping to 0.35 between notes every 70 ms, Metallica) does not dim; only stops do
+  {
+    const fast = { ...lead, gtr: gtr.map((_, i) => (i % 2 ? 0.35 : 0.9)) };
+    const L = new BeatLayer(beatStyle('')); L.setTrack(fast); L.drums = 0;
+    let lo = 1; for (let t = 0.9; t < 6; t += dt) { L.apply(cols(), N, t, dt); if (t > 1.5) lo = Math.min(lo, L.gate); }
+    if (!(lo > 0.95)) problems.push(`riff: a fast riff's dips dim the layer (gate down to ${lo.toFixed(2)})`);
+  }
   // 5. dance (drums 3): columns turn on only on riff hits, not on the beat grid
   {
     const L = new BeatLayer(beatStyle('')); L.setTrack(lead); L.drums = 3;
