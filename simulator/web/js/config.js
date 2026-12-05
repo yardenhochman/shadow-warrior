@@ -89,7 +89,7 @@ export const TUNABLES = [
   { section: 'audio', key: 'vad_hangover_frames', def: 6, min: 0, max: 30, step: 1, int: true, name: 'Voice gate hold time', unit: 'frames (16 ms)',
     help: 'How long the voice gate stays open after the voice detector stops hearing a voice.',
     more: 'Voice detectors flicker on and off within a single shout; holding the gate open for a few frames bridges those drops. The default 6 frames is about 0.1 s. Too high lets the tail of a shout or an echo count as voice; 0 closes the gate the instant the detector drops.' },
-  { section: 'audio', key: 'shout_margin_db', def: 30.0, min: 0, max: 40, step: 0.5, name: 'Loudness above background needed', unit: 'dB',
+  { section: 'audio', key: 'shout_margin_db', def: 30.0, min: 0, max: 60, step: 0.5, name: 'Loudness above background needed', unit: 'dB',
     help: 'How much louder than the room noise a sound must be to count as a shout.',
     more: 'The detector tracks the background level (falls quickly, rises slowly), and a frame must exceed it by this many dB. It is the main sensitivity control: lower and quieter or more distant people trigger shouts, higher and only close, loud shouts do. Shout strength grows with every dB above this limit, up to 10 dB over it. While music plays, "Extra loudness needed while music plays" is added.' },
   { section: 'audio', key: 'shout_playback_margin_db', def: 8.0, min: 0, max: 30, step: 0.5, name: 'Extra loudness needed while music plays', unit: 'dB',

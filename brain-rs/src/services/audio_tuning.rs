@@ -43,7 +43,7 @@ static PARAMS: &[Param<AudioConfig>] = &[
         "fall time; higher holds the meter longer after a shout"),
     param!(bool, shout_meter_gate, "meter", "Spectral gate",
         "dim frames that do not look like a shout (voiced/bright/flat checks); off = loudness only"),
-    param!(f32, shout_margin_db, "detector", "Margin over floor", 3.0, 40.0, 0.5, "dB",
+    param!(f32, shout_margin_db, "detector", "Margin over floor", 3.0, 60.0, 0.5, "dB",
         "required dB above the noise floor for a frame to count; raise if it fires on noise, lower if shouts are missed"),
     param!(f32, shout_playback_margin_db, "detector", "Playback margin", 0.0, 30.0, 0.5, "dB",
         "extra margin (also added to the meter start) while our own speakers play"),
@@ -135,7 +135,7 @@ mod tests {
     fn clamps_out_of_range_and_rounds_ints() {
         let mut c = cfg();
         apply(&mut c, &upd(json!({"shout_margin_db": 999, "vad_hangover_frames": 7.6, "vad_threshold": -3, "shout_min_features": 0}))).unwrap();
-        assert_eq!(c.shout_margin_db, 40.0);
+        assert_eq!(c.shout_margin_db, 60.0);
         assert_eq!(c.vad_hangover_frames, 8);
         assert_eq!(c.vad_threshold, 0.0);
         assert_eq!(c.shout_min_features, 1);
