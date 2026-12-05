@@ -194,9 +194,9 @@ fn the_segment_direction_flips_in_one_place_and_defaults_to_falling_to_led0() {
         let mut sc = fight();
         sc.set_fight_fx(3, from_start, 80.0);
         let mut track = Vec::new();
-        for k in 0..25 {
-            let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) });
-            if k < 4 { continue; } // the flash
+        for k in 0..30 {
+            let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(90.0, false, false, 1.0) });
+            if k < 14 { continue; } // the base punch (flash, rise, fall) plays first
             // the segment is blue-white: the brightest LED of the bluest ones
             let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
             track.push(i);
@@ -215,9 +215,9 @@ fn by_default_the_segment_starts_at_the_top_led_and_falls_to_led0() {
     let l = layout();
     let mut sc = fight(); // no set_fight_fx: the defaults
     let mut track = Vec::new();
-    for k in 0..25 {
-        let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) });
-        if k < 4 { continue; }
+    for k in 0..30 {
+        let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(90.0, false, false, 1.0) });
+        if k < 14 { continue; }
         let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
         track.push(i);
     }
@@ -370,4 +370,17 @@ fn between_punches_the_fight_strip_is_dark_unless_the_ambient_look_is_on() {
     let tail: usize = (1..200).map(|k| lit_after(&mut sc, k)).sum::<usize>();
     assert!(tail > 0, "the falling segment is lit for a while");
     assert_eq!(lit_after(&mut sc, 1), 0, "and it is dark again afterwards");
+}
+
+#[test]
+fn nothing_falls_between_the_hit_and_the_end_of_the_base_punch() {
+    let l = layout();
+    // a weak punch: its base effect is flash, a low rise, the fall. No light may appear in the upper part of the strip
+    // (where the timing segment starts) until that is over.
+    let mut sc = fight();
+    for k in 0..16 {
+        let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(25.0, false, false, 1.0) });
+        let top = f[(N * 3 / 4)..].iter().map(|p| p[0].max(p[1]).max(p[2])).fold(0.0f32, f32::max);
+        assert!(top < 0.12, "frame {k}: light in the top quarter right after the hit ({top})");
+    }
 }

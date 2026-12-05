@@ -105,16 +105,20 @@ One energy bar, **1000 points**.
   plays when WARMING hands over to FIGHT (`light.fightstart`).
 - **Between punches** the strip shows only the music and the beat: no HP or progress bar, and the preset's own ambient look is **off**
   by default (`led.fight_ambient`; the simulator's "FIGHT background look" toggle).
-- **Every punch, in every preset (5.12):** a short **flash** at the hit (`led.punch_flash_ms`, 80 ms, scaled by power, over the
+- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms: full
+  strength for the first half, then a quick fall, so the 35 fps strip sampler always catches it; brightness 0.6-1.0 by power; over the
   lower 30-60 % of the strip so the top stays free), then a light **rises** from the bottom (LED 0) and **falls** back; the rise
-  begins as the flash decays. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.35 s;
-  power 100: 95 % in 0.18 s). It is drawn in the preset's accent colour. A new punch **interrupts** the last one: its flash, rise and
+  begins as the flash decays. Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
+  beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.27 s;
+  power 100: 95 % in 0.16 s). It is drawn in the preset's accent colour. A new punch **interrupts** the last one: its flash, rise and
   not-yet-started accents stop, the new punch shows its own flash, and the new rise **starts from the height already lit** so a fast
   combo reads as one motion. The presets' own random per-punch effects are retired (they stay in the code for the effect gallery).
 - **Strong punch** (`strong_punch_power`, default 75): the rise is in a colour of its own, the flash echoes as `strong_echoes`
   (3) decaying flashes, and a dissolve of sparks follows at the top of the rise. A bar-full punch's explosion also waits for the top
   of the rise. Accents never follow a weak punch.
-- **Timing (5.12):** after each punch one short segment falls down the strip in `timing_fall_sec` (1 s). A punch landing as it
+- **Timing (5.12):** after each punch one short segment falls down the strip, reaching the end `timing_fall_sec` (1 s) after the hit;
+  it only becomes visible once the punch's own flash, rise and fall are over (at the latest 0.6 s into the fall) and then travels
+  faster to still arrive on time. A punch landing as it
   reaches the end, within `timing_window_sec` (0.2 s), gets up to `timing_max_mult` (x1.5) on its points and flash, graded to x1 at
   the edge of the window; it never lifts a weak punch to the strong tier (the points are capped at those of power 74.99). A small
   green cue shows at the end. **Direction:** LED 0 is the bottom of the strip, the end the SHOUT bar fills from. The segment starts at

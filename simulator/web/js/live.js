@@ -153,10 +153,21 @@ export class LiveLink {
 
   /** Called once per rendered frame; sends at most ~35 fps. */
   frame(rig, tms) {
-    if (!this.enabled || !this.connected || this.status?.owner === false || tms - this.lastSent < this.minInterval) return;
-    if (this.ws.bufferedAmount > 4 * this.buf.length) return; // socket backed up: drop, don't queue
+    if (!this.enabled || !this.connected || this.status?.owner === false) return;
+    // A frame that is not sent (too soon after the last one, or the socket is backed up) is folded into the next one by
+    // per-LED maximum, so a one-frame light (the punch flash) is never lost to the 35 fps limit (Yarden 5.12: "often no flash").
+    const skip = tms - this.lastSent < this.minInterval || this.ws.bufferedAmount > 4 * this.buf.length;
+    if (skip) {
+      if (!this.held || this.held.length !== this.buf.length) { this.held = new Uint8Array(this.buf.length); this.tmp = new Uint8Array(this.buf.length); this.heldN = 0; }
+      stripFrame(rig, this.count, this.serpentine, this.tmp, this.layout);
+      for (let i = 0; i < this.tmp.length; i++) if (this.tmp[i] > this.held[i]) this.held[i] = this.tmp[i];
+      this.heldN = (this.heldN || 0) + 1;
+      return;
+    }
     this.lastSent = tms;
-    this.ws.send(stripFrame(rig, this.count, this.serpentine, this.buf, this.layout));
+    stripFrame(rig, this.count, this.serpentine, this.buf, this.layout);
+    if (this.heldN) { for (let i = 0; i < this.buf.length; i++) if (this.held[i] > this.buf[i]) this.buf[i] = this.held[i]; this.held.fill(0); this.heldN = 0; }
+    this.ws.send(this.buf);
     this.sent++;
   }
 }

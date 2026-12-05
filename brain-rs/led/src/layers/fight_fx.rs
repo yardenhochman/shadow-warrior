@@ -105,13 +105,13 @@ impl Rise {
 
 /// Seconds a rise of power `k` (0..1) takes to climb, the height it reaches (fraction of the strip) and the fall time.
 fn rise_up_sec(k: f32) -> f32 {
-    0.40 - 0.22 * k
+    0.30 - 0.14 * k
 }
 fn rise_height(k: f32) -> f32 {
     0.15 + 0.80 * k
 }
 fn rise_down_sec(k: f32) -> f32 {
-    1.2 * rise_up_sec(k)
+    rise_up_sec(k)
 }
 
 fn hash01(a: u32, b: u32) -> f32 {
@@ -142,7 +142,8 @@ pub struct FightFx {
     last_peak: f32,
     burst: Option<(f32, f32)>,
     /// Start time of the falling segment (the latest punch).
-    segment: Option<(f32, f32)>,
+    /// (hit time, fall seconds, time the segment becomes visible): it only shows once the punch's own flash, rise and fall are over.
+    segment: Option<(f32, f32, f32)>,
     cue: Option<f32>,
 }
 
@@ -197,7 +198,7 @@ impl Layer for FightFx {
                 if self.dissolve.as_ref().is_some_and(|d| d.t0 > t) {
                     self.dissolve = None;
                 }
-                let amp = (0.35 + 0.65 * k) * lv.flash;
+                let amp = (0.6 + 0.4 * k) * lv.flash;
                 self.push(Flash { t0: t, amp, color: if strong { st.strong_color } else { st.flash_color } });
                 if strong {
                     for e in 1..=st.echoes.min(6) {
@@ -215,7 +216,11 @@ impl Layer for FightFx {
                 self.last_peak = start + rise_up_sec(k);
             }
             if lv.timing > 0.0 {
-                self.segment = Some((t, if p.fall_sec > 0.0 { p.fall_sec } else { st.fall_sec }));
+                let fall = if p.fall_sec > 0.0 { p.fall_sec } else { st.fall_sec };
+                // nothing falls right after the hit: the segment enters at the top once the base punch is over (at the latest
+                // 60 % into its fall time) and still reaches the far end exactly `fall` seconds after the hit
+                let base_total = 0.6 * st.flash_sec + 2.0 * rise_up_sec(k) + 0.03;
+                self.segment = Some((t, fall, t + base_total.min(0.6 * fall)));
                 if p.timed {
                     self.cue = Some(t);
                 }
@@ -229,7 +234,7 @@ impl Layer for FightFx {
                 self.burst = Some((t0, inp.burst_k.max(0.0) * lv.burst));
             }
         }
-        self.flashes.retain(|f| t - f.t0 < st.flash_sec * 3.0);
+        self.flashes.retain(|f| t - f.t0 < st.flash_sec * 2.5);
         if self.rise.as_ref().is_some_and(|r| t - r.t0 > rise_up_sec(r.k) + rise_down_sec(r.k) + 0.7) {
             self.rise = None;
         }
@@ -243,7 +248,10 @@ impl Layer for FightFx {
             if a < 0.0 {
                 continue;
             }
-            let env = (-a / (st.flash_sec * 0.45)).exp_d() * if a < st.flash_sec * 0.02 { 1.0 } else { 1.0 };
+            // full strength for the first half of the flash, then a quick fall: a frame sampler (the simulator sends the strip
+            // at ~35 fps, the bridge dithers) always catches at least one frame at full strength
+            let hold = st.flash_sec * 0.5;
+            let env = if a <= hold { 1.0 } else { (-(a - hold) / (st.flash_sec * 0.15)).exp_d() };
             for (i, px) in acc.iter_mut().enumerate() {
                 // the lower part of the strip: full below 30 %, gone by 60 %, so the top stays free for the rise
                 let x = i as f32 / nf;
@@ -322,11 +330,12 @@ impl Layer for FightFx {
         }
         // ---- the falling timing segment and its target at the far end
         if lv.timing > 0.0 {
-            if let Some((t0, fall)) = self.segment {
-                let p = (t - t0) / fall.max(0.05);
+            if let Some((t0, fall, vis)) = self.segment {
+                let span = (t0 + fall.max(0.05) - vis).max(0.1);
+                let p = (t - vis) / span;
                 if p > 1.3 {
                     self.segment = None;
-                } else {
+                } else if p >= 0.0 {
                     let len = (nf * 0.05).max(4.0);
                     let head = p * (nf - 1.0);
                     let fade_out = ((1.3 - p) / 0.3).clamp(0.0, 1.0);

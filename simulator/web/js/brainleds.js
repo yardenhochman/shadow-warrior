@@ -279,6 +279,12 @@ export class BrainLeds {
     if (this.moKey !== `idle:${p}`) this.startMoment('idle', p, leds);
   }
 
+  /** 0.1 while a punch plays, coming back to 1 over 0.25 s after it: what the beat and drum lights are scaled by. */
+  punchDuck() {
+    const left = (this.punchUntil ?? 0) - performance.now() / 1000;
+    return left > 0 ? 0.1 : Math.min(1, 0.1 + (0.9 * -left) / 0.25);
+  }
+
   /** `FightBarFull { n }` from the arena: the explosion (the bar refills from 0, play goes on; no preset cut). */
   fightBarFull(n) {
     if (!this.r || this.mode !== 'fight' || this.level('barfull') <= 0) return;
@@ -307,6 +313,9 @@ export class BrainLeds {
       const sc = scored || scorePunch(this.cfg, power, 1);
       this.r.punch_scored(clamp(sc.intensity * this.strength.punch, 0, 100), sc.strong, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
       this.mask.poke(performance.now() / 1000);
+      // the beat and drum lights duck while the punch (flash, rise, fall) plays: the punch must read clean (Yarden 5.12)
+      const k = clamp(sc.intensity * this.strength.punch, 0, 100) / 100, tu = 0.30 - 0.14 * k;
+      this.punchUntil = performance.now() / 1000 + 0.6 * clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300) / 1000 + 2 * tu + 0.08;
     }
     this.beat.punch(power); this.drumLayer.punch(power);
   }
@@ -367,7 +376,7 @@ export class BrainLeds {
       if (pv) scaleLayer(cols, pv.kind === 'beat' ? this.strength.beat : this.strength.drums, () => pv.beat.apply(cols, n, m.t, dtc));
       else {
         if (file !== this.beatFile) { this.beatFile = file; const g = file ? this.beatGrids[file] : null; this.beat.setTrack(g); this.drumLayer.setTrack(g); }
-        this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat, this.strength.drums);
+        { const duck = this.punchDuck(); this.drawBeat(cols, n, m ? m.t : null, dtc, this.beat, this.drumLayer, this.strength.beat * duck, this.strength.drums * duck); }
       }
     }
     return true;
