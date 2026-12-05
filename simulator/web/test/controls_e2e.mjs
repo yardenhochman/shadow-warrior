@@ -39,6 +39,9 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   await (await page.$('#controlsPanel')).screenshot({ path: `${OUT}/panel-default.png` });
   check((await page.evaluate(() => window.sim.cfg.energy_decay_per_sec)) === 200, 'energy_decay_per_sec default untouched (200)');
   const drainTxt = await page.textContent('#drainReadout'); check(/empties in 5\.0 s/.test(drainTxt), `drain readout: ${drainTxt}`);
+  // a fresh profile (no saved Controls, no saved mixer) starts with the shout chime off (Yarden 5.12), in the Controls state and the mixer
+  const fresh = await page.evaluate(() => ({ mix: window.sim.sfx.mix.shout.on, saved: localStorage.getItem('sw-sim-controls-v1') }));
+  check(fresh.mix === false, `fresh profile: the shout chime is off (mixer shout ${fresh.mix}, saved Controls ${fresh.saved ? 'present' : 'none'})`);
 
   // IDLE glow: on by default, blank when "Reactions only"
   let l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: IDLE glow reaches the strip frame');

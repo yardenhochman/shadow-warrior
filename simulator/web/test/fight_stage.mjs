@@ -220,6 +220,42 @@ t('talk fill: 28 dB for 6 s lands above 5 % and never past 15 %; 15 dB does noth
   assert.equal(talkPoints(defaults(), 1, 19.9), 0);
 });
 
+// ---- 10. drain: only in silence, 0.7 s grace, then full to empty in 5 s (verifier, 5.12) ----
+t('drain: a full SHOUT bar holds 0.7 s after the last shout, then empties in 5 s (WARMING, 100 ms decay ticks)', 'a drain that also runs during a long shout detection (only the time after the last ShoutDetected is simulated)', () => {
+  const { sm, arena, bus, advance, c } = (() => { const r = simRig(); return { ...r, c: defaults() }; })();
+  assert.equal(sm.currentState, S.Warming);
+  arena.bars.shout = c.energy_bar_size - 1; // one point short of FIGHT
+  bus.publish({ type: 'ShoutDetected', intensity: 0.01, duration_sec: 0.0001, level_db: -30, db_above_floor: 30 }); // resets the grace, adds ~0
+  const full = arena.bars.shout; let tStart = null, tEmpty = null;
+  for (let k = 1; k <= 80; k++) { advance(0.1); if (tStart == null && arena.bars.shout < full - 1e-6) tStart = k / 10; if (tEmpty == null && arena.bars.shout <= 0) tEmpty = k / 10; }
+  console.log(`      drain: starts ${tStart?.toFixed(1)} s after the last shout, empty at ${tEmpty?.toFixed(1)} s (spec 0.7 + 5.0)`);
+  assert.ok(tStart >= 0.7 && tStart <= 0.85, `drain starts at ${tStart}`);
+  assert.ok(tEmpty >= 5.6 && tEmpty <= 5.85, `empty at ${tEmpty}`);
+  // a shout during the drain stops it again for the grace
+  arena.bars.shout = 500; bus.publish({ type: 'ShoutDetected', intensity: 0.01, duration_sec: 0.0001, level_db: -30, db_above_floor: 30 });
+  const v = arena.bars.shout; advance(0.6); assert.ok(arena.bars.shout >= v - 1e-6, 'no drain inside the grace after a shout');
+});
+
+// ---- 11. talk at 25/30/34 dB never passes 15 % however long it lasts (verifier, 5.12) ----
+t('talk fill: 25, 30 and 34 dB of talk for 30 s all stop at 15 % (35 dB measured too)', 'talk loud enough to be detected as a shout (that goes through ShoutDetected, not handleTalk)', () => {
+  const rows = [25, 30, 34, 35].map((db) => {
+    const r = talkRig(db, 0); let hi = 0, tCap = null;
+    for (let k = 1; k <= 30 * 62; k++) { r.step(db); const p = 100 * r.arena.bars.shout / r.c.energy_bar_size; hi = Math.max(hi, p); if (tCap == null && p >= 14.99) tCap = k / 62; }
+    assert.ok(hi <= 15 + 1e-6, `${db} dB: max ${hi}`);
+    return `${db} dB cap ${hi.toFixed(1)} % at ${tCap?.toFixed(1)} s`;
+  });
+  console.log(`      talk: ${rows.join(', ')}`);
+});
+
+// ---- 12. the fight lasts 180 s when the player keeps punching (verifier, 5.12) ----
+t('fight length: a FIGHT with a punch every 5 s ends at 180 s (TimeElapsed), not before', 'the song ending first (the music is not simulated here; the brain ends at the earlier of the two)', () => {
+  const { sm, arena, bus, advance } = simRig(); sm.transition(S.Fight);
+  for (let s = 0; s < 179; s += 5) { bus.publish({ type: 'PunchDetected', power: 30 }); advance(Math.min(5, 179 - s)); }
+  assert.equal(sm.currentState, S.Fight, 'still fighting at 179 s');
+  bus.publish({ type: 'PunchDetected', power: 30 }); advance(1.1);
+  assert.equal(sm.currentState, S.Cooldown); assert.equal(arena.lastEndReason, 'TimeElapsed');
+});
+
 function simRig() {
   let now = 0; const c = defaults();
   const bus = new EventBus(), events = [];
