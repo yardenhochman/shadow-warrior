@@ -154,7 +154,7 @@ track. Like `segments.json` it is tracked: beat times are not copyrighted.
 
 The simulator's **Lights dance to the beat** tunable (prototype, card 930, `js/beatlayer.js`)
 reads it: in FIGHT the lower lights pump on each beat and a punch makes the dance bigger (0 off,
-1 as is, 2 stronger, 3 subtler). **Drum hits** (0 off, 1 all together, 2 instruments; 2 by default) adds a
+1 as is, 2 stronger (the default since 5.12, Yarden's pick), 3 subtler). **Drum hits** (0 off, 1 all together, 2 instruments; 2 by default) adds a
 separate drum layer. In mode 1 a kick flashes every column up from the floor and a snare sends a
 streak up an outer column, alternating sides. In mode 2 (Yarden 4.12, "each column a different
 instrument") every column is one instrument with its own colour: kick ember, snare ice blue, melody

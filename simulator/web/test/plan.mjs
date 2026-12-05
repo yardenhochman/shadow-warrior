@@ -91,9 +91,9 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   await page.evaluate(() => { const r = document.querySelector('.planStep[data-step="music"] .planItem[data-id="light.beat"] .planSlider input[type=range]'); r.value = '1.4'; r.dispatchEvent(new Event('input')); });
   const s1 = await page.evaluate(() => ({ all: document.querySelector('#controlsPanel .ctlItem[data-id="light.beat"] .ctlStr input[type=range]').value, saved: JSON.parse(localStorage.getItem('sw-sim-strengths-v1'))['light.beat'], gate: window.sim.brainLeds.strength.beat }));
   check(Number(s1.all) === 1.4 && s1.saved === 1.4 && s1.gate === 1.4, `Plan strength = All controls strength, saved, applied (${JSON.stringify(s1)})`);
-  await page.evaluate(() => { const r = document.getElementById('plan_t_beat_dance'); r.value = '2'; r.dispatchEvent(new Event('input')); });
+  await page.evaluate(() => { const r = document.getElementById('plan_t_beat_dance'); r.value = '3'; r.dispatchEvent(new Event('input')); }); // 2 is the default (5.12)
   const t1 = await page.evaluate(() => ({ cfg: window.sim.cfg.beat_dance, all: document.getElementById('t_beat_dance').value }));
-  check(t1.cfg === 2 && t1.all === '2', `Plan tunable = cfg = All controls slider (${JSON.stringify(t1)})`);
+  check(t1.cfg === 3 && t1.all === '3', `Plan tunable = cfg = All controls slider (${JSON.stringify(t1)})`);
   // All controls strength -> Plan (after a view switch)
   await page.evaluate(() => window.sim.view('controls'));
   await page.evaluate(() => { const r = document.querySelector('#controlsPanel .ctlItem[data-id="light.beat"] .ctlStr input[type=range]'); r.value = '0.6'; r.dispatchEvent(new Event('input')); });
@@ -115,7 +115,7 @@ const STEPS = await (async () => { const { page, ctx } = await open(800, 600); c
   await page.click('#planCopy'); await sleep(200);
   const txt = await page.evaluate(() => document.getElementById('planCopyOut').value);
   let got = null; try { got = JSON.parse(txt); } catch { /* reported below */ }
-  const want = { off: ['sound.wind'], strength: { 'light.beat': 0.6 }, tunables: { beat_dance: 2, 'arena.energy_decay_per_sec': 20, 'led.shout_meter_shout_scale': 0.6, 'audio.shout_meter_shout_lo_db': 20 } };
+  const want = { off: ['sound.wind'], strength: { 'light.beat': 0.6 }, tunables: { beat_dance: 3, 'arena.energy_decay_per_sec': 20, 'led.shout_meter_shout_scale': 0.6, 'audio.shout_meter_shout_lo_db': 20 } };
   const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
   check(canon(got) === canon(want), `Copy my changes lists only the changes (${txt})`);
   const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
