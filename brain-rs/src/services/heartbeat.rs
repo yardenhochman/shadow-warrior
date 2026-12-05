@@ -300,7 +300,7 @@ mod tests {
         let enders = [
             punch(),
             Event::shout_detected(0.8, 0.5, -20.0),
-            Event::StateChanged { from: "FIGHT".into(), to: "COOLDOWN".into(), timestamp: chrono::Utc::now() },
+            Event::StateChanged { from: crate::core::ArenaState::Fight, to: crate::core::ArenaState::Cooldown, timestamp: chrono::Utc::now() },
             Event::FightEnded { reason: crate::core::events::FightEndReason::InactivityTimeout, timestamp: chrono::Utc::now() },
         ];
         for end in enders {

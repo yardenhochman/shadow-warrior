@@ -283,6 +283,7 @@ mod bluez_link {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ArenaState;
     use crate::core::EventBus;
     use std::sync::{Arc, Mutex};
 
@@ -340,7 +341,7 @@ mod tests {
         let (w, mut rx) = setup(8);
         let mut w = w.with_gate(&GATE);
         let link = Fake::new(false);
-        GATE.observe(&Event::state_changed("STANDBY", "FIGHT"));
+        GATE.observe(&Event::state_changed(ArenaState::Standby, ArenaState::Fight));
         for _ in 0..3 {
             w.tick(&link).await;
         }
@@ -348,7 +349,7 @@ mod tests {
         assert_eq!(w.fails, 0);
         assert_eq!(w.wait, 0, "deferral must not add backoff");
         assert!(drain(&mut rx).iter().all(|e| !e.starts_with("SpeakerError")));
-        GATE.observe(&Event::state_changed("COOLDOWN", "STANDBY"));
+        GATE.observe(&Event::state_changed(ArenaState::Cooldown, ArenaState::Standby));
         w.tick(&link).await;
         assert_eq!(link.count("connect"), 1, "reconnects as soon as the radio is free");
     }

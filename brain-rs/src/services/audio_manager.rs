@@ -425,8 +425,8 @@ impl AudioManager {
             loop {
                 match rx.recv().await {
                     Some(Event::StateChanged { to, .. }) => {
-                        if let (Ok(st), Ok(mut g)) = (to.parse::<ArenaState>(), cell.lock()) {
-                            *g = st;
+                        if let Ok(mut g) = cell.lock() {
+                            *g = to;
                         }
                     }
                     Some(Event::MusicStarted { .. }) => playback(true),

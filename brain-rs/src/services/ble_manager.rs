@@ -3,7 +3,6 @@ use btleplug::api::{
     Central, Manager as _, Peripheral as _, ScanFilter, WriteType,
 };
 use btleplug::platform::{Adapter, Manager, Peripheral};
-use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,9 +67,7 @@ impl RadioGate {
 
     pub(crate) fn observe(&self, ev: &Event) {
         if let Event::StateChanged { to, .. } = ev {
-            if let Ok(s) = ArenaState::from_str(to) {
-                self.quiet.store(Self::state_is_quiet(s), Ordering::SeqCst);
-            }
+            self.quiet.store(Self::state_is_quiet(*to), Ordering::SeqCst);
         }
     }
 
@@ -239,7 +236,7 @@ impl BleManager {
             loop {
                 match rx.recv().await {
                     Some(Event::StateChanged { to, .. }) => {
-                        let fight = ArenaState::from_str(&to) == Ok(ArenaState::Fight);
+                        let fight = to == ArenaState::Fight;
                         if manager.fight_wanted.swap(fight, Ordering::SeqCst) != fight {
                             manager.fight_notify.notify_one();
                         }
@@ -898,9 +895,9 @@ mod tests {
     #[test]
     fn radio_gate_closes_for_shout_fight_and_cooldown_only() {
         let g = RadioGate::new();
-        let go = |to: &str| g.observe(&Event::state_changed("X", to));
+        let go = |to: ArenaState| g.observe(&Event::state_changed(ArenaState::Off, to));
         assert!(g.discovery_allowed());
-        for (to, open) in [("SHOUT", false), ("FIGHT", false), ("COOLDOWN", false), ("STANDBY", true), ("FIGHT", false), ("OFF", true)] {
+        for (to, open) in [(ArenaState::Shout, false), (ArenaState::Fight, false), (ArenaState::Cooldown, false), (ArenaState::Standby, true), (ArenaState::Fight, false), (ArenaState::Off, true)] {
             go(to);
             assert_eq!(g.discovery_allowed(), open, "after {to}");
         }

@@ -213,7 +213,7 @@ impl ArenaManager {
                 self.end_fight(FightEndReason::SongFinished).await;
             }
             Event::StateChanged { to, .. } => {
-                if to.parse::<ArenaState>() == Ok(ArenaState::Standby) {
+                if to == ArenaState::Standby {
                     self.handle_standby_entered().await;
                 }
             }
@@ -839,7 +839,7 @@ mod tests {
         while let Some(e) = rx.try_recv() {
             match e {
                 Event::FightEnded { .. } => { ended += 1; order.push("FightEnded".to_string()) }
-                Event::StateChanged { to, .. } => order.push(to),
+                Event::StateChanged { to, .. } => order.push(to.to_string()),
                 _ => {}
             }
         }

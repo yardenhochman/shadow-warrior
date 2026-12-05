@@ -1164,11 +1164,9 @@ impl WledManager {
             loop {
                 match event_rx.recv().await {
                     Some(Event::StateChanged { to, .. }) => {
-                        if let Ok(state) = to.parse::<ArenaState>() {
-                            *self.current_state.write().await = state;
-                            self.sync_realtime(state).await;
-                            self.apply_wake.notify_one();
-                        }
+                        *self.current_state.write().await = to;
+                        self.sync_realtime(to).await;
+                        self.apply_wake.notify_one();
                     }
                     Some(Event::FaultChanged { kind, .. }) => {
                         *self.fault.write().await = kind;

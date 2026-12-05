@@ -544,11 +544,10 @@ enum MusicCue {
 /// over the cooldown. FIGHT -> any other state stops it at once, and leaving COOLDOWN stops it
 /// for good.
 fn music_cue(event: &Event) -> MusicCue {
-    let (fight, cooldown) = (ArenaState::Fight.to_string(), ArenaState::Cooldown.to_string());
     match event {
         Event::SessionEnded { .. } => MusicCue::FadeOut,
-        Event::StateChanged { from, to, .. } if from == &fight && to == &cooldown => MusicCue::FadeOut,
-        Event::StateChanged { from, .. } if from == &fight || from == &cooldown => MusicCue::Stop,
+        Event::StateChanged { from, to, .. } if *from == ArenaState::Fight && *to == ArenaState::Cooldown => MusicCue::FadeOut,
+        Event::StateChanged { from, .. } if *from == ArenaState::Fight || *from == ArenaState::Cooldown => MusicCue::Stop,
         _ => MusicCue::None,
     }
 }
@@ -959,27 +958,27 @@ impl MusicManager {
 #[cfg(test)]
 mod tests {
     use super::{fade_gain, music_cue, MusicCue};
-    use crate::core::Event;
+    use crate::core::{ArenaState, Event};
     use chrono::Utc;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
 
-    fn changed(from: &str, to: &str) -> Event {
-        Event::StateChanged { from: from.into(), to: to.into(), timestamp: Utc::now() }
+    fn changed(from: ArenaState, to: ArenaState) -> Event {
+        Event::StateChanged { from, to, timestamp: Utc::now() }
     }
 
     #[test]
     fn cooldown_fades_and_every_other_exit_from_fight_stops() {
         assert_eq!(music_cue(&Event::SessionEnded { timestamp: Utc::now() }), MusicCue::FadeOut);
-        assert_eq!(music_cue(&changed("FIGHT", "COOLDOWN")), MusicCue::FadeOut);
-        for to in ["STANDBY", "OFF"] {
-            assert_eq!(music_cue(&changed("FIGHT", to)), MusicCue::Stop, "FIGHT -> {to}");
+        assert_eq!(music_cue(&changed(ArenaState::Fight, ArenaState::Cooldown)), MusicCue::FadeOut);
+        for to in [ArenaState::Standby, ArenaState::Off] {
+            assert_eq!(music_cue(&changed(ArenaState::Fight, to)), MusicCue::Stop, "FIGHT -> {to}");
         }
-        for to in ["STANDBY", "OFF", "SHOUT", "FIGHT"] {
-            assert_eq!(music_cue(&changed("COOLDOWN", to)), MusicCue::Stop, "COOLDOWN -> {to}");
+        for to in [ArenaState::Standby, ArenaState::Off, ArenaState::Shout, ArenaState::Fight] {
+            assert_eq!(music_cue(&changed(ArenaState::Cooldown, to)), MusicCue::Stop, "COOLDOWN -> {to}");
         }
-        assert_eq!(music_cue(&changed("SHOUT", "FIGHT")), MusicCue::None);
-        assert_eq!(music_cue(&changed("STANDBY", "SHOUT")), MusicCue::None);
+        assert_eq!(music_cue(&changed(ArenaState::Shout, ArenaState::Fight)), MusicCue::None);
+        assert_eq!(music_cue(&changed(ArenaState::Standby, ArenaState::Shout)), MusicCue::None);
         assert_eq!(music_cue(&Event::EnergyFull), MusicCue::None);
     }
 
@@ -1221,7 +1220,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn fight_to_standby_stops_at_once_and_zero_fade_stops_on_cooldown() {
         let (m, fake) = faded(&["a.mp3"], 10.0).await;
-        assert_eq!(music_cue(&changed("FIGHT", "STANDBY")), MusicCue::Stop);
+        assert_eq!(music_cue(&changed(ArenaState::Fight, ArenaState::Standby)), MusicCue::Stop);
         m.stop().await;
         assert!(fake.queue.lock().unwrap().is_empty());
         assert!(!*m.playing.read().await);

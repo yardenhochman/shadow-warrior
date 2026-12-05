@@ -165,11 +165,10 @@ impl TasmotaManager {
             loop {
                 match event_rx.recv().await {
                     Some(Event::StateChanged { to, .. }) => {
-                        if let Ok(state) = to.parse::<ArenaState>() {
-                            let failed = self.apply_state(state).await;
-                            if failed > 0 {
-                                error!("Tasmota: {} plug(s) failed for state {}", failed, state);
-                            }
+                        let state = to;
+                        let failed = self.apply_state(state).await;
+                        if failed > 0 {
+                            error!("Tasmota: {} plug(s) failed for state {}", failed, state);
                         }
                     }
                     None => break,

@@ -1,3 +1,4 @@
+use crate::core::state_machine::ArenaState;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -237,8 +238,10 @@ pub enum Event {
 
     // State machine events
     StateChanged {
-        from: String,
-        to: String,
+        #[serde(with = "crate::core::state_machine::wire_name")]
+        from: ArenaState,
+        #[serde(with = "crate::core::state_machine::wire_name")]
+        to: ArenaState,
         timestamp: DateTime<Utc>,
     },
 
@@ -466,10 +469,10 @@ impl Event {
     }
 
     /// Create a state changed event
-    pub fn state_changed(from: impl Into<String>, to: impl Into<String>) -> Self {
+    pub fn state_changed(from: ArenaState, to: ArenaState) -> Self {
         Event::StateChanged {
-            from: from.into(),
-            to: to.into(),
+            from,
+            to,
             timestamp: Utc::now(),
         }
     }
@@ -683,7 +686,7 @@ mod tests {
         assert!(Event::ShoutLevel { level: 0.0, db_above_floor: 0.0 }.is_telemetry());
         assert!(Event::AudioLevelChanged { level_db: 0.0 }.is_telemetry());
         assert!(!Event::EnergyFull.is_telemetry());
-        assert!(!Event::state_changed("A", "B").is_telemetry());
+        assert!(!Event::state_changed(ArenaState::Off, ArenaState::Standby).is_telemetry());
         assert!(!Event::PunchDetected { power: 1.0, acceleration: AccelerationData { x: 0.0, y: 0.0, z: 0.0, magnitude: 0.0, timestamp: chrono::Utc::now() } }.is_telemetry());
     }
 
@@ -692,7 +695,26 @@ mod tests {
         let event = Event::SystemStartup;
         assert_eq!(event.event_type(), "SystemStartup");
 
-        let event = Event::state_changed("IDLE", "WARMING");
+        let event = Event::state_changed(ArenaState::Standby, ArenaState::Shout);
         assert_eq!(event.event_type(), "StateChanged");
+    }
+
+    /// The dashboard and recorded sessions read `data.from` / `data.to` as upper-case names, not
+    /// the derived serde spelling (`"Off"`), and old clients may still send the legacy names.
+    #[test]
+    fn state_changed_wire_format_is_upper_case_names() {
+        let ev = Event::state_changed(ArenaState::Fight, ArenaState::Cooldown);
+        let json = serde_json::to_value(&ev).unwrap();
+        assert_eq!(json["type"], "StateChanged");
+        assert_eq!(json["data"]["from"], "FIGHT");
+        assert_eq!(json["data"]["to"], "COOLDOWN");
+        let legacy = serde_json::json!({"type": "StateChanged", "data": {
+            "from": "IDLE", "to": "WARMING", "timestamp": "2026-01-01T00:00:00Z"}});
+        match serde_json::from_value::<Event>(legacy).unwrap() {
+            Event::StateChanged { from, to, .. } => {
+                assert_eq!((from, to), (ArenaState::Standby, ArenaState::Shout));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

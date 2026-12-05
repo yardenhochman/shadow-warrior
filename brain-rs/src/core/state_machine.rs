@@ -44,6 +44,24 @@ impl fmt::Display for ArenaState {
     }
 }
 
+/// Serde adapter (`#[serde(with = ...)]`) keeping the upper-case wire spelling of
+/// [`ArenaState`] (`"OFF"`, `"STANDBY"`, ...) that the SSE stream and recorded sessions use;
+/// the derived serde impl spells the variant names (`"Off"`). Reads accept either, plus the
+/// legacy aliases, via `FromStr`.
+pub mod wire_name {
+    use super::ArenaState;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(state: &ArenaState, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(state)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ArenaState, D::Error> {
+        let name = String::deserialize(d)?;
+        name.parse().map_err(serde::de::Error::custom)
+    }
+}
+
 impl FromStr for ArenaState {
     type Err = String;
     /// Case-insensitive. The old names SUSPENDED / IDLE / WARMING are accepted as aliases
@@ -168,10 +186,7 @@ impl StateMachine {
         }
 
         // Publish state change event
-        self.event_bus.publish(Event::state_changed(
-            from.to_string(),
-            to.to_string(),
-        ));
+        self.event_bus.publish(Event::state_changed(from, to));
 
         // Call on_enter hooks
         for hook in hooks.iter() {
@@ -248,14 +263,14 @@ mod tests {
         // FIGHT -> COOLDOWN and FIGHT -> OFF both valid; afterwards COOLDOWN -> OFF is valid too,
         // OFF -> COOLDOWN is not: so either both succeed in order, or OFF first and COOLDOWN fails.
         assert!(rb.is_ok());
-        let mut prev = "OFF".to_string();
+        let mut prev = ArenaState::Off;
         let mut chain = Vec::new();
         while let Some(crate::core::Event::StateChanged { from, to, .. }) = rx.try_recv() {
             assert_eq!(from, prev, "events chain: {chain:?} then {from}->{to}");
             chain.push(format!("{from}->{to}"));
             prev = to;
         }
-        assert_eq!(prev, sm.current_state().await.to_string(), "last event is the current state");
+        assert_eq!(prev, sm.current_state().await, "last event is the current state");
         if ra.is_ok() {
             assert_eq!(chain.last().unwrap(), "COOLDOWN->OFF");
         }

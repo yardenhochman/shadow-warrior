@@ -380,7 +380,7 @@ async fn warming_draws_energy_bar_and_shout_glow() {
     }];
     wled.rebuild_sockets().await.unwrap();
     wled.clone().start_event_loop();
-    bus.publish(Event::state_changed("IDLE", "WARMING"));
+    bus.publish(Event::state_changed(ArenaState::Standby, ArenaState::Shout));
 
     let empty = last_of(&rx, 5);
     assert_eq!(empty.len(), 60 * 3);
@@ -590,7 +590,7 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     }];
     wled.rebuild_sockets().await.unwrap();
     wled.clone().start_event_loop();
-    bus.publish(Event::state_changed("WARMING", "FIGHT"));
+    bus.publish(Event::state_changed(ArenaState::Shout, ArenaState::Fight));
     tokio::time::sleep(Duration::from_millis(1600)).await; // the fight-start explosion (1.1 s) has passed
 
     rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -1301,7 +1301,7 @@ async fn fight_beat_layer_lights_the_floor_while_music_plays() {
             }
         })
     };
-    bus.publish(Event::state_changed("WARMING", "FIGHT"));
+    bus.publish(Event::state_changed(ArenaState::Shout, ArenaState::Fight));
     let _ = last_of(&rx, 5);
     let playing = floor_sum(&rx, 40);
     ticker.abort();
@@ -1344,10 +1344,10 @@ async fn looping_manager(ips: &[&str]) -> (Arc<WledManager>, SharedEventBus) {
 async fn shout_realtime_starts_at_once_with_a_blackholed_controller() {
     let (hole, _) = crate::test_util::blackhole_addr().await;
     let (wled, bus) = looping_manager(&[&hole]).await;
-    bus.publish(Event::state_changed("OFF", "STANDBY"));
+    bus.publish(Event::state_changed(ArenaState::Off, ArenaState::Standby));
     tokio::time::sleep(Duration::from_millis(50)).await; // the STANDBY push is now stuck on the hole
     let started = Instant::now();
-    bus.publish(Event::state_changed("STANDBY", "SHOUT"));
+    bus.publish(Event::state_changed(ArenaState::Standby, ArenaState::Shout));
     let stats = wled.loop_stats();
     while !stats.report(Duration::from_secs(1)).running {
         assert!(started.elapsed() < Duration::from_millis(300), "SHOUT realtime started late");
@@ -1367,8 +1367,8 @@ async fn http_states_reach_a_live_controller_and_the_latest_wins() {
     let (hole, _) = crate::test_util::blackhole_addr().await;
     let (live, _, seen) = mock_http(&[("*", 200, "{}")]).await;
     let (wled, bus) = looping_manager(&[&hole, &live]).await;
-    bus.publish(Event::state_changed("OFF", "STANDBY"));
-    bus.publish(Event::state_changed("STANDBY", "OFF"));
+    bus.publish(Event::state_changed(ArenaState::Off, ArenaState::Standby));
+    bus.publish(Event::state_changed(ArenaState::Standby, ArenaState::Off));
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let off = seen.lock().await.iter().any(|r| r.starts_with("POST /json/state") && r.ends_with(r#"{"on":false}"#));
