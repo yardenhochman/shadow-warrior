@@ -19,6 +19,8 @@ use crate::core::{ArenaState, Event, SharedEventBus};
 const ACCELERATION_UUID: Uuid = Uuid::from_u128(0x6E400002_B5A3_F393_E0A9_E50E24DCCA9E);
 const ALPHA_UUID: Uuid = Uuid::from_u128(0x6E400004_B5A3_F393_E0A9_E50E24DCCA9E);
 const THRESHOLD_UUID: Uuid = Uuid::from_u128(0x6E400005_B5A3_F393_E0A9_E50E24DCCA9E);
+/// Standard Battery Level characteristic (0x2A19), percent.
+const BATTERY_LEVEL_UUID: Uuid = Uuid::from_u128(0x00002A19_0000_1000_8000_00805F9B34FB);
 const FIGHT_MODE_UUID: Uuid = Uuid::from_u128(0x6E400006_B5A3_F393_E0A9_E50E24DCCA9E);
 
 /// Serialises scan/connect phases of the bag and the station provisioner, which may share one
@@ -372,6 +374,7 @@ impl BleManager {
         };
         self.set_alpha(alpha).await?;
         self.set_threshold(threshold).await?;
+        self.read_battery().await;
 
         Ok(())
     }
@@ -469,6 +472,10 @@ impl BleManager {
                     Some(data) => {
                         if data.uuid == accel_char_clone.uuid {
                             Self::handle_acceleration_data(&event_bus, &data.value, &mut punch_gate);
+                        } else if data.uuid == BATTERY_LEVEL_UUID {
+                            if let Some(percent) = parse_battery(&data.value) {
+                                event_bus.publish(Event::BleBattery { percent });
+                            }
                         }
                     }
                     None => {
@@ -482,6 +489,26 @@ impl BleManager {
         self.replace_notify_task(Some(handle));
 
         Ok(())
+    }
+
+    /// Read the bag battery once and publish it. Best effort: old firmware has no battery service.
+    async fn read_battery(&self) {
+        let Ok(peripheral) = self.current_peripheral().await else { return };
+        let Some(ch) = peripheral.characteristics().into_iter().find(|c| c.uuid == BATTERY_LEVEL_UUID) else {
+            debug!("bag has no battery service (old firmware?)");
+            return;
+        };
+        match bounded("read battery", GATT_TIMEOUT, peripheral.read(&ch)).await {
+            Ok(v) => {
+                if let Some(percent) = parse_battery(&v) {
+                    self.event_bus.publish(Event::BleBattery { percent });
+                }
+            }
+            Err(e) => debug!("battery read failed: {e:#}"),
+        }
+        if let Err(e) = bounded("subscribe battery", GATT_TIMEOUT, peripheral.subscribe(&ch)).await {
+            debug!("battery subscribe failed: {e:#}");
+        }
     }
 
     /// Install (or clear) the notification listener, aborting any previous one.
@@ -951,5 +978,26 @@ mod tests {
             }
         }
         assert_eq!(punches, 1);
+    }
+}
+
+/// Battery Level payload: one byte, percent. Anything else is ignored.
+fn parse_battery(data: &[u8]) -> Option<u8> {
+    match data {
+        [p] if *p <= 100 => Some(*p),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod battery_tests {
+    use super::parse_battery;
+
+    #[test]
+    fn parses_one_byte_percent_only() {
+        assert_eq!(parse_battery(&[92]), Some(92));
+        assert_eq!(parse_battery(&[101]), None);
+        assert_eq!(parse_battery(&[]), None);
+        assert_eq!(parse_battery(&[1, 2]), None);
     }
 }

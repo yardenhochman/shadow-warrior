@@ -623,6 +623,7 @@ function renderDeviceHealth(health) {
             card.appendChild(fact('Last error', when ? `${d.last_error} (${when})` : d.last_error, 'err'));
         }
         if (d.error_count > 0) card.appendChild(fact('Errors', String(d.error_count)));
+        if (d.battery_pct != null) card.appendChild(fact('Battery', `${d.battery_pct}%`, d.battery_pct < 20 ? 'warn' : ''));
         root.appendChild(card);
     }
 

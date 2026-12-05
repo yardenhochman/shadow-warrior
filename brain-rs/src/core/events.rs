@@ -360,6 +360,8 @@ pub enum Event {
     BleDeviceDisconnected { reason: String },
     /// Link probe succeeded while idle (no punches); refreshes health `last_seen`.
     BleAlive,
+    /// Bag battery charge (BLE Battery Service, percent 0..=100).
+    BleBattery { percent: u8 },
     PunchDetected {
         power: f32,
         acceleration: AccelerationData,
@@ -551,6 +553,7 @@ impl Event {
             Event::BleDeviceConnected { .. } => "BleDeviceConnected",
             Event::BleDeviceDisconnected { .. } => "BleDeviceDisconnected",
             Event::BleAlive => "BleAlive",
+            Event::BleBattery { .. } => "BleBattery",
             Event::PunchDetected { .. } => "PunchDetected",
             Event::BleConnectionError { .. } => "BleConnectionError",
             Event::SpeakerConnected { .. } => "SpeakerConnected",

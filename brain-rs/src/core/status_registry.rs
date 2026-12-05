@@ -41,6 +41,9 @@ pub struct DeviceHealth {
     pub powered: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Battery charge in percent, for battery powered devices (the punching bag).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub battery_pct: Option<u8>,
 }
 
 impl DeviceHealth {
@@ -281,8 +284,15 @@ impl StatusRegistry {
                 h.ble.address = Some(address.clone());
                 h.ble.up(now);
             }
-            Event::BleDeviceDisconnected { reason } => h.ble.down(now, Some(reason.clone())),
+            Event::BleDeviceDisconnected { reason } => {
+                h.ble.battery_pct = None;
+                h.ble.down(now, Some(reason.clone()));
+            }
             Event::PunchDetected { .. } | Event::BleAlive => h.ble.seen(now),
+            Event::BleBattery { percent } => {
+                h.ble.battery_pct = Some(*percent);
+                h.ble.seen(now);
+            }
             Event::BleConnectionError { error } => h.ble.fail(now, error.clone()),
             Event::SpeakerConnected { name } => {
                 h.speaker.name = Some(name.clone());
@@ -455,6 +465,17 @@ mod tests {
         assert!(!r.snapshot_at(t + Duration::seconds(120)).audio.stale);
         // stored state is untouched by reads
         assert!(!r.inner.lock().unwrap().audio.stale);
+    }
+
+    #[test]
+    fn bag_battery_is_kept_until_disconnect() {
+        let r = StatusRegistry::default();
+        let t = Utc::now();
+        r.apply(&Event::BleDeviceConnected { device_name: "bag".into(), address: "aa".into() }, t);
+        r.apply(&Event::BleBattery { percent: 92 }, t);
+        assert_eq!(r.snapshot_at(t).ble.battery_pct, Some(92));
+        r.apply(&Event::BleDeviceDisconnected { reason: "gone".into() }, t);
+        assert_eq!(r.snapshot_at(t).ble.battery_pct, None);
     }
 
     #[test]
