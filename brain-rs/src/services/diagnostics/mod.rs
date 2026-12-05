@@ -655,7 +655,7 @@ pub fn assess(r: &Report) -> Vec<Issue> {
             add(level, Area::Render, "loop.overruns".into(), format!("{} late LED frames in {:.0} s (longest gap {:.0} ms)", rt.overruns_window, rt.window_sec, max));
         }
         if rt.dt_capped_window > 0 {
-            add(Level::Bad, Area::Render, "loop.freeze".into(), format!("LEDs froze {} time(s) for 250 ms or more", rt.dt_capped_window));
+            add(Level::Bad, Area::Render, "loop.freeze".into(), format!("LEDs froze {} time(s) for {} ms or more", rt.dt_capped_window, timing::DT_CAP.as_millis()));
         }
         if let Some(render) = rt.render {
             if render.p99_ms > rt.target_interval_ms * RENDER_SHARE_BAD {
@@ -782,7 +782,7 @@ pub fn assess(r: &Report) -> Vec<Issue> {
 
     if let Some(l) = r.runtime.lateness {
         if l.max_ms > LAG_MAX_MS_BAD {
-            add(Level::Bad, Area::Runtime, "rt.lag".into(), format!("brain stalled: a 200 ms timer fired {:.0} ms late", l.max_ms));
+            add(Level::Bad, Area::Runtime, "rt.lag".into(), format!("brain stalled: a {} ms timer fired {:.0} ms late", timing::LAG_PROBE_PERIOD.as_millis(), l.max_ms));
         } else if l.p99_ms > LAG_P99_MS_WARN {
             add(Level::Warn, Area::Runtime, "rt.lag".into(), format!("brain timers fire {:.0} ms late (p99)", l.p99_ms));
         }
