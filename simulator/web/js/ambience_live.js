@@ -18,7 +18,7 @@ export function warnLevel(left, window) {
   return WARN_START_LEVEL * Math.max(0, left) / window;
 }
 
-const LOOP_SEC = 60, XFADE_SEC = 4, WIND_LEVEL = 0.55, FADE = 1.5, COOL_IN_SEC = 8; // COOL_IN_SEC: the wind's slow way back in COOLDOWN
+const LOOP_SEC = 60, XFADE_SEC = 4, WIND_LEVEL = 0.55, FADE = 1.5, COOL_IN_SEC = 8; // COOL_IN_SEC: the wind's slow way back in COOLDOWN (default of `coolInSec`, the wind_return_sec tunable)
 
 /** Render the wind once and make it loop seamlessly (the tail is crossfaded into the head). */
 async function renderWindLoop(sampleRate) {
@@ -35,7 +35,7 @@ async function renderWindLoop(sampleRate) {
 
 export class LiveAmbience {
   constructor(sfx) { this.sfx = sfx; this.wind = null; this.windGain = null; this.loading = false; this.beatBus = null; this.nextBeat = 0; this.strength = 1; this.windUntil = 0;
-    this.warmOn = false; this.warnOn = true; this.warnSec = 5; this.strengthWarm = 1; this.warmBus = null; } // warmOn / warnOn: the two heartbeat switches (Controls), each with its own mixer channel and strength
+    this.warmOn = false; this.warnOn = true; this.warnSec = 5; this.coolInSec = COOL_IN_SEC; this.strengthWarm = 1; this.warmBus = null; } // warmOn / warnOn: the two heartbeat switches (Controls), each with its own mixer channel and strength
 
   setup() {
     const c = this.sfx.ctx;
@@ -65,7 +65,7 @@ export class LiveAmbience {
     const wantWind = on && (state === 'IDLE' || state === 'SUSPENDED' || state === 'COOLDOWN' || t < this.windUntil) ? WIND_LEVEL : 0.0001; // windUntil: the Controls ▶ preview
     if (this.windTarget !== wantWind) {
       this.windTarget = wantWind; const g = this.windGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(g.value, 0.0001), t);
-      g.exponentialRampToValueAtTime(wantWind, t + (state === 'COOLDOWN' && wantWind > 0.001 ? COOL_IN_SEC : FADE));
+      g.exponentialRampToValueAtTime(wantWind, t + (state === 'COOLDOWN' && wantWind > 0.001 ? Math.max(0.1, this.coolInSec || COOL_IN_SEC) : FADE));
       console.log(`[ambience] wind ${wantWind > 0.001 ? 'in' : 'out'} (${state})`);
     }
     // heartbeat: someone is here and the meter is filling

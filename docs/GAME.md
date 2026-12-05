@@ -292,7 +292,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Beat dance | Lights dance to the beat; Lights hit with the drums | `ctl/str.light.beat`, `ctl/str.light.drums`, `cfg.beat_dance`, `cfg.drum_hits` | beatlayer.js | 2; drums 0 (picks: 2) |
 | Shout ripple | Shout flash on the LEDs | `ctl/str.light.shout` | brainleds.js `shout` | on |
 | Punch sound | Punch sound (+ choice); mixer `punch` | `ctl.sound.punch`, `prefs.impact`, `vol.punch` | sfx.js `punch` | on, original |
-| Rounds, K.O. | Shadow health; Health growth per round; Shadow healing from round 2; "knocking out the shadow ends the fight" | `cfg.shadow_hp`, `cfg.round_*`; `koEnds` (not a pick) | main.js `landPunch`, `nextRound` | 900 HP, x1.3, off |
+| Rounds, K.O. | Shadow health; Health growth per round; Shadow healing from round 2; "knocking out the shadow ends the fight" | `cfg.shadow_hp`, `cfg.round_*`, `prefs.koEnds` | main.js `landPunch`, `nextRound` | 900 HP, x1.3, off |
 | Victory / defeat | Victory fanfare; Defeat stinger; mixers | `ctl.sound.victory`, `ctl.sound.defeat`, `vol.*` | main.js `onStateEnter` | on, on |
 
 **5. COOLDOWN, then back**
@@ -301,13 +301,13 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 |---|---|---|---|---|
 | Length | Cooldown length | `cfg.cooldown_duration_sec` | arena_manager.js | 30 s |
 | Strip fade | Cooldown fade (+ strength) | `ctl/str.light.cooldown` | brainleds.js `cooldownFrame` | on |
-| Music out | none (fixed) | none | sfx.js `COOLDOWN_MUSIC_FADE_SEC`; no K.O.: stopped at once with the defeat stinger | 4 s fade |
-| Wind back in | Night wind (volume only) | `vol.wind` | ambience_live.js `COOL_IN_SEC` | 8 s ramp |
-| Then | (someone present: straight to SHOUT) | `fixRearm` (not a pick) | arena_manager.js `onEnter(Idle)` | IDLE -> WARMING |
+| Music out | Music fade-out after the fight | `cfg.cooldown_music_fade_sec` | sfx.js `cooldownGain`; no K.O.: stopped at once with the defeat stinger | 4 s |
+| Wind back in | Wind comes back over; mixer `wind` | `cfg.wind_return_sec`, `vol.wind` | ambience_live.js `coolInSec` | 8 s |
+| Then | Fix: re-arm WARMING when presence persists | `prefs.fixRearm` | arena_manager.js `onEnter(Idle)` | on: IDLE -> WARMING at once |
 
-**Switches outside the flow:** Music only (Music view; isolation only while that view is open; not a pick, `focus_music.js`),
+**Switches outside the flow:** Music only (explicit switch, off by default, `prefs.musicOnly`),
 the brain's `arena.punch_starts_fight` (mic-dead fallback, brain config only, off; the simulator has no such switch, only `?kiosk`).
-Not changeable without code: the breath's colour and speed, the music fade and wind ramp times, the end banners, the track order.
+Not changeable without code: the breath's colour and speed (also the brain's WLED look), the end banners, the track order (next track each fight).
 
 ## Old to new
 
