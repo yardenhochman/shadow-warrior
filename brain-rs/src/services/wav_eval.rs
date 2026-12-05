@@ -635,7 +635,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "shadow-warrior-aei: noise floor starts at -100 dB on digital silence; noise then fires"]
     fn silence_then_noise_does_not_fire() {
         let mut sig = vec![0.0f32; 16000];
         sig.extend(noise(16000 * 4, 0.01, 5));

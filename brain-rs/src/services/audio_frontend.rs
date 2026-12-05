@@ -120,6 +120,9 @@ impl StreamResampler {
 
 // ---------------------------------------------------------------- noise floor
 
+/// Frames quieter than this (band level, dB) are digital silence for the noise floor.
+pub const SILENCE_DB: f32 = -90.0;
+
 /// Asymmetric tracker: follows drops quickly, rises very slowly, so speech does not
 /// drag the floor up but changes in ambient noise are eventually followed.
 #[derive(Clone, Debug)]
@@ -146,6 +149,11 @@ impl NoiseFloor {
     }
 
     pub fn update(&mut self, band_db: f32) -> f32 {
+        // Digital silence (startup zeros, a dropout) says nothing about the room: it must neither
+        // start the floor at -100 dB nor pull it there, or ordinary noise reads 50 dB "above floor".
+        if band_db < SILENCE_DB {
+            return self.floor_db;
+        }
         if !self.initialised {
             self.floor_db = band_db;
             self.initialised = true;
@@ -265,6 +273,9 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
     }
 }
 
+/// Band (Hz) over which spectral flatness is computed: the front-end's pass band.
+const FLATNESS_BAND_HZ: (f32, f32) = (250.0, 4000.0);
+
 /// Returns (centroid_hz, tilt_db_per_khz, flatness) from a Hann-windowed FFT.
 pub fn spectral_features(frame: &[f32]) -> (f32, f32, f32) {
     debug_assert_eq!(frame.len(), FRAME_SIZE);
@@ -283,8 +294,17 @@ pub fn spectral_features(frame: &[f32]) -> (f32, f32, f32) {
     let total: f32 = power.iter().sum();
     let centroid = power.iter().zip(&freqs).map(|(p, f)| p * f).sum::<f32>() / total;
     let m = power.len() as f32;
-    let log_mean = power.iter().map(|p| p.ln()).sum::<f32>() / m;
-    let flatness = (log_mean.exp() / (total / m)).clamp(0.0, 1.0);
+    // Flatness over the pass band only: the input is low-passed at 4 kHz, so counting the empty
+    // bins above made band-limited noise look "peaky" (flatness ~0.015) and pass the flatness check.
+    let band: Vec<f32> = power
+        .iter()
+        .zip(&freqs)
+        .filter(|(_, f)| (FLATNESS_BAND_HZ.0..=FLATNESS_BAND_HZ.1).contains(*f))
+        .map(|(p, _)| *p)
+        .collect();
+    let mb = band.len() as f32;
+    let log_mean = band.iter().map(|p| p.ln()).sum::<f32>() / mb;
+    let flatness = (log_mean.exp() / (band.iter().sum::<f32>() / mb)).clamp(0.0, 1.0);
     // Linear regression of dB vs kHz.
     let db: Vec<f32> = power.iter().map(|p| 10.0 * p.log10()).collect();
     let fk: Vec<f32> = freqs.iter().map(|f| f / 1000.0).collect();
@@ -529,6 +549,19 @@ mod tests {
         }
         assert!((out.len() as i64 - 16000).abs() <= 1, "{}", out.len());
         assert!((rms(&out) - 0.707).abs() < 0.02);
+    }
+
+    #[test]
+    fn digital_silence_neither_starts_nor_lowers_the_floor() {
+        let mut nf = NoiseFloor::new();
+        for _ in 0..100 {
+            nf.update(-100.0);
+        }
+        assert_eq!(nf.update(-48.0), -48.0, "the first real frame starts the floor");
+        for _ in 0..100 {
+            nf.update(-100.0);
+        }
+        assert_eq!(nf.floor_db(), -48.0, "a dropout of zeros leaves it alone");
     }
 
     #[test]
