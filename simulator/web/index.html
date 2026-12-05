@@ -92,6 +92,7 @@
         </div>
         <details class="fxPanel" id="fxPanel">
           <summary>Effects: overlays<span class="sandboxOnly">; mix stages, preview, fine-tune</span></summary>
+          <p class="note sandboxOnly" id="fxRemoteNote" hidden>Remote: the PC engine draws the strip with its own stage choices and fine-tuning. Changes here stay on this page; the Preview buttons play on the engine.</p>
           <div class="fxTop">
             <label class="fxOverlay">Screen overlays
               <select id="overlayMode" aria-label="Screen overlays">
@@ -118,6 +119,7 @@
           <p class="note liveLayoutNote" id="liveLayoutNote">One column: the whole strip is one venue column (180 LEDs at home). Each LED shows the brightest of that height across all columns, so the SHOUT bar fills the strip once and a punch on any column still shows. 4 columns: the columns side by side, a quarter of the strip each.</p>
           <div class="liveStat"><span class="dot" id="wledDot"></span><span id="wledStatus">Strip: connecting to bridge...</span><button class="btn small" id="liveTake" hidden>Use this tab</button></div>
           <div class="liveStat"><span class="dot" id="bagDot"></span><span id="bagStatus">Bag: -</span></div>
+          <div class="liveStat" id="engineStat" hidden><span class="dot ok" id="engineDot"></span><span id="engineStatus"></span></div>
         </div>
         </div>
       </div>

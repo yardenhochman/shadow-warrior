@@ -18,6 +18,7 @@ const ALWAYS = new Set(['music', 'arena']);
  * api: { live, log, musicView, views, playlist, sfx, cfg, TUNABLES, tunable(key, v), controls() -> state,
  *        setControls(state), preset({pin}|{next}), leds() -> BrainLeds.status(), strengths, setStrength(id, v), setVolume(id, v), arena() -> snapshot,
  *        punch(p), jump(state), hold(state|null), sensor(on), forcePresence(on), song({idx}|{next}) (Plan song pick), shout(ms), reloadSegments(), setStrip({serpentine, mirror, layout}),
+ *        prefs() -> mirrored settings, setPref(key, v, {play}),
  *        picks: the picks manager (js/picks.js), spl: SplCal (js/spl_cal.js),
  *        pad: the Shout pad UI (attachEngine(warn) -> {cmd(m), state()}) }
  */
@@ -100,6 +101,16 @@ export function initEngine(api) {
     picks_save: async () => { if (!api.picks) throw new Error('no picks on the engine'); await api.picks.save(); },
     picks_revert: () => { if (!api.picks) throw new Error('no picks on the engine'); api.picks.revert(); },
     strip: (m) => api.setStrip(m),
+    // a remote's ▶: {kind: 'sound' (a Mixer test) | 'light' (a Controls light preview) | 'stage' (an Effects preview), id, arg?} plays here
+    preview: (m) => api.preview(m),
+    // the settings a remote mirrors (main.js PREF_KEYS: sound, impact, open, game-flow fixes, pad speaker / offset, sandbox):
+    // {set: {key: value}, play?} (play: the new punch / fight-start sound plays once here); the result is engine_state.prefs
+    prefs: (m) => {
+      if (!m.set || typeof m.set !== 'object') throw new Error('no settings');
+      const bad = [];
+      for (const [k, v] of Object.entries(m.set)) { try { api.setPref(k, v, { play: !!m.play }); } catch (e) { bad.push(`${k}: ${e.message}`); } }
+      if (bad.length) throw new Error(`settings not changed: ${bad.join('; ')}`);
+    },
     // the LED effect preset (js/preset_select.js): {pin: 'random' | 'classic' | <name>} cuts to it now and stays; {next: true}
     preset: (m) => api.preset(m),
     pad: (m) => { if (!pad) throw new Error('no shout pad on the engine'); pad.cmd(m); },
@@ -129,6 +140,8 @@ export function initEngine(api) {
       cfg: { ...api.cfg }, ctl: api.controls(), str: { ...api.strengths },
       mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, x]) => [id, { on: x.on, vol: x.vol }])),
       leds: api.leds?.() ?? null,
+      prefs: api.prefs?.() ?? null,
+      plan: api.plan?.() ?? null,
       picks: api.picks?.status() ?? null,
       spl: api.spl ? api.spl.state() : null,
       strip: { count: live.count, serpentine: live.serpentine, mirror: live.enabled, layout: live.layout },

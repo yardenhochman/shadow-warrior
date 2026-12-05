@@ -163,7 +163,7 @@ export function initControls(opts) {
     if (disabled) row.classList.add('unavail');
     inputG.append(row);
     records.push({ node: row, gid: 'input', rec: { name, desc, tags: tagsArr, extra: id } });
-    return { cb, on };
+    return { cb, on, row, small: txt.querySelector('small'), desc, disabled: !!disabled };
   };
   const inputs = [
     inputRow('input.mic', 'Microphone', brain ? 'Brain mode: the brain listens with its own microphone.' : 'Use the real microphone for shout detection (off = the SHOUT button and pad feed synthetic frames).', ['input', 'shout'], () => opts.mic.on(), () => opts.mic.toggle(), brain),
@@ -249,6 +249,9 @@ export function initControls(opts) {
       it.show?.(); it.showStr?.();
     }
     for (const i of inputs) i.cb.checked = i.on();
+    const micNote = opts.mic.remoteNote?.() || '', mic = inputs[0]; // a remote: the engine has no mic (main.js)
+    mic.cb.disabled = mic.disabled || !!micNote; mic.row.classList.toggle('unavail', mic.disabled || !!micNote);
+    if (mic.small.textContent !== (micNote || mic.desc)) mic.small.textContent = micNote || mic.desc;
   }
 
   render();

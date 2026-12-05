@@ -199,8 +199,18 @@ const feats = new FeatureSource((f) => {
 });
 feats.synthDb = cfg.synth_shout_db;
 
+// A remote's microphone would feed only this page's own detector: the PC engine has no microphone (its shouts come
+// from the SHOUT button and the Shout pad), so on a remote the mic controls are off (audit 5.12 item 9).
+const MIC_REMOTE_NOTE = 'Remote: the PC engine has no microphone, and this phone\'s mic would reach only this page. Shout with the SHOUT button or the Shout pad; the engine hears those.';
+function showMicAvail() {
+  const r = !!remote?.active;
+  if (r && feats.micActive) { feats.stopMic(); $('micBtn').textContent = 'Enable mic'; $('micStatus').textContent = 'synthetic frames'; log('Mic stopped: this page is a remote now', 'ignored'); }
+  for (const id of ['micBtn', 'resetFloor']) { $(id).disabled = r || (BRAIN && id === 'micBtn'); }
+  $('micBtn').title = r ? MIC_REMOTE_NOTE : BRAIN ? 'Brain mode: the brain uses its own microphone' : 'Use the microphone for shout detection';
+}
 $('micBtn').onclick = async () => {
   const btn = $('micBtn');
+  if (remote?.active) { log(MIC_REMOTE_NOTE, 'ignored'); return; }
   if (BRAIN) { log('Brain mode: the brain listens with its own microphone; SHOUT sends a shout to it', 'ignored'); return; }
   if (feats.micActive) { feats.stopMic(); btn.textContent = 'Enable mic'; $('micStatus').textContent = 'synthetic frames'; log('Mic stopped', 'ignored'); return; }
   try {
@@ -254,6 +264,7 @@ initShoutDrag({ btn: shoutBtn, cfg, pad: () => padUi, enabled: () => !BRAIN,
 // Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
 // (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).
 padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote, spl,
+  onCfg: (key, v) => remote?.local('prefs', key, v), // Speaker volume / Detector level offset: the engine's on a remote
   // a loudness demo needs the SHOUT bar to listen: from IDLE / COOLDOWN go to WARMING first (the Plan's "stay" hold is unaffected)
   prepare: () => { if (!BRAIN && !remote?.active && sm.currentState !== S.Warming && sm.currentState !== S.Fight) jumpTo('WARMING'); } });
 
@@ -408,15 +419,15 @@ const impactSel = $('impactSel');
 for (const o of IMPACT_CHOICES) { const op = document.createElement('option'); op.value = o.id; op.textContent = o.name; impactSel.append(op); }
 if (IMPACT_CHOICES.some((o) => o.id === prefs.impact)) sfx.impactId = prefs.impact;
 impactSel.value = sfx.impactId;
-impactSel.onchange = () => { sfx.impactId = impactSel.value; prefs.impact = sfx.impactId; savePrefs(); sfx.ensure(); sfx.punch(60, null); };
+impactSel.onchange = () => setPrefUi('impact', impactSel.value, true); // plays it once (on the engine when a remote)
 const openSel = $('openSel');
 for (const o of OPEN_CHOICES) { const op = document.createElement('option'); op.value = o.id; op.textContent = o.name; openSel.append(op); }
 if (OPEN_CHOICES.some((o) => o.id === prefs.fightOpen)) sfx.openId = prefs.fightOpen;
 openSel.value = sfx.openId;
-openSel.onchange = () => { sfx.openId = openSel.value; prefs.fightOpen = sfx.openId; savePrefs(); sfx.ensure(); sfx.lastOpen = 0; sfx.arenaOpen(); };
+openSel.onchange = () => setPrefUi('open', openSel.value, true);
 const soundBtn = $('soundBtn');
-const renderSound = () => { soundBtn.textContent = sfx.enabled ? 'Sound on' : 'Sound off'; };
-soundBtn.onclick = () => { sfx.enabled = !sfx.enabled; prefs.sound = sfx.enabled; savePrefs(); renderSound(); if (!sfx.enabled) sfx.stopMusic(); else { sfx.ensure(); if (sm.currentState === S.Fight) sfx.startMusic(); } };
+const renderSound = () => { soundBtn.textContent = sfx.enabled ? 'Sound on' : 'Sound off'; soundBtn.title = `All sound on/off${remote?.active ? ' on the PC engine' : ''} (each sound has its own switch in Controls)`; };
+soundBtn.onclick = () => setPrefUi('sound', !sfx.enabled);
 renderSound();
 const ledMode = $('ledMode');
 for (const id of PRESET_IDS) if (!ledMode.querySelector(`option[value="${id}"]`)) ledMode.add(new Option(PRESETS[id].name, id));
@@ -430,11 +441,13 @@ function setSandbox(on) {
   prefs.ledSandbox = !!on; savePrefs();
   $('ledSandbox').checked = prefs.ledSandbox;
   document.body.classList.toggle('ledSandbox', sandbox());
-  rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS);
-  if (!BRAIN) brainLeds.enter(sm.currentState, rig.n);
+  if (!remote?.active) { // a remote draws the engine's strip frames: its columns follow those
+    rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS);
+    if (!BRAIN) brainLeds.enter(sm.currentState, rig.n);
+  }
   buildFxStages();
 }
-$('ledSandbox').onchange = () => { setSandbox($('ledSandbox').checked); log(prefs.ledSandbox ? 'LEDs: design sandbox (sim-only looks, not in the brain)' : 'LEDs: the brain\'s renderer (wasm)', 'ignored'); };
+$('ledSandbox').onchange = () => { setPrefUi('ledSandbox', $('ledSandbox').checked); log(prefs.ledSandbox ? 'LEDs: design sandbox (sim-only looks, not in the brain)' : 'LEDs: the brain\'s renderer (wasm)', 'ignored'); };
 $('ledSandbox').checked = prefs.ledSandbox;
 document.body.classList.toggle('ledSandbox', sandbox());
 if (BRAIN) $('ledSandboxRow').hidden = true;
@@ -475,6 +488,7 @@ const PREVIEW_POWER = { jab: 25, hook: 55, heavy: 90 };
 const PREVIEW_G = { fightRemaining: 99 };
 /** Fire a stage's effect now, whatever the arena is doing (the LEDs show that stage for a moment). */
 function previewStage(stage, arg) {
+  if (remotePreview('stage', stage, arg)) return;
   sfx.ensure();
   const t = performance.now() / 1000;
   switch (stage) {
@@ -724,15 +738,54 @@ function onBrainEvent(type, d) {
   }
 }
 
-// ------------------------------------------------------------------ fidelity toggles
-function bindPref(id, key, onChange) {
-  const el = $(id); el.checked = !!prefs[key];
-  el.onchange = () => { prefs[key] = el.checked; savePrefs(); onChange?.(el.checked); };
+// ------------------------------------------------------------------ fidelity toggles (game rules: on a remote, the engine's)
+for (const key of ['fixInactivity', 'fixRearm', 'koEnds', 'musicPlayback']) { const el = $(key); el.checked = !!prefs[key]; el.onchange = () => setPrefUi(key, el.checked); }
+
+// ------------------------------------------------------------------ settings kept in prefs, mirrored with the PC engine
+// The engine's own values of these go out in engine_state.prefs and a remote changes them with {cmd: 'prefs', set, play}
+// (audit 5.12: before, they changed only the remote page). setPref applies one here: on a local page or the engine for real,
+// on a remote for display only (the engine plays and runs it).
+const PREF_KEYS = ['sound', 'impact', 'open', 'fixInactivity', 'fixRearm', 'koEnds', 'musicPlayback', 'padSpeaker', 'padOffsetDb', 'ledSandbox'];
+const prefValues = () => ({ sound: !!sfx.enabled, impact: sfx.impactId, open: sfx.openId, fixInactivity: !!prefs.fixInactivity, fixRearm: !!prefs.fixRearm, koEnds: !!prefs.koEnds,
+  musicPlayback: !!prefs.musicPlayback, padSpeaker: padUi.state.speaker, padOffsetDb: padUi.state.offsetDb, ledSandbox: !!prefs.ledSandbox });
+function setPref(key, v, { play = false } = {}) {
+  const R = !!remote?.active;
+  const bool = () => { if (typeof v !== 'boolean') throw new Error(`${key} must be true or false, got ${JSON.stringify(v)}`); return v; };
+  const num = () => { if (!Number.isFinite(v)) throw new Error(`${key} must be a number, got ${JSON.stringify(v)}`); return v; };
+  switch (key) {
+    case 'sound':
+      sfx.enabled = prefs.sound = bool(); renderSound();
+      if (!R) { if (!sfx.enabled) sfx.stopMusic(); else { sfx.ensure(); if (sm.currentState === S.Fight) sfx.startMusic(); } }
+      break;
+    case 'impact':
+      if (!IMPACT_CHOICES.some((o) => o.id === v)) throw new Error(`unknown punch sound ${v}`);
+      sfx.impactId = prefs.impact = impactSel.value = v;
+      if (play && !R) { sfx.ensure(); sfx.punch(60, null); }
+      break;
+    case 'open':
+      if (!OPEN_CHOICES.some((o) => o.id === v)) throw new Error(`unknown fight start sound ${v}`);
+      sfx.openId = prefs.fightOpen = openSel.value = v;
+      if (play && !R) { sfx.ensure(); sfx.lastOpen = 0; sfx.arenaOpen(); }
+      break;
+    case 'fixInactivity': prefs.fixInactivity = $('fixInactivity').checked = fixes.resetInactivityOnFight = bool(); break;
+    case 'fixRearm': prefs.fixRearm = $('fixRearm').checked = fixes.rearmPresence = bool(); break;
+    case 'koEnds': prefs.koEnds = $('koEnds').checked = bool(); break;
+    case 'musicPlayback':
+      prefs.musicPlayback = $('musicPlayback').checked = bool();
+      if (!R && !BRAIN) { if (!v) feats.setPlaybackActive(false); else if (sm.currentState === S.Fight) feats.setPlaybackActive(true); }
+      break;
+    case 'padSpeaker': padUi.setCfg({ speaker: num() }); break;
+    case 'padOffsetDb': padUi.setCfg({ offsetDb: num() }); break;
+    case 'ledSandbox': setSandbox(bool()); break;
+    default: throw new Error(`unknown setting ${key}`);
+  }
+  savePrefs();
 }
-bindPref('fixInactivity', 'fixInactivity', (v) => { fixes.resetInactivityOnFight = v; });
-bindPref('fixRearm', 'fixRearm', (v) => { fixes.rearmPresence = v; });
-bindPref('koEnds', 'koEnds');
-bindPref('musicPlayback', 'musicPlayback', (v) => { if (!v) feats.setPlaybackActive(false); else if (sm.currentState === S.Fight) feats.setPlaybackActive(true); });
+/** A setting changed on this page: applied here, and on a remote sent to the engine (play: the engine plays the new sound once). */
+function setPrefUi(key, v, play = false) {
+  try { setPref(key, v, { play }); } catch (e) { log(`Setting ${key} not changed: ${e.message}`, 'ignored'); return; }
+  remote?.local('prefs', key, v, { play });
+}
 
 // ------------------------------------------------------------------ tunables UI
 const tunEls = {};
@@ -843,6 +896,22 @@ const LIGHT_PREVIEWS = {
   'light.fightstart': () => { if (!sandbox()) { brainPreview('explosion'); return; } lightPreviewState(S.Fight, 2.4, true); rig.fightStart(); fxWin = { until: performance.now() / 1000 + 2.4, s: strength('light.fightstart') }; },
   'light.victory': () => { lightPreviewState(S.Fight, VICTORY.dur + 0.3, true); rig.victory(); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; },
 };
+// On a remote every ▶ (sound tests, light previews, Effects previews) plays on the PC engine: this page is silent and draws
+// the engine's frames, so a local preview was neither heard nor seen (audit 5.12 item 6).
+function remotePreview(kind, id, arg) {
+  if (!remote?.active) return false;
+  remote.cmd({ cmd: 'preview', kind, id, ...(arg != null ? { arg } : {}) });
+  log(`Preview on the PC engine: ${kind} ${id}${arg != null ? ` ${arg}` : ''}`, 'ignored');
+  return true;
+}
+const TESTS_UI = Object.fromEntries(Object.entries(MIX_TESTS).map(([id, fn]) => [id, () => remotePreview('sound', id) || fn()]));
+const PREVIEWS_UI = Object.fromEntries(Object.entries(LIGHT_PREVIEWS).map(([id, fn]) => [id, () => remotePreview('light', id) || fn()]));
+/** The engine's 'preview' command: run one ▶ here. */
+function runPreview({ kind, id, arg }) {
+  const fn = kind === 'sound' ? MIX_TESTS[id] : kind === 'light' ? LIGHT_PREVIEWS[id] : kind === 'stage' && STAGE_BY_ID[id] ? () => previewStage(id, arg) : null;
+  if (!fn) throw new Error(`no ${kind} preview ${id}`);
+  sfx.ensure(); fn();
+}
 const saveMix = () => { prefs.mix = sfx.mix; savePrefs(); };
 // A volume or strength slider moved on this page (Controls or Plan tab): applied here and, on a remote, sent to the
 // PC engine; a remote never writes the engine's values into its own saved settings (they are restored on disengage).
@@ -873,16 +942,16 @@ function applyControls(st, init = false) {
 // Saved Controls state wins over the Mixer's own saved on/off (one source of truth from here on).
 applyControls(ctlState, true);
 ctlUi = initControls({
-  $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: MIX_TESTS,
+  $, sfx, cfg, TUNABLES, SECTIONS, brain: BRAIN, state: ctlState, MIX_MAX, tests: TESTS_UI,
   tunRow: (key, over) => tunRow(key, over),
   apply: (st) => { applyControls(st); musicView?.reapply(); remote?.controls(st); }, // the Music view's isolation stays on top
   onVolume: (id, v) => setVolumeUi(id, v),
   strengths: ctlStr,
   onStrength: (id, v) => setStrengthUi(id, v),
-  previews: LIGHT_PREVIEWS,
+  previews: PREVIEWS_UI,
   demoRow: () => padUi.demoRow('controls'),
   canSave: () => !remote?.active,
-  mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick() },
+  mic: { on: () => !!feats.micActive, toggle: () => $('micBtn').onclick(), remoteNote: () => (remote?.active ? MIC_REMOTE_NOTE : '') },
 });
 $('mixReset').onclick = () => {
   for (const [id, m] of Object.entries(MIX_DEFAULT())) setVolumeUi(id, m.vol); // on a remote each volume goes to the engine
@@ -1040,6 +1109,23 @@ function updateRemotePanels(info) {
   $('kos').textContent = info.kos ?? '-';
   const fresh = performance.now() - remote.frameAt < 1500;
   $('effectLabel').textContent = `${st}: the PC engine's strip${fresh ? '' : ' (no frames)'}`;
+  const line = engineLine(remote.state);
+  if ($('engineStatus').textContent !== line) $('engineStatus').textContent = line;
+}
+
+/** Remote: one line with the PC engine's own settings that no panel shows (audit 5.12 item 20). */
+function engineLine(es) {
+  const p = es.prefs, l = es.leds, pl = es.plan, mu = es.music, parts = [];
+  if (p) {
+    parts.push(p.sound ? 'sound on' : 'SOUND OFF', p.ledSandbox ? 'design sandbox LEDs' : 'brain renderer');
+    const off = ['fixInactivity', 'fixRearm', 'musicPlayback'].filter((k) => !p[k]);
+    if (off.length) parts.push(`off: ${off.join(', ')}`);
+    if (p.koEnds) parts.push('a KO ends the fight');
+  }
+  if (l) parts.push(`preset ${l.pin === 'random' ? `random${l.preset ? ` (now ${presetLabel(l.preset)})` : ''}` : `${presetLabel(l.pin)} (pinned)`}`);
+  if (pl) parts.push(pl.pinned ? `Plan holds ${pl.hold || 'its switches'}` : 'no Plan hold');
+  if (mu?.view) parts.push(`tab ${mu.view}${mu.isolated ? ' (music only)' : ''}`);
+  return parts.length ? `PC engine: ${parts.join(' · ')}` : 'PC engine: waiting for its state';
 }
 
 /** The engine's view of the arena for remotes (engine.js). */
@@ -1058,8 +1144,9 @@ function remoteHooks() {
   const setStr = (o, save) => { Object.assign(ctlStr, o); if (save) saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi?.refresh(); };
   const setMix = (o, save) => { for (const [id, m] of Object.entries(o)) if (sfx.mix[id] && Number.isFinite(m?.vol)) sfx.setMix(id, { vol: m.vol }); if (save) saveMix(); ctlUi?.refresh(); };
   return {
-    snapshot: () => ({ cfg: { ...cfg }, ctl: { ...ctlState }, str: { ...ctlStr }, mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m }])), serp: live.serpentine, mirror: live.enabled, layout: live.layout }),
+    snapshot: () => ({ cfg: { ...cfg }, ctl: { ...ctlState }, str: { ...ctlStr }, mix: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, { ...m }])), serp: live.serpentine, mirror: live.enabled, layout: live.layout, prefs: prefValues() }),
     restore: (s) => {
+      for (const [k, v] of Object.entries(s.prefs || {})) { try { setPref(k, v); } catch (e) { log(`Own setting ${k} not restored: ${e.message}`, 'ignored'); } }
       for (const [k, v] of Object.entries(s.cfg)) setTun(k, v);
       setCtl(s.ctl, true); setStr(s.str, true); setMix(s.mix, true);
       live.serpentine = $('liveSerp').checked = s.serp; live.enabled = $('liveMirror').checked = s.mirror;
@@ -1071,10 +1158,16 @@ function remoteHooks() {
       else if (kind === 'str') setStr(v, false);
       else if (kind === 'mix') setMix(v, false);
       else if (kind === 'leds') presetSel.apply(v);
+      else if (kind === 'prefs') {
+        for (const [k, x] of Object.entries(v)) {
+          if (!PREF_KEYS.includes(k) || prefValues()[k] === x) continue;
+          try { setPref(k, x); } catch (e) { console.warn(`remote: engine setting ${k}=${JSON.stringify(x)} not shown: ${e.message}`); }
+        }
+      }
       else if (kind === 'strip') { $('liveSerp').checked = !!v.serpentine; $('liveMirror').checked = v.mirror !== false; $('liveLayout').value = v.layout ? stripLayout(v.layout) : 'four'; showLayout(); }
     },
-    onEngage: () => { clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
-    onDisengage: () => { presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
+    onEngage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = false; $('fxRemoteNote').hidden = false; clearInterval(remoteShoutTimer); remoteShoutTimer = null; if (viewNow) remote.cmd({ cmd: 'view', view: viewNow }); },
+    onDisengage: () => { showMicAvail(); renderSound(); $('engineStat').hidden = true; $('fxRemoteNote').hidden = true; presetSel.local(); rig.setColumns(sandbox() ? COLUMNS : BRAIN_COLUMNS); if (rig.n !== cfg.leds_per_column) rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); },
   };
 }
 
@@ -1188,7 +1281,7 @@ if (musicView) mixForSave = () => musicView.mixForSave();
 if (BRAIN) document.querySelector('.viewTab[data-view="music"]').hidden = true;
 // Plan tab (js/plan.js): guided steps over the same Controls state, strengths, mixer and tunables.
 const plan = initPlan({
-  root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: MIX_TESTS, previews: LIGHT_PREVIEWS, arena, playlist, log,
+  root: $('planRoot'), brain: BRAIN, live: () => live, cfg, sfx, MIX_MAX, tests: TESTS_UI, previews: PREVIEWS_UI, arena, playlist, log,
   getState: () => ctlUi.getState(), commit: (st) => ctlUi.commit(st),
   strength, setStrength: (id, v) => { setStrengthUi(id, v); ctlUi.refresh(); },
   setVolume: (id, v) => { setVolumeUi(id, v); ctlUi.refresh(); },
@@ -1294,6 +1387,8 @@ if (ENGINE_REQUESTED && live) {
     setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
+    preview: (m) => runPreview(m), plan: () => ({ pinned: !!planLease, hold: engineHold?.target ?? null }),
+    prefs: prefValues, setPref: (k, v, o) => { if (!PREF_KEYS.includes(k)) throw new Error(`unknown setting ${k}`); setPref(k, v, o); },
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), forcePresence: (on) => forcePresence(on), shout: (ms) => feats.pulse(ms),
     song: (m) => plan.song(m),
