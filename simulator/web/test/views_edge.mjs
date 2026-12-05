@@ -36,6 +36,8 @@ const block = async (name, fn) => { try { await fn(); } catch (e) { problems.pus
 const mixOn = (page) => page.evaluate(() => Object.fromEntries(Object.entries(window.sim.sfx.mix).map(([k, v]) => [k, v.on])));
 const savedMix = (page) => page.evaluate(() => { try { const m = JSON.parse(localStorage.getItem('sw-sim-prefs-v1') || '{}').mix; return m ? Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.on])) : null; } catch { return null; } });
 const offOnes = (m) => Object.entries(m || {}).filter(([, on]) => !on).map(([k]) => k);
+const DEFAULT_OFF = ['shout', 'heartwarm']; // channels whose Controls switch is off on a fresh profile (shout chime, warm-up heartbeat)
+const mutedBeyondDefaults = (m) => offOnes(m).filter((k) => !DEFAULT_OFF.includes(k));
 const waitSongs = (page) => page.waitForFunction(() => document.querySelectorAll('#songList .songBtn').length > 10, null, { timeout: 15000 });
 const playSong = async (page, i) => {
   await page.click(`#songList .songBtn >> nth=${i}`);
@@ -87,9 +89,9 @@ await block('isolation', async () => {
   // the volume slider and "Reset volumes" also save the mix
   await page.evaluate(() => { const r = document.querySelector('.ctlItem[data-id="sound.music"] input[type=range]'); if (r) { r.value = '0.8'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); } });
   await sleep(100);
-  check(offOnes(await savedMix(page)).length === 0, `localStorage prefs.mix has no muted channel after a volume change in the Music view (${offOnes(await savedMix(page))} off)`);
+  check(mutedBeyondDefaults(await savedMix(page)).length === 0, `localStorage prefs.mix has no muted channel beyond the default-off ones after a volume change in the Music view (${offOnes(await savedMix(page))} off)`);
   await page.evaluate(() => document.getElementById('mixReset').click()); await sleep(100);
-  check(offOnes(await savedMix(page)).length === 0, `localStorage prefs.mix has no muted channel after Reset volumes in the Music view (${offOnes(await savedMix(page))} off)`);
+  check(mutedBeyondDefaults(await savedMix(page)).length === 0, `localStorage prefs.mix has no muted channel beyond the default-off ones after Reset volumes in the Music view (${offOnes(await savedMix(page))} off)`);
 
   // reload to Arena with no Controls state ever saved: sound must be on
   await ctx.close();
@@ -101,7 +103,7 @@ await block('isolation', async () => {
   await b.page.waitForFunction(() => window.sim && window.sim.currentView === 'music');
   await b.page.evaluate(() => window.sim.view('arena')); await sleep(300);
   const after = await mixOn(b.page);
-  check(offOnes(after).length === 0, `fresh profile (no Controls state saved): save in the Music view, reload, go to Arena: no channel stays muted (${offOnes(after)} off; controls key: ${String(ctl).slice(0, 40)})`);
+  check(mutedBeyondDefaults(after).length === 0, `fresh profile (no Controls state saved): save in the Music view, reload, go to Arena: no channel stays muted but the default-off shout chime and warm-up heartbeat (${offOnes(after)} off; controls key: ${String(ctl).slice(0, 40)})`);
   const ctl2 = await b.page.evaluate(() => Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('sw-sim-controls-v1') || '{}')).filter(([, v]) => v === false)));
   check(Object.keys(ctl2).length === 0, `no Controls switch got saved as off by it (${Object.keys(ctl2)})`);
   await b.ctx.close();
