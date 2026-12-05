@@ -28,7 +28,8 @@ never shows a window. It opens `index.html?live=1&engine=1&focus=music`. Audio g
 PipeWire sink. `--autoplay-policy=no-user-gesture-required` lets the music start without a click, and
 Playwright's default `--mute-audio` is dropped. `--mute` keeps it, which tests use. The browser profile
 in `~/.local/state/sw-sim-engine/profile` keeps the engine's tunables, Controls, Music only and view
-across restarts. When the page crashes, closes or never loads, the script exits non-zero and systemd
+across restarts. On stop (SIGTERM; the unit uses `KillMode=mixed`, so only node gets it) the script waits until the page's
+last settings write is 6 s old, at most 8 s, so a value set just before a restart is on disk. When the page crashes, closes or never loads, the script exits non-zero and systemd
 restarts it after 5 s. The page reconnects to the bridge by itself.
 
 The engine starts with nothing playing. A remote presses play.
@@ -45,7 +46,9 @@ is connected).
   - the Music view (song list, play/pause, next/previous, seek bar and waveform, stop, Music only, Start
     here / End here, which also make the engine reload the sections) and the header mini player;
   - tunables, Controls toggles and strengths, mixer volumes, and the Mirror, Serpentine and Strip layout settings;
-  - punches, the SHOUT button, the presence switch and the state chips.
+  - punches, the SHOUT button, the presence switch (it shows the engine's sensor), Force present / absent and the state chips;
+  - the Plan tab: its switches, strength and volume sliders, tunables and the music step's song (Start plays the
+    picked song as the fight music on the engine). A remote never saves the engine's values as its own settings.
   - the Shout pad: while held it streams its position (pitch, level, tone, recorded clip) to the engine
     about 25 times per second. The engine plays that voice or clip to the PC speakers and its own detector
     hears it, as when the pad is used on the engine. The pad's "detector hears" readout is the engine's
@@ -93,7 +96,7 @@ Yarden's choices survive a wiped profile, a new machine or the station sim, they
 | engine → bridge | binary strip frame (`count` x RGB, as before) → WLED, and relayed to each remote as `[3, seq u32 BE, RGB...]`. A remote still receiving the previous frame skips one (no queue). |
 | engine → bridge → remotes | `{"type": "engine_state", "at", "music": {idx, title, file, t, dur, playing, paused, jukebox, musicOnly, isolated, view}, "arena": {currentState, energy..., hp, kos, punches, ...}, "tracks": [...], "cfg": {...}, "ctl": {...}, "str": {...}, "mix": {...}, "strip": {count, serpentine, mirror, layout}}` about 4 times per second. `music` and `arena` are always included; the other keys only when they change. The bridge merges the keys and sends the whole state, with `"full": true`, to a page that connects later. While a remote's pad shout is on, and 2 s after, `"pad": {on, id, clip, above, shouty, why, detections, out_db, f0}` (the engine detector's dB above the floor, its shout state) comes in its own messages up to 10 times per second; `null` when it ends. |
 | engine → bridge | `{"type": "engine_log", "level": "info"|"warn"|"error", "msg"}` → bridge log (autoplay failures, failed commands). |
-| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`, `pad {id, on, f0, db, tone, clip, extra_db?}` (Shout pad; `extra_db` = extra detector-path gain for loud SHOUT-button drags; ~25 per second while held; `on: false` on release; logged at debug level by the bridge). |
+| remote → bridge → engine | `{"type": "cmd", "cmd": ...}`: `play {idx}`, `resume`, `pause`, `stop`, `step {d: ±1}`, `next`, `prev`, `seek {t}`, `musiconly {on}`, `view {view}`, `tunable {key, value}`, `tunables {values: {key: value}}` (Reset tunables: one command), `controls {state}`, `strength {id, value}`, `volume {id, value}`, `punch {power}`, `jump {state}`, `sensor {on}`, `presence {force: true|false}` (Force present / absent), `song {idx}|{next: true}` (the Plan music step's song: the next fight's song, switched at once while the fight music plays), `shout {ms}`, `segments`, `strip {serpentine?, mirror?, layout?: "one"|"four"}`, `pad {id, on, f0, db, tone, clip, extra_db?}` (Shout pad; `extra_db` = extra detector-path gain for loud SHOUT-button drags; ~25 per second while held; `on: false` on release; logged at debug level by the bridge). |
 | bridge → remote | `{"type": "cmd_result", "ok": false, "cmd", "error"}` when no engine is connected, the relay failed, or a remote sent `take` while the engine owns the strip. |
 | bridge → all | `status` (as before) plus `engine: {connected, for_s, owns_strip, remotes, cmds, cmd_errors}` and, per page, `you_engine`. |
 
