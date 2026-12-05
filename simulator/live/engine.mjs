@@ -33,13 +33,17 @@ const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 const ctx = await chromium.launchPersistentContext(PROFILE, {
   executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
   headless: true, env,
+  // stop() below closes the browser itself, after the settings writes reached the disk; Playwright's own handlers
+  // would close it at once on SIGTERM / SIGINT (the cause of engine_preset.mjs "restart keeps the pin" failing)
+  handleSIGTERM: false, handleSIGINT: false,
   viewport: { width: 900, height: 700 },
   // Playwright mutes headless audio by default; the engine is the PC's sound unless --mute (tests).
   ignoreDefaultArgs: MUTE ? [] : ['--mute-audio'],
   args: ['--autoplay-policy=no-user-gesture-required', '--ozone-platform=headless', '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...(MUTE ? ['--mute-audio'] : [])],
 });
-const fail = (why) => { say(`engine: ${why}; exiting so systemd restarts it`); ctx.close().catch(() => {}).finally(() => process.exit(1)); };
+let stopping = false;
+const fail = (why) => { if (stopping) return; say(`engine: ${why}; exiting so systemd restarts it`); ctx.close().catch(() => {}).finally(() => process.exit(1)); };
 ctx.on('close', () => fail('browser closed'));
 for (const p of ctx.pages().slice(1)) await p.close();
 const page = ctx.pages()[0] || await ctx.newPage();
@@ -47,6 +51,8 @@ page.on('console', (m) => say(`page ${m.type()}: ${m.text()}`));
 page.on('pageerror', (e) => say(`page error: ${e.message}`));
 page.on('crash', () => fail('page crashed'));
 page.on('close', () => fail('page closed'));
+// the time of the page's last localStorage write (stop() waits for it to be committed)
+await page.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { window.__swLastStorageWrite = performance.now(); return set.call(this, k, v); }; });
 say(`engine: ${URL} (audio ${MUTE ? 'muted' : 'to the default sink'}, profile ${PROFILE})`);
 // The bridge may start after us: retry the first load.
 for (let i = 0; ; i++) {
@@ -60,5 +66,17 @@ try {
   await page.waitForFunction(() => window.sim?.engine && window.sim.live?.connected, null, { timeout: 20000 });
   say('engine: running, connected to the bridge');
 } catch { say('engine: not connected to the bridge yet (the page keeps retrying)'); }
-const stop = () => { say('engine: stopping'); ctx.close().catch(() => {}).finally(() => process.exit(0)); };
+// Chromium commits localStorage to disk a few seconds after a write, and closing the browser drops what is not
+// committed yet: a remote's preset pick or slider just before a restart came back old (engine_preset.mjs "restart keeps
+// the pin"). So on stop, wait until the page's last localStorage write is SETTLE_MS old (at most MAX_WAIT_MS).
+const SETTLE_MS = 6000, MAX_WAIT_MS = 8000;
+const stop = async () => {
+  if (stopping) return; stopping = true;
+  let age = Infinity;
+  try { age = await page.evaluate(() => performance.now() - (window.__swLastStorageWrite ?? -1e9)); } catch (e) { say(`engine: could not read the last settings write (${e.message.split('\n')[0]}), stopping now`); }
+  const wait = Math.min(MAX_WAIT_MS, Math.max(0, SETTLE_MS - age));
+  say(`engine: stopping${wait ? ` in ${(wait / 1000).toFixed(1)} s (letting the last settings write reach the disk)` : ''}`);
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  ctx.close().catch(() => {}).finally(() => process.exit(0));
+};
 process.on('SIGTERM', stop); process.on('SIGINT', stop);

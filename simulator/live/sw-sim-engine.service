@@ -14,6 +14,10 @@ Environment=SW_ENGINE_URL=http://127.0.0.1:8091
 ExecStart=/usr/bin/node %h/dev/shadow-warrior/simulator/live/engine.mjs
 Restart=always
 RestartSec=5
+# SIGTERM to node only: engine.mjs waits for the page's last settings write to reach the disk, then closes Chromium
+# (with the default control-group mode Chromium got SIGTERM too and could drop the last few seconds of settings)
+KillMode=mixed
+TimeoutStopSec=20
 Nice=5
 
 [Install]

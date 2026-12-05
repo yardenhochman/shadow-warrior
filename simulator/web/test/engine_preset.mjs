@@ -65,7 +65,8 @@ try {
   const r = await open(PAGE, 390, 844, 'phone');
   check(await until(() => r.evaluate(() => window.sim.remote?.active), 5000), 'phone page is a remote');
   const cmd = (c) => r.evaluate((c) => window.sim.remote.cmd(c), c);
-  const keep = (s) => cmd({ cmd: 'hold', state: s });
+  // a hold counts only under a Plan pin (engine.js, 6 s lease): pin while holding, release with the hold
+  const keep = async (s) => { await cmd({ cmd: 'planpin', on: s != null }); await cmd({ cmd: 'hold', state: s }); };
   await keep('WARMING'); await cmd({ cmd: 'jump', state: 'WARMING' });
   check(!!await until(async () => (await arena()).currentState === 'WARMING' && (await leds()).preset, 5000), 'engine in WARMING with a preset showing');
   const before = (await leds()).preset;
