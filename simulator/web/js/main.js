@@ -1260,7 +1260,8 @@ if (ENGINE_REQUESTED && live) {
     punch: (p) => punch(p), jump: (s) => jumpTo(s), sensor: (on) => setSensor(on), shout: (ms) => feats.pulse(ms),
     pad: padUi, spl,
     pin: planPin,
-    hold: (s) => { engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
+    // a hold only counts inside a Plan pin (a page that still runs the old Plan code holds without one and would pin the arena for good)
+    hold: (s) => { if (s && !planLease) { console.warn('[plan] hold ignored: no Plan pin (stale Plan page?)'); return; } engineHold = s ? { target: String(s), until: performance.now() + 6000 } : null; },
     reloadSegments: () => loadSegments().then((s) => { playlist.segments = s; playlist.onchange(); }),
     setStrip: (m) => {
       if ('serpentine' in m) { live.serpentine = prefs.liveSerp = $('liveSerp').checked = !!m.serpentine; savePrefs(); }
