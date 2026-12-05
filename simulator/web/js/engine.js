@@ -50,7 +50,14 @@ export function initEngine(api) {
     }, 2500);
   };
   let userPaused = false;
-  const pad = api.pad?.attachEngine((level, msg) => elog(level, msg)) ?? null;
+  // The engine is the arena's sound from boot: the empty arena's wind and crickets need the AudioContext, which a normal
+  // page only makes on the first click, punch or shout. Without this a restarted engine was silent until the first fight
+  // (rehearsal_e2e.mjs, 5.12). engine.mjs runs Chromium with --autoplay-policy=no-user-gesture-required, so it starts running.
+  try {
+    const c = sfx.ensure();
+    setTimeout(() => { if (c.state !== 'running') elog('error', `the AudioContext is ${c.state} 3 s after boot: no wind, no sound (autoplay policy?)`); }, 3000);
+  } catch (e) { elog('error', `no AudioContext at boot: ${e?.message || e}`); }
+  const pad =api.pad?.attachEngine((level, msg) => elog(level, msg)) ?? null;
 
   // ---- commands from remotes
   const n = () => playlist.tracks.length;
