@@ -962,8 +962,10 @@ def make_app(hub):
         tracks = []
         for n, (f, title) in enumerate(music_schedule.playlist_files(music_dir), 1):
             seg = segs.get(f) if isinstance(segs.get(f), dict) else None
-            tracks.append({"n": n, "file": f, "title": title, "days": music_schedule.days_of(sched, f),
-                           "duration": _duration(music_dir / f),
+            num = f.split("-", 1)[0]
+            # n: the file's own number (there is no 05 in the playlist), else the row number
+            tracks.append({"n": int(num) if num.isdigit() else n, "file": f, "title": title, "days": music_schedule.days_of(sched, f),
+                           "duration": _duration(music_dir / f if (music_dir / f).exists() else REPO / "music" / f),  # tests: metadata copy, audio in the repo
                            "section": {"start": seg.get("start", 0), "end": seg.get("end")} if seg else None})
         return {"days": sched["days"], "tracks": tracks, "today": today, "today_day": music_schedule.event_day(today, sched["days"])}
 
