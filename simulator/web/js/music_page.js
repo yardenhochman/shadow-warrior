@@ -292,7 +292,7 @@ function draw(c) {
   const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
   if (!c.dur) {
     g.fillStyle = v('--muted'); g.font = '12px system-ui';
-    g.fillText(c.missing ? 'Not downloaded: run music/fetch.sh' : 'Loading waveform…', 10, h / 2 + 4); return;
+    g.fillText(c.missing ? 'Not downloaded: run uv run music/fetch.py' : 'Loading waveform…', 10, h / 2 + 4); return;
   }
   const s = segOf(c), a = startOf(c), b = endOf(c), X = (t) => (t / c.dur) * w;
   if (s) { g.fillStyle = v('--sel'); g.fillRect(X(a), 0, X(b) - X(a), h); }
@@ -472,7 +472,7 @@ window.addEventListener('resize', () => cards.forEach(draw));
     setStatus(n ? `${n} sections picked` : 'No sections yet', !!n);
     window.__musicPage = { gain: () => gainNode ? gainNode.gain.value : null, loud: () => loud, choice: () => choice, cards, segs: () => segs, suggest: (c) => c.sugg, audio, player: () => ({ playAll, cur: cur ? cards.indexOf(cur) : -1, paused: audio.paused, t: audio.currentTime }) };
   } catch (e) {
-    setStatus('Music not found: serve the repo with the bridge and run music/fetch.sh');
+    setStatus('Music not found: serve the repo with the bridge and run uv run music/fetch.py');
   }
   requestAnimationFrame(tick);
 })();

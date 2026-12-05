@@ -8,8 +8,8 @@ gitignored.
 ## Get the files (once per machine, needs internet)
 
 ```sh
-music/fetch.sh              # into music/ (about 115 MB of MP3)
-music/fetch.sh /some/dir    # or into another folder
+uv run music/fetch.py        # into music/ (about 115 MB of MP3)
+uv run music/fetch.py /some/dir  # or into another folder
 ```
 
 Needs `yt-dlp` and `ffmpeg`. Files already present are skipped, so re-running
@@ -213,9 +213,9 @@ Now on day 2 only (Yarden 1.12: day 2 gets more varied music): `20-bleach-number
 
 ## Adding a track
 
-Add a line to `playlist.tsv` (tab separated), run `fetch.sh`, and copy the new
+Add a line to `playlist.tsv` (tab separated), run `uv run music/fetch.py`, and copy the new
 file to the brain. Your own audio files without a YouTube source can go straight
-into the brain's music folder. They play, but `fetch.sh` will not know them.
+into the brain's music folder. They play, but `fetch.py` will not know them.
 
 Missing as of November 2026: one link (`HsLOxbLZMy8`) is gone from YouTube, and
 five MP3s sent on WhatsApp in November 2025 could not be recovered.
@@ -233,7 +233,7 @@ keeps it.
 by accident, and open the candidates page through the bridge:
 
 ```sh
-LIST=music/candidates.tsv music/fetch.sh music/candidates
+uv run music/fetch.py music/candidates --list music/candidates.tsv
 uv run simulator/live/bridge.py --host 127.0.0.1 --port 8090 --no-ble
 # phone: https://yarden-omarchy.tailca6b5d.ts.net:19453/simulator/web/music.html?review=candidates
 ```

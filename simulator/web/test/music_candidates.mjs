@@ -1,7 +1,7 @@
 // Headless check of music.html?review=candidates (new tracks: Keep / Skip and the section) against a
 // bridge started with SW_MUSIC_DIR=<temp dir holding a COPY of segments.json> (never the real files;
 // candidates.json is written there too). Needs the candidate MP3s:
-//   LIST=music/candidates.tsv music/fetch.sh music/candidates
+//   uv run music/fetch.py music/candidates --list music/candidates.tsv
 //   SW_MUSIC_DIR=/tmp/x uv run simulator/live/bridge.py --no-ble --port 8199 &
 //   PLAYWRIGHT_CORE=<path to playwright-core> CHROMIUM=/usr/bin/chromium MUSIC_URL=http://127.0.0.1:8199 node simulator/web/test/music_candidates.mjs
 // Plays no audio, never opens a window. Exits 1 on any problem.

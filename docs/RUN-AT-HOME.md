@@ -37,7 +37,7 @@ curl -s http://<WLED IP>/json/info | head -c 200
 ## 3. Fight music (optional)
 
 ```sh
-music/fetch.sh        # downloads music/playlist.tsv as MP3s into music/ (not committed)
+uv run music/fetch.py  # downloads music/playlist.tsv as MP3s into music/ (not committed)
 ```
 
 Without it the simulator plays a synth loop during FIGHT.

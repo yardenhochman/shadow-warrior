@@ -2,7 +2,7 @@
 // left as today, right with js/beatlayer.js on top, and the fight music section as sound, so the
 // beat can be judged by ear and eye. Also checks that the layer never darkens a pixel.
 //   node simulator/web/test/beat_video.mjs <out.mp4> [file.mp3:start:secs:preset ...]
-// Needs ffmpeg and the MP3s in music/ (music/fetch.sh). Plain node, no browser.
+// Needs ffmpeg and the MP3s in music/ (music/fetch.py). Plain node, no browser.
 import { readFileSync } from 'fs';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';

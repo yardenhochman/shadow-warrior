@@ -1,2 +1,2 @@
 # Candidate fight tracks: none open. Review rounds ended 5.12.2026 (kept ones are playlist tracks 19-24 and 26-29; 25 is Yarden's Woo Hoo pick).
-# Format: youtube-id<TAB>file<TAB>title; fetch with LIST=music/candidates.tsv music/fetch.sh music/candidates
+# Format: youtube-id<TAB>file<TAB>title; fetch with uv run music/fetch.py music/candidates --list music/candidates.tsv

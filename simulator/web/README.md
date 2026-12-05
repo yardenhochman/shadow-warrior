@@ -597,7 +597,7 @@ To keep your values for good (profile wipe, new machine, the station), press **S
 The FIGHT state plays the installation's playlist (`music/playlist.tsv`: Doom,
 Naruto, Pantera, Metallica, RATM, Mortal Kombat…). Audio files are not committed.
 
-- **Locally:** run `music/fetch.sh` once (needs `yt-dlp` and `ffmpeg`), then
+- **Locally:** run `uv run music/fetch.py` once (needs `yt-dlp` and `ffmpeg`), then
   serve the **repo root** (`python3 -m http.server` in the repo) and open
   `http://localhost:8000/simulator/web/`. The sim finds `../../music/` by itself.
 - **GitHub Pages / phone:** tap **Load music** and pick the MP3s (or any audio files).

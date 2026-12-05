@@ -19,7 +19,7 @@ Every entry stores the `section` it was measured over ({"start": s, "end": s|nul
 stale when it is missing, has no `section`, or its section differs from segments.json now.
 The live bridge runs the refresh by itself after each pick is saved on the song page
 (simulator/live/bridge.py); the deploy scripts run `--refresh --strict` before packaging.
-Run the full measurement when tracks change. Needs ffmpeg and the MP3s (music/fetch.sh).
+Run the full measurement when tracks change. Needs ffmpeg and the MP3s (music/fetch.py).
 """
 import argparse, json, logging, os, re, subprocess, sys, tempfile
 from pathlib import Path

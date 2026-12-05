@@ -1,6 +1,6 @@
 // Fight playlist player: stands in for brain-rs music_manager (plays a folder of
 // tracks during FIGHT). Tracks come from ../../music/playlist.tsv when the repo
-// root is served locally (after music/fetch.sh), or from files the user picks.
+// root is served locally (after music/fetch.py), or from files the user picks.
 // Picked files are kept in IndexedDB, so on GitHub Pages or a phone the playlist
 // is still there after a reload, with no network needed for the audio.
 // Each fight starts the next track (proposal; brain-rs restarts from track 1).
