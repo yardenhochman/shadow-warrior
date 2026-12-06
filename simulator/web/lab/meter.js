@@ -120,6 +120,9 @@ export class ActivityMeter {
     this.full = this.since <= c.fullHoldSec ? Math.min(1, this.full + dt / s.fullSec) : Math.max(0, this.full - dt / Math.max(0.25, s.fullDrainSec - c.fullHoldSec));
     const target = Math.min(1, Math.max(0, this.activity / c.activityFull));
     if (man) this.level = Math.min(1, Math.max(0, Number.isFinite(c.manualLevel) ? c.manualLevel : 0));
+    // manual (Yarden 6.12): the dance's growth follows the parked level too, not only strong punches (in the game the follower rises
+    // with strong punches; a parked level stands for that play, so a full meter shows the full-strip dance)
+    if (man) this.full = Math.max(this.full, this.level); // strong punches still push it higher, as in the game
     else this.level = target > this.level ? Math.min(target, this.level + dt / s.fillSec) : Math.max(target, this.level - dt / s.drainSec);
     const at = [c.tierAt1, c.tierAt2, c.tierAt3], hyst = man ? 0 : c.hyst;
     while (this.rawTier < 3 && this.level >= at[this.rawTier]) this.rawTier++;

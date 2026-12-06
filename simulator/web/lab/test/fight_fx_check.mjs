@@ -96,6 +96,7 @@ const names = (a) => a.map((x) => x.fx).join(',');
   m.punch(95, true); settle(m, 30); check(m.level === 0.9, 'manual: no drain after 30 s, punches do not move it');
   m.setStyle({ ...METER_DEFAULTS, maxTier: 1 }, meterConstsOf(DEF, { on: true, level: 0.9 })); m.advance(DT);
   check(m.tier === 3 && m.style.maxTier === 3, 'manual ignores the max tier cap (the parked level is the choice)');
+  { const g = meterWith({}, { manual: true, level: 0.95 }); settle(g); check(g.full >= 0.95 && g.background > 0.9, 'manual 0.95: the dance grows into the strip with no punches'); }
   const lo = meterWith({}, { manual: true, level: 0.1 }); settle(lo);
   check(lo.tier === 0 && lo.punch(95, true).length === 0, 'manual 0.1: tier 0, a heavy punch adds nothing');
   const mid = meterWith({}, { manual: true, level: 0.45 }); settle(mid); mid.setStyle(mid.style, { ...mid.c, manualLevel: 0.55 }); mid.advance(DT); mid.setStyle(mid.style, { ...mid.c, manualLevel: 0.47 }); mid.advance(DT);
