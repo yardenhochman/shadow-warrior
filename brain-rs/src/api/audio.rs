@@ -51,6 +51,65 @@ pub async fn record_status(State(state): State<AppState>) -> Json<ApiResponse<Re
     Json(ApiResponse::success(state.audio.recording_status()))
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct VolumeRequestBody {
+    /// 0..=100 (clamped); anything that is not a finite number is rejected.
+    pub percent: Option<serde_json::Value>,
+    pub muted: Option<serde_json::Value>,
+}
+
+/// POST /api/audio/volume `{"percent": 0..100, "muted": bool?}` - master volume: sets the default
+/// sink's volume now and stores it as `speaker.volume` (reapplied when the sink reappears).
+pub async fn volume_set(State(state): State<AppState>, Json(body): Json<VolumeRequestBody>) -> Json<ApiResponse<AudioOutputStatus>> {
+    use crate::services::audio_output as out;
+    let req = match out::parse_volume_request(body.percent.as_ref(), body.muted.as_ref()) {
+        Ok(r) => r,
+        Err(e) => return Json(ApiResponse::error(e)),
+    };
+    let store = state.db.config();
+    Json(match set_master_volume(&store, req, |r| out::set_volume(r)).await {
+        Ok(sink) => {
+            state.event_bus.publish(out::to_event(&sink));
+            ApiResponse::success(AudioOutputStatus::from(&sink))
+        }
+        Err(e) => ApiResponse::error(e),
+    })
+}
+
+/// Result of a volume change: the sink as read back.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AudioOutputStatus {
+    pub sink: String,
+    pub description: Option<String>,
+    pub bluetooth: bool,
+    pub volume_pct: Option<u32>,
+    pub muted: Option<bool>,
+}
+
+impl From<&crate::services::audio_output::SinkInfo> for AudioOutputStatus {
+    fn from(s: &crate::services::audio_output::SinkInfo) -> Self {
+        Self { sink: s.name.clone(), description: s.description.clone(), bluetooth: s.bluetooth, volume_pct: s.volume_pct, muted: s.muted }
+    }
+}
+
+/// Store `speaker.volume`, then apply it on a blocking thread. The value is stored even when
+/// there is no sink right now (speaker away): it is applied when the sink appears.
+async fn set_master_volume<F>(
+    store: &crate::services::config_store::ConfigStore,
+    req: crate::services::audio_output::VolumeRequest,
+    apply: F,
+) -> Result<crate::services::audio_output::SinkInfo, String>
+where
+    F: FnOnce(crate::services::audio_output::VolumeRequest) -> Result<crate::services::audio_output::SinkInfo, String> + Send + 'static,
+{
+    store.set_path("speaker.volume", serde_json::json!(req.percent), "api-volume").await.map_err(|e| format!("could not save speaker.volume: {e:#}"))?;
+    match tokio::task::spawn_blocking(move || apply(req)).await {
+        Ok(Ok(sink)) => Ok(sink),
+        Ok(Err(e)) => Err(format!("{e}; speaker.volume={}% saved and applied when a sink appears", req.percent)),
+        Err(e) => Err(format!("volume task failed: {e}")),
+    }
+}
+
 /// POST /api/audio/clip - Save the last few seconds of mic audio + features to the clip dir
 pub async fn record_clip(
     State(state): State<AppState>,
@@ -167,6 +226,40 @@ mod tests {
     #[tokio::test]
     async fn tuning_save_without_store_is_an_error() {
         assert!(audio().tuning_save().await.is_err());
+    }
+
+    async fn temp_store(tag: &str) -> (Arc<crate::services::config_store::ConfigStore>, std::path::PathBuf) {
+        use crate::services::database_manager::DatabaseManager;
+        let p = std::env::temp_dir().join(format!("volume-{tag}-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let db = DatabaseManager::new(&format!("sqlite:{}", p.display())).await.unwrap();
+        (db.config(), p)
+    }
+
+    fn sink(pct: u32) -> crate::services::audio_output::SinkInfo {
+        crate::services::audio_output::SinkInfo { name: "bluez_output.x".into(), description: None, bluetooth: true, volume_pct: Some(pct), muted: Some(false) }
+    }
+
+    #[tokio::test]
+    async fn volume_is_applied_and_persisted() {
+        use crate::services::audio_output::{parse_volume_request, VolumeRequest};
+        let (store, p) = temp_store("ok").await;
+        let req = parse_volume_request(Some(&serde_json::json!(140)), None).unwrap();
+        assert_eq!(req, VolumeRequest { percent: 100, muted: None });
+        let s = set_master_volume(&store, req, |r| Ok(sink(r.percent.into()))).await.unwrap();
+        assert_eq!(s.volume_pct, Some(100));
+        assert_eq!(store.load_config().await.unwrap().speaker.volume, Some(100));
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[tokio::test]
+    async fn no_sink_still_saves_the_volume_but_reports_the_error() {
+        use crate::services::audio_output::VolumeRequest;
+        let (store, p) = temp_store("nosink").await;
+        let e = set_master_volume(&store, VolumeRequest { percent: 30, muted: None }, |_| Err("no default audio sink".into())).await.unwrap_err();
+        assert!(e.contains("no default audio sink") && e.contains("saved"));
+        assert_eq!(store.load_config().await.unwrap().speaker.volume, Some(30));
+        std::fs::remove_file(&p).ok();
     }
 
     #[tokio::test]

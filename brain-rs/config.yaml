@@ -74,6 +74,10 @@ speaker:
   # adapter: builtin            # same selectors as ble.adapter (hciN, index, usb, usb:VID:PID, builtin)
   check_interval_sec: 10
   max_backoff_sec: 60
+  # Master volume of the default audio sink (PipeWire/Pulse), percent 0-100, capped at 100 (pactl
+  # allows more; that distorts). Set live from the dashboard slider / POST /api/audio/volume and
+  # reapplied whenever the sink appears (speaker reconnect). Unset = the brain never changes it.
+  # volume: 70
 
 # Read-only BLE GATT status service so a phone (nRF Connect / LightBlue) can read
 # brain state without WiFi. Linux/BlueZ only; needs bluetoothd. Never blocks the

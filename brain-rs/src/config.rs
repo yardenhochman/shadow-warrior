@@ -406,11 +406,15 @@ pub struct SpeakerConfig {
     pub check_interval_sec: u64,
     /// Longest wait between reconnect attempts while the speaker keeps failing.
     pub max_backoff_sec: u64,
+    /// Master volume in percent (0..=100) of the default audio sink, set live by
+    /// `POST /api/audio/volume` and reapplied whenever the sink (re)appears, e.g. after the
+    /// speaker reconnects. Unset = the brain never touches the sink volume.
+    pub volume: Option<u8>,
 }
 
 impl Default for SpeakerConfig {
     fn default() -> Self {
-        Self { address: None, adapter: None, check_interval_sec: 10, max_backoff_sec: 60 }
+        Self { address: None, adapter: None, check_interval_sec: 10, max_backoff_sec: 60, volume: None }
     }
 }
 

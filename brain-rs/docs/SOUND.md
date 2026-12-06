@@ -85,7 +85,17 @@ default sink; absent without `pactl`), `route` (`bluetooth` | `builtin` | `unkno
 speaker supervisor: `speaker_state` (`not_configured` | `connected` | `connecting` | `failed`),
 `speaker_attempts`, `speaker_retry_in_sec`; link details and `last_error` stay in `health.speaker`. Music
 playing is `health.music.powered`. The card says "Playing via <speaker>" or "Falling back to built-in
-audio". There is no output test endpoint: nothing in the API plays a sound on demand.
+audio".
+
+**Master volume** (`shadow-warrior-2o7`): `POST /api/audio/volume` `{"percent": 0..100, "muted": bool?}` sets the
+default sink's volume with `pactl set-sink-volume` (and `set-sink-mute`) for everything the brain plays; it
+applies to whatever the default sink is, Bluetooth or built-in. Percent is clamped to 0..100 (pactl allows
+more; above 100% distorts), a non-number is rejected with the usual error response. The value is stored as
+`speaker.volume` and reapplied once whenever a new default sink appears (first poll, speaker reconnect, sink
+switch), never on later polls, so the speaker's own buttons are not fought. `speaker.volume` unset (default) =
+the brain never touches the sink volume. The response is the sink as read back; with no sink the value is
+still saved and the error says so. It stacks with `music.volume`, `sound.volume` and the speaker's buttons.
+There is no output test endpoint: nothing in the API plays a sound on demand.
 
 ## ShoutLevel: the live shout meter signal
 
