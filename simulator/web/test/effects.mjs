@@ -5,7 +5,7 @@
 //    render_filmstrips), runs the golden parity script in Chromium's wasm and times the renderer.
 // 1-6. Design sandbox (sim-only looks): every preset x stage is fired through the preview
 // buttons' code path, its frame mean level is measured (must stay <= 0.72 in WARMING/FIGHT),
-// punch hues must stay out of the shout teal band, and the victory sound must peak below 0 dBFS.
+// punch hues must stay out of the shout teal band.
 // Writes contact sheets (LED columns per preset/stage, the victory sequence on the LEDs and in the
 // arena, overlays minimal vs full, the effects panel at desktop and phone widths) to SHOTS.
 // Serve the repo root first:
@@ -178,17 +178,6 @@ const teal = await page.evaluate(async () => {
 if (teal.length) problems.push(`punch hues in the shout band: ${teal.slice(0, 5).join('; ')}`);
 else results.push('punch hues: none in 150-200 deg for any preset, kind or colour shift');
 
-// 2. Victory sound: render offline and measure the peak.
-const peak = await page.evaluate(async () => {
-  const { buildVictory } = await import('./js/sfx.js');
-  const c = new OfflineAudioContext(2, 44100 * 7, 44100);
-  buildVictory(c, c.destination, 0.05);
-  const buf = await c.startRendering();
-  let p = 0; for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) p = Math.max(p, Math.abs(v));
-  return 20 * Math.log10(p);
-});
-results.push(`victory sound peak: ${peak.toFixed(2)} dBFS`);
-if (!(peak < 0)) problems.push(`victory sound peaks at ${peak.toFixed(2)} dBFS`);
 
 // 3. Levels and LED snapshots per preset x stage.
 // The sim must draw what a real column has: one 3 m strip at 60 LEDs/m = 180 LEDs.

@@ -3,7 +3,7 @@
 //   Phase A: the engine is this test's own headless page (?engine=1), so the test can read the audio output gate's analyser and audit
 //            every connection to the audio destination; a phone-sized remote page presses the buttons.
 //   - Stop during FIGHT, IDLE and SHOUT: the output (master bus analyser) is silent within 500 ms and stays silent while every
-//     kind of sound is still being generated into the mixer (punch, shout chime, arena open, victory, defeat, heartbeat, synth music, wind);
+//     kind of sound is still being generated into the mixer (punch, shout chime, arena open, defeat, heartbeat, synth music, wind);
 //     the LED frames the bridge sends to the fake WLED go dark (and keep flowing); presence, punches, shouts, jumps, force and music
 //     commands change nothing; Start resumes the normal flow (STANDBY, wind, lights, a game can be started again).
 //   - the button reacts at once on the remote (optimistic) and the engine catches up (engine_state.stopped);
@@ -110,7 +110,7 @@ try {
     window.__spam = setInterval(() => {
       if (!window.__spamOn) return;
       sfx.punch(90, null); sfx.shout(1);
-      if ((window.__n = (window.__n || 0) + 1) % 5 === 0) { sfx.lastOpen = 0; sfx.arenaOpen(); sfx.victory(); sfx.defeat(); }
+      if ((window.__n = (window.__n || 0) + 1) % 5 === 0) { sfx.lastOpen = 0; sfx.arenaOpen(); sfx.defeat(); }
       a.setup(); const t = sfx.ctx.currentTime + 0.02; for (let i = 0; i < 3; i++) a.beat(t + i * 0.2, 0.9, 0.5, i % 2 === 0);
       if (!sfx.musicPlaying) sfx.startMusic();
     }, 150);

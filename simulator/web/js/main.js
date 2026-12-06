@@ -419,9 +419,9 @@ function landPunch(power, info, state) {
     game.kos++;
     const st = { round: game.round, time: simNow - rs.t0, punches: rs.punches, maxCombo: rs.maxCombo, hardest: rs.maxPower };
     game.lastVictory = st;
-    // Victory: LED finale, arena finale and fanfare on one clock (VICTORY in hitfx.js); the fight clock pauses.
+    // Victory: LED finale and arena finale on one clock (no sound: Yarden 6.12) (VICTORY in hitfx.js); the fight clock pauses.
     if (lightOn('light.victory') && strength('light.victory') > 0) { rig.victory(); brainLeds.victory(rig.n); fxWin = { until: performance.now() / 1000 + VICTORY.dur, s: strength('light.victory') }; }
-    scene.victory(st); sfx.victory();
+    scene.victory(st);
     log(`Shadow defeated, round ${st.round}: ${st.time.toFixed(1)} s, ${st.punches} punches, max combo ${st.maxCombo}, hardest hit ${st.hardest.toFixed(0)}`, 'ko');
     game.respawnAt = t + VICTORY.dur;
   }
@@ -584,7 +584,7 @@ function previewStage(stage, arg) {
     case 'fight': rig.previewFor(4, S.Fight, PREVIEW_G); rig.rage = Math.max(rig.rage, 0.8); break;
     case 'shout': rig.previewFor(1.8, S.Fight, PREVIEW_G); rig.shout(1, S.Fight); scene.shoutWave(1); sfx.shout(1); break;
     case 'victory':
-      rig.previewFor(VICTORY.dur + 0.3, S.Fight, PREVIEW_G); rig.victory(); sfx.victory();
+      rig.previewFor(VICTORY.dur + 0.3, S.Fight, PREVIEW_G); rig.victory();
       scene.victory({ round: game.round || 1, time: 42, punches: 57, maxCombo: 9, hardest: 98 });
       break;
     default: { // jab / hook / heavy: one signature of the chosen kind
@@ -962,7 +962,6 @@ const MIX_TESTS = {
   punch: () => sfx.punch(60, null),
   open: () => { sfx.lastOpen = 0; sfx.arenaOpen(); },
   shout: () => sfx.shout(1),
-  victory: () => sfx.victory(),
   defeat: () => sfx.defeat(),
   music: () => { if (sfx.music || playlist.playing) { sfx.stopMusic(); return; } sfx.ensure(); sfx.startMusic(); setTimeout(() => sfx.stopMusic(), 8000); },
   wind: () => { ambience.setup(); ambience.windUntil = sfx.ctx.currentTime + 5; },

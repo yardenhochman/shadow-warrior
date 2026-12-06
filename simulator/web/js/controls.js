@@ -112,7 +112,6 @@ export const ITEMS = [
   { id: 'sound.heartwarm', group: 'ambience', name: 'Heartbeat while warming up', desc: 'A heartbeat while the shadow warms up; it speeds up and grows louder as the shout bar fills. Off by default. Its own volume and beat strength (the timeout heartbeat has its own).', tags: ['sound', 'ambience', 'shout'], mixId: 'heartwarm', defaultOff: true },
 
   { id: 'sound.open', group: 'flow', name: 'Fight start sound', desc: 'The opening sound when the shout bar fills and the fight begins.', tags: ['sound', 'flow'], mixId: 'open', select: 'openSel' },
-  { id: 'sound.victory', group: 'flow', name: 'Victory fanfare', desc: 'The fanfare after a knock-out.', tags: ['sound', 'flow'], mixId: 'victory' },
   { id: 'sound.defeat', group: 'flow', name: 'Defeat stinger', desc: 'Three sinking notes when a game ends with no knock-out.', tags: ['sound', 'flow'], mixId: 'defeat' },
   { id: 'light.fightstart', group: 'flow', name: 'Fight start explosion', desc: 'The peak explosion the strip plays when the fight starts (the same one the FIGHT bar plays when it fills). In the design sandbox it is the sandbox look\'s burst.', tags: ['lights', 'flow'] },
   { id: 'light.victory', group: 'flow', name: 'Victory finale', desc: 'The LED finale after a knock-out: the effect preset\'s own victory when "Preset idle, fight start and victory" is on, or the design sandbox\'s. With neither, the strip has no victory finale and this switch does nothing.', tags: ['lights', 'flow'], needs: 'moments' },

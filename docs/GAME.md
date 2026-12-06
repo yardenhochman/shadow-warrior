@@ -206,7 +206,7 @@ One energy bar, **1000 points**.
   the edge of the window; it never lifts a weak punch to the strong tier (the points are capped at those of power 74.99). A small
   green cue shows at the end. **Direction:** LED 0 is the bottom of the strip, the end the SHOUT bar fills from. The segment starts at
   the top (LED 179 on the 180-LED strip) and falls to LED 0 (`led.timing_fall_from_led0: false`, the one place that decides it).
-- **Rounds get harder:** in the simulator knocking out the shadow plays the victory finale and a tougher one rises: each round
+- **Rounds get harder:** in the simulator knocking out the shadow plays the victory finale (lights and screen only, no sound) and a tougher one rises: each round
   has `round_hp_growth` (0.3) more health than the last, and from round 2 it heals `round_regen_per_sec` x (round - 1) HP/s
   while nobody punches. **The brain** (5.12) plays the rounds on the FIGHT bar: each fill is a knock-out, the next bar is
   `arena.round_hp_growth` (0.3) bigger (1000, 1300, 1690... points; the LED bar's size follows), and from round 2 the bar
@@ -356,7 +356,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Shout ripple | Shout flash on the LEDs | `ctl/str.light.shout` | brainleds.js `shout` | on |
 | Punch sound | Punch sound (+ choice); mixer `punch` | `ctl.sound.punch`, `prefs.impact`, `vol.punch` | sfx.js `punch` | on, original |
 | Rounds, K.O. | Shadow health; Health growth per round; Shadow healing from round 2; "knocking out the shadow ends the fight" | `cfg.shadow_hp`, `cfg.round_*`, `prefs.koEnds` | main.js `landPunch`, `nextRound` | 900 HP, x1.3, off |
-| Victory / defeat | Victory fanfare; Defeat stinger; mixers | `ctl.sound.victory`, `ctl.sound.defeat`, `vol.*` | main.js `onStateEnter` | on, on |
+| Defeat | Defeat stinger (a K.O. plays no sound, only the LED finale); mixers | `ctl.sound.defeat`, `vol.*` | main.js `onStateEnter` | on, on |
 
 **5. COOLDOWN, then back**
 

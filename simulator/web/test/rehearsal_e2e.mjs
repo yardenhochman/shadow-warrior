@@ -372,7 +372,7 @@ try {
   for (let i = 0; i < 4; i++) { await cmd({ cmd: 'punch', power: 90 }); await sleep(400); }
   await sleep(2500);
   const lk = await logSince(tK, await now());
-  check(lk.at(-1).kos >= 1 && mx(lk, 'victory') > AUDIBLE, `a K.O.: the victory fanfare (K.O.s ${lk.at(-1).kos}, victory bus peak ${f4(mx(lk, 'victory'))})`);
+  check(lk.at(-1).kos >= 1 && mx(lk, 'victory') === 0, `a K.O.: no victory fanfare (K.O.s ${lk.at(-1).kos}, victory bus peak ${f4(mx(lk, 'victory'))})`);
   await page.waitForFunction(() => window.sim.game.respawnAt == null, null, { timeout: 15000 }).catch(() => {});
   await cmd({ cmd: 'tunable', key: 'shadow_hp', value: 900 });
   // the cooldown's own timings from the phone (defaults 4 s and 8 s): checked in this round's cooldown
