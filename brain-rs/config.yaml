@@ -176,6 +176,9 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   meter_max_tier: 1                # FIGHT activity meter: highest tier (0 fire only, 1 taller beat + small strong accent, 2 arcade, 3 storm/neon); docs/GAME.md
   meter_fill_sec: 20               # FIGHT activity meter: s of sustained full-intensity punching to fill it (2..120)
   meter_drain_sec: 3               # FIGHT activity meter: s a full meter takes to empty without punches (0.5..30)
+  fullstrip_sec: 3                 # FIGHT full strip: s of punching (1/s+, power 30+, anyone) until the beat dance fills the whole strip (0.5..30)
+  fullstrip_drain_sec: 4           # FIGHT full strip: s from the last punch until the dance is back to the lower part, eased (1.5..30)
+  fullstrip_min_lit: 0.6           # FIGHT full strip: dance brightness between beats at full, share of the beat (0..1)
   beat_latency: 0.0                # s the speaker lags the player; Bluetooth ~0.15-0.25, measure on the station
 
 music:

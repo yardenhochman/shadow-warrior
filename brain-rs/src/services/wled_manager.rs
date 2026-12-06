@@ -1309,7 +1309,14 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
         strong_echoes: led.strong_echoes,
         punch_flash_ms: led.punch_flash_ms,
         timing_fall_from_led0: led.timing_fall_from_led0,
-        meter: shadow_warrior_led::meter::MeterStyle { max_tier: led.meter_max_tier, fill_sec: led.meter_fill_sec, drain_sec: led.meter_drain_sec },
+        meter: shadow_warrior_led::meter::MeterStyle {
+            max_tier: led.meter_max_tier,
+            fill_sec: led.meter_fill_sec,
+            drain_sec: led.meter_drain_sec,
+            full_sec: led.fullstrip_sec,
+            full_drain_sec: led.fullstrip_drain_sec,
+            full_min_lit: led.fullstrip_min_lit,
+        },
     }
 }
 
@@ -1398,8 +1405,9 @@ impl Scene {
         };
         // the activity meter (docs/GAME.md): the dance grows into the background with its level, in its palette, and
         // ducks less around punches while it is up (as the sim's brainleds.js, before the frame)
-        let (level, palette) = scene.meter().map_or((0.0, [0.0; 2]), |m| (m.background(), m.palette()));
-        b.layer.set_activity(&b.base, level, shadow_warrior_led::meter::beat_fallback(palette));
+        let (level, palette, min_lit) = scene.meter().map_or((0.0, [0.0; 2], 0.0), |m| (m.background(), m.palette(), m.style().full_min_lit));
+        let targets = shadow_warrior_led::meter::beat_targets(min_lit);
+        b.layer.set_activity(&b.base, &targets, level, shadow_warrior_led::meter::beat_fallback(palette));
         // the beat and drum lights duck while a punch plays: the punch must read clean (Yarden 5.12)
         b.layer.set_gain(shadow_warrior_led::meter::duck_with(extras.duck(), level) as f64);
         let now = b.source.clock.now();

@@ -85,6 +85,9 @@ export const ITEMS = [
       { key: 'meter_max_tier', name: 'Activity meter: highest tier', help: 'Sustained hard punching fills a hidden meter; each tier adds effects over the flash and rise. 0 = off (fire, the base look); 1 (default) = the beat dance grows up the strip with the meter + a small accent on strong punches; 2 = arcade colours + arcade heavies at power 75+; 3 = storm colours + lightning and more at once. Fights start in fire.' },
       { key: 'meter_fill_sec', name: 'Activity meter: fill time (s)', help: 'Seconds of sustained hard punching (about two a second) that fill the meter. Default 20: tier 1 after ~4 s, tier 2 after ~10 s, tier 3 after ~16 s.' },
       { key: 'meter_drain_sec', name: 'Activity meter: drain time (s)', help: 'Seconds a full meter takes to empty once the punching stops; the colours crossfade back to fire over 1 s. Default 3.' },
+      { key: 'fullstrip_sec', name: 'Full strip: time to full (s)', help: 'Seconds of punching (once a second or more, power 30+, anyone) until the beat dance fills the whole strip. Default 3.' },
+      { key: 'fullstrip_drain_sec', name: 'Full strip: drain time (s)', help: 'Seconds from the last punch until the dance is back to the lower part, shrinking smoothly. Default 4.' },
+      { key: 'fullstrip_min_lit', name: 'Full strip: brightness between beats', help: 'At a full strip, how bright the dance stays between beats (share of the beat): it keeps pumping but never goes dark. Default 0.6; 0 = dark between beats.' },
     ] },
   { id: 'light.strongpunch', group: 'fightstage', name: 'Strong punch: colour and echo', desc: 'A strong punch flashes in its own colour, then echoes as 2-3 decaying flashes, like a stutter, with sparks at the top. From a medium punch ("Festive from punch power") a little of it grows in with power: echoes, then sparks, the rise colour moving toward the strong colour.', tags: ['lights', 'punch'],
     sliders: [

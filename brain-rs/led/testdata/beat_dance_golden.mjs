@@ -46,14 +46,29 @@ const duckAt = (at, frames) => {
   return g;
 };
 
+// The activity meter's full strip at `level` (Yarden 6.12; led crate meter::beat_targets(0.6), f32 values as the wasm hands
+// them to brainleds.js): each frame the style moves from the base toward the targets and the boost is at least the lift, as
+// brainleds.js meterBeat() does and the brain's BeatLayer::set_activity.
+const MIN_LIT = Math.fround(0.6);
+const FULL_TARGETS = [['floor', 1], ['reach', 0.15], ['boostReach', 0.15], ['rest', MIN_LIT * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
+  ['danceFightLo', 1], ['danceFightHi', 1], ['danceFightLoPunch', 1], ['danceFightDim', 1], ['danceFightBeatDim', MIN_LIT], ['danceFightBed', MIN_LIT]]
+  .map(([k, v]) => [k, Math.fround(v)]);
 function run(sc) {
-  const { style = 'stronger', latency = 0, reach, gr, pos, punches = {}, gains = {}, k = 4, every = 5 } = sc;
+  const { style = 'stronger', latency = 0, reach, gr, pos, punches = {}, gains = {}, k = 4, every = 5, level = null } = sc;
   const layer = new BeatLayer({ ...beatStyle(style), latency });
   layer.drums = 3; layer.punchReach = reach;
   layer.setTrack(gr);
+  const base0 = layer.s;
   const out = [];
   for (let f = 0; f < pos.length; f++) {
     if (punches[f] != null) layer.punch(punches[f]);
+    if (level != null) {
+      const s = { ...base0 };
+      for (const [key, v] of FULL_TARGETS) s[key] = s[key] + (v - s[key]) * level;
+      layer.s = s;
+      const lift = Math.fround(Math.fround(0.6) * level);
+      if (lift > 0) layer.boost = Math.max(layer.boost, Math.min(lift, s.boostMax ?? 1.6));
+    }
     const cols = [];
     for (let c = 0; c < k; c++) {
       const a = new Float64Array(N * 3);
@@ -82,7 +97,10 @@ const specs = [
   { name: 'fight_doom_five_duck', reach: true, k: 5, gr: grid(doom), pos: positions(480, 40), punches: { 40: 80, 200: 100, 330: 50 }, gains: duckAt([40, 200, 330], 480) },
   // a grid without energy, bar or sections (energy 0.6, one section from the first beat)
   { name: 'fight_doom_no_energy', reach: true, gr: grid(doom, true), pos: positions(400, 30), punches: { 100: 100 } },
+  // the activity meter's full strip (Yarden 6.12): full and half way, the whole height, no dark columns between beats
+  { name: 'fight_doom_full_strip', reach: true, level: 1, gr: grid(doom), pos: positions(400, 70), punches: fightPunches },
+  { name: 'fight_ratm_half_strip', reach: true, level: 0.5, k: 5, gr: grid(ratm), pos: positions(400, 12), punches: { 150: 90 } },
 ];
 const scenarios = specs.map((sc) => ({ name: sc.name, style: sc.style || 'stronger', latency: sc.latency || 0, punch_reach: sc.reach, k: sc.k || 4,
-  grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, frames: run(sc) }));
+  grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, ...(sc.level != null ? { level: sc.level, min_lit: MIN_LIT, targets: FULL_TARGETS } : {}), frames: run(sc) }));
 process.stdout.write(JSON.stringify({ n: N, dt: DT, scenarios }) + '\n');

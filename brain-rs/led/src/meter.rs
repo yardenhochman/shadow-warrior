@@ -19,6 +19,15 @@
 //! Sustained strong punching (power 85, two a second) reaches tier 1 after about 4 s, tier 2 after 10 s and tier 3 after
 //! 16 s; tier 0 is back about 2.5 s after the last punch (tests below).
 //!
+//! **Full strip (Yarden 6.12, "when players are hitting and active, the dancing lights fill the WHOLE strip"):** the beat
+//! dance's growth into the background ([`ActivityMeter::background`]) has its own fast follower, not the slow level above.
+//! Any punch of power [`FULL_POWER`] (30) or more, from anyone, keeps it "active" for [`FULL_HOLD_SEC`] (a gap that still
+//! counts as punching once a second). While active it climbs linearly to full over `led.fullstrip_sec` (3); once the punches
+//! stop it falls back so it is empty `led.fullstrip_drain_sec` (4) after the last punch. The strip shows it through a
+//! smoothstep, so the growth and the drain start and end eased, never jump. At full the dance covers the whole strip and never
+//! goes dark between beats: it pumps between `led.fullstrip_min_lit` (0.6) of its beat brightness and full ([`beat_targets`]).
+//! The tiers and the palette keep the level above.
+//!
 //! **Palette:** a tier change crossfades the punch colours (the rise and the strong punch's colour, echoes and sparks)
 //! over [`FADE_SEC`]: [`ActivityMeter::palette`] gives the weights of the arcade and storm palettes, the rest is the
 //! scene's own colours (`layers::fight_fx` mixes them). Tier changes have a small hysteresis so the effects do not flap.
@@ -30,7 +39,8 @@ use crate::presets::accent::Accent;
 use crate::presets::rig::{Rgb, Tier};
 use crate::presets::PresetId;
 
-/// The tunables (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`).
+/// The tunables (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`, `led.fullstrip_sec`,
+/// `led.fullstrip_drain_sec`, `led.fullstrip_min_lit`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MeterStyle {
     /// Highest tier that may show, 0..3 (0 = the meter changes nothing).
@@ -39,20 +49,34 @@ pub struct MeterStyle {
     pub fill_sec: f32,
     /// Seconds a full meter takes to empty once the punching stops.
     pub drain_sec: f32,
+    /// Seconds of punching (once a second or more, power [`FULL_POWER`]+) until the beat dance fills the whole strip.
+    pub full_sec: f32,
+    /// Seconds from the last punch until the background is back to the low dance.
+    pub full_drain_sec: f32,
+    /// At a full strip, the dance's brightness between beats as a share of its beat brightness (0 = dark between beats).
+    pub full_min_lit: f32,
 }
 
 impl Default for MeterStyle {
     fn default() -> Self {
-        MeterStyle { max_tier: 1, fill_sec: 20.0, drain_sec: 3.0 }
+        MeterStyle { max_tier: 1, fill_sec: 20.0, drain_sec: 3.0, full_sec: 3.0, full_drain_sec: 4.0, full_min_lit: 0.6 }
     }
 }
 
 impl MeterStyle {
-    /// Accepted ranges: tier 0..3, fill 2..120 s, drain 0.5..30 s (non-finite values fall back to the defaults).
+    /// Accepted ranges: tier 0..3, fill 2..120 s, drain 0.5..30 s, full strip 0.5..30 s, its drain 1.5..30 s, min lit 0..1
+    /// (non-finite values fall back to the defaults).
     pub fn clamped(self) -> MeterStyle {
         let d = MeterStyle::default();
         let f = |x: f32, lo: f32, hi: f32, def: f32| if x.is_finite() { x.clamp(lo, hi) } else { def };
-        MeterStyle { max_tier: self.max_tier.min(3), fill_sec: f(self.fill_sec, 2.0, 120.0, d.fill_sec), drain_sec: f(self.drain_sec, 0.5, 30.0, d.drain_sec) }
+        MeterStyle {
+            max_tier: self.max_tier.min(3),
+            fill_sec: f(self.fill_sec, 2.0, 120.0, d.fill_sec),
+            drain_sec: f(self.drain_sec, 0.5, 30.0, d.drain_sec),
+            full_sec: f(self.full_sec, 0.5, 30.0, d.full_sec),
+            full_drain_sec: f(self.full_drain_sec, 1.5, 30.0, d.full_drain_sec),
+            full_min_lit: f(self.full_min_lit, 0.0, 1.0, d.full_min_lit),
+        }
     }
 }
 
@@ -72,29 +96,42 @@ pub const FADE_SEC: f32 = 1.0;
 pub const HEAVY_POWER: f32 = 75.0;
 /// Punch power from which tier 3 adds a storm hook.
 pub const HOOK_POWER: f32 = 45.0;
+/// Punch power from which a punch keeps the full-strip background going (Yarden 6.12: "any power of 30 or above").
+pub const FULL_POWER: f32 = 30.0;
+/// Seconds after a punch that still count as punching (once a second, with some slack): the background climbs while the
+/// last punch is this recent and falls after.
+pub const FULL_HOLD_SEC: f32 = 1.25;
 /// At a full meter the beat layer's punch boost never falls below this (a taller, brighter pump; scaled by the level).
 const BEAT_LIFT_FULL: f32 = 0.6;
 /// The beat dance as the background of the fight (Yarden 5.12 evening, "around punches the whole strip is lit, by the
-/// participation level"): each beat style field (the simulator's beatlayer.js name) moves from its own value toward this
-/// one by the meter level. At 0 the dance is today's (the lower part); toward 1 the lit region grows to the whole strip, pumps
-/// harder and goes darker between beats (bouncier). Wave modes (`drum_hits` 0-2): `floor`, `reach`, `boostReach`, `rest`,
-/// `pump`, `kickH`, and `zoneTint` (instruments, `drum_hits` 2: the columns take the scene's colour instead of their
-/// instrument's, so the background is the punches' palette); dance mode (`drum_hits` 3): the `danceFight*` fields (its
-/// colours are the song section's palettes in beatlayer.js / dance.rs and do not follow the tier palette).
-pub const BEAT_TARGETS: [(&str, f32); 12] = [
-    ("floor", 0.85),
-    ("reach", 0.15),
-    ("boostReach", 0.15),
-    ("rest", 0.1),
-    ("pump", 1.0),
-    ("kickH", 0.6),
-    ("zoneTint", 0.85),
-    ("danceFightLo", 0.6),
-    ("danceFightHi", 1.0),
-    ("danceFightLoPunch", 0.8),
-    ("danceFightDim", 1.0),
-    ("danceFightBeatDim", 0.45),
-];
+/// participation level"; 6.12 "the WHOLE strip"): each beat style field (the simulator's beatlayer.js name) moves from its
+/// own value toward its target here by the background level ([`ActivityMeter::background`]). At 0 the dance is today's (the
+/// lower part); at 1 it covers the whole strip, pumps harder and never goes dark between beats: `min_lit`
+/// (`led.fullstrip_min_lit`) is its brightness between beats as a share of the beat. Wave modes (`drum_hits` 0-2): `floor`
+/// (1 = the glow reaches the top even between beats), `reach`, `boostReach`, `rest` (`min_lit / 2`: the light between beats,
+/// added to the pump), `pump`, `kickH`, and `zoneTint` (instruments, `drum_hits` 2: the columns take the scene's colour
+/// instead of their instrument's, so the background is the punches' palette); dance mode (`drum_hits` 3): the
+/// `danceFight*` fields (the lit height stays at the whole strip, `danceFightBeatDim` = `min_lit` and `danceFightBed` lights
+/// the columns the pattern leaves dark at `min_lit`; its colours are the song section's palettes in beatlayer.js / dance.rs
+/// and do not follow the tier palette).
+pub fn beat_targets(min_lit: f32) -> [(&'static str, f32); 13] {
+    let m = if min_lit.is_finite() { min_lit.clamp(0.0, 1.0) } else { 0.0 };
+    [
+        ("floor", 1.0),
+        ("reach", 0.15),
+        ("boostReach", 0.15),
+        ("rest", m * 0.5),
+        ("pump", 1.0),
+        ("kickH", 0.6),
+        ("zoneTint", 0.85),
+        ("danceFightLo", 1.0),
+        ("danceFightHi", 1.0),
+        ("danceFightLoPunch", 1.0),
+        ("danceFightDim", 1.0),
+        ("danceFightBeatDim", m),
+        ("danceFightBed", m),
+    ]
+}
 /// The beat dance's own fallback colour (beatlayer.js `fallback`, ember): what it shows when the frame under it is dark.
 pub const BEAT_FALLBACK: Rgb = [1.0, 0.32, 0.06];
 /// While a punch plays the beat ducks to `0.1` (docs/GAME.md); with the meter up it ducks less, so the scene stays lit
@@ -206,6 +243,10 @@ pub struct ActivityMeter {
     style: MeterStyle,
     activity: f32,
     level: f32,
+    /// The full-strip follower, linear 0..1 (the strip shows its smoothstep, [`ActivityMeter::background`]).
+    full: f32,
+    /// Seconds since the last punch of power [`FULL_POWER`]+ (infinite before the first).
+    since: f32,
     /// Tier from the level (with hysteresis), before the `max_tier` cap.
     tier: u32,
     /// Weights of own / arcade / storm, summing to 1.
@@ -217,7 +258,7 @@ pub struct ActivityMeter {
 
 impl ActivityMeter {
     pub fn new(style: MeterStyle) -> Self {
-        ActivityMeter { style: style.clamped(), activity: 0.0, level: 0.0, tier: 0, weights: [1.0, 0.0, 0.0], heavies: 0, hooks: 0 }
+        ActivityMeter { style: style.clamped(), activity: 0.0, level: 0.0, full: 0.0, since: f32::INFINITY, tier: 0, weights: [1.0, 0.0, 0.0], heavies: 0, hooks: 0 }
     }
 
     pub fn style(&self) -> MeterStyle {
@@ -234,10 +275,15 @@ impl ActivityMeter {
         self.level
     }
 
-    /// How far the beat dance grows into the fight's background, 0..1: the level, at every max tier but 0 (0 = the meter
-    /// changes nothing; Yarden 5.12 evening: tiers 0 and 1 already show the growing lit region).
+    /// How far the beat dance grows into the fight's background, 0..1: the full-strip follower eased (smoothstep), at every
+    /// max tier but 0 (0 = the meter changes nothing). It is not the tier level: about 3 s of punching once a second fills
+    /// the whole strip (Yarden 6.12).
     pub fn background(&self) -> f32 {
-        if self.style.max_tier == 0 { 0.0 } else { self.level }
+        if self.style.max_tier == 0 {
+            return 0.0;
+        }
+        let x = self.full.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
     }
 
     /// The tier that shows: from the level, capped at `max_tier`.
@@ -258,6 +304,9 @@ impl ActivityMeter {
         }
         let p = power.clamp(0.0, 100.0);
         self.activity += (p / 100.0) * (p / 100.0);
+        if p >= FULL_POWER {
+            self.since = 0.0;
+        }
         let heavy = p >= HEAVY_POWER;
         let mut out = Vec::new();
         match self.tier() {
@@ -288,6 +337,13 @@ impl ActivityMeter {
         if self.activity < 1e-4 {
             self.activity = 0.0;
         }
+        // the full-strip follower: up while the last punch is recent, then down so it is empty full_drain_sec after it
+        self.since += dt;
+        self.full = if self.since <= FULL_HOLD_SEC {
+            (self.full + dt / self.style.full_sec).min(1.0)
+        } else {
+            (self.full - dt / (self.style.full_drain_sec - FULL_HOLD_SEC).max(0.25)).max(0.0)
+        };
         let target = (self.activity / ACTIVITY_FULL).clamp(0.0, 1.0);
         self.level = if target > self.level {
             (self.level + dt / self.style.fill_sec).min(target)
@@ -387,7 +443,7 @@ mod tests {
 
     #[test]
     fn the_level_climbs_at_most_one_over_fill_sec_per_second_and_drains_at_one_over_drain_sec() {
-        let mut m = ActivityMeter::new(MeterStyle { max_tier: 3, fill_sec: 10.0, drain_sec: 2.0 });
+        let mut m = ActivityMeter::new(MeterStyle { max_tier: 3, fill_sec: 10.0, drain_sec: 2.0, ..MeterStyle::default() });
         let mut prev = 0.0;
         let mut climbs = Vec::new();
         for i in 0..(12.0 / DT) as usize {
@@ -529,6 +585,67 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), 3, "{ids:?}");
+    }
+
+    /// Punch `power` every `every` s for `secs` s (first at t = 0); the background after each frame.
+    fn backgrounds(m: &mut ActivityMeter, power: f32, every: f32, secs: f32) -> Vec<f32> {
+        let (mut out, mut next, mut t) = (Vec::new(), 0.0f32, 0.0f32);
+        while t < secs - 1e-6 {
+            if every > 0.0 && t >= next - 1e-6 {
+                m.punch(power, power >= 75.0);
+                next += every;
+            }
+            m.advance(DT);
+            out.push(m.background());
+            t += DT;
+        }
+        out
+    }
+
+    #[test]
+    fn moderate_punching_once_a_second_fills_the_whole_strip_in_about_three_seconds_and_keeps_it_full() {
+        // Yarden 6.12: "when players are hitting and active, the dance fills the WHOLE strip"
+        let mut m = ActivityMeter::new(MeterStyle::default());
+        let bg = backgrounds(&mut m, 50.0, 1.0, 10.0);
+        let full = bg.iter().position(|&b| b >= 0.999).map(|i| (i + 1) as f32 * DT).expect("never full");
+        eprintln!("power 50 once a second: full strip at {full:.2} s");
+        assert!((2.8..=3.3).contains(&full), "full at {full} s");
+        assert!(bg[(full / DT) as usize..].iter().all(|&b| b >= 0.999), "stays full while the punching goes on");
+        assert!(m.tier() <= 1 && m.level() < 0.3, "the tiers keep their own slow level ({}, tier {})", m.level(), m.tier());
+        // eased: no frame moves it by more than 1.5 x the linear step (smoothstep's steepest slope)
+        let step = bg.windows(2).map(|w| (w[1] - w[0]).abs()).fold(bg[0], f32::max);
+        assert!(step <= 1.5 * DT / 3.0 + 1e-4, "largest frame step {step}");
+        // slightly late punches (1.2 s apart, setTimeout jitter) still fill it
+        let mut m = ActivityMeter::new(MeterStyle::default());
+        assert!(*backgrounds(&mut m, 30.0, 1.2, 6.0).last().unwrap() >= 0.999, "power 30 every 1.2 s");
+        // below power 30 it does not count
+        let mut m = ActivityMeter::new(MeterStyle::default());
+        assert!(backgrounds(&mut m, 29.0, 0.5, 6.0).iter().all(|&b| b == 0.0), "power 29 lights nothing");
+        // max tier 0: nothing at all
+        let mut m = ActivityMeter::new(MeterStyle { max_tier: 0, ..MeterStyle::default() });
+        assert!(backgrounds(&mut m, 90.0, 0.5, 6.0).iter().all(|&b| b == 0.0), "max tier 0 = no background");
+    }
+
+    #[test]
+    fn the_full_strip_drains_smoothly_over_about_four_seconds_after_the_last_punch() {
+        for (drain, want) in [(4.0f32, 4.0f32), (8.0, 8.0)] {
+            let mut m = ActivityMeter::new(MeterStyle { full_drain_sec: drain, ..MeterStyle::default() });
+            backgrounds(&mut m, 50.0, 1.0, 6.0); // last punch at t = 5
+            // 1 s after the last punch (6.0): still full, it holds over the gap of punching once a second
+            assert!(m.background() >= 0.999);
+            let bg = backgrounds(&mut m, 0.0, 0.0, drain + 1.0);
+            let empty = bg.iter().position(|&b| b == 0.0).map(|i| (i + 1) as f32 * DT + 1.0).expect("never empty");
+            eprintln!("drain {drain}: empty {empty:.2} s after the last punch");
+            assert!((empty - want).abs() <= 0.1, "empty {empty} s after the last punch, expected {want}");
+            // monotone and eased: no rise, no step above smoothstep's 1.5 x the linear fall
+            let fall = 1.0 / (drain - FULL_HOLD_SEC);
+            for w in bg.windows(2) {
+                assert!(w[1] <= w[0] && w[0] - w[1] <= 1.5 * fall * DT + 1e-4, "{} -> {}", w[0], w[1]);
+            }
+            // half way through the fall it is half (smoothstep is symmetric): not a cut at either end
+            let mid = bg[((1.25 + (drain - 1.25) / 2.0 - 1.0) / DT) as usize];
+            assert!((mid - 0.5).abs() < 0.05, "half way {mid}");
+        }
     }
 
     #[test]

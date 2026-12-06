@@ -65,6 +65,9 @@ export const BRAIN_DEFAULTS = {
   'led.meter_max_tier': 1,
   'led.meter_fill_sec': 20,
   'led.meter_drain_sec': 3,
+  'led.fullstrip_sec': 3,
+  'led.fullstrip_drain_sec': 4,
+  'led.fullstrip_min_lit': 0.6,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
 const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
@@ -80,8 +83,13 @@ try { await init(); } catch (e) { wasmError = e; console.error('LED wasm rendere
 export const brainLedError = () => wasmError;
 export const PRESET_NAMES = wasmError ? [] : preset_names();
 export const momentName = (p, m) => (wasmError ? '' : moment_name(p, m));
-/** The beat style fields the activity meter moves and their targets at a full meter (led crate `meter::BEAT_TARGETS`). */
-const METER_BEAT_TARGETS = wasmError ? [] : meter_beat_targets().map((x) => { const [k, v] = x.split('='); return [k, Math.fround(Number(v))]; });
+/** The beat style fields the activity meter moves and their targets at a full strip (led crate `meter::beat_targets(min_lit)`), cached per min_lit. */
+const beatTargetCache = new Map();
+const meterBeatTargets = (minLit) => {
+  let t = beatTargetCache.get(minLit);
+  if (!t) { t = wasmError ? [] : meter_beat_targets(minLit).map((x) => { const [k, v] = x.split('='); return [k, Math.fround(Number(v))]; }); beatTargetCache.set(minLit, t); }
+  return t;
+};
 /** The punch effects gallery (js/punch_fx.js): the renderer's base looks and accents. */
 export const BASE_LOOKS = wasmError ? [] : base_looks();
 export const ACCENT_IDS = wasmError ? [] : accent_ids();
@@ -198,7 +206,8 @@ export class BrainLeds {
   pushFx(r, force = false) {
     r.set_fx_levels(this.level('flash'), this.level('strong'), this.level('timing'), 1, force ? Math.max(1, this.strength.fightlook) : this.level('fightlook'));
     r.set_fight_fx(Math.round(clamp(live(this.cfg, 'led.strong_echoes'), 0, 6)), (this.cfg.timing_fall_from_led0 ?? 0) >= 1, clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300));
-    r.set_meter(Math.round(clamp(live(this.cfg, 'led.meter_max_tier'), 0, 3)), clamp(live(this.cfg, 'led.meter_fill_sec'), 2, 120), clamp(live(this.cfg, 'led.meter_drain_sec'), 0.5, 30));
+    r.set_meter(Math.round(clamp(live(this.cfg, 'led.meter_max_tier'), 0, 3)), clamp(live(this.cfg, 'led.meter_fill_sec'), 2, 120), clamp(live(this.cfg, 'led.meter_drain_sec'), 0.5, 30),
+      clamp(live(this.cfg, 'led.fullstrip_sec'), 0.5, 30), clamp(live(this.cfg, 'led.fullstrip_drain_sec'), 1.5, 30), clamp(live(this.cfg, 'led.fullstrip_min_lit'), 0, 1));
   }
 
   /** The FIGHT activity meter (docs/GAME.md "Activity meter"): level 0..1, tier 0..3, palette weights [arcade, storm]; null outside FIGHT. */
@@ -486,7 +495,7 @@ export class BrainLeds {
     const fb = r ? r.meter_beat_fallback() : [];
     if (!r || (level <= 0 && fb.length === 0)) { b.s = base; this.beatLifted = base; return; }
     const s = { ...base };
-    for (const [k, v] of METER_BEAT_TARGETS) if (typeof s[k] === 'number') s[k] = s[k] + (v - s[k]) * Math.min(1, Math.max(0, level));
+    for (const [k, v] of meterBeatTargets(r.meter_min_lit())) if (typeof s[k] === 'number') s[k] = s[k] + (v - s[k]) * Math.min(1, Math.max(0, level));
     if (fb.length === 3) s.fallback = [fb[0], fb[1], fb[2]];
     b.s = s; this.beatLifted = s;
     const lift = r.meter_beat_lift();

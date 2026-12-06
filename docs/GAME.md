@@ -219,10 +219,15 @@ One energy bar, **1000 points**.
 - **Activity meter (Yarden 5.12, brain and simulator, `led/src/meter.rs`):** a hidden meter like the SHOUT bar, big and hard to
   fill. It fills with sustained punch intensity (power squared times rate: one lucky hit does not move it, medium punches stay
   around a third however long they go on) and drains within a few seconds without punches. It drives two things:
-  - **The background** (5.12 evening: "around punches the whole strip is lit, by the participation level"): the beat dance is
-    the fight's background. At an empty meter it is today's look, the lower part dancing to the music. As the meter rises the lit,
-    dancing region grows up the strip (nearly all of it near full), pumps harder on the beat and dips between beats (bouncier),
-    and ducks less around punches; less punching = less full and calmer, easing back as the meter drains. Calm on the real
+  - **The background** (5.12 evening: "around punches the whole strip is lit, by the participation level"; 6.12: "when players
+    are hitting and active, the dancing lights fill the WHOLE strip"): the beat dance is the fight's background. Idle it is the
+    lower part dancing to the music. It has its own fast follower, not the slow tier level: any punch of power 30+, from anyone,
+    keeps it climbing for 1.25 s, so about 3 s of punching once a second (`led.fullstrip_sec`, 3) fills the WHOLE strip, and it
+    stays full while the punching goes on. At full it keeps pumping on the beat but never goes dark: between beats it stays at
+    `led.fullstrip_min_lit` (0.6) of the beat's brightness, and in dance mode the columns the pattern leaves dark glow at that
+    level too. After the last punch it holds 1.25 s, then shrinks smoothly; it is back to the lower part
+    `led.fullstrip_drain_sec` (4 s) after the last punch. Growth and drain are eased (smoothstep), no jumps; it ducks less around
+    punches while up. Off at `meter_max_tier` 0. Controls: "Punch: flash, rise and fall" → the three "Full strip" sliders. Calm on the real
     strip (Yarden 5.12: the fight flickered on hardware while the sim looked fine): with the meter up, every LED of the dance
     follows an envelope (35 ms attack, 110 ms release), so beat pumps, dips and pattern steps swell and fade instead of cutting
     on/off between frames; the only full-strip blink is the punch flash. In the

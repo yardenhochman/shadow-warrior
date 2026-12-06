@@ -192,9 +192,16 @@ impl LedRenderer {
         (0..self.strips.len()).any(|c| self.scene.flash_active(c, 0))
     }
 
-    /// FIGHT activity meter tunables (`led.meter_max_tier` 0..3, `led.meter_fill_sec`, `led.meter_drain_sec`); the level is kept.
-    pub fn set_meter(&mut self, max_tier: u32, fill_sec: f32, drain_sec: f32) {
-        self.scene.set_meter(MeterStyle { max_tier, fill_sec, drain_sec });
+    /// FIGHT activity meter tunables (`led.meter_max_tier` 0..3, `led.meter_fill_sec`, `led.meter_drain_sec`, and the full
+    /// strip's `led.fullstrip_sec`, `led.fullstrip_drain_sec`, `led.fullstrip_min_lit`); the level is kept.
+    pub fn set_meter(&mut self, max_tier: u32, fill_sec: f32, drain_sec: f32, full_sec: f32, full_drain_sec: f32, full_min_lit: f32) {
+        self.scene.set_meter(MeterStyle { max_tier, fill_sec, drain_sec, full_sec, full_drain_sec, full_min_lit });
+    }
+
+    /// The full strip's brightness between beats now (`led.fullstrip_min_lit` as the renderer clamped it; the argument of
+    /// [`meter_beat_targets`]).
+    pub fn meter_min_lit(&self) -> f32 {
+        self.scene.meter().map_or(MeterStyle::default().full_min_lit, |m| m.style().full_min_lit)
     }
 
     /// The activity meter's fill level 0..1 (0 outside FIGHT).
@@ -333,11 +340,11 @@ impl PresetPicker {
     }
 }
 
-/// The beat style fields the activity meter moves and their targets at a full meter (`meter::BEAT_TARGETS`), as
-/// `name=value` strings (beatlayer.js names); the sim moves `s[name]` toward value by the level (`meter::beat_field`).
+/// The beat style fields the activity meter moves and their targets at a full strip (`meter::beat_targets(min_lit)`), as
+/// `name=value` strings (beatlayer.js names); the sim moves `s[name]` toward value by the background level (`meter::beat_field`).
 #[wasm_bindgen]
-pub fn meter_beat_targets() -> Vec<String> {
-    meter::BEAT_TARGETS.iter().map(|(k, v)| format!("{k}={v}")).collect()
+pub fn meter_beat_targets(min_lit: f32) -> Vec<String> {
+    meter::beat_targets(min_lit).iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
 /// The meter background eased for the real strip (`meter::BackgroundEnvelope`): the sim runs the brain's envelope on the

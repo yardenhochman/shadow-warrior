@@ -301,7 +301,9 @@ impl BeatLayer {
         d.snare[c] *= (-self.dt / 0.09).exp();
         d.hat[c] *= (-self.dt / 0.07).exp();
         let lit = d.lvl[c] > 0.3;
-        let v = s.dance_level * (d.lvl[c] + if lit { s.dance_kick * f.kick } else { 0.0 }) * if f.drop_on { 1.15 } else { 1.0 } * f.fv;
+        // FIGHT with the meter up: no column below the bed (the sim's danceFightBed; 0 = the pattern's own level)
+        let lv = if self.punch_reach { d.lvl[c].max(s.dance_fight_bed) } else { d.lvl[c] };
+        let v = s.dance_level * (lv + if lit { s.dance_kick * f.kick } else { 0.0 }) * if f.drop_on { 1.15 } else { 1.0 } * f.fv;
         let pal = PALETTES[d.pal];
         let (col, other) = (pal[c % 2], pal[(c + 1) % 2]);
         let w = if f.drop_on { 0.45 } else { 0.1 };

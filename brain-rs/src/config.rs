@@ -120,6 +120,13 @@ pub struct LedConfig {
     pub meter_fill_sec: f32,
     /// FIGHT activity meter: seconds a full meter takes to empty once the punching stops (0.5..30, default 3).
     pub meter_drain_sec: f32,
+    /// FIGHT full strip (Yarden 6.12): seconds of punching (once a second or more, power 30+, anyone) until the beat dance
+    /// fills the whole strip (0.5..30, default 3). Only at `meter_max_tier` 1+.
+    pub fullstrip_sec: f32,
+    /// FIGHT full strip: seconds from the last punch until the dance is back to the lower part, eased (1.5..30, default 4).
+    pub fullstrip_drain_sec: f32,
+    /// FIGHT full strip: the dance's brightness between beats at a full strip, share of the beat (0..1, default 0.6).
+    pub fullstrip_min_lit: f32,
 }
 
 impl Default for LedConfig {
@@ -157,6 +164,9 @@ impl Default for LedConfig {
             meter_max_tier: 1,
             meter_fill_sec: 20.0,
             meter_drain_sec: 3.0,
+            fullstrip_sec: 3.0,
+            fullstrip_drain_sec: 4.0,
+            fullstrip_min_lit: 0.6,
         }
     }
 }

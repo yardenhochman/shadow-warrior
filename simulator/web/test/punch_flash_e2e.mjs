@@ -61,8 +61,10 @@ for (const drums of [3, 2]) {
   await page.evaluate(() => { window.sim.jump('FIGHT'); window.sim.engine.onMessage({ type: 'cmd', cmd: 'preset', pin: 'neon_dojo' }); });
   await page.waitForFunction(() => (window.sim.brainLeds.music()?.t ?? 0) > 1, null, { timeout: 15000 }).catch(() => {});
   await sleep(1000);
+  // 4.5 s apart: one punch grows the beat dance part way up the strip (the full strip, Yarden 6.12) and it is back down
+  // ~2.5 s later, so the top lit LED right after the next flash is the rise again, not the dance
   const hits = [];
-  for (const p of POWERS) { hits.push({ p, ...await page.evaluate((p) => { const t = performance.now(); window.sim.punch(p); return { t, mt: window.sim.brainLeds.music()?.t ?? null }; }, p) }); await sleep(1800); }
+  for (const p of POWERS) { hits.push({ p, ...await page.evaluate((p) => { const t = performance.now(); window.sim.punch(p); return { t, mt: window.sim.brainLeds.music()?.t ?? null }; }, p) }); await sleep(4500); }
   const { wire, st, preset, cfg } = await page.evaluate(() => ({ wire: window.__wire, st: window.sim.state, preset: window.sim.brainLeds.status().preset, cfg: { b: window.sim.cfg.beat_dance, d: window.sim.cfg.drum_hits } }));
   const mt = Math.min(...hits.map((h) => h.mt ?? 0)); // the song plays at every punch (the beat dance is drawn)
   check(st === 'FIGHT' && preset === 'neon_dojo' && mt > 1 && cfg.b === 2 && cfg.d === drums, `drums ${drums}: ${st}, ${preset}, the fight's song playing at every punch (from ${mt.toFixed(1)} s), beat_dance ${cfg.b}, drum_hits ${cfg.d}`);

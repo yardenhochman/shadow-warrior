@@ -192,7 +192,9 @@ fn beat_layer_off_leaves_the_frames_byte_identical() {
 /// strips too; SHOUT, no music, or a file without a grid stay byte-identical.
 #[test]
 fn beat_layer_on_adds_light_at_the_floor_only_in_fight_with_music() {
-    let on = LedConfig { beat_layer: true, ..LedConfig::default() };
+    // the activity meter off (max tier 0, the pre-meter look): with it the script's punches grow the dance to the whole strip
+    // (Yarden 6.12; wled_manager::meter_strip checks that)
+    let on = LedConfig { beat_layer: true, meter_max_tier: 0, ..LedConfig::default() };
     let layout = mixed();
     let (source, pos) = beat_source("song.mp3");
     let base = frames(&on, None, &layout, None);

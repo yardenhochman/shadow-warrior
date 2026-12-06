@@ -352,6 +352,15 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
     assert!(layer.set_drums(3));
     layer.set_punch_reach(sc["punch_reach"].as_bool().unwrap());
     layer.set_track(Some(Arc::new(grid_of(&sc["grid"]))));
+    // the activity meter's full strip (fight_doom_full_strip, fight_ratm_half_strip): the sim's targets are the led crate's
+    let meter = sc.get("level").map(|l| {
+        let min_lit = sc["min_lit"].as_f64().unwrap() as f32;
+        let targets = shadow_warrior_led::meter::beat_targets(min_lit);
+        let sim: Vec<(String, f32)> = sc["targets"].as_array().unwrap().iter().map(|t| (t[0].as_str().unwrap().to_string(), t[1].as_f64().unwrap() as f32)).collect();
+        assert_eq!(sim, targets.iter().map(|(k, v)| (k.to_string(), *v)).collect::<Vec<_>>(), "beat_dance_golden.mjs FULL_TARGETS = meter::beat_targets");
+        (l.as_f64().unwrap() as f32, targets)
+    });
+    let base_style = layer.s.clone();
     let want: HashMap<usize, Vec<u8>> = sc["frames"]
         .as_array()
         .unwrap()
@@ -362,6 +371,9 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
     for (f, p) in sc["positions"].as_array().unwrap().iter().enumerate() {
         if let Some(pw) = sc["punches"].get(f.to_string()) {
             layer.punch(pw.as_f64().unwrap() as f32);
+        }
+        if let Some((level, targets)) = &meter {
+            layer.set_activity(&base_style, targets, *level, None);
         }
         layer.set_gain(sc["gains"].get(f.to_string()).and_then(Value::as_f64).unwrap_or(1.0));
         layer.begin_frame(p.as_f64(), dt, k);

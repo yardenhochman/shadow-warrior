@@ -133,6 +133,9 @@ pub struct BeatStyle {
     pub dance_fight_dim: f64,
     /// Brightness between beats, x this (full on the beat).
     pub dance_fight_beat_dim: f64,
+    /// FIGHT: the lowest level a column has, also where the pattern leaves it dark (0 = the pattern's own; the activity
+    /// meter raises it toward `led.fullstrip_min_lit` so a full strip has no dark columns).
+    pub dance_fight_bed: f64,
 }
 
 impl Default for BeatStyle {
@@ -196,6 +199,7 @@ impl Default for BeatStyle {
             dance_fight_fall: 0.33,
             dance_fight_dim: 0.7,
             dance_fight_beat_dim: 0.5,
+            dance_fight_bed: 0.0,
         }
     }
 }
@@ -439,13 +443,13 @@ impl BeatLayer {
     }
 
     /// The FIGHT activity meter (docs/GAME.md "Activity meter"): the dance grows into the background by `level` 0..1 (its
-    /// style fields move toward `meter::BEAT_TARGETS` from `base`, the style it was built with), its fallback colour is
+    /// style fields move toward `targets`, `meter::beat_targets`, from `base`, the style it was built with), its fallback colour is
     /// `fallback` and the punch boost is at least `meter::beat_lift(level)`. Call before `begin_frame`; the sim does the
     /// same on beatlayer.js's style from brainleds.js. Level 0 with the ember fallback = the style as built.
-    pub fn set_activity(&mut self, base: &BeatStyle, level: f32, fallback: Option<[f32; 3]>) {
-        use shadow_warrior_led::meter::{beat_field, beat_lift, BEAT_TARGETS};
+    pub fn set_activity(&mut self, base: &BeatStyle, targets: &[(&str, f32)], level: f32, fallback: Option<[f32; 3]>) {
+        use shadow_warrior_led::meter::{beat_field, beat_lift};
         let mut s = base.clone();
-        for (name, target) in BEAT_TARGETS {
+        for &(name, target) in targets {
             let f = match name {
                 "floor" => &mut s.floor,
                 "reach" => &mut s.reach,
@@ -459,7 +463,8 @@ impl BeatLayer {
                 "danceFightLoPunch" => &mut s.dance_fight_lo_punch,
                 "danceFightDim" => &mut s.dance_fight_dim,
                 "danceFightBeatDim" => &mut s.dance_fight_beat_dim,
-                other => unreachable!("meter::BEAT_TARGETS names an unported field {other}"),
+                "danceFightBed" => &mut s.dance_fight_bed,
+                other => unreachable!("meter::beat_targets names an unported field {other}"),
             };
             *f = beat_field(*f, target, level);
         }

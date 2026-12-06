@@ -104,7 +104,9 @@ fn rise_colour(frames: &[Vec<u8>]) -> [f32; 3] {
 
 #[test]
 fn meter_climbs_tiers_changes_palette_and_drains_back() {
-    let led = LedConfig { meter_max_tier: 3, ..LedConfig::default() };
+    // the full strip slowed to 30 s (its slowest): the rise colours below are read on the wire, and the whole-strip dance at
+    // its default 3 s (tinted by the frame under it) would be counted as rise light; the full strip has its own tests
+    let led = LedConfig { meter_max_tier: 3, fullstrip_sec: 30.0, ..LedConfig::default() };
     let mut r = Run::new(&led);
     assert!(matches!(&r.scene, Scene::Live { scene, .. } if scene.preset() == Some(PresetId::Inferno)), "fights start in fire");
     let idle = r.play(0.0, 1.0, 1.0);
@@ -200,6 +202,36 @@ fn meter_background_is_calm_frame_to_frame() {
         eprintln!("drums {drums}: background frame-to-frame step max {big}/255, blink share {blink:.2}");
         assert!(big <= 90, "drums {drums}: a per-LED step of {big}/255 in one frame (hard cut)");
         assert!(blink <= 0.1, "drums {drums}: {:.0} % of the strip stepped by > 1/4 in one frame", blink * 100.0);
+    }
+}
+
+/// Share of the strip's LEDs whose brightest channel is above 10 % (25.5/255) in one frame.
+fn lit_share(f: &[u8]) -> f32 {
+    f.chunks(3).filter(|p| p[0].max(p[1]).max(p[2]) > 25).count() as f32 / (f.len() / 3) as f32
+}
+
+#[test]
+fn moderate_punching_fills_the_whole_strip_between_beats_too_and_drains_in_about_four_seconds() {
+    // Yarden 6.12: "when players are hitting and active, the dancing lights fill the WHOLE strip". Power 50 once a second
+    // (the default config: highest tier 1): from ~3 s on every frame has >= 95 % of the LEDs lit, the frames between beats
+    // included; after the last punch it is back to the lower part within about 4 s.
+    for drums in [0u8, 1, 2, 3] {
+        let mut r = Run::new(&LedConfig { drum_hits: drums, ..LedConfig::default() });
+        let idle = r.play(0.0, 1.0, 2.0);
+        let quiet = idle.iter().map(|f| lit_share(&f.0)).fold(0.0, f32::max);
+        let fr = r.play(50.0, 1.0, 7.0); // punches at 0..6 s, the last one at 6 s
+        let after = &fr[(3.4 / DT) as usize..];
+        let worst = after.iter().map(|f| lit_share(&f.0)).fold(1.0, f32::min);
+        eprintln!("drums {drums}: idle max lit {quiet:.2}, after 3.4 s of power 50 once a second: min lit {worst:.3}");
+        assert!(quiet < 0.5, "drums {drums}: idle the dance is the lower part ({quiet})");
+        assert!(worst >= 0.95, "drums {drums}: a frame with only {:.1} % lit while punching", worst * 100.0);
+        // stop (the last punch was 1 s before the end of `fr`): lower part again ~4 s after it
+        let rest = r.play(0.0, 1.0, 5.0);
+        let shares: Vec<f32> = rest.iter().map(|f| lit_share(&f.0)).collect();
+        let back = shares.iter().position(|&x| x < 0.5).map(|i| 1.0 + (i + 1) as f32 * DT).expect("drains");
+        eprintln!("drums {drums}: under half lit {back:.2} s after the last punch");
+        assert!((2.5..=4.3).contains(&back), "drums {drums}: under half lit {back} s after the last punch");
+        assert!(shares[shares.len() - 30..].iter().all(|&x| x < 0.5), "drums {drums}: and it stays down");
     }
 }
 

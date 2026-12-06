@@ -114,6 +114,7 @@ export const BEAT_STYLE = {
   danceFightFall: 0.33, // the beat pump falls with this share of the beat period (time constant)
   danceFightDim: 0.7,   // brightness between punches, full at boost 1
   danceFightBeatDim: 0.5, // brightness between beats, x this (full on the beat)
+  danceFightBed: 0,     // FIGHT: no column below this level, also where the pattern leaves it dark (the activity meter raises it: a full strip, Yarden 6.12)
   // flash mode (beat_dance = 4)
   flash: false,
   flashLevel: 0.45,   // brightness of a full-accent flash before the punch boost
@@ -568,7 +569,8 @@ export class BeatLayer {
       d.lvl[c] = want >= d.lvl[c] ? want : Math.max(want, d.lvl[c] * fall);
       d.snare[c] *= Math.exp(-dt / 0.09); d.hat[c] *= Math.exp(-dt / 0.07);
       const lit = d.lvl[c] > 0.3;
-      const v = s.danceLevel * (d.lvl[c] + (lit ? s.danceKick * kick : 0)) * (dropOn ? 1.15 : 1) * fv;
+      const lv = this.punchReach ? Math.max(d.lvl[c], s.danceFightBed ?? 0) : d.lvl[c]; // FIGHT with the meter up: no column below the bed
+      const v = s.danceLevel * (lv + (lit ? s.danceKick * kick : 0)) * (dropOn ? 1.15 : 1) * fv;
       const col = pal[c % 2], other = pal[(c + 1) % 2], w = dropOn ? 0.45 : 0.1, a = cols[c];
       const sv = s.danceSnare * d.snare[c];
       for (let j = 0; j < top; j++) {

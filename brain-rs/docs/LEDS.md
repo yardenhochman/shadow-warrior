@@ -465,12 +465,16 @@ punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Me
 - Palette: `Inputs::palette` (`[arcade, storm]` weights, 1 s linear crossfade) makes `FightFx` mix its ring and strong
   colours with `meter::ARCADE` (green ring, yellow strong) or `meter::STORM` (blue ring, ice-blue strong). `[0, 0]` leaves
   the style's own colours.
-- Background: `ActivityMeter::background()` (the level; 0 at max tier 0) moves the beat style fields in `meter::BEAT_TARGETS`
-  toward their full-meter values (`floor` 0.85, `pump` 1, `rest` 0.1, `kickH`, `zoneTint` 0.85, `danceFightLo/Hi/...`), sets
+- Background: `ActivityMeter::background()` (0 at max tier 0) is its own follower, not the level (Yarden 6.12): a punch of
+  power `meter::FULL_POWER` (30)+ restarts a `FULL_HOLD_SEC` (1.25 s) window; inside it a linear value climbs by
+  `1 / led.fullstrip_sec` per second, after it falls so it is empty `led.fullstrip_drain_sec` after the last punch;
+  `background()` is its smoothstep. It moves the beat style fields in `meter::beat_targets(led.fullstrip_min_lit)` toward their
+  full-strip values (`floor` 1, `pump` 1, `rest` min_lit/2, `kickH`, `zoneTint` 0.85, `danceFightLo/Hi/LoPunch` 1,
+  `danceFightDim` 1, `danceFightBeatDim` and `danceFightBed` min_lit: the whole height, no dark column between beats), sets
   the dance's fallback colour to the tier palette (`meter::beat_fallback`), keeps its punch boost at least `0.6 x level` and
   lifts the punch duck to `0.85 x level` (`meter::duck_with`). Brain: `BeatLayer::set_activity` from wled_manager
   `begin_beat`; sim: `BrainLeds.meterBeat` sets beatlayer.js's style object and boost (beatlayer.js untouched; the targets
-  come from the wasm `meter_beat_targets`). At level 0 and fire the style is exactly the one it was built with. Dance mode
+  come from the wasm `meter_beat_targets(min_lit)`; the brain/sim parity at a full and a half strip is in beat_dance_golden.json). At level 0 and fire the style is exactly the one it was built with. Dance mode
   (`drum_hits` 3) grows and bounces through the `danceFight*` fields, but its colours are beatlayer.js's `DANCE_PALETTES`
   (no hook), so they do not follow the tier palette.
 - Calm on hardware: `meter::BackgroundEnvelope` eases the dance's light (the frame after the beat layer minus the frame

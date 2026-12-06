@@ -217,6 +217,15 @@ export class LedRenderer {
         return ret;
     }
     /**
+     * The full strip's brightness between beats now (`led.fullstrip_min_lit` as the renderer clamped it; the argument of
+     * [`meter_beat_targets`]).
+     * @returns {number}
+     */
+    meter_min_lit() {
+        const ret = wasm.ledrenderer_meter_min_lit(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * Palette weights `[arcade, storm]` of the punch colours (the rest is fire, the scene's own).
      * @returns {Float32Array}
      */
@@ -381,13 +390,17 @@ export class LedRenderer {
         wasm.ledrenderer_set_heavy_signatures(this.__wbg_ptr, on);
     }
     /**
-     * FIGHT activity meter tunables (`led.meter_max_tier` 0..3, `led.meter_fill_sec`, `led.meter_drain_sec`); the level is kept.
+     * FIGHT activity meter tunables (`led.meter_max_tier` 0..3, `led.meter_fill_sec`, `led.meter_drain_sec`, and the full
+     * strip's `led.fullstrip_sec`, `led.fullstrip_drain_sec`, `led.fullstrip_min_lit`); the level is kept.
      * @param {number} max_tier
      * @param {number} fill_sec
      * @param {number} drain_sec
+     * @param {number} full_sec
+     * @param {number} full_drain_sec
+     * @param {number} full_min_lit
      */
-    set_meter(max_tier, fill_sec, drain_sec) {
-        wasm.ledrenderer_set_meter(this.__wbg_ptr, max_tier, fill_sec, drain_sec);
+    set_meter(max_tier, fill_sec, drain_sec, full_sec, full_drain_sec, full_min_lit) {
+        wasm.ledrenderer_set_meter(this.__wbg_ptr, max_tier, fill_sec, drain_sec, full_sec, full_drain_sec, full_min_lit);
     }
     /**
      * Cut to another preset (or "classic") on the next frame, as the brain does.
@@ -762,12 +775,13 @@ export function base_looks() {
 }
 
 /**
- * The beat style fields the activity meter moves and their targets at a full meter (`meter::BEAT_TARGETS`), as
- * `name=value` strings (beatlayer.js names); the sim moves `s[name]` toward value by the level (`meter::beat_field`).
+ * The beat style fields the activity meter moves and their targets at a full strip (`meter::beat_targets(min_lit)`), as
+ * `name=value` strings (beatlayer.js names); the sim moves `s[name]` toward value by the background level (`meter::beat_field`).
+ * @param {number} min_lit
  * @returns {string[]}
  */
-export function meter_beat_targets() {
-    const ret = wasm.meter_beat_targets();
+export function meter_beat_targets(min_lit) {
+    const ret = wasm.meter_beat_targets(min_lit);
     var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v1;
