@@ -29,7 +29,7 @@ let bridge = null, BASE = process.env.LIVE_URL;
 if (!BASE) {
   const port = await freePort(); BASE = `http://127.0.0.1:${port}/`;
   bridge = spawn('uv', ['run', 'simulator/live/bridge.py', '--no-ble', '--no-picks-commit', '--port', String(port), '--host', '127.0.0.1', '--wled', '127.0.0.5'],
-    { cwd: REPO, env: { ...process.env, WLED_HOST: '' }, stdio: 'ignore', detached: true });
+    { cwd: REPO, env: { ...process.env, WLED_HOST: '', SW_BRIDGE_STATE_DIR: `${process.env.TMPDIR || '/tmp'}/sw-bridge-state-${port}` }, stdio: 'ignore', detached: true });
   for (let i = 0; ; i++) {
     try { if ((await fetch(`${BASE}live/status`)).ok) break; } catch { /* not up yet */ }
     if (i > 60) { console.log('the test bridge did not start'); process.kill(-bridge.pid); process.exit(2); }

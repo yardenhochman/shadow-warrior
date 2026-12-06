@@ -38,7 +38,7 @@ const port = await new Promise((res) => { const s = net.createServer(); s.listen
 const BASE = `http://127.0.0.1:${port}/`;
 let blog = '';
 const bridge = spawn('uv', ['run', '-q', join(ROOT, 'simulator/live/bridge.py'), '--no-ble', '--port', String(port), '--host', '127.0.0.1', '--wled', process.env.SW_TEST_WLED || '127.0.0.3', '--no-picks-commit'],
-  { env: { ...env, SW_MUSIC_DIR: dir, WLED_HOST: '', SW_ENGINE_PICKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  { env: { ...env, SW_MUSIC_DIR: dir, WLED_HOST: '', SW_ENGINE_PICKS: '0', SW_BRIDGE_STATE_DIR: join(dir, 'bridge-state') }, stdio: ['ignore', 'pipe', 'pipe'] });
 bridge.stdout.on('data', (d) => { blog += d; }); bridge.stderr.on('data', (d) => { blog += d; });
 const post = async (body) => { const r = await fetch(`${BASE}live/music-schedule`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
 let browser;
