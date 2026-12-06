@@ -395,6 +395,9 @@ export class BrainLeds {
     this.lastLevel = sum / (255 * k * n * 3);
     // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
     const song = pv ? null : this.music();
+    // under a flash (a punch flash, the fight-opening blast) the beat layer is not drawn, but the dance's style keeps following
+    // the activity meter, so a fresh FIGHT starts on the plain style (test/meter_edges_e2e.mjs)
+    if (flash && !pv && r && mode === 'fight') this.meterBeat(r, r.meter_background());
     if (!flash && (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (this.beatOn && (mode === 'fight' || song)))) {
       const m = pv ? { file: null, t: age } : song;
       const file = m ? m.file : null;

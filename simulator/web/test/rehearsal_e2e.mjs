@@ -196,12 +196,10 @@ async function shoutStage(round, { talk = true } = {}) {
   const t1 = await now(), fr = await frameStats(t1 - 1500, t1), log = await logSince(tW, t1);
   const red = fr.reduce((a, f) => a + f.R, 0), gb = fr.reduce((a, f) => a + f.G + f.B, 0);
   const hiF = fr.reduce((a, f) => (f.top > (a?.top ?? -1) ? f : a), null);
-  // the empty bar: the low flame at the bottom, the strip above it dark (the storm preset's SHOUT look adds brief lightning flickers higher up)
+  // the empty bar: the charging tank (6.12) is dark until the bar rises: no idle red breath, no flame, no preset animation
   const preset = await page.evaluate(() => window.sim.brainLeds.status().preset);
-  // the storm preset's own SHOUT look draws rain over the whole strip with an empty bar (5.12: flagged to Yarden, not changed here)
-  (preset === 'storm' ? (ok, what) => note(`${what} [storm: its rain look, reported, not failed]`) : check)(fr.length > 20 && p90(fr.map((f) => f.above)) < 0.08 && fr.some((f) => f.lit > 0), `round ${round}: the shout-stage look (${preset}): low flame at the bottom, the strip above 35 % dark (p90 ${(100 * p90(fr.map((f) => f.above))).toFixed(0)} % of LEDs lit there; highest lit LED ${(100 * (hiF?.top ?? 0)).toFixed(0)} %)`);
-  if (VERBOSE || (hiF && hiF.top >= 0.35)) console.log(`   highest WARMING frame (LED 0 left, 5 LEDs per char): |${hiF?.art}| bar ${((hiF?.e ?? 0) * 100).toFixed(0)} %`);
-  check(gb > 0.15 * red, `round ${round}: not the red breath any more (green+blue ${(100 * gb / Math.max(1, red)).toFixed(0)} % of red)`);
+  check(fr.length > 20 && fr.every((f) => f.lit === 0), `round ${round}: the shout-stage look (${preset}) with an empty bar: the strip is dark, no red breath (${fr.filter((f) => f.lit > 0).length} of ${fr.length} frames lit; red ${red}, green+blue ${gb}; highest lit LED ${(100 * (hiF?.top ?? 0)).toFixed(0)} %)`);
+  if (VERBOSE || (hiF && hiF.top > 0)) console.log(`   highest WARMING frame (LED 0 left, 5 LEDs per char): |${hiF?.art}| bar ${((hiF?.e ?? 0) * 100).toFixed(0)} %`);
   check(mx(log.slice(-10), 'music') < SILENT && !log.at(-1).playing && !log.at(-1).jukebox, `round ${round}: no music in WARMING (RMS ${f4(mx(log.slice(-10), 'music'))}, jukebox ${log.at(-1).jukebox})`);
   note(`round ${round}: wind in WARMING`, `RMS ${f4(mx(log.slice(-5), 'wind'))}; the ambience fades it out from WARMING on (ambience_live.js)`);
   if (talk) {
@@ -226,7 +224,8 @@ async function shoutStage(round, { talk = true } = {}) {
   check(lows.every((x) => x != null && x > 0.9), `round ${round}: the bar fills bottom-up: the strip is lit from LED 0 to the fill line (share lit under the line at 25/50/75/95 % of the bar: ${lows.map((x) => (x == null ? '-' : `${(100 * x).toFixed(0)} %`)).join(' / ')})`);
   const wh = (lo, hi) => { const x = at(lo, hi).map((f) => f.white).filter((v) => v != null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; };
   const w50 = wh(0.4, 0.6), w80 = wh(0.75, 0.85), w95 = wh(0.92, 1.01);
-  check(w50 != null && w95 != null && w95 > w50 + 0.15 && w95 > 0.6, `round ${round}: the fill whitens from 0.65 of the bar (whiteness of the fill: ${w50?.toFixed(2)} at 50 %, ${w80?.toFixed(2)} at 80 %, ${w95?.toFixed(2)} at 95 %)`);
+  // the tank whitens as it rises (led.shout_whiten); from 0.88 the final stretch flickers white / yellow / red (shout_tank_wire.mjs)
+  check(w50 != null && w80 != null && w80 > w50 + 0.08, `round ${round}: the fill whitens as it rises (whiteness of the fill: ${w50?.toFixed(2)} at 50 %, ${w80?.toFixed(2)} at 80 %, ${w95?.toFixed(2)} at 95 %: the final stretch)`);
   const h = at(0.4, 0.6).map((f) => f.fillHue).filter((v) => v != null);
   const seen = h.length ? h[Math.floor(h.length / 2)] : null;
   hues.push(seen);

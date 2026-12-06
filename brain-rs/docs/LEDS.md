@@ -366,7 +366,7 @@ the parity frames in `sim_parity.json`, and `simulator/web/test/cooldown_light_e
 look, fill life, build-up flicker, electricity, low flame and per-session fill hue, which are gone with their settings). One layer per strip:
 - A solid fill in the scene's shout colour (`presets::shout_colour`: storm blue, inferno orange, neon_dojo pink, ice_ghost
   pale blue, retro_arcade green, classic orange-red) rises from LED 0 with the SHOUT bar. Every LED below the head has the same
-  bytes; it gets brighter (0.6 -> 0.9) and whiter (`led.shout_whiten`, 0.6 = white share on a full bar) as it rises.
+  bytes; it gets brighter (0.8 -> 1.0, so the bridge dither at bus 37 moves an LED by about 6 %: one continuous line) and whiter (`led.shout_whiten`, 0.6 = white share on a full bar) as it rises.
 - The head is one LED, the fill colour lifted toward white at full brightness: the brightest point.
 - Final stretch: from `led.shout_flicker_at` (0.88) of the bar the whole fill switches white -> yellow -> red at
   `led.shout_flicker_hz` (8 changes a second, 125 ms per colour, about 4 frames at the bridge's 30 fps, so the page's per-LED

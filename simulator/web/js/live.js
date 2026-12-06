@@ -166,6 +166,9 @@ export class LiveLink {
     // A frame that is not sent (too soon after the last one, or the socket is backed up) is folded into the next one by
     // per-LED maximum, so a one-frame light (the punch flash) is never lost to the 35 fps limit (Yarden 5.12: "often no flash").
     const skip = tms - this.lastSent < this.minInterval || this.ws.bufferedAmount > 4 * this.buf.length;
+    // SHOUT (`column` set): no fold. The charging tank only grows and its colours hold 125 ms, so a skipped frame loses
+    // nothing; folding left the last head lit inside the new fill, a bright dot in the line (Yarden 6.12: continuous lines)
+    if (skip && this.column != null) { this.heldN = 0; this.held?.fill(0); return; }
     if (skip) {
       if (!this.held || this.held.length !== this.buf.length) { this.held = new Uint8Array(this.buf.length); this.tmp = new Uint8Array(this.buf.length); this.heldN = 0; }
       stripFrame(rig, this.count, this.serpentine, this.tmp, this.layout, this.column);

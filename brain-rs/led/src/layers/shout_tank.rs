@@ -50,10 +50,11 @@ impl ShoutTankStyle {
 
 /// The final stretch's colours, in order: white, yellow, red.
 pub const FLICKER_COLOURS: [[f32; 3]; 3] = [[1.0, 1.0, 1.0], [1.0, 0.8, 0.0], [1.0, 0.0, 0.0]];
-/// Brightness of the fill below the head on an empty / a full bar (the head is always 1). 0.6 keeps the shout colour
-/// readable at the home strip's WLED bus brightness 37 (darker oranges lose their green there and turn red).
-const BODY_LO: f32 = 0.6;
-const BODY_HI: f32 = 0.9;
+/// Brightness of the fill below the head on an empty / a full bar (the head is always 1). At the home strip's WLED bus
+/// brightness 37 a channel at 0.8 has about 17 duty levels, so the bridge's dither (neighbours one level apart) moves an
+/// LED by about 6 % and the fill reads as one continuous line (Yarden 6.12); at 0.6 (8-9 levels) it was 12-17 %.
+const BODY_LO: f32 = 0.8;
+const BODY_HI: f32 = 1.0;
 /// White share of the head on top of the fill's own.
 const HEAD_WHITE: f32 = 0.4;
 /// Brightness of the fill below the head in the final stretch (the head is the colour at full).

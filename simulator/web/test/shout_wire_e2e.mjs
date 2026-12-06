@@ -1,6 +1,6 @@
 // The SHOUT strip on the wire is the brain's own strip (Yarden 6.12: the dad9da1 build-up flicker "does not show on the
 // strip"). The brain drives one home strip as column 0 alone (brain-rs config.yaml wled: "one strip = column 0"); the page
-// renders five columns, each with its own seeded SHOUT layers (presets/layer.rs ShoutElec seed per column). The `one` strip
+// renders five columns; until the 6.12 tank each had its own seeded SHOUT layers (the old ShoutElec seed per column). The `one` strip
 // layout took the per-LED maximum over the five, so a dip (flicker, the dark gaps around an arc) showed only where all
 // five columns dipped at once: the strip got a flattened bar. In SHOUT the strip must be column 0.
 // The engine page (?engine=1&picks=0) on its own bridge, the preset pinned, a held phone Shout button (main.js: shout 450 ms,
@@ -77,8 +77,10 @@ const c0 = sets('WARMING', 'c0'), mx = sets('WARMING', 'mx');
 const isC0 = ww.filter((f) => c0.has(key(f.d))).length, isMax = ww.filter((f) => mx.has(key(f.d)) && !c0.has(key(f.d))).length;
 check(ww.length > 60, `${ww.length} lit WARMING frames on the bridge socket`);
 check(isC0 === ww.length, `every WARMING wire frame is the brain's column 0 (one render or two folded): ${isC0} of ${ww.length} (${isMax} are the max over the columns)`);
+// Since the 6.12 charging tank (layers/shout_tank.rs) every column draws the same SHOUT frame, so column 0 is the max as
+// well; this guards that the tank stays one look on every column (a per-column seed would split the strip from the brain).
 const differ = renders.filter((x) => x.s === 'WARMING' && key(x.c0) !== key(x.mx)).length;
-check(differ > 20, `the columns differ in SHOUT (${differ} renders), so this check can tell column 0 from the max`);
+check(differ === 0, `every column draws the same SHOUT tank (${differ} renders where column 0 is not the max)`);
 const fw = wire.filter((f) => f.s === 'FIGHT' && lit(f.d)).slice(3), fmx = sets('FIGHT', 'mx');
 const fIsMax = fw.filter((f) => fmx.has(key(f.d))).length;
 check(fw.length > 10 && fIsMax >= fw.length - 2, `FIGHT keeps the max over the columns: ${fIsMax} of ${fw.length} frames`);
