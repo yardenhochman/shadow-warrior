@@ -8,7 +8,7 @@
 import { SCENES, clamp } from '../fxlib.js';
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 
-export const meta = { title: 'SHOUT מיכל טעינה', note: 'לכל אפקט טאב משלו עם טווח משלו: מתחיל ב-, שיא ב-, נפסק ב-.' };
+export const meta = { title: 'SHOUT מיכל טעינה', strips: 5, note: 'לכל אפקט טאב משלו עם טווח משלו: מתחיל ב-, שיא ב-, נפסק ב-.' };
 export const params = [
   { group: 'צבע', key: 'useScene', label: 'צבע הסצנה (1) או צבע משלי (0)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'צבע', key: 'fillColor', type: 'color', label: 'צבע המילוי', def: '#ffd500' },
@@ -40,6 +40,7 @@ export const params = [
   { group: 'ניצוצות', key: 'sparkRate', label: 'כמה בשנייה בשיא', min: 0.5, max: 60, step: 0.5, def: 30 },
   { group: 'ניצוצות', key: 'sparkLife', label: 'משך כל ניצוץ (שניות)', min: 0.05, max: 1.5, step: 0.05, def: 0.35 },
   { group: 'ניצוצות', key: 'sparkCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 0 },
+  { group: 'ברק עולה', key: 'stripVar', label: 'בין עמודי המתקן (0 זהה, 1 כל עמוד אקראי בנפרד)', min: 0, max: 1, step: 1, def: 1 },
   { group: 'ברק עולה', key: 'boltOn', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 1 },
   { group: 'ברק עולה', key: 'boltColor', type: 'color', label: 'צבע הברק', def: '#bfd9ff' },
   { group: 'ברק עולה', key: 'boltAt', label: 'מתחיל ב-', min: 0, max: 1, step: 0.01, def: 0.7 },
@@ -146,14 +147,14 @@ export function render(t, inp, out) {
   const bk = p.boltOn > 0 && lit > 4 ? strength(x, p.boltAt, p.boltPeakAt, p.boltEnd, p.boltCurve) : null;
   if (bk != null) {
     const rate = lerp(p.boltRateMin, p.boltRate, bk);
-    s.bNext = (s.bNext ?? 0) - dt;
+    s.bNext = (s.bNext ?? Math.random() / Math.max(0.05, rate)) - dt;   // a random first gap, so columns do not fire together
     if (rate > 0.01 && s.bNext <= 0) {
       const jitter = lerp(1, -Math.log(1 - Math.random() * 0.999), p.boltRandom);
       s.bNext = clamp(jitter, 0.12, 5) / rate;
       const sp = p.boltSpeed * (1 + p.boltSpeedVar * (Math.random() * 2 - 1));
       s.arcs.push({ bolt: true, pos: 0, life: 99, age: 0, speed: sp });
     }
-  } else s.bNext = 0;
+  } else s.bNext = undefined;
   const sc = hexRgb(p.sparkColor), bc = hexRgb(p.boltColor);
   for (const a of s.arcs) if (a.bolt) a.pos += (a.speed ?? p.boltSpeed) * dt;
   s.arcs = s.arcs.filter((a) => (a.age += dt) < a.life && (!a.bolt || a.pos - p.boltTail < lit));

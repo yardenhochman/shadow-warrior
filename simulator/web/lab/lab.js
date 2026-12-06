@@ -44,7 +44,7 @@ async function loadProto(name, force = false) {
   const mod = await import(`${url}?v=${Date.now()}`);
   const had = !!protos[name];
   protos[name] = { mod, text, url };
-  states[name] = {};
+  states[name] = {}; for (const k of Object.keys(states)) if (k.startsWith(`${name}#`)) delete states[k];
   if (had) say(`${name}.js reloaded ${new Date().toLocaleTimeString()}`);
   return true;
 }
@@ -300,6 +300,28 @@ async function selectStage(id) {
   resetSim(); buildInputs(); buildParams();
 }
 
+// ---------------------------------------------------------------- the rig's other columns (meta.strips > 1)
+// Each extra column runs the proto with its own state, so random events (bolts, sparks) differ between columns;
+// the effect's `stripVar` param 0 copies column 1 instead.
+const moreCv = [];
+function drawMore(m, inp, b) {
+  const box = $('moreStrips'), k = (m?.meta?.strips ?? 1) - 1;
+  box.hidden = k < 1; if (k < 1) return;
+  const row = box.querySelector('.row');
+  while (moreCv.length < k) { const f = document.createElement('figure'), c = document.createElement('canvas'); c.width = 60; c.height = 600; const cap = document.createElement('figcaption'); cap.textContent = `${moreCv.length + 2}`; f.append(c, cap); row.append(f); moreCv.push(c); }
+  moreCv.forEach((c, i) => { c.parentElement.hidden = i >= k; });
+  const p = paramsOf(stage.id);
+  for (let i = 0; i < k; i++) {
+    let bytes = b;
+    if (p.stripVar !== 0) {
+      const o = new Float32Array(N * 3);
+      try { m.render(sim.t, { ...inp, p, state: (states[`${stage.id}#${i + 2}`] ??= {}) }, o); } catch { /* shown for column 1 */ }
+      bytes = toBytes(o);
+    }
+    draw(moreCv[i], bytes, pipes.proto);
+  }
+}
+
 // ---------------------------------------------------------------- the loop
 let last = performance.now(), acc = 0, frames = 0;
 function loop(now) {
@@ -315,6 +337,7 @@ function loop(now) {
     if (m) { try { m.render(sim.t, { ...inp, p: paramsOf(stage.id), state: (states[stage.id] ??= {}) }, out); } catch (e) { if (frames % 60 === 0) say(`proto error: ${e.message}`); } }
     const b = toBytes(out);
     draw(cv.current, a, pipes.current); draw(cv.proto, b, pipes.proto);
+    drawMore(m, inp, b);
     if (held && ws?.readyState === 1 && ws.bufferedAmount < 8 * N * 3) ws.send(side === 'current' ? a : b);
     frames++;
   } catch (e) { if (frames++ % 60 === 0) { say(`render error: ${e.message}`); console.error(e); } }

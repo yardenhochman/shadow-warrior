@@ -62,3 +62,7 @@ select { font: inherit; color: var(--fg); background: var(--card); border: 1px s
 .sw span { position: absolute; inset: auto 0 0 0; font-size: 9px; line-height: 1.2; padding: 2px; background: rgba(0,0,0,.55); color: #fff; unicode-bidi: plaintext; }
 .sw.on { border-color: var(--fg, #fff); box-shadow: 0 0 0 2px var(--card); }
 .sw[data-c="#000000"] { border-color: var(--line); }
+
+.more { margin-top: 10px; }
+.more .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.more canvas { width: 28px; height: 30vh; }
