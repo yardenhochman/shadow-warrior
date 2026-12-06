@@ -35,7 +35,7 @@ G_RIGHT, G_BOTTOM = COLS + X0 / PITCH, ROWS + Y0 / PITCH
 MOUNT_IN = 3.0  # mounting hole centres, mm in from each edge (MEASURE)
 MOUNT_R = 1.0  # clearance radius in pitches (5 mm standoff under the board, M2 head on top)
 MOUNTS = [(1 + (x - X0) / PITCH, 1 + (y - Y0) / PITCH) for x in (MOUNT_IN, BOARD_W - MOUNT_IN) for y in (MOUNT_IN, BOARD_H - MOUNT_IN)]
-KEEPOUT = (0.5, 2.5, 5.5, 16.5)  # antenna keep-out, grid rect (c0, r0, c1, r1): cols 1-5, rows 3-16
+KEEPOUT = (0.5, 2.5, 9.5, 16.5)  # antenna keep-out, grid rect (c0, r0, c1, r1): cols 1-9 (A-I), rows 3-16
 LOW_MAX_MM = 6.0  # max part height under the devkit
 
 
@@ -54,8 +54,8 @@ NET_COL = {
 NET_DESC = {
     "3V3": "devkit 3V3 (unfiltered), filter input only",
     "VMIC": "filtered mic supply (after R3 = 47 ohm)",
-    "5V": "devkit 5V (USB) to the radar VCC",
-    "GND": "ground, one star at S16",
+    "5V": "devkit VIN (5 V from USB) to the radar VCC",
+    "GND": "ground: mics at W05 (top), radar at W15 (bottom), joined inside the devkit",
     "BCLK": "I2S bit clock, GPIO26",
     "LRCL": "I2S word select, GPIO25",
     "DOUT": "I2S data from both mics, GPIO33",
@@ -63,14 +63,20 @@ NET_DESC = {
     "RADAR_RX": "GPIO17 (ESP TX) -> radar RX",
 }
 
-# ---- devkit (ESP32-DevKitC clone, WROOM-32D, 38 pins, USB at the right) -------------------------
-DK_TOP = "GND 23 22 TX0 RX0 21 GND 19 18 5 17 16 4 0 2 15 D1 D0 CLK".split()  # row 5, cols 6..24
-DK_BOT = "3V3 EN VP VN 34 35 32 33 25 26 27 14 12 GND 13 D2 D3 CMD 5V".split()  # row 15, cols 6..24
-DK_ROW_T, DK_ROW_B, DK_COL0 = 5, 15, 6  # the user's devkit sockets are 10 holes apart (25.4 mm), measured on the real board
+# ---- devkit (ESP32 30-pin devkit "DOIT V1" style, WROOM-32D, 15 pins per side, USB at the right) -------------
+# Pin names as printed on the board. Row 05 is the side that reads VIN GND D13 D12 D14 D27 D26 D25 D33 D32 D35 D34 VN VP EN
+# from the USB end; row 15 reads 3V3 GND D15 D2 D4 RX2 TX2 D5 D18 D19 D21 RX0 TX0 D22 D23. RX2/TX2 are GPIO16/17.
+# Here the lists run from the ANTENNA end (column J) to the USB end (column X).
+DK_TOP = "EN VP VN 34 35 32 33 25 26 27 14 12 13 GND VIN".split()  # row 5, cols 10..24
+DK_BOT = "23 22 TX0 RX0 21 19 18 5 17 16 4 2 15 GND 3V3".split()  # row 15, cols 10..24 (17 = TX2, 16 = RX2)
+DK_NPINS = 15
+DK_ROW_T, DK_ROW_B, DK_COL0 = 5, 15, 10  # the sockets are 10 holes apart (25.4 mm), measured on the real board
 # what the firmware expects (README.md pin table); checked against the devkit lead nets below
-GPIO_EXPECT = {"B:3V3": "3V3", "B:33": "DOUT", "B:25": "LRCL", "B:26": "BCLK", "B:GND": "GND", "B:5V": "5V", "T:16": "RADAR_TX", "T:17": "RADAR_RX"}
-DK_PCB = (5.15, 3.3, 24.85, 15.7)  # devkit PCB outline (50 x 31.5 mm), grid rect
-DK_ANT = (2.8, 6.0, 5.15, 13.0)  # module antenna overhang, grid rect
+GPIO_EXPECT = {"B:3V3": "3V3", "T:VIN": "5V", "T:GND": "GND", "B:GND": "GND", "T:33": "DOUT", "T:25": "LRCL", "T:26": "BCLK",
+               "B:16": "RADAR_TX", "B:17": "RADAR_RX"}
+# PCB 51 x 28 mm: the USB end overhangs the perfboard by about 1.2 pitch (3 mm) past column X (measure on the real board)
+DK_PCB = (7.7, 4.43, 27.5, 15.57)  # devkit PCB outline, grid rect
+DK_ANT = (7.7, 6.4, 10.3, 13.6)  # module antenna zone beyond the last pins, grid rect
 
 
 @dataclass
@@ -99,37 +105,36 @@ def devkit() -> Part:
             leads[key] = (DK_COL0 + i, row)
             names[key] = p
             nets[key] = None
-    used = {("B", "3V3"): "3V3", ("B", "33"): "DOUT", ("B", "25"): "LRCL", ("B", "26"): "BCLK", ("B", "GND"): "GND",
-            ("B", "5V"): "5V", ("T", "16"): "RADAR_TX", ("T", "17"): "RADAR_RX"}
+    used = {("B", "3V3"): "3V3", ("T", "VIN"): "5V", ("T", "GND"): "GND", ("B", "GND"): "GND", ("T", "33"): "DOUT",
+            ("T", "25"): "LRCL", ("T", "26"): "BCLK", ("B", "16"): "RADAR_TX", ("B", "17"): "RADAR_RX"}
     for key, p in names.items():
         nets[key] = used.get((key[0], p))
-    return Part("U1", "devkit", "ESP32-DevKitC WROOM-32D", leads, nets, rect_body(*DK_PCB), 0.0, "U1 devkit", names)
+    return Part("U1", "devkit", "ESP32 30-pin devkit, WROOM-32D", leads, nets, rect_body(*DK_PCB), 0.0, "U1 devkit", names)
 
 
 MIC_PINS = {1: "VMIC", 2: "GND", 3: "BCLK", 4: "LRCL", 5: "DOUT", 6: "GND"}  # cable pin -> net
-MIC_PIN1_COL = 17  # pin k sits in column MIC_PIN1_COL + 1 - k (pin 1 on the right, toward the USB end)
-MIC_ROWS = {"A": 17, "B": 18}  # one 1x6 housing per row
+MIC_PIN1_COL = 20  # pin k sits in column MIC_PIN1_COL + 1 - k (pin 1 on the right, toward the USB end): pins 3/4/5 above GPIO26/25/33
+MIC_ROWS = {"A": 1, "B": 2}  # one 1x6 housing per row
 RADAR_PINS = [("TX", "RADAR_TX"), ("RX", "RADAR_RX"), ("OUT", None), ("GND", "GND"), ("VCC", "5V")]  # LD2410C board order
-RADAR_COL0, RADAR_ROW = 15, 1
+RADAR_COL0, RADAR_ROW = 15, 18
 
 PARTS: list[Part] = [
     devkit(),
-    Part("R3", "resistor", "47 ohm", {"1": (6, 17), "2": (10, 17)}, {"1": "3V3", "2": "VMIC"}, rect_body(6.76, 16.52, 9.24, 17.48), 2.5, "R3 47"),
-    Part("C2", "ceramic", "100 nF", {"1": (18, 18), "2": (18, 17)}, {"1": "VMIC", "2": "GND"}, rect_body(17.6, 16.7, 18.4, 18.3), 5.0, "C2"),
-    Part("C1", "electrolytic", "10 uF >= 6.3 V (5 mm can)", {"+": (20, 18), "-": (20, 17)}, {"+": "VMIC", "-": "GND"}, ("circle", 20, 17.5, 0.98), 11.0, "C1", plus="+"),
-    Part("TP1", "header", "1x2 male pin header", {"1": (22, 17), "2": (22, 18)}, {"1": "GND", "2": "VMIC"}, rect_body(21.5, 16.5, 22.5, 18.5), 8.5, "TP1", {"1": "GND", "2": "VMIC"}),
+    Part("R3", "resistor", "47 ohm", {"1": (24, 3), "2": (20, 3)}, {"1": "3V3", "2": "VMIC"}, rect_body(20.76, 2.52, 23.24, 3.48), 2.5, "R3 47"),
+    Part("C2", "ceramic", "100 nF", {"1": (21, 1), "2": (21, 2)}, {"1": "VMIC", "2": "GND"}, rect_body(20.6, 0.7, 21.4, 2.3), 5.0, "C2"),
+    Part("C1", "electrolytic", "10 uF >= 6.3 V (5 mm can)", {"+": (23, 1), "-": (23, 2)}, {"+": "VMIC", "-": "GND"}, ("circle", 23, 1.5, 0.98), 11.0, "C1", plus="+"),
     Part("J1", "header", "2x6 male pin header (two 1x6 Dupont housings)",
          {f"{row}{k}": (MIC_PIN1_COL + 1 - k, r) for row, r in MIC_ROWS.items() for k in MIC_PINS},
          {f"{row}{k}": MIC_PINS[k] for row in MIC_ROWS for k in MIC_PINS},
-         rect_body(MIC_PIN1_COL - 5.5, 16.5, MIC_PIN1_COL + 0.5, 18.5), 8.5, "J1 MIC",
+         rect_body(MIC_PIN1_COL - 5.5, 0.5, MIC_PIN1_COL + 0.5, 2.5), 8.5, "J1 MIC",
          {f"{row}{k}": f"{k} {MIC_PINS[k]}" for row in MIC_ROWS for k in MIC_PINS}),
     Part("J2", "header", "1x5 male pin header (radar cable, OUT not used)",
          {str(i + 1): (RADAR_COL0 + i, RADAR_ROW) for i in range(5)},
          {str(i + 1): n for i, (_, n) in enumerate(RADAR_PINS)},
-         rect_body(RADAR_COL0 - 0.5, 0.5, RADAR_COL0 + 4.5, 1.5), 8.5, "J2 RADAR",
+         rect_body(RADAR_COL0 - 0.5, 17.5, RADAR_COL0 + 4.5, 18.5), 8.5, "J2 RADAR",
          {str(i + 1): p for i, (p, _) in enumerate(RADAR_PINS)}),
-    Part("C4", "ceramic", "100 nF", {"1": (20, 1), "2": (20, 2)}, {"1": "5V", "2": "GND"}, rect_body(19.6, 0.7, 20.4, 2.3), 5.0, "C4"),
-    Part("C3", "electrolytic", "470 uF >= 10 V (8 mm can max)", {"+": (22, 1), "-": (22, 2)}, {"+": "5V", "-": "GND"}, ("circle", 22, 1.5, 1.57), 12.0, "C3", plus="+"),
+    Part("C4", "ceramic", "100 nF", {"1": (20, 18), "2": (20, 17)}, {"1": "5V", "2": "GND"}, rect_body(19.6, 16.7, 20.4, 18.3), 5.0, "C4"),
+    Part("C3", "electrolytic", "470 uF >= 10 V (8 mm can max)", {"+": (22, 18), "-": (22, 17)}, {"+": "5V", "-": "GND"}, ("circle", 22, 17.5, 1.57), 12.0, "C3", plus="+"),
 ]
 # the female sockets are their own bodies (the devkit PCB above them is checked as a height envelope)
 SOCKETS = [("X1", DK_ROW_T), ("X2", DK_ROW_B)]
@@ -158,86 +163,87 @@ def wire(ref: str, net: str, pts, route: str, label_at=None) -> Conn:
 
 
 CONNS: list[Conn] = [
-    # star ground: devkit GND pin S15 - star S16 - GND rail S17
-    bridge((19, 15), (19, 16), "GND"),
-    bridge((19, 16), (19, 17), "GND"),
     # mic header: each column's two pads carry the same net
-    *[bridge((MIC_PIN1_COL + 1 - k, 17), (MIC_PIN1_COL + 1 - k, 18), MIC_PINS[k]) for k in MIC_PINS],
-    # R3 (47 ohm): J17 bridged to J18 so W2 and the VMIC rail link still start at J18
-    bridge((10, 17), (10, 18), "VMIC"),
-    # rails beside the mic header
-    link((17, 18), (22, 18), "VMIC", "L1", "row 18, Q18 to V18 (J1 pin 1, C2, C1 +, TP1 VMIC)", (21, 18.45)),
-    link((18, 17), (22, 17), "GND", "L2", "row 17, R17 to V17 (C2, star bridge, C1 -, TP1 GND)", (21, 16.55)),
-    link((19, 1), (23, 1), "5V", "L3", "row 1, S01 to W01 (J2 VCC, C4, C3 +, end of W8)", (21, 0.55)),
+    *[bridge((MIC_PIN1_COL + 1 - k, 1), (MIC_PIN1_COL + 1 - k, 2), MIC_PINS[k]) for k in MIC_PINS],
+    # R3 (47 ohm) F... T03 is its VMIC end: bridged up to T02 (J1 pin 1)
+    bridge((20, 3), (20, 2), "VMIC"),
+    # rails beside the mic header: row 01 = VMIC, row 02 = GND
+    link((20, 1), (23, 1), "VMIC", "L1", "row 01, T01 to W01 (J1 pin 1, C2, C1 +)", (21.5, 0.55)),
+    link((21, 2), (23, 2), "GND", "L2", "row 02, U02 to W02 (C2, C1 -, end of W3 and W8)", (22, 2.45)),
+    link((19, 18), (23, 18), "5V", "L3", "row 18, S18 to W18 (J2 VCC, C4, C3 +, end of W2)", (21, 18.45)),
     # insulated wires (copper side)
-    wire("W1", "3V3", [(6, 15), (6, 17)], "straight down column F over F16", (6.45, 16)),
-    wire("W2", "VMIC", [(10, 18), (10, 18.95), (19, 18.95), (19, 18)], "from J18 down into the bottom margin, along the edge under J1, up into S18", (14.5, 18.95)),
-    wire("W3", "GND", [(12, 18), (12, 18.5), (16, 18.5), (16, 18)], "L18 down into the margin, along under J1 (inside W2), up into P18", (14, 18.5)),
-    wire("W4", "GND", [(16, 17), (16, 16), (19, 16)], "P17 up to P16, right along row 16 to the star S16", (17.5, 16)),
-    wire("W5", "DOUT", [(13, 15), (13, 17)], "straight down column M over M16"),
-    wire("W6", "LRCL", [(14, 15), (14, 17)], "straight down column N over N16"),
-    wire("W7", "BCLK", [(15, 15), (15, 17)], "straight down column O over O16"),
-    wire("W8", "5V", [(24, 15), (24.6, 15), (24.6, 2.5), (23, 2.5), (23, 1)],
-         "X15 out to the right edge (outside column X), up the edge, in between rows 2 and 3, up into W01", (24.6, 9.5)),
-    wire("W9", "GND", [(18, 1), (18, 2), (20, 2)], "R01 down to R02, right to T02 (radar GND to C4)", (19, 2)),
-    wire("W10", "GND", [(20, 2), (22, 2)], "T02 right to V02 (C4 to C3 -)", (21, 2)),
-    wire("W11", "GND", [(22, 2), (22, 3), (23.5, 3), (23.5, 16), (19, 16)],
-         "V02 down to V03, right to between W and X, down between the header pins W05/X05 and W15/X15, left along row 16 to the star S16", (23.5, 9.5)),
-    wire("W12", "RADAR_RX", [(16, 1), (16, 5)], "straight down column P (J2 RX to GPIO17)"),
-    wire("W13", "RADAR_TX", [(15, 1), (15, 2.5), (17, 2.5), (17, 5)], "O01 down, right between rows 2 and 3 (crosses W12), down into Q05 (J2 TX to GPIO16)"),
+    wire("W1", "3V3", [(24, 15), (23.5, 15), (23.5, 3), (24, 3)],
+         "X15 left into the gap between columns W and X, up between the header pins (W05/X05) to row 03, right into X03 (R3)", (23.5, 9.5)),
+    wire("W2", "5V", [(24, 5), (24.6, 5), (24.6, 17), (23, 17), (23, 18)],
+         "X05 out to the right edge (outside column X), down the edge, in along row 17 to W17, down into W18 (end of L3)", (24.6, 11)),
+    wire("W3", "GND", [(19, 2), (19, 3.5), (22, 3.5), (22, 2)], "S02 down to between rows 03 and 04, right to V, up into V02 (L2)", (20.5, 3.5)),
+    wire("W4", "GND", [(15, 1), (15, 0.15), (19, 0.15), (19, 1)], "O01 up into the top margin, right along the edge above J1, down into S01", (17, 0.15)),
+    wire("W5", "DOUT", [(16, 5), (16, 2)], "straight up column P over P03, P04 (GPIO33 to J1 pin 5)"),
+    wire("W6", "LRCL", [(17, 5), (17, 2)], "straight up column Q over Q03, Q04 (GPIO25 to J1 pin 4)"),
+    wire("W7", "BCLK", [(18, 5), (18, 2)], "straight up column R over R03, R04 (GPIO26 to J1 pin 3)"),
+    wire("W8", "GND", [(23, 2), (23, 5)], "W02 straight down column W over W03, W04 into W05 (devkit GND)", (23, 3.5)),
+    wire("W9", "GND", [(18, 18), (18, 17), (20, 17)], "R18 up to R17, right to T17 (radar GND to C4)", (19, 17)),
+    wire("W10", "GND", [(20, 17), (22, 17)], "T17 right to V17 (C4 to C3 -)", (21, 17)),
+    wire("W11", "GND", [(22, 17), (22, 16), (23, 16), (23, 15)], "V17 up to V16, right to W16, up into W15 (devkit GND)", (22.5, 16)),
+    wire("W12", "RADAR_RX", [(18, 15), (18, 16.3), (16, 16.3), (16, 18)],
+         "R15 down to between rows 16 and 17, left to P, down into P18 (GPIO17 to J2 RX); crosses W13", (17, 16.3)),
+    wire("W13", "RADAR_TX", [(19, 15), (19, 16), (15, 16), (15, 18)],
+         "S15 down to S16, left along row 16 (crosses W12) to O16, down into O18 (J2 TX to GPIO16)", (17, 16)),
 ]
 
 # ---- build steps: (title, parts, connections, instructions, beep pairs, must-not-beep pairs) ----------------------
 STEPS = [
     ("Devkit sockets", ["X1", "X2"], [],
-     "Plug both 19-pin female headers onto the devkit, put them through rows 05 and 15, columns F..X "
-     "(F05 and F15 are pin 1 at the antenna end, X05/X15 at the USB end). Check from the component side that the "
-     "USB end is toward column X. Solder the four end pins, unplug the devkit (heat), then solder the rest.",
-     [], [((19, 15), (18, 15)), ((19, 15), (20, 15)), ((24, 15), (23, 15)), ((6, 15), (7, 15)), ((16, 5), (17, 5))]),
-    ("Star ground", [], ["bridge:GND:(19, 15)", "bridge:GND:(19, 16)"],
-     "Solder blobs S15-S16 and S16-S17. S16 is the star: later W4 (mics) and W11 (radar) end here. Keep R16/T16 clean.",
-     [((19, 15), (19, 17))], [((19, 16), (18, 15)), ((19, 16), (20, 15)), ((19, 16), (18, 16)), ((19, 16), (20, 16))]),
-    ("Mic supply filter", ["R3"], ["bridge:VMIC:(10, 17)", "W1"],
-     "R3 (47 ohm) F17-J17 lying flat. Bridge J17-J18. Wire W1 F15 to F17 (the devkit 3V3 pin).",
-     [((6, 15), (6, 17))], [((6, 15), (7, 15)), ((6, 15), (19, 15))]),
-    ("Mic header and I2S", ["J1"], [f"bridge:{MIC_PINS[k]}:({MIC_PIN1_COL + 1 - k}, 17)" for k in MIC_PINS] + ["W5", "W6", "W7"],
-     "J1 (2x6 male) in L17..Q18, short pins on the copper side. Bridge each column L..Q from row 17 to row 18 and "
-     "nothing sideways. Wires W5 M15-M17 (GPIO33 DOUT), W6 N15-N17 (GPIO25 LRCL), W7 O15-O17 (GPIO26 BCLK).",
-     [((13, 15), (13, 18)), ((14, 15), (14, 18)), ((15, 15), (15, 18))],
-     [((12, 17), (13, 17)), ((13, 17), (14, 17)), ((14, 17), (15, 17)), ((15, 17), (16, 17)), ((16, 17), (17, 17)),
-      ((12, 18), (13, 18)), ((16, 18), (17, 18)), ((13, 15), (14, 15)), ((14, 15), (15, 15))]),
-    ("Mic decoupling, rails, test pins", ["C2", "C1", "TP1"], ["L1", "L2", "W2", "W3", "W4"],
-     "C2 R17/R18, C1 T17 (-) / T18 (+): the stripe (-) toward row 17. TP1 (2 pins) V17 GND / V18 VMIC. "
-     "Bare links L1 along row 18 Q18..V18 and L2 along row 17 R17..V17: lay them straight, solder at every pad, "
-     "then check the gap between the two rows along its whole length. Wires W2 (VMIC, outer margin), W3 (GND, inner margin), W4.",
-     [((10, 18), (17, 17)), ((10, 18), (22, 18)), ((12, 17), (19, 15)), ((16, 17), (19, 16)), ((22, 17), (19, 15))],
-     [((22, 17), (22, 18)), ((17, 17), (18, 17)), ((19, 17), (19, 18)), ((6, 15), (19, 15))]),
-    ("Radar connector, bulk cap, 5 V", ["J2", "C4", "C3"], ["L3", "W8", "W9", "W10", "W11"],
-     "J2 (1x5 male) O01..S01, pin 1 (TX) at O01. C4 T01/T02. C3 V01 (+) / V02 (-): stripe toward row 02. "
-     "Bare link L3 along row 01 S01..W01. W8 from the devkit 5V pin X15 along the right edge (outside the pads) to W01. "
-     "W9 R01-T02, W10 T02-V02, W11 V02 to the star S16 (between the header pins W/X). Radar GND has its own wire to the star.",
-     [((24, 15), (19, 1)), ((24, 15), (22, 1)), ((18, 1), (19, 16)), ((22, 2), (19, 15))],
-     [((19, 1), (18, 1)), ((20, 1), (20, 2)), ((22, 1), (22, 2)), ((24, 15), (19, 15))]),
+     "Plug both 15-pin female headers onto the devkit, put them through rows 05 and 15, columns J..X "
+     "(X05 and X15 are pin 1 at the USB end, J05/J15 at the antenna end). Check from the component side that the "
+     "USB end is toward column X, and that X15 is the 3V3 pin on the devkit silkscreen. Solder the four end pins, "
+     "unplug the devkit (heat), then solder the rest.",
+     [], [((24, 15), (23, 15)), ((10, 15), (11, 15)), ((24, 5), (23, 5)), ((16, 5), (17, 5)), ((18, 15), (19, 15))]),
+    ("Mic header and I2S", ["J1"],
+     [f"bridge:{MIC_PINS[k]}:({MIC_PIN1_COL + 1 - k}, 1)" for k in MIC_PINS] + ["W4", "W5", "W6", "W7"],
+     "J1 (2x6 male) in O01..T02, short pins on the copper side. Bridge each column O..T from row 01 to row 02 and "
+     "nothing sideways. Wires W5 P05-P02 (GPIO33 DOUT), W6 Q05-Q02 (GPIO25 LRCL), W7 R05-R02 (GPIO26 BCLK). "
+     "W4 joins the two GND pins (O01 to S01) through the top margin.",
+     [((16, 5), (16, 1)), ((17, 5), (17, 1)), ((18, 5), (18, 1)), ((15, 1), (19, 1)), ((15, 2), (19, 2))],
+     [((15, 1), (16, 1)), ((16, 1), (17, 1)), ((17, 1), (18, 1)), ((18, 1), (19, 1)), ((19, 1), (20, 1)),
+      ((15, 2), (16, 2)), ((19, 2), (20, 2)), ((16, 5), (17, 5)), ((17, 5), (18, 5))]),
+    ("Mic supply filter", ["R3"], ["bridge:VMIC:(20, 3)", "W1"],
+     "R3 (47 ohm) T03-X03 lying flat. Bridge T03-T02. Wire W1 X15 (the devkit 3V3 pin) along the gap between W and X, "
+     "up to row 03 and into X03.",
+     [((24, 15), (24, 3)), ((20, 3), (20, 1))], [((24, 15), (23, 15)), ((24, 3), (23, 3)), ((24, 15), (24, 5))]),
+    ("Mic decoupling and rails", ["C2", "C1"], ["L1", "L2", "W3", "W8"],
+     "C2 U01 (VMIC) / U02 (GND). C1 W01 (+, VMIC) / W02 (-, GND): the stripe (-) toward row 02. "
+     "Bare links L1 along row 01 T01..W01 and L2 along row 02 U02..W02: lay them straight, solder at every pad, "
+     "then check the gap between the two rows along its whole length. Wire W3 S02 to V02 (GND), W8 W02 down to W05 (devkit GND).",
+     [((20, 1), (23, 1)), ((21, 2), (23, 2)), ((19, 2), (22, 2)), ((23, 2), (23, 5)), ((15, 1), (23, 5))],
+     [((20, 2), (21, 2)), ((20, 1), (21, 2)), ((21, 1), (21, 2)), ((23, 1), (23, 2)), ((23, 5), (24, 5)), ((20, 3), (21, 2))]),
+    ("Radar connector, bulk cap, 5 V", ["J2", "C4", "C3"], ["L3", "W2", "W9", "W10", "W11"],
+     "J2 (1x5 male) O18..S18, pin 1 (TX) at O18. C4 T17 (GND) / T18 (5 V). C3 V18 (+) / V17 (-): stripe toward row 17. "
+     "Bare link L3 along row 18 S18..W18. W2 from the devkit VIN pin X05 along the right edge (outside the pads) to W17, down into W18. "
+     "W9 R18-R17-T17, W10 T17-V17, W11 V17 to the devkit GND W15. Radar GND has its own wire (W9, W10, W11) to W15.",
+     [((24, 5), (19, 18)), ((24, 5), (22, 18)), ((18, 18), (23, 15)), ((22, 17), (23, 15))],
+     [((19, 18), (18, 18)), ((20, 18), (20, 17)), ((22, 18), (22, 17)), ((24, 5), (23, 15)), ((24, 15), (23, 15))]),
     ("Radar UART", [], ["W12", "W13"],
-     "W12 P01 to P05 (J2 RX to GPIO17), W13 O01 to Q05 (J2 TX to GPIO16). They cross once: both insulated.",
-     [((16, 1), (16, 5)), ((15, 1), (17, 5))],
-     [((15, 1), (16, 1)), ((16, 1), (17, 1)), ((16, 5), (17, 5)), ((15, 1), (16, 5))]),
+     "W12 R15 to P18 (GPIO17 to J2 RX), W13 S15 to O18 (GPIO16 to J2 TX). They cross once: both insulated.",
+     [((18, 15), (16, 18)), ((19, 15), (15, 18))],
+     [((18, 15), (19, 15)), ((15, 18), (16, 18)), ((18, 15), (15, 18)), ((19, 15), (16, 18))]),
 ]
 FINAL_ISOLATION = [  # power nets pairwise, devkit NOT plugged in, no mics/radar
-    ("3V3", (6, 15), "GND", (19, 15), "open (no beep)"),
-    ("VMIC", (22, 18), "GND", (22, 17), "starts low, climbs (C1 charging), ends > 10 kohm; never a steady 0"),
-    ("5V", (24, 15), "GND", (19, 15), "starts low, climbs (C3 470 uF charges slowly), ends > 10 kohm"),
-    ("3V3", (6, 15), "VMIC", (22, 18), "47 ohm (R3, accept about 45-52); open means R3 or W1 is not soldered"),
-    ("3V3", (6, 15), "5V", (24, 15), "open"),
-    ("VMIC", (22, 18), "5V", (24, 15), "open"),
-    ("BCLK", (15, 15), "GND", (19, 15), "open"),
-    ("LRCL", (14, 15), "GND", (19, 15), "open"),
-    ("DOUT", (13, 15), "GND", (19, 15), "open"),
-    ("BCLK", (15, 15), "LRCL", (14, 15), "open"),
-    ("LRCL", (14, 15), "DOUT", (13, 15), "open"),
-    ("RADAR_TX", (17, 5), "RADAR_RX", (16, 5), "open"),
-    ("RADAR_TX", (17, 5), "GND", (19, 15), "open"),
-    ("RADAR_RX", (16, 5), "5V", (24, 15), "open"),
+    ("3V3", (24, 15), "GND", (23, 15), "open (no beep)"),
+    ("VMIC", (21, 1), "GND", (21, 2), "starts low, climbs (C1/C2 charging), ends > 10 kohm; never a steady 0"),
+    ("5V", (24, 5), "GND", (23, 5), "starts low, climbs (C3 470 uF charges slowly), ends > 10 kohm"),
+    ("3V3", (24, 15), "VMIC", (21, 1), "47 ohm (R3, accept about 45-52); open means R3 or W1 is not soldered"),
+    ("3V3", (24, 15), "5V", (24, 5), "open"),
+    ("VMIC", (21, 1), "5V", (24, 5), "open"),
+    ("GND", (23, 5), "GND", (23, 15), "open: the top (mic) and bottom (radar) GND meet only inside the devkit"),
+    ("BCLK", (18, 5), "GND", (23, 5), "open"),
+    ("LRCL", (17, 5), "GND", (23, 5), "open"),
+    ("DOUT", (16, 5), "GND", (23, 5), "open"),
+    ("BCLK", (18, 5), "LRCL", (17, 5), "open"),
+    ("LRCL", (17, 5), "DOUT", (16, 5), "open"),
+    ("RADAR_TX", (19, 15), "RADAR_RX", (18, 15), "open"),
+    ("RADAR_TX", (19, 15), "GND", (23, 15), "open"),
+    ("RADAR_RX", (18, 15), "5V", (24, 5), "open"),
 ]
 
 
@@ -348,8 +354,8 @@ def validate():
     used_dk = {f"{pin[0]}:{dk.pin_names[pin]}" for pin, n in dk.nets.items() if n}
     if used_dk != set(GPIO_EXPECT):
         rep.err(f"devkit pins used {sorted(used_dk)} != expected {sorted(GPIO_EXPECT)}")
-    if dk.leads["B8"] != (13, 15) or dk.leads["T12"] != (17, 5) or dk.leads["B19"] != (24, 15):
-        rep.err("devkit pin positions moved (GPIO33 must be M15, GPIO16 Q05, 5V X15)")
+    if dk.leads["T7"] != (16, 5) or dk.leads["B10"] != (19, 15) or dk.leads["B15"] != (24, 15) or dk.leads["T15"] != (24, 5):
+        rep.err("devkit pin positions moved (GPIO33 must be P05, GPIO16 S15, 3V3 X15, VIN X05)")
 
     # connections
     uf: dict[Hole, Hole] = {}
@@ -398,14 +404,31 @@ def validate():
         for h in pads[1:]:
             union(pads[0], h)
 
-    # every hole of a net connected
+    # every hole of a net connected. `find` is the bare board (devkit unplugged: what the meter sees); `find2` also joins
+    # the devkit pins of one net (its GND pins are one plane), which is what the plugged-in circuit sees.
+    uf2 = dict(uf)
+
+    def find2(h):
+        uf2.setdefault(h, h)
+        while uf2[h] != h:
+            uf2[h] = uf2[uf2[h]]
+            h = uf2[h]
+        return h
+
+    dk_by_net: dict[str, Hole] = {}
+    for pin, h in dk.leads.items():
+        n = dk.nets[pin]
+        if n:
+            if n in dk_by_net:
+                uf2[find2(h)] = find2(dk_by_net[n])
+            dk_by_net.setdefault(n, h)
     for n in NET_COL:
         hs = [h for h, v in net_at.items() if v == n]
-        roots = {find(h) for h in hs}
+        roots = {find2(h) for h in hs}
         if len(roots) > 1:
             groups: dict[Hole, list[str]] = {}
             for h in hs:
-                groups.setdefault(find(h), []).append(hole(*h))
+                groups.setdefault(find2(h), []).append(hole(*h))
             rep.err(f"net {n} is split into {len(roots)} pieces: " + " | ".join(" ".join(sorted(g)) for g in groups.values()))
         if not hs:
             rep.err(f"net {n} has no holes")
@@ -437,7 +460,7 @@ def validate():
 
     # bodies
     bodies = [(p.ref, p.body, p.height) for p in PARTS if p.kind != "devkit"]
-    bodies += [(ref, rect_body(DK_COL0 - 0.5, row - 0.5, DK_COL0 + 18.5, row + 0.5), 8.5) for ref, row in SOCKETS]
+    bodies += [(ref, rect_body(DK_COL0 - 0.5, row - 0.5, DK_COL0 + DK_NPINS - 0.5, row + 0.5), 8.5) for ref, row in SOCKETS]
     for i, (ra, ba, _) in enumerate(bodies):
         for rb, bb, _ in bodies[i + 1:]:
             if bodies_overlap(ba, bb):
@@ -634,7 +657,7 @@ def render(info, mirror: bool = False) -> str:
     grect(sv, *DK_PCB, fill="#0f766e", c="#0f766e", sw=1.2, r=4, op=0.06, dash="6 4")
     grect(sv, *DK_ANT, fill="#0f766e", c="#0f766e", sw=1, r=2, op=0.10, dash="3 3")
     for ref, row in SOCKETS:
-        grect(sv, DK_COL0 - 0.5, row - 0.5, DK_COL0 + 18.5, row + 0.5, fill="#111827", c="#111827", sw=1, r=2, op=0.10)
+        grect(sv, DK_COL0 - 0.5, row - 0.5, DK_COL0 + DK_NPINS - 0.5, row + 0.5, fill="#111827", c="#111827", sw=1, r=2, op=0.10)
 
     # pads
     pad_r, hole_r = 0.85 * S, 0.45 * S
@@ -653,12 +676,12 @@ def render(info, mirror: bool = False) -> str:
     # texts over the pads: keep-out, devkit
     kx = gx(k0) + 14
     sv.text(kx, gy(9.5), "ANTENNA KEEP-OUT", 11, "middle", "#b45309", bold=True, rot=-90, halo=True)
-    sv.text(kx + 17, gy(9.5), "cols A-E, rows 03-16: no copper, wires or parts", 9, "middle", "#b45309", rot=-90, halo=True)
+    sv.text(kx + 17, gy(9.5), "cols A-I, rows 03-16: no copper, wires or parts", 9, "middle", "#b45309", rot=-90, halo=True)
     sv.text(gx(DK_ANT[2]) - 6, gy(9.5), "WROOM antenna overhang", 9, "middle", "#0f766e", rot=-90, halo=True)
-    sv.text(gx(15), gy(8.5) + 4, "U1  ESP32-DevKitC (WROOM-32D) on two 19-pin female sockets", 12, "middle", "#0f766e", bold=True, halo=True)
+    sv.text(gx(15), gy(8.5) + 4, "U1  ESP32 30-pin devkit (WROOM-32D) on two 15-pin female sockets", 12, "middle", "#0f766e", bold=True, halo=True)
     sv.text(gx(15), gy(9.5) + 4, ("antenna end at the right (over the keep-out), micro-USB at the left (column X)" if mirror else "antenna end at the left (over the keep-out), micro-USB at the right (column X)"), 10, "middle", "#0f766e", halo=True)
     sv.text(gx(15), gy(10) + 4, "rows 06-14 under the devkit stay empty (low parts up to 6 mm would fit)", 10, "middle", "#0f766e", italic=True, halo=True)
-    sv.text(gx(25.55), gy(9.5), "USB end", 10, "middle", "#0f766e", bold=True, rot=-90, halo=True)
+    sv.text(gx(25.55), gy(9.5), "USB end (overhangs)", 10, "middle", "#0f766e", bold=True, rot=-90, halo=True)
 
     # devkit pin names (vertical, into the devkit area)
     dk = PARTS[0]
@@ -703,27 +726,18 @@ def render(info, mirror: bool = False) -> str:
                 ly += 0.5  # between pads
         sv.text(gx(lx), gy(ly) + 3.5, cn.ref, 9, "middle", NET_COL[cn.net], bold=True, halo=True)
 
-    # star marker
-    sx, sy = gx(19), gy(16)
-    sv.circle(sx, sy, pad_r + 4, "none", NET_COL["GND"], 2)
-    sv.text(sx + 22, sy - 12, "STAR", 9, "middle", NET_COL["GND"], bold=True, halo=True)
 
-    # labels outside the board: J1 pins below, J2 pins above
-    yb = BY + bh
-    sv.text(gx(MIC_PIN1_COL - 5.5) - 6, yb + 22, "J1 pin", 10, "end", INK, bold=True)
-    sv.text(gx(MIC_PIN1_COL - 5.5) - 6, yb + 38, "net", 10, "end", FAINT)
-    sv.text(gx(MIC_PIN1_COL - 5.5) - 6, yb + 54, "row 17 = mic A, row 18 = mic B", 9, "end", FAINT)
-    for k, n in MIC_PINS.items():
-        x = gx(MIC_PIN1_COL + 1 - k)
-        sv.text(x, yb + 22, str(k), 11, "middle", INK, bold=True)
-        sv.text(x, yb + 38, n, 9, "middle", NET_COL[n], bold=True)
-    sv.text(gx(MIC_PIN1_COL) + 18, yb + 22, ("pin 1 ->" if mirror else "<- pin 1"), 10, "start", INK, bold=True)
-    sv.text(gx(22), yb + 38, "TP1: V17 GND, V18 VMIC", 9, "middle", FAINT)
-    yt = gy(1) - 18
+    # J1 pin numbers in the top margin (above row 01); the nets are listed beside the header
+    for k in MIC_PINS:
+        sv.text(gx(MIC_PIN1_COL + 1 - k), gy(1) - 14, str(k), 9, "middle", NET_COL[MIC_PINS[k]], bold=True, halo=True)
+    for i, t in enumerate(("J1 mics: pin 1 VMIC (column T), 2 GND, 3 BCLK,", "4 LRCL, 5 DOUT, 6 GND (column O).",
+                           "row 01 = mic A (left), row 02 = mic B (right)")):
+        sv.text(gx(MIC_PIN1_COL - 5) - 18, gy(1) + 4 + 14 * i, t, 10 if i == 0 else 9, "end", INK if i == 0 else FAINT, bold=(i == 0), halo=True)
+    yb2 = gy(18) + 20
     for i, (pn, n) in enumerate(RADAR_PINS):
-        sv.text(gx(RADAR_COL0 + i), yt, pn, 9, "middle", NET_COL[n] if n else FAINT, bold=bool(n), halo=True)
-    sv.text(gx(RADAR_COL0) - 18, gy(1) + 4, ("<- J2 radar  pin 1" if mirror else "J2 radar  pin 1 ->"), 10, "end", INK, bold=True, halo=True)
-    sv.text(gx(RADAR_COL0) - 18, gy(1) + 18, "(LD2410C order, OUT unused)", 9, "end", FAINT, halo=True)
+        sv.text(gx(RADAR_COL0 + i), yb2, pn, 9, "middle", NET_COL[n] if n else FAINT, bold=bool(n), halo=True)
+    sv.text(gx(RADAR_COL0) - 18, gy(18) + 4, ("<- J2 radar  pin 1" if mirror else "J2 radar  pin 1 ->"), 10, "end", INK, bold=True, halo=True)
+    sv.text(gx(RADAR_COL0) - 18, gy(18) - 10, "(LD2410C order, OUT unused)", 9, "end", FAINT, halo=True)
 
     sv.mirror_x = None
     # ---- right panel ------------------------------------------------------------------------------
@@ -806,17 +820,17 @@ def render(info, mirror: bool = False) -> str:
     sv.text(x0, y, "Key holes", 14, bold=True)
     y += 18
     key = [
-        "3V3 F15, IO33 M15, IO25 N15, IO26 O15",
-        "GND S15, 5V X15, IO17 P05, IO16 Q05",
-        "S16 = star: W4 (mics), W11 (radar), devkit GND",
-        "C1: + T18, - T17.   C3: + V01, - V02",
+        "3V3 X15, 5V (VIN) X05, GND W05 + W15",
+        "IO33 P05, IO25 Q05, IO26 R05",
+        "IO17 R15 (radar RX), IO16 S15 (radar TX)",
+        "C1: + W01, - W02.   C3: + V18, - V17",
     ]
     for s in key:
         sv.text(x0, y, s, 11)
         y += 15
     y += 10
     sv.text(x0, y, "Not fitted: R1/R2 33 ohm series (BCLK/LRCL),", 10, c=FAINT)
-    sv.text(x0, y + 14, "radar OUT (J2 pin 3 / GPIO27), TP for 5V (use C3).", 10, c=FAINT)
+    sv.text(x0, y + 14, "radar OUT (J2 pin 3 / GPIO27), test points (use C1/C3).", 10, c=FAINT)
 
     h = max(BY + bh + 110, y + 40)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W_SVG}" height="{h:.0f}" viewBox="0 0 {W_SVG} {h:.0f}" '
@@ -855,12 +869,10 @@ def draw_part(sv: Svg, p: Part):
         sv.text(gx(c) - (rad * PX * 0.35 if p.ref == "C3" else 0) - 22, gy(r) + 4, p.label, 10, "middle", "#1e3a8a", bold=True, halo=True)
     elif p.kind == "header":
         grect(sv, *b[1:], fill="#111827", c="#111827", sw=1.2, r=2, op=0.12)
-        first = {"J1": ["A1", "B1"], "J2": ["1"], "TP1": ["1"]}[p.ref]
+        first = {"J1": ["A1", "B1"], "J2": ["1"]}[p.ref]
         for pin in first:
             c, r = p.leads[pin]
             sv.rect(gx(c) - 11, gy(r) - 11, 22, 22, "none", INK, 1.8, 0)
-        if p.ref == "TP1":
-            sv.text(gx(22) + 20, gy(17.5) + 4, "TP1", 9, "middle", INK, bold=True, rot=90, halo=True)
 
 
 # ==== markdown ===========================================================================================
@@ -880,9 +892,8 @@ def render_md(rep: Report, info) -> str:
     a("")
     a("## Board and conventions")
     a("")
-    a("- **This sheet is for the 38-pin ESP32-DevKitC** (19 pins per side; 3V3 at the antenna end, 5V at the USB end).")
-    a("  A 30-pin devkit (15 pins per side: 3V3 and VIN both at the USB end, RX2/TX2 next to D5, D26/D25/D33 beside D27)")
-    a("  has a different pinout: do NOT build from this sheet with one.")
+    a("- **This sheet is for the 30-pin ESP32 devkit** (15 pins per side; 3V3 and VIN both at the USB end, RX2/TX2 next to D5,")
+    a("  D26/D25/D33 beside D27). The older 38-pin DevKitC has a different pinout and needs a different layout (git history).")
     a("- PY-5CM*7CM single-sided perfboard, 24 columns x 18 rows of isolated round pads at 2.54 mm, four")
     a("  mounting holes about 3 mm in from the corners (they sit outside the pad grid at the left and right ends).")
     a("- A hole is named by the silkscreen: column letter + row, e.g. **N15** = column 14, row 15. Tables also")
@@ -894,19 +905,21 @@ def render_md(rep: Report, info) -> str:
     a("  on the component side.")
     a("- Connection types: **bridge** = solder blob between two ADJACENT pads of the same net; **link** = bare tinned")
     a("  wire (a cut resistor lead) laid straight on the pads and soldered at every pad it crosses; **wire** = insulated")
-    a("  30 AWG wire-wrap (or thin hookup) wire, stripped 2-3 mm at each end. GND: the two GND rails (L2, and the")
-    a("  bridges S15-S16-S17) are bare; every longer GND run (W3, W4, W9, W10, W11) is insulated.")
-    a("- Antenna keep-out: columns A-E, rows 03-16 stay empty (the WROOM antenna overhangs there).")
+    a("  30 AWG wire-wrap (or thin hookup) wire, stripped 2-3 mm at each end. Bare: the links L1, L2, L3; every GND wire")
+    a("  (W3, W4, W8, W9, W10, W11) is insulated. There is no star pad: the mic GND returns to the devkit GND pin W05")
+    a("  (top), the radar GND to W15 (bottom); the two meet only inside the devkit.")
+    a("- Antenna keep-out: columns A-I, rows 03-16 stay empty (the module's antenna end sits over columns H-J).")
+    a("- The devkit PCB overhangs the perfboard past column X (USB end, about 3 mm; measure it) and the micro-USB sticks out.")
     a("- Nothing is under the devkit (rows 06-14). Tall parts (C1, C3, headers) are only in rows 01-02 and 17-18.")
     a("")
     a("## Bill of materials")
     a("")
     a("| Ref | Part | Value / type | Holes | Height |")
     a("|---|---|---|---|---|")
-    a("| U1 | ESP32-DevKitC clone, WROOM-32D, 38 pin, micro-USB | plugs into X1/X2 | rows 05 and 15, F..X | - |")
-    a("| X1, X2 | 1x19 female header (2.54 mm) | devkit sockets, 10 holes apart (25.4 mm) | F05..X05, F15..X15 | 8.5 mm |")
+    a("| U1 | ESP32 30-pin devkit (15 pins per side), WROOM-32D, micro-USB | plugs into X1/X2 | rows 05 and 15, J..X | - |")
+    a("| X1, X2 | 1x15 female header (2.54 mm) | devkit sockets, 10 holes apart (25.4 mm) | J05..X05, J15..X15 | 8.5 mm |")
     for p in PARTS[1:]:
-        holes = ", ".join(f"{pin}={hole(*h)}" for pin, h in p.leads.items()) if p.ref != "J1" else "L17..Q18"
+        holes = ", ".join(f"{pin}={hole(*h)}" for pin, h in p.leads.items()) if p.ref != "J1" else "O01..T02"
         kind = {"resistor": "resistor 1/4 W, lying flat, leads 4 holes apart (10.16 mm)", "ceramic": "ceramic, 2.54 mm leads", "electrolytic": "electrolytic, radial",
                 "header": "pin header"}[p.kind]
         a(f"| {p.ref} | {kind} | {p.value} | {holes} | {p.height:g} mm |")
@@ -917,9 +930,9 @@ def render_md(rep: Report, info) -> str:
     a("Not fitted: R1/R2 (33 ohm series on BCLK/LRCL; breadboard tests with long wires worked without them; if ever")
     a("needed, put them in the cable at the board end). R3 = 22 ohm in HARDWARE.md v1 is replaced by one 47 ohm resistor")
     a("(fc with C1 about 340 Hz; both mics together draw about 1-1.5 mA, so the drop is under 0.1 V).")
-    a("Radar OUT (J2 pin 3) and GPIO27 are not connected. No separate 5 V test point: measure 5 V on the C3 leads")
-    a("V01/V02. The README suggests a 100 kohm pull-down on the shared DOUT line: there is no room for it next to")
-    a("M15..M18 (an upright resistor would hit the devkit PCB), so enable the GPIO33 internal pull-down in firmware")
+    a("Radar OUT (J2 pin 3) and GPIO27 are not connected. No separate test points: measure 5 V on the C3 leads")
+    a("V17/V18 and VMIC on the C1 leads W01/W02. The README suggests a 100 kohm pull-down on the shared DOUT line: there is no room for it under")
+    a("the devkit (an upright resistor would hit the devkit PCB), so enable the GPIO33 internal pull-down in firmware")
     a("instead, or solder a 100 kohm from SD to GND on one mic breakout if a scope shows DOUT floating.")
     a("")
     a("## Hole map per part")
@@ -928,11 +941,11 @@ def render_md(rep: Report, info) -> str:
         if p.ref == "U1":
             a("**U1 devkit** (component side, USB toward column X). Used pins in bold:")
             a("")
-            a("| Row | " + " | ".join(chr(64 + c) for c in range(DK_COL0, DK_COL0 + 19)) + " |")
-            a("|---|" + "---|" * 19)
+            a("| Row | " + " | ".join(chr(64 + c) for c in range(DK_COL0, DK_COL0 + DK_NPINS)) + " |")
+            a("|---|" + "---|" * DK_NPINS)
             for row, side in ((DK_ROW_T, "T"), (DK_ROW_B, "B")):
                 cells = []
-                for i in range(19):
+                for i in range(DK_NPINS):
                     key = f"{side}{i + 1}"
                     nm, n = p.pin_names[key], p.nets[key]
                     cells.append(f"**{nm}**" if n else nm)
@@ -955,8 +968,8 @@ def render_md(rep: Report, info) -> str:
                 nm = f"mic {pin[0]} pin {nm}"
             a(f"| {nm} | {hole(*h)} | {h} | {p.nets[pin] or 'not connected'} |")
         a("")
-    a("J1: pin 1 (VMIC) is column Q, on the right (USB end); pin 6 (GND) is column L. Both rows carry the same nets")
-    a("column by column; plug both mic cables with pin 1 toward column Q. Row 17 = mic A (SEL to GND, left), row 18 = mic B.")
+    a("J1: pin 1 (VMIC) is column T, toward the USB end; pin 6 (GND) is column O. Both rows carry the same nets")
+    a("column by column; plug both mic cables with pin 1 toward column T. Row 01 = mic A (SEL to GND, left), row 02 = mic B.")
     a("")
     a("## Connections")
     a("")
@@ -989,12 +1002,12 @@ def render_md(rep: Report, info) -> str:
             a("- Beep: " + ", ".join(f"{hole(*x)}-{hole(*y)} ({net_at[x]})" for x, y in beep))
         if nobeep:
             a("- No beep: " + ", ".join(f"{hole(*x)}-{hole(*y)}" for x, y in nobeep))
+        if i == 4:
+            a("- C1 polarity: the stripe (minus) is on W02, the GND link; the long lead (+) in W01, the VMIC link.")
         if i == 5:
-            a("- C1 polarity: the stripe (minus) is on T17, the GND rail; the long lead (+) in T18, the VMIC rail.")
-        if i == 6:
-            a("- C3 polarity: the stripe (minus) is on V02 (GND); + in V01 on the 5 V link. A reversed 470 uF can vent.")
+            a("- C3 polarity: the stripe (minus) is on V17 (GND); + in V18 on the 5 V link. A reversed 470 uF can vent.")
         a("")
-    a("### 8. Final checks before any USB")
+    a(f"### {len(STEPS) + 1}. Final checks before any USB")
     a("")
     a("Devkit unplugged, no mic or radar cable. Ohms range for the resistor line, continuity for the rest:")
     a("")
@@ -1004,16 +1017,16 @@ def render_md(rep: Report, info) -> str:
         a(f"| {na} - {nb} | {hole(*ha)} - {hole(*hb)} | {exp} |")
     a("")
     a("Also look at the copper side under a light: every bridge between the right two pads, nothing between the J1")
-    a("columns sideways, nothing between rows 17 and 18 along L1/L2, no whiskers at the header pins next to W11 (W/X).")
+    a("columns sideways, nothing between rows 01 and 02 along L1/L2, no whiskers at the header pins next to W1 and W2 (W/X).")
     a("")
-    a("### 9. First power-up")
+    a(f"### {len(STEPS) + 2}. First power-up")
     a("")
-    a("1. Plug the devkit in (USB toward column X, check pin F15 = 3V3 on the devkit silkscreen). No mic, no radar.")
+    a("1. Plug the devkit in (USB toward column X, check pin X15 = 3V3 on the devkit silkscreen). No mic, no radar.")
     a("   USB from a current-limited port or a USB meter if you have one: idle draw about 40-80 mA.")
-    a("2. Measure DC to GND (S15 or V17): F15 3.3 V, V18 (TP1 VMIC) 3.2-3.3 V, X15 / V01 4.7-5.1 V.")
-    a("3. Unplug USB. Plug the radar cable (TX to O01, pin 1). Power: 5 V at V01 still >= 4.7 V; radar LED / UART")
+    a("2. Measure DC to GND (W15 or W05): X15 3.3 V, W01 (VMIC) 3.2-3.3 V, X05 / V18 (5 V) 4.7-5.1 V.")
+    a("3. Unplug USB. Plug the radar cable (TX to O18, pin 1). Power: 5 V at V18 still >= 4.7 V; radar LED / UART")
     a("   frames in the firmware log.")
-    a("4. Unplug USB. Plug both mic cables (pin 1 to column Q). Power: VMIC (V18) still about 3.25 V; run the")
+    a("4. Unplug USB. Plug both mic cables (pin 1 to column T). Power: VMIC (W01) still about 3.25 V; run the")
     a("   firmware level check (README) and tap each mic: A must show in the left slot, B in the right.")
     a("")
     a("## Validation report")

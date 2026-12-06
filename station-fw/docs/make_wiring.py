@@ -65,19 +65,21 @@ def cap(x, y, d, ref, val, side=1):
 
 # ---- title -----------------------------------------------------------------------
 text(30, 34, "Sensor station perfboard (5 x 7 cm): wiring", 18, bold=True)
-text(30, 54, "Nets and parts: HARDWARE.md. All GND symbols meet at ONE star pad; the radar GND has its own wire to it.", 12, c=GRN)
+text(30, 54, "Nets and parts: HARDWARE.md. Mic GND returns to the devkit GND pin W05, the radar GND (own wire) to W15.", 12, c=GRN)
 
 # ---- ESP32 devkit ------------------------------------------------------------------
 ex0, ex1, ey0, ey1 = 440, 640, 70, 600
 rect(ex0, ey0, ex1 - ex0, ey1 - ey0, "#f3f4f6")
 text((ex0 + ex1) / 2, 100, "ESP32-WROOM devkit", 14, "middle", bold=True)
-text((ex0 + ex1) / 2, 118, "38-pin, USB at the bottom", 11, "middle", GRN)
+text((ex0 + ex1) / 2, 118, "30-pin, 15 per side (symbol: pin sides are schematic only)", 11, "middle", GRN)
 left = {"3V3": 140, "GPIO33": 230, "GPIO25": 270, "GPIO26": 310, "GPIO27": 350, "GND": 530, "5V": 570}
 
+holes = {"3V3": "X15", "GPIO33": "P05", "GPIO25": "Q05", "GPIO26": "R05", "GPIO27": "S05", "GND": "W05", "5V": "X05 VIN"}
 for n, y in left.items():
     line(ex0 - 12, y, ex0, y)
-    text(ex0 + 8, y + 4, n, 11)
+    text(ex0 + 8, y + 4, f"{n}  {holes[n]}", 11)
 text(ex0 + 8, 372, "optional: radar OUT (unused)", 10, c=GRN)
+text(ex0 + 8, 590, "GND is also pin W15 (radar)", 10, c=GRN)
 
 # ---- mic connectors ----------------------------------------------------------------
 pin_names = ["1 VMIC", "2 GND", "3 BCLK", "4 LRCL", "5 DOUT", "6 GND"]
@@ -102,7 +104,7 @@ for rn, x in rails.items():
     line(x, top[rn], x, bot[rn], rail_col[rn], 2.0)
     text(x, 158 if rn != "VMIC" else 128, rn, 10, "middle", rail_col[rn])
 gnd(rails["GND"], 560)
-text(rails["GND"] + 16, 580, "star GND pad", 10, "middle", GRN)
+text(rails["GND"] + 16, 580, "mic GND: devkit W05", 10, "middle", GRN)
 
 # ---- 3V3 filter: devkit 3V3 -> R3 -> VMIC rail ----------------------------------------
 y = left["3V3"]
@@ -143,7 +145,7 @@ for n in pins:
 right = {"GPIO16": py["TX"], "GPIO17": py["RX"]}
 for n, y in right.items():
     line(ex1, y, ex1 + 12, y)
-    text(ex1 - 8, y + 4, n, 11, "end")
+    text(ex1 - 8, y + 4, f"{n}  {'S15' if n == 'GPIO16' else 'R15'}", 11, "end")
     poly([(ex1 + 12, y), (rx0 - 20, y)], SIG)
 text(ex1 + 24, py["TX"] - 6, "TX -> GPIO16 (RX)", 10, c=SIG)
 text(ex1 + 24, py["RX"] + 16, "GPIO17 (TX) -> RX", 10, c=SIG)
@@ -158,7 +160,7 @@ cap(660, yt, 1, "C4", "100 nF (optional)", 1)
 dot(660, yt, PWR)
 # radar GND: its own wire to the star pad
 poly([(rx0 - 20, py["GND"]), (725, py["GND"]), (725, 725), (110, 725), (110, 590)], GRN)
-text(430, 742, "radar GND: its own wire back to the star pad", 10, "middle", GRN)
+text(430, 742, "radar GND: its own wire to the devkit GND pin W15", 10, "middle", GRN)
 
 svg = (
     f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
