@@ -8,24 +8,26 @@ import { SCENES, clamp } from '../fxlib.js';
 
 export const meta = { title: 'SHOUT מיכל טעינה', note: 'הפרמטרים מקובצים לפי אפקט: מילוי, הבהוב, חשמל, פיצוץ.' };
 export const params = [
-  { group: 'מילוי', key: 'whiten', label: 'הלבנה בבר מלא', min: 0, max: 1, step: 0.01, def: 0.3 },
+  { group: 'מילוי', key: 'whiten', label: 'הלבנה בבר מלא', min: 0, max: 1, step: 0.01, def: 0.42 },
   { group: 'מילוי', key: 'lo', label: 'בהירות הקו בהתחלה', min: 0.2, max: 1, step: 0.01, def: 0.8 },
   { group: 'מילוי', key: 'hi', label: 'בהירות הקו בבר מלא', min: 0.2, max: 1, step: 0.01, def: 1.0 },
-  { group: 'מילוי', key: 'headWhite', label: 'לובן הראש', min: 0, max: 1, step: 0.05, def: 0.4 },
-  { group: 'הבהוב', key: 'flickStyle', label: 'סגנון (0 כבוי, 1 כל הקו, 2 רק הראש, 3 ריצוד)', min: 0, max: 3, step: 1, def: 1 },
+  { group: 'מילוי', key: 'headWhite', label: 'לובן הראש', min: 0, max: 1, step: 0.05, def: 1 },
+  { group: 'הבהוב', key: 'flickStyle', label: 'סגנון (0 כבוי, 1 כל הקו, 2 רק הראש, 3 ריצוד)', min: 0, max: 3, step: 1, def: 2 },
   { group: 'הבהוב', key: 'flickerAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.33 },
   { group: 'הבהוב', key: 'rampAt', label: 'מאיץ מ-', min: 0.5, max: 1, step: 0.01, def: 0.8 },
   { group: 'הבהוב', key: 'hzSlow', label: 'מהירות בהתחלה (פעמים בשנייה)', min: 0.5, max: 6, step: 0.25, def: 1.5 },
-  { group: 'הבהוב', key: 'hzMid', label: 'מהירות כשמתחיל להאיץ', min: 1, max: 10, step: 0.5, def: 4 },
+  { group: 'הבהוב', key: 'hzMid', label: 'מהירות כשמתחיל להאיץ', min: 1, max: 10, step: 0.5, def: 8 },
   { group: 'הבהוב', key: 'hzFast', label: 'מהירות בבר מלא', min: 4, max: 25, step: 0.5, def: 14 },
   { group: 'הבהוב', key: 'depthSlow', label: 'עומק בהתחלה', min: 0, max: 1, step: 0.05, def: 0.25 },
   { group: 'הבהוב', key: 'depthFast', label: 'עומק בבר מלא', min: 0, max: 1, step: 0.05, def: 0.7 },
-  { group: 'חשמל', key: 'elecStyle', label: 'סגנון (0 כבוי, 1 ניצוצות, 2 קשתות, 3 ברק עולה)', min: 0, max: 3, step: 1, def: 2 },
+  { group: 'חשמל', key: 'elecStyle', label: 'סגנון (0 כבוי, 1 ניצוצות, 2 קשתות, 3 ברק עולה)', min: 0, max: 3, step: 1, def: 1 },
   { group: 'חשמל', key: 'elecAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.5 },
-  { group: 'חשמל', key: 'elecRate', label: 'כמה בשנייה בבר מלא', min: 0.5, max: 15, step: 0.5, def: 3 },
-  { group: 'חשמל', key: 'elecLife', label: 'משך כל קשת (שניות)', min: 0.1, max: 1.5, step: 0.05, def: 0.45 },
-  { group: 'חשמל', key: 'elecCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 8 },
-  { group: 'חשמל', key: 'elecBlue', label: 'גוון כחול', min: 0, max: 1, step: 0.05, def: 0.3 },
+  { group: 'חשמל', key: 'elecMin', label: 'כמה בבת אחת כשמתחיל', min: 0, max: 30, step: 1, def: 0 },
+  { group: 'חשמל', key: 'elecMax', label: 'כמה בבת אחת בבר מלא', min: 0, max: 30, step: 1, def: 5 },
+  { group: 'חשמל', key: 'elecJitter', label: 'אקראיות בכמות (±)', min: 0, max: 10, step: 1, def: 2 },
+  { group: 'חשמל', key: 'elecLife', label: 'משך כל קשת (שניות)', min: 0.1, max: 1.5, step: 0.05, def: 0.35 },
+  { group: 'חשמל', key: 'elecCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 0 },
+  { group: 'חשמל', key: 'elecBlue', label: 'גוון כחול', min: 0, max: 1, step: 0.05, def: 1 },
   { group: 'פיצוץ בסוף', key: 'blast', label: 'משך (שניות, 0 כבוי)', min: 0, max: 5, step: 0.1, def: 1.2 },
 ];
 
@@ -70,15 +72,18 @@ export function render(t, inp, out) {
   const ec = [lerp(1, 0.75, p.elecBlue), lerp(1, 0.85, p.elecBlue), 1];
   if (p.elecStyle > 0 && x >= p.elecAt && lit > 4) {
     const k = (x - p.elecAt) / Math.max(1e-3, 1 - p.elecAt);
-    const rate = p.elecRate * (0.25 + 0.75 * k);
-    s.eAcc = (s.eAcc ?? 0) + dt * rate;
-    while (s.eAcc >= 1) {
-      s.eAcc -= Math.random() * 1.2 + 0.4;       // irregular spacing
-      if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life: p.elecLife * (0.7 + 0.6 * Math.random()), age: 0 });
-      else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life: p.elecLife * (0.7 + 0.6 * Math.random()), age: 0 }); }
-      else s.arcs.push({ at: 0, len: 6, life: Math.max(0.2, p.elecLife * 1.5), age: 0, crawl: true });
+    // Keep a target number of sparks alive at once: elecMin at elecAt, elecMax at a full bar, re-rolled ± elecJitter.
+    s.eRoll = (s.eRoll ?? 0) - dt;
+    if (s.eRoll <= 0) { s.eRoll = 0.25 + Math.random() * 0.35; s.eJit = Math.round((Math.random() * 2 - 1) * p.elecJitter); }
+    const target = Math.max(0, Math.round(lerp(p.elecMin, p.elecMax, k)) + (s.eJit ?? 0));
+    let guard = 0;
+    while (s.arcs.length < target && guard++ < 40) {
+      const life = p.elecLife * (0.6 + 0.8 * Math.random()), age = s.arcs.length ? 0 : 0;
+      if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life, age });
+      else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life, age }); }
+      else s.arcs.push({ at: 0, len: 6, life: Math.max(0.2, life * 1.5), age, crawl: true });
     }
-  } else { s.eAcc = 0; }
+  } else { s.eRoll = 0; }
   s.arcs = s.arcs.filter((a) => (a.age += dt) < a.life);
 
   for (let i = 0; i < n; i++) {
