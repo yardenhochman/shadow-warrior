@@ -33,3 +33,15 @@ the guard; that check catches a missing call. It does not catch a save done by a
 * `open_choices_e2e.mjs` (headless page, saves nothing): run it on a scratch bridge,
   `node simulator/web/test/picks_safety.mjs run simulator/web/test/open_choices_e2e.mjs` with `PLAYWRIGHT_CORE`, `CHROMIUM` and
   optionally `SHOT_DIR` for screenshots of the controls.
+
+## One verifier for all of it (7.12)
+
+    node simulator/web/test/verify_all.mjs [--list] [--only RE] [--skip RE] [--no-cargo] [--no-e2e] [--timeout SEC] [--log-dir DIR] [--port N]
+
+Runs `just check` (brain-rs), the python tests, every node parity / check test (here and in `lab/test`) and every headless e2e test, one at a time, each e2e
+test on its OWN bridge on a scratch copy of the checkout (`--no-picks-commit`, own state dir, port 18800-18999, loopback WLED, music hard-linked), and prints one
+table. It refuses (exit 2) for port 8091 / 19400 / outside 18800-18999, an inherited `LIVE_URL` / `SIM_URL` / `MUSIC_URL` on those ports or on a bridge serving the
+live checkout (`verify_all_check.mjs` proves the refusals), and its last row fails when `picks.json`, `config.yaml` or tracked files changed during the run.
+A bug it still misses: the real strip, the speakers and the bag. Tests that need a running brain-rs or hardware (`brain.mjs`, `live.mjs`) are listed as "not run" with the reason.
+Any test that starts its own bridge sets `SW_BRIDGE_STATE_DIR` to a scratch directory: a bridge without it would read and write `~/.local/state/sw-bridge/lab-state.json`,
+Yarden's saved lab values.

@@ -158,6 +158,18 @@ engine cfg.
    build updates it, and `led_parity.mjs` fails on a stale build. Commit the wasm, the JS glue and SOURCES.sha256 together.
 6. Restart `sw-sim-engine` only while the arena is IDLE (or a quiet WARMING), never in SHOUT, FIGHT or COOLDOWN.
 
+### Defaults are the game's (7.12)
+
+The lab's defaults are the values Yarden tuned on 6.12 and the game now has as ITS defaults (`test/fixtures/yarden_lab_6_12.json`, `yarden_lab_shout_6_12.json`):
+flash white / amp 1 / strong cyan, strong white 1, echoes 0.2 s apart at 0.62, festive curve 4; rise level 1, by-power 0.5, no strong colour on the column;
+SHOUT whiten 0.42, head flicker style 2 from 85 %, the flying white head on (max lift 0.1); the effects table with the heat ring on. An untouched lab (empty store)
+therefore shows what the game shows (`test/lab_vs_game_verify.mjs --store <empty store>` reports the frame differences: the flash, echoes and rise are equal to within one byte, only the random layers differ).
+His saved store (`swlab:p:*`, the bridge's lab-state.json) is not touched by this: every key whose default moved is stored there explicitly, so his lab looks as before.
+The checks that compare the lab with an older reference or with the game's older look (`set_punch_param`, `OLDER_LOOK`) pin the pre-7.12 defaults through
+`lab/test/oldlook.mjs`, which `tab_regroup_check.mjs` verifies against the old git tree (so a wrong pinned value fails there).
+Whole-punch tab: the table's effects keep running through the flash takeover (`punch_tier_check.mjs`): the heat ring starts with the punch, not 130 ms later.
+SHOUT side A (`current.js`) hands the renderer the dB that scoring maps to the lab's shout multiplier (`shoutdb.js`, `shoutdb_check.mjs`), so its white head lifts like the game's.
+
 ## Test
 
 `simulator/web/test/lab_takeover_e2e.mjs` runs on its own bridge with a fake WLED. The command is in its header; add `--bus-bri 37` on the bridge
@@ -210,7 +222,7 @@ Side A (Rust / wasm) is unchanged and still shows today's game with its meter; t
 - **Status panel**: dance fill, how many rows are on, and which rows a punch at the selected power would fire now (the same `plan()` the
   punch uses, without moving counters); firing rows get a dot in the table. The FIGHT tab has its own power slider there; the whole-punch tab uses the drive box's.
 - **Effects table** (params group "אפקטים", `x_<effect>_<field>` keys): a collapsed row per effect (name, on/off, one-line summary), opening to
-  punch power from..to (0..100), dance fill from..to (0..1, the follower when the punch lands), "every Nth qualifying punch", brightness, colour source and a "נסה" button that fires it once ignoring every gate. **All off by default.**
+  punch power from..to (0..100), dance fill from..to (0..1, the follower when the punch lands), "every Nth qualifying punch", brightness, colour source and a "נסה" button that fires it once ignoring every gate. **Off by default, except the heat ring (power 75+, as the game since 6.12).**
   Bounds are inclusive; the two ranges are ANDed. Power gates see the raw punch power (the follower keeps the scored intensity as before).
 - **Priority**: a punch fires the qualifying rows whose own counter reached N, in table order, at most "מקסימום אפקטים נוספים למכה" (default 1). A row cut by
   the limit keeps its turn (its counter is not reset); there is no other rotation or turn-taking.
