@@ -26,6 +26,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.resolve(here, '../js/led-wasm');
 const w = await import(path.join(dir, 'shadow_warrior_led_wasm.js'));
 w.initSync({ module: fs.readFileSync(path.join(dir, 'shadow_warrior_led_wasm_bg.wasm')) });
+// The lab snaps the rise to the strip's duty levels; the renderer's default is the plain colour (the brain on a station), the sim's BrainLeds turns it on.
+const snapped = (r) => { r.set_punch_param('rise_snap', 1); return r; };
 assert.ok(typeof w.LedRenderer.prototype.set_fight_table === 'function', 'the committed led-wasm build is older than the punch look knobs (brain-rs/led-wasm/src/punch_look.rs): run `just wasm` in brain-rs/');
 const fixture = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/yarden_lab_6_12.json'), 'utf8'));
 const cfg = defaults(), N = 180, DT = 1 / 30;
@@ -60,7 +62,7 @@ function harness(ring = false) {
   return { P, frame: (t, base) => { const out = new Float32Array(N * 3), inp = mk(base); inp.p = P.punch; punch.render(t, inp, out); return out; } };
 }
 const newRenderer = (ring = false) => {
-  const r = new w.LedRenderer(1, N, 'fight', 'inferno');
+  const r = snapped(new w.LedRenderer(1, N, 'fight', 'inferno'));
   r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120); // BrainLeds.pushFx at the Controls defaults; every look knob stays at its default
   if (!ring) r.set_fight_table('x_heat_on', 0); // the base comparison has no ring; the ring has its own block
   r.render(DT);
@@ -156,8 +158,8 @@ compare('two quick punches (the second interrupts, the rise continues)', [[2, 60
 }
 // the heat ring of the effects table (the only row he switched on): power 75..100 at any dance fill, the first strong punch, scene colour hue 6 (+12)
 {
-  const frames = (power, fill) => { const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(0, false, 130); r.render(DT); fire(r, power); const out = Array.from({ length: 40 }, () => r.render(DT)); r.free(); return out; };
-  const off = (power) => { const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(0, false, 130); r.set_fight_table('x_heat_on', 0); r.render(DT); fire(r, power); const out = Array.from({ length: 40 }, () => r.render(DT)); r.free(); return out; };
+  const frames = (power, fill) => { const r = snapped(new w.LedRenderer(1, N, 'fight', 'inferno')); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(0, false, 130); r.render(DT); fire(r, power); const out = Array.from({ length: 40 }, () => r.render(DT)); r.free(); return out; };
+  const off = (power) => { const r = snapped(new w.LedRenderer(1, N, 'fight', 'inferno')); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(0, false, 130); r.set_fight_table('x_heat_on', 0); r.render(DT); fire(r, power); const out = Array.from({ length: 40 }, () => r.render(DT)); r.free(); return out; };
   const differ = (a, b) => a.filter((f, k) => f.some((v, i) => v !== b[k][i])).length;
   check(differ(frames(74, 0), off(74)) === 0, 'heat ring: power 74 adds nothing (his row starts at 75)');
   const d80 = differ(frames(80, 0), off(80));

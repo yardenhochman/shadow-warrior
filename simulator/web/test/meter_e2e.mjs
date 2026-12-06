@@ -77,7 +77,7 @@ check(t1 && t2 && t3 && t1 < t2 && t2 < t3, `tiers climb in order under sustaine
 const fire = colour(fr, tStart, tStart + 2500);
 check(fire[0] >= 0.99 && fire[1] < 0.6, `the first punches (strong: magenta over inferno red) rise in fire colours on the wire (${fire})`);
 if (t2) { const c = colour(fr, t2 + 1200, t2 + 2600); check(c[1] >= 0.75 && c[2] < 0.5, `tier 2 rises arcade yellow/green on the wire (${c})`); }
-if (t3) { const c = colour(fr, t3 + 1200, t3 + 3000); check(c[2] >= 0.99 && c[0] < 0.85 && c[1] > fire[1], `tier 3 is storm blue / ice on the wire (${c})`); }
+if (t3) { const c = colour(fr, t3 + 1200, t3 + 3000); check(c[2] >= 0.99 && c[0] < 0.85 && c[2] > fire[2], `tier 3 is storm blue / ice on the wire (${c})`); }
 // the background (the beat dance's height and fullness) follows the level: it grows with the punching
 const bg = fr.filter((f) => f.m).map((f) => f.m.background);
 check(bg[0] < 0.05 && Math.max(...bg) > 0.9, `the background level grows with the punching (${bg[0].toFixed(2)} -> ${Math.max(...bg).toFixed(2)})`);

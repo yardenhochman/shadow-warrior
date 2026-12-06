@@ -196,6 +196,7 @@ export class BrainLeds {
     // differ by 72 deg or more; the old step of 3 gave pairs only 17-40 deg apart, e.g. amber 48 -> orange 28; rehearsal_e2e.mjs 5.12)
     if (mode === 'shout') { this.fillSession = (this.fillSession + 1) >>> 0; this.pushFill(r); }
     this.pushFx(r);
+    this.pushFightLook(r);
     if (this.fx.base !== DEFAULT_BASE) r.set_base_look(this.fx.base);
     return r;
   }
@@ -225,6 +226,21 @@ export class BrainLeds {
   pushShoutFx(r) {
     const [ks, vs] = this.shoutFxPairs(), bad = ks.filter((k, i) => !r.shout_fx_set(k, vs[i]));
     if (bad.length) { const m = `led.shout_fx: skipped ${bad.join(', ')} (not SHOUT lab params or a bad value)`; console.warn(m); this.onLog?.(m); }
+  }
+
+  /**
+   * `led.punch_fx` (one punch look knob by name: led::layers::fight_fx PUNCH_PARAMS) and `led.fight_fx` (the effects table: `maxExtra`,
+   * `x_<effect>_<field>`) onto a renderer, as the brain pushes its config. Objects of numbers in `cfg.punch_fx` / `cfg.fight_fx`;
+   * absent = Yarden's lab values compiled into the renderer, with the rise snapped to the bridge's duty levels. Keys that do not apply are logged once per renderer.
+   */
+  pushFightLook(r) {
+    r.set_punch_param('rise_snap', 1); // the PC bridge's duty levels (the renderer's and the brain's default is the plain colour); cfg.punch_fx.rise_snap overrides
+    for (const [name, set] of [['punch_fx', (k, v) => r.set_punch_param(k, v)], ['fight_fx', (k, v) => r.set_fight_table(k, v)]]) {
+      const o = this.cfg?.[name];
+      if (!o || typeof o !== 'object') continue;
+      const bad = Object.keys(o).filter((k) => !(typeof o[k] === 'number' && Number.isFinite(o[k]) && set(k, o[k])));
+      if (bad.length) { const m = `led.${name}: skipped ${bad.join(', ')} (unknown key or not a finite number)`; console.warn(m); this.onLog?.(m); }
+    }
   }
 
   /** `cfg.shout_fx` changed: the running SHOUT follows from the next frame (running effects keep going). */

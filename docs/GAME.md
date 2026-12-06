@@ -173,10 +173,10 @@ One energy bar, **1000 points**.
   since 6.12, when 80 ms read as a flicker on the real strip; one column at 30 fps shows it in 4 frames) that is **the whole strip and nothing else** (Yarden 5.12 evening: "the flash
   itself, and only it, on the whole strip"): for its length every LED shows one colour, with no preset base, beat dance, drum hit or
   rise under or over it (the led crate replaces the frame, `FightScene::flash_active`; the simulator's JS beat layer and the brain's
-  beat layer are kept off the strip meanwhile, and the flash also wins over a fight-start / victory moment). Warm white for a plain
-  punch, near-white (the strong colour lifted 85 % toward white) for a strong one; brightness 0.85-1.0 by power; all columns flash
-  together. Under WLED's 1800 mA limit a full-strip white stays bright: the bridge's brightness 0.7 and WLED's bus brightness (37) put
-  it near 1 A by estimate. A strong or festive punch's **echoes** follow it in the strong colour, each dimmer than the last: since 6.12 a light
+  beat layer are kept off the strip meanwhile, and the flash also wins over a fight-start / victory moment). Pure white at full
+  brightness for every punch, weak or strong (6.12, Yarden's lab values; the section "The punch as Yarden tuned it" below); all
+  columns flash together. Under WLED's 1800 mA limit: the old warm weak flash was estimated near 1 A (the bridge's brightness 0.7 and WLED's bus brightness 37); the pure white is about 1.8x that
+  by the duty sum and has not been measured on the strip, so the limiter may dim the whole strip on a rapid combo (open: measure it). A strong or festive punch's **echoes** follow it in the strong colour, each dimmer than the last: since 6.12 a light
   over the frame (`led.echo_zone`, 100 % of the strip from LED 0) that holds 65 ms (half the flash) and then fades out over
   `led.echo_fade_ms` (120 ms) instead of cutting; `echo_fade_ms` 0 with zone 100 brings back the old hard whole-strip blocks. Then a light **rises** from the bottom (LED 0) and **falls** back (since 6.12 a solid **column** from LED 0 that grows to the punch's height and shrinks back, brightest at the top, with a soft head, over the background; Yarden 6.12: "a solid line, without segments". The 5.12-evening 6-LED ring jumped 20-70 LEDs a frame and the home strip, the per-LED max of the sim's five columns whose rises start up to 80 ms apart, showed it as 2-3 separate rings per frame); the rise
   begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the
@@ -258,7 +258,9 @@ One energy bar, **1000 points**.
     punch flash and a strong punch's echoes. In the
     wave and instruments modes (`drum_hits` 0-2) its colour follows the tier palette (one scene with the punches); in dance mode
     (`drum_hits` 3, the live pick) the columns keep the song sections' own colours (beatlayer.js has no palette hook yet).
-  - **Tiers** (capped by `meter_max_tier`), added one at a time over the normal flash and rise; the punch colours (rise,
+  - **Tiers** (capped by `meter_max_tier`; **since 6.12 the extra effects come from the effects table, see "The punch as Yarden
+    tuned it" below, and `meter_max_tier` stays 1**; the table below is the older tier scheme, still what tiers 2 and 3 do if raised),
+    added one at a time over the normal flash and rise; the punch colours (rise,
     strong punch, its echoes and sparks) change per tier, crossfading over 1 s both ways (no hard cuts; draining eases back
     to fire):
 

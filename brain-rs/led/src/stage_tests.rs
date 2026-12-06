@@ -938,3 +938,23 @@ fn the_heat_ring_comes_with_the_first_strong_punch() {
     assert_eq!(ring(74.0), 0, "below 75: no ring");
     assert!(ring(80.0) >= 5, "a ring after the rise's peak");
 }
+
+/// The punch-flash strength (`light.punchflash`) dims the rise's solid run too, not only the white flash (the lab has no such level).
+#[test]
+fn the_punch_flash_strength_dims_the_rise_run() {
+    let l = layout();
+    let run_at = |strength: f32| {
+        let mut sc = fight_rise();
+        sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, flash: strength, ..crate::layer::FxLevels::ON });
+        sc.set_fight_fx(0, false, 130.0); // no echoes: they scale with the strength too
+        frame(&mut sc, &l, |s| s.inputs().on_punch(60.0));
+        for _ in 0..12 {
+            frame(&mut sc, &l, |_| {}); // past the white flash (0.13 s)
+        }
+        // the brightest LED 0 while the run climbs and holds
+        (0..40).map(|_| frame(&mut sc, &l, |_| {})[0].iter().cloned().fold(0.0f32, f32::max)).fold(0.0f32, f32::max)
+    };
+    let (full, third) = (run_at(1.0), run_at(0.3));
+    assert!(full > 0.3, "the run is lit at full strength: {full}");
+    assert!(third < full * 0.6 && third > 0.0, "strength 0.3 dims the run: {third} vs {full}");
+}

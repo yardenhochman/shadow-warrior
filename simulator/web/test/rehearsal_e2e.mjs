@@ -221,7 +221,7 @@ async function shoutStage(round, { talk = true } = {}) {
   const full = await waitState('FIGHT', 20000);
   await voice(null);
   const tF = (await logSince(tS, await now())).find((x) => x.st === 'FIGHT')?.t ?? (await now()); // the first sample in FIGHT
-  check(full != null && full > 3 && full < 16, `round ${round}: shouting (45 dB) fills the bar -> FIGHT in ${full?.toFixed(1) ?? 'never'} s (spec: ~10 s at 30 dB, 5 s at 65 dB)`);
+  check(full != null && full > 3 && full < 24, `round ${round}: shouting (45 dB) fills the bar -> FIGHT in ${full?.toFixed(1) ?? 'never'} s (spec: about 19.9 s at 30 dB and 10 s at 65 dB with energy_top_cost 7.5, plus the end sequence)`);
   const fr2 = (await frameStats(tS, tF)).filter((f) => f.st === 'WARMING' && f.e != null);
   const at = (lo, hi) => fr2.filter((f) => f.e >= lo && f.e < hi);
   const belowAt = (lo, hi) => { const x = at(lo, hi).map((f) => f.below).filter((v) => v != null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; };

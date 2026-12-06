@@ -27,7 +27,7 @@ for (const [k, v] of Object.entries(P)) assert.ok(r.shout_fx_set(k, String(v)), 
 const end = lab.endSec(P), rustEnd = wasm.shout_end_sec(Object.keys(P), Object.values(P).map(String), true);
 assert.ok(Math.abs(end - rustEnd) < 1e-4, `endSec lab ${end} vs renderer ${rustEnd}`);
 
-// the script: the bar time to fill like the game's default scoring (fast at first, the top 10 % at 3x), then held
+// the script: the energy fed to both sides, filling in RISE s (a harness value; the game's own fill takes about 19.9 s at 30 dB since energy_top_cost 7.5), then held
 const RISE = 13.4, frames = Math.round((RISE + end + 0.8) / DT);
 const energyAt = (t) => Math.min(1, t / RISE) ** 1.15;
 const phaseOf = (t, labState) => {

@@ -410,7 +410,7 @@ without inferno still picks at random (`PresetPicker::enter`). Since 5.12 a full
 plays the explosion (below). Every change is published as `Event::PresetChanged { mode, preset }` (SSE) and is in
 `GET /api/state` under `led_presets`.
 
-**The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::Add`), draws
+**The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::DimAdd` since 6.12: an LED with alpha 1 replaces the frame under it, alpha 0 adds), draws
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
 (the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with
 `ArenaScene`/`FightScene` style). Per punch: an instant flash of the whole strip and nothing else (`led.punch_flash_ms`, 130 ms since 6.12; `FightFx` reports it through `FlashTakeover`, `FightScene` replaces the frame with one colour on every LED, `flash_active` keeps the beat layer off it), then a
@@ -524,14 +524,72 @@ LED_PREVIEW_OUT=/tmp/led cargo test presets::tests::render_filmstrips -- --ignor
 uv run deploy/ppm_to_png.py /tmp/led --sheet     # PNGs + sheet_shout.png / sheet_fight.png, all presets in a row
 ```
 
+### FIGHT punch look from the lab (Yarden 6.12)
+
+The code defaults of the FIGHT punch are Yarden's saved LED lab values (the lab's side B at his saved settings), so the game at its
+defaults renders what the lab shows. Check: `simulator/web/test/fight_lab_parity.mjs` (byte-identical frames, tolerance 1/255; it sets
+`rise_snap` 1 as the simulator does) and the led `stage_tests` (`the_default_*`).
+
+| What | Where | Default (6.12) | Before |
+|------|-------|----------------|--------|
+| flash colour | `FightFxStyle::flash_color` | `[1, 1, 1]` | `[1, .92, .78]` |
+| flash brightness at power 0 | `amp0` | 1 (flash `amp0 + (1-amp0) k`) | .85 |
+| strong colour | `strong_color` | cyan `[0, .898, 1]` (echoes, medium-punch tint) | magenta |
+| strong impact flash toward white | `strong_white` | 1 (pure white) | .85 |
+| strong echo first level | `strong_amp` | .6 (+ .4 k) | .85 (+ .15 k) |
+| echo gap / decay | `echo_gap`, `echo_decay` | .2 s, .62 | .11 s, .55 |
+| medium-punch colour mix | `festive_exp` | 4 | 1.5 |
+| rise look | `rise_look` (`RiseLook`) | `Lab`: one solid snapped run drawn over the frame | `Game`: soft column, added |
+| run brightness | `rise_level`, `rise_by_power`, `rise_start_at` | 1, .5, .3 | n/a |
+| snap to strip duty levels | `rise_snap` | off (`None`, the plain colour); the simulator's `BrainLeds.pushFightLook` turns it on (`StripLevels::HOME`: brightness .7, gamma 2.2, bus 37) | n/a |
+| strong class on the rise (colour, sparks) | `rise_strong` | off | on |
+| extra effects | `fight_table::FightTable` | heat ring, power 75..100, any dance fill | tier 1 (about 4 s of hard punching), then tiers 2/3 |
+| `energy_top_cost` | `ArenaConfig`, `config.yaml`, `config.js` | 7.5 | 3 |
+
+* **Config.** `led.punch_fx` (JSON object, the names in the first column of `PUNCH_PARAMS`) and `led.fight_fx` (the lab's `maxExtra`
+  and `x_<effect>_<field>` keys: `on pFrom pTo fFrom fTo every gain colMode`; effects `heat ko pix fire ltn thu hail gust rum`).
+  Both ride in `SceneStyle` (`punch_fx`, `fight_fx`: `(key, number)` pairs applied by `ArenaScene::new`); unknown keys are logged by the
+  brain (`wled_manager::look_pairs`) and skipped. The wasm renderer exposes the same through `set_punch_param`, `set_fight_table`,
+  `reset_fight_table` (`led-wasm/src/punch_look.rs`).
+* **Replace vs add.** `FightFx` is blended with `Blend::DimAdd`: an LED with alpha 1 (the lab's solid rise run, timing segment, sparks of
+  the run layer) replaces the frame under it, alpha 0 adds light as before. The explosion and the timing cue are added over the run.
+* **Effects table.** `ActivityMeter::punch(power)` asks the table (`FightTable::punch(power, full)`), `full` being the dance follower
+  as the punch lands (`ActivityMeter::full`, linear). `led.meter_max_tier` 0 turns the meter and the table off; the tier still moves the
+  palette at 2/3 (keep 1: the lab removed the theme). The heat ring takes the scene's base hue (`SCENE_BASE_HUE` 6, inferno, the FIGHT
+  base preset) through `AccentCall::hue`; the other rows keep the game's own colours.
+* **Snap and the station.** The run is snapped to the home strip's pipeline only where that pipeline is known: the simulator's engine
+  (the PC bridge) pushes `rise_snap` 1 for every fight renderer (`brainleds.js` `pushFightLook`; `led.punch_fx.rise_snap` 0 turns it
+  off). The renderer's and the brain's default is the plain colour: `standby::snap` sends any channel under about half a duty level to 0,
+  so a dim or weak rise (colour [1, .235, .15] at level 0.5: blue about 19) would lose its blue and go off-colour on a strip with
+  another pipeline. `led.punch_fx: {rise_snap: 1}` turns it on in the brain if a station ever has that pipeline.
+* **Tunable in the simulator.** `cfg.punch_fx` and `cfg.fight_fx` (objects of numbers, the brain's `led.punch_fx` / `led.fight_fx`) are
+  pushed to every fight renderer by `BrainLeds.pushFightLook` (`set_punch_param`, `set_fight_table`); keys that do not apply are logged.
+  There are no Controls sliders for them; they are set in picks / the engine config.
+* **Flash strength.** The Controls "Punch flash" strength (`FxLevels::flash`, capped at 1) multiplies the rise run's brightness as well
+  as the white flash, as it did for the old column. The lab has no such level (parity at strength 1).
+* **Gates use the scored intensity.** The table's punch-power gate (`FightTable::punch(power, full)`) is fed `Punch::power`, the scored
+  intensity (`max(power, 20)` x the timing bonus, at most 100), not the raw power; the lab's gate (the heat ring from 75) reads raw power.
+  A perfect-timing punch (bonus up to x1.5) of raw power about 50 therefore draws the ring, so it shows slightly more often than in the
+  lab. The game's own strong-punch test uses the same scored value; carrying the raw power through the events was not worth it.
+* **Brightness on the strip.** Every punch flashes the whole strip pure white at full amp for 130 ms: by the duty sum about 3.0 against
+  about 1.7 for the old warm weak-punch flash, and SHOUT's `whiten` 0.42 lifts the fill toward white. Neither has been measured as
+  current on the real strip: if WLED's 1800 mA limiter trips, it dims the whole strip, rise and SHOUT fill included. Measure before
+  relying on the old "near 1 A" estimate (docs/GAME.md).
+* **The heat ring's hue.** It takes `SCENE_BASE_HUE` (6, inferno), a constant: with a pinned non-inferno FIGHT scene it keeps inferno's
+  hue where the lab's "scene colour" row follows the scene.
+* **Lab differences kept on purpose.** The lab's `punch.js` runs `tierfx` only after its flash takeover, so inside the lab's whole-punch
+  tab the ring starts 130 ms later than in the game (the game's accent layer runs every frame and waits for the top of the rise);
+  the parity test feeds `tierfx` every frame.
+
 ### Activity meter (`led/src/meter.rs`, FIGHT, Yarden 5.12)
 
 A hidden meter in `ArenaScene` (so brain and sim fill it identically) that fills with sustained punching and drains when it
-stops. Its level grows the background (the beat dance) up the strip; its tier adds effects over the base punch and moves the
-punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Mechanics:
+stops. Its level grows the background (the beat dance) up the strip. Since 6.12 the extra effects over the base punch come from the
+effects table ("FIGHT punch look from the lab" above), not from the tier; the tier only moves the punch palette at tiers 2 and 3
+(`led.meter_max_tier` must stay 1). Rules and tiers: docs/GAME.md "Activity meter". Mechanics:
 
 - `ArenaScene::begin_frame` gives the frame's pending punches to `ActivityMeter::punch` (activity += (intensity/100)^2, a
-  1.5 s time constant; `Punch::power` there is the scored intensity, `max(power, 20)` x the timing bonus, at most 100), queues the accents the tier adds (`LiveInputs::on_accent`, after the punch's own role accents; the
+  1.5 s time constant; `Punch::power` there is the scored intensity, `max(power, 20)` x the timing bonus, at most 100), queues the accents the effects table adds (`LiveInputs::on_accent`, after the punch's own role accents; the
   `AccentLayer` starts them at the top of the ring, after the flash), then `advance(dt)`: the level climbs toward
   activity / 2 by at most `1 / led.meter_fill_sec` per second and falls by at most `1 / led.meter_drain_sec`; tiers at
   0.2 / 0.5 / 0.8 with 0.05 hysteresis, capped at `led.meter_max_tier` (default 1). Activity has no cap, so after very
@@ -565,7 +623,7 @@ punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Me
   `meter::tests` checks the limit itself)
   (`meter_strip::drum_hits_two_beat_step_after_the_flash_at_a_full_meter`, which also checks the beat still swings the strip
   mean by at least 12/255).
-- The rise: `BaseLook::Comet` ("base", also `base_white` / `base_amber`) draws one solid column from LED 0 to the head
+- The rise (the older soft column, `led.punch_fx.rise_look` 1; the 6.12 default is the lab's solid snapped run, "FIGHT punch look from the lab"): `BaseLook::Comet` ("base", also `base_white` / `base_amber`) draws one solid column from LED 0 to the head
   (Yarden 6.12, "a solid line, without segments"): brightness `COLUMN_BODY` (0.5) at LED 0 up to full at the punch's top height,
   set by the LED alone, never by where the head is, so frames merged by per-LED max (the home strip is the max of the sim's
   five columns, whose rises start up to 80 ms apart, and of the frames the sim folds into each <= 35 fps send) are exactly

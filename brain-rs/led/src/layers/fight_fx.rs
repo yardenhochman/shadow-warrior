@@ -207,7 +207,8 @@ pub struct FightFxStyle {
     /// Lab look: share of the climb already done in the first frame (no black frame between the flash and the rise).
     pub rise_start_at: f32,
     /// Lab look: move the run (and the timing segment) to whole duty levels of the strip pipeline, so the bridge's dither cannot
-    /// break the line. `None` = the plain colour (a station whose pipeline is not known).
+    /// break the line. `None` = the plain colour (the default: a station whose pipeline is not known; the wasm renderer of the PC
+    /// simulator sets the home levels).
     pub rise_snap: Option<StripLevels>,
 }
 
@@ -259,7 +260,7 @@ impl Default for FightFxStyle {
             rise_level: 1.0,
             rise_by_power: 0.5,
             rise_start_at: 0.3,
-            rise_snap: Some(StripLevels::HOME),
+            rise_snap: None, // the PC simulator turns it on (`LedRenderer::new`); a station's pipeline is unknown, snapping would zero dim channels
         }
     }
 }
@@ -618,7 +619,7 @@ impl Layer for FightFx {
                     // Yarden's lab look: ONE solid run from LED 0 to the head, every LED the same colour (base * level * (1 - byPower + byPower k)),
                     // moved to whole duty levels of the strip so the bridge's dither cannot break the line; no soft head, no afterglow.
                     if head > 0.0 {
-                        let lit = st.rise_level * (1.0 - st.rise_by_power + st.rise_by_power * r.k);
+                        let lit = st.rise_level * (1.0 - st.rise_by_power + st.rise_by_power * r.k) * lv.flash.min(1.0); // the punch-flash strength dims the run too (1 = the lab)
                         let c = snap_colour([col[0] * lit, col[1] * lit, col[2] * lit], st.rise_snap.as_ref());
                         let top = (head.round() as usize).min(n - 1);
                         for p in rep.iter_mut().take(top + 1) {
