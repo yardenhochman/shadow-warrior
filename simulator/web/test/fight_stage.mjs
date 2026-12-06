@@ -250,7 +250,9 @@ t('WARMING whitening with the shipped defaults: visibly paler from 70 %, min/max
   for (const p of PRESETS) for (const seed of [0, 1, 2, 3, 4]) {
     const w = [50, 70, 80, 90, 100].map((pct) => whiteness(p, seed, pct));
     rows.push(w.map((x) => x.toFixed(2)).join(' '));
-    assert.ok(w[0] < 0.3, `${p}/${seed}: 50 % is still colour (${w[0]})`);
+    // 0.32, was 0.30: Yarden's SHOUT look (whiten 0.42, 32d92fb) gives retro_arcade/3 0.301 at 50 %, still plainly colour
+    // next to 0.9 at 100 %; the bound only has to tell 'colour' from 'whitening already'
+    assert.ok(w[0] < 0.32, `${p}/${seed}: 50 % is still colour (${w[0]})`);
     assert.ok(w[1] > w[0] + 0.08, `${p}/${seed}: visibly paler already at 70 % (${w[0]} -> ${w[1]})`);
     assert.ok(w[2] >= 0.35, `${p}/${seed}: 80 % ratio ${w[2]} >= 0.35`);
     assert.ok(w[1] < w[2] && w[2] < w[3] && w[3] < w[4], `${p}/${seed}: monotone ${w}`);
