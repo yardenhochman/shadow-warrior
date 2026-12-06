@@ -1,9 +1,6 @@
-// The FIGHT meter's per-effect settings (Yarden 6.12: "let me control each effect separately and the stage it appears at, like SHOUT").
-// One table = the nine tier effects of brain-rs meter.rs / accent.rs (tierfx.js draws them), the two palette shifts (arcade, storm) and the
-// dance's growth to the full strip, each with its own row of params in the FIGHT tab: on / off, the meter level it can appear at
-// (from .. to, 0..1; defaults = the game's tier thresholds 0.2 / 0.5 / 0.8), the weakest punch that sets it off (defaults = HEAVY_POWER 75 /
-// HOOK_POWER 45), brightness, and its colours. Every default reproduces the game exactly (test/fight_fx_check.mjs compares the frames
-// with the version before this table existed). fight.js turns the table into params and meta.timeline rows; meter.js reads it.
+// The nine FIGHT effects of brain-rs meter.rs / accent.rs (tierfx.js draws them): the table of their kinds, the game's own settings and colours.
+// fightfx.js builds the lab's effects table (all off by default, own gates per row) from it. The RANGES / FX_DEFAULTS / fxOf part is the old theme
+// meter's per-tier settings, kept only for meter.js (the JS port of meter.rs, checked against the Rust tests by test/meter_check.mjs); the lab no longer uses it.
 import { hsv, clamp } from './fxlib.js';
 
 const hex = (c) => `#${c.map((v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('')}`;
@@ -79,39 +76,3 @@ export function fxOf(p) {
   for (const r of RANGES) { const d = FX_DEFAULTS[r.key]; out[r.key] = { on: num(p[`${r.key}On`], d.on), from: num(p[`${r.key}From`], d.from), to: num(p[`${r.key}To`], d.to) }; }
   return out;
 }
-
-const ON = ['כבוי', 'דולק'];
-const rangeParams = (g, k, from, to, what) => [
-  { group: g, key: `${k}On`, label: 'פעיל', min: 0, max: 1, step: 1, def: 1, names: ON, help: `דולק = ${what}. כבוי = מדלגים עליו.` },
-  { group: g, key: `${k}From`, label: 'מופיע מרמת מד', min: 0, max: 1, step: 0.01, def: from, help: 'רמת המד (0..1, הפס העליון בלשונית) שממנה הוא יכול להופיע. ברירת המחדל היא סף השלב של המשחק.' },
-  { group: g, key: `${k}To`, label: 'עד רמת מד (1 = בלי גבול)', min: 0, max: 1, step: 0.01, def: to, help: 'מעל הרמה הזאת הוא כבר לא מופיע. 1 = עד המד המלא.' },
-];
-/** The params of the FIGHT tab for the per-effect settings (groups: one per effect, one for the palette, the growth goes with the full strip). */
-export function fxParams(G_PALETTE, G_FULL) {
-  const out = [];
-  for (const r of RANGES.filter((x) => x.key !== 'grow')) out.push(...rangeParams(G_PALETTE, r.key, r.from, r.to, `${r.name}: הצבעים עוברים לפלטה`).map((q) => ({ ...q, label: `${r.name}: ${q.label}`, help: q.key.endsWith('On') ? `${r.help}` : q.help })));
-  const gr = RANGES.find((x) => x.key === 'grow');
-  out.push(...rangeParams(G_FULL, 'grow', gr.from, gr.to, 'הריקוד גדל לכל הפס').map((q) => ({ ...q, label: `ריקוד בכל הפס: ${q.label}`, help: q.key.endsWith('On') ? gr.help : q.help })));
-  for (const e of EFFECTS) {
-    const g = e.name, k = e.key;
-    out.push(
-      { group: g, key: `${k}On`, label: `פעיל (${e.en})`, min: 0, max: 1, step: 1, def: 1, names: ON, help: `${e.help} כבוי = מדלגים עליו (ובתור של הכבדים עוברים לבא).` },
-      { group: g, key: `${k}From`, label: 'מופיע מרמת מד', min: 0, max: 1, step: 0.01, def: e.from, help: `רמת המד (0..1) שממנה הוא יכול להופיע. ברירת המחדל = סף שלב ${e.tierNo} של המשחק (${e.from}).` },
-      { group: g, key: `${k}To`, label: 'עד רמת מד (1 = בלי גבול)', min: 0, max: 1, step: 0.01, def: e.to, help: `מעל הרמה הזאת הוא לא מופיע. ברירת המחדל ${e.to}${e.to < 1 ? ' (תחילת השלב הבא)' : ''}.` },
-      { group: g, key: `${k}Power`, label: e.cat === 'heat' ? 'או מעוצמת מכה' : 'עוצמת מכה מינימלית', min: 0, max: 100, step: 1, def: e.power,
-        help: e.cat === 'heat' ? 'מכה בעוצמה הזאת ומעלה (או "מכה חזקה" של המשחק, אם הבא למטה דולק) מפעילה אותו. במשחק: 75.' : `המכה החלשה ביותר שמפעילה אותו (0–100, כמו כפתורי המכה). במשחק: ${e.power}.` },
-      ...(e.cat === 'heat' ? [{ group: g, key: `${k}Strong`, label: '"מכה חזקה" של המשחק מפעילה גם אם העוצמה נמוכה', min: 0, max: 1, step: 1, def: 1, names: ON, help: 'מכה חזקה לפי הסף של המשחק (strong_punch_power) מפעילה את הטבעת בכל מקרה. כבוי = רק לפי העוצמה שלמעלה.' }] : []),
-      { group: g, key: `${k}Gain`, label: 'בהירות ×', min: 0, max: 2, step: 0.05, def: 1, help: `כמה חזק האור שלו. 1 = כמו במשחק (${e.base}), 0 = שקוף.` },
-      ...e.cols.map((c, i) => ({ group: g, key: `${k}C${i + 1}`, type: 'color', label: c.label, def: c.def, help: i === 0 ? 'הצבע של המשחק מסומן מראש. בחירה בצבע אחר מחליפה את הגוון (הרוויה והבהירות נלקחות מהצבע שבחרת).' : undefined })),
-    );
-  }
-  return out;
-}
-export const timelineRows = () => [
-  ...EFFECTS.filter((e) => e.cat === 'heat').map((e) => ({ label: e.name, from: `${e.key}From`, to: `${e.key}To`, on: `${e.key}On`, color: e.color })),
-  { label: RANGES[0].name, from: 'palArcadeFrom', to: 'palArcadeTo', on: 'palArcadeOn', color: RANGES[0].color },
-  ...EFFECTS.filter((e) => e.tierNo === 2).map((e) => ({ label: e.name, from: `${e.key}From`, to: `${e.key}To`, on: `${e.key}On`, color: e.color })),
-  { label: RANGES[1].name, from: 'palStormFrom', to: 'palStormTo', on: 'palStormOn', color: RANGES[1].color },
-  ...EFFECTS.filter((e) => e.tierNo === 3).map((e) => ({ label: e.name, from: `${e.key}From`, to: `${e.key}To`, on: `${e.key}On`, color: e.color })),
-  { label: RANGES[2].name, from: 'growFrom', to: 'growTo', on: 'growOn', color: RANGES[2].color },
-];

@@ -7,7 +7,6 @@
 // the Rust column exactly (brightness 0.5 at LED 0 growing to 1 at the top, a soft 1.5-LED head, a 50 ms fade-in, a 0.7 s afterglow at the foot).
 // test/rise_check.mjs compares look 1, the sparks and the segment with the wasm build frame by frame.
 import { clamp, mix3, riseColour, riseUpSec, riseHeight, bagDistance, put } from '../fxlib.js';
-import { mixPalette } from '../meter.js';
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 const G_RISE = 'עמוד העלייה', G_COL = 'צבעים', G_SPARK = 'ניצוצות בראש העלייה', G_SEG = 'פס תזמון נופל';
 const STRONG_HEX = '#ff26d9', SEG_HEX = '#8cd9ff', EXACT_STRONG = [1, 0.15, 0.85], EXACT_SEG = [0.55, 0.85, 1];
@@ -118,7 +117,7 @@ function riseHead(r, t, p) {
 
 const colours = (inp) => {
   const p = inp.p, own = { base: p.baseOwn >= 1 ? hexRgb(p.baseColor) : riseColour(inp.scene), strong: p.strongColor === STRONG_HEX ? EXACT_STRONG : hexRgb(p.strongColor) };
-  return mixPalette(own, inp.meter?.palette ?? [0, 0]);   // the FIGHT meter's palette (arcade / storm weights) crossfades the colours (meter::mix_palette)
+  return own;   // always the scene's own colours (Yarden 6.12: no theme that changes with the activity)
 };
 
 export function render(t, inp, out) {

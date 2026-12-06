@@ -1,30 +1,33 @@
-// FIGHT: ריקוד + מד פעילות (tab name since 6.12: the base punch flash / rise is the 'מכה' tab; here the dance, the activity meter and what
-// the meter adds - optionally with the punch itself layered, see showPunch). Beat dance between punches, and the FIGHT activity meter (Yarden 6.12: "the more the participant takes part and hits,
-// the more effects, like in SHOUT"). Seed = the live dance itself: js/beatlayer.js (the engine's BeatLayer, style from the engine's
-// beat_dance / beat_flash_mix / beat_smooth / drum_hits / hat_sparkle tunables) on a dark frame, as the strip shows it with the
-// preset's fight look off (Controls light.fightlook off), on a real song's beat grid (music/beats.json). To prototype a new dance,
-// replace render() with your own code (inp.beat: {t, grid}, inp.punches).
-// The meter (lab/meter.js = brain-rs meter.rs; its state lives in the lab loop and is fed by every punch): this tab's params are its
-// knobs (the game's led.meter_* / led.fullstrip_* keys, plus the constants meter.rs holds). What it does here, as in the game:
-//   - the dance grows into the whole strip by the full-strip follower (meter.background): each beat style field moves toward
-//     meter::beat_targets, the fallback colour follows the tier palette, the punch boost is at least beat_lift, and the light moves
-//     in the eased envelope (BackgroundEnvelope) - brainleds.js meterBeat + calm;
-//   - tier effects (tierfx.js) play on strong punches: heat ring (tier 1), arcade heavies (2), storm heavies and hooks (3).
+// FIGHT: ריקוד + אפקטים (tab name since 6.12). Beat dance between punches, the full-strip follower that grows it into the whole strip, and the
+// nine effects as a table of rows (fightfx.js), each with its own gates; optionally with the punch itself layered (showPunch).
+// Yarden 6.12: the theme meter (tiers, palette shift, level gating) is gone - the colours are the scene's own, and every effect is tuned and
+// placed by its own row: punch power range, dance fill range, K.O. progress range, every Nth punch, brightness, colours. All off by default.
+// Seed = the live dance itself: js/beatlayer.js (the engine's BeatLayer, style from the engine's beat_dance / beat_flash_mix / beat_smooth /
+// drum_hits / hat_sparkle tunables) on a dark frame, as the strip shows it with the preset's fight look off (Controls light.fightlook off),
+// on a real song's beat grid (music/beats.json). To prototype a new dance, replace render() with your own code (inp.beat: {t, grid}, inp.punches).
+// What the follower does on the beat style, as in the game (brainleds.js meterBeat + calm): the dance grows into the whole strip by the
+// full-strip follower (fight.background): each beat style field moves toward beat_targets, the punch boost is at least beat_lift, and the light
+// moves in the eased envelope (BackgroundEnvelope). Side A (Rust) still shows today's game with its meter; only B changed.
 // Columns (Yarden 6.12): the BeatLayer draws all of the rig's 5 columns at once (the dance differs between them: odd/even turns, chases),
 // column 0's call advances it and the others read the same frame from inp.shared. meta.fold 'max': the strip the game drives is the
 // brightest of the five (live.js maxColumn), so the lab's A/B view shows that fold; the "all columns" view shows each one.
 import { BeatLayer, beatStyle, BEAT_STYLE } from '../../js/beatlayer.js';
 import { riseColour } from '../fxlib.js';
 import { BEAT_MODES } from '../info.js';
-import { fxParams, timelineRows } from '../tierset.js';
-import { beatTargets, beatField, beatLift, beatFallback, BackgroundEnvelope, METER_DEFAULTS as MD, METER_CONSTS as MC } from '../meter.js';
+import { fxTableParams, effectTimelineRows } from '../fightfx.js';
+import { beatTargets, beatField, beatLift, BackgroundEnvelope, METER_DEFAULTS as MD, METER_CONSTS as MC } from '../meter.js';
 
-const G_DANCE = 'ריקוד', G_METER = 'מד פעילות', G_FULL = 'פס מלא', G_CONST = 'קבועים של המד', G_PALETTE = 'פלטת שלבים';
-export const meta = { title: 'FIGHT: ריקוד + מד פעילות', strips: 5, fold: 'max',
-  note: 'הריקוד של FIGHT ומד הפעילות (meter.rs) עם האפקטים שהוא מוסיף, כל אפקט עם הגדרות משלו. ההבזק והעלייה של המכה עצמה הם בטאב "מכה"; כאן אפשר להציג אותם יחד (הצג גם את המכה עצמה).',
-  // every meter effect on the activity axis (the meter level 0..1): drag the ends to move the stage an effect appears at
-  axis: 'רמת מד הפעילות', axisValue: (sim) => sim.meter?.level ?? 0,
-  timeline: timelineRows() };
+const G_DANCE = 'ריקוד', G_FULL = 'מילוי הריקוד', G_FX = 'אפקטים', G_KO = 'התקדמות K.O.';
+const pw = (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower;
+/** The timing tab's axes (lab.js timeline): the effect rows on the punch power, on the dance fill, on the K.O. progress. */
+export const axes = [
+  { id: 'p', label: 'עוצמת המכה (power)', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), at: pw, rows: effectTimelineRows('p'), pointText: '100' },
+  { id: 'f', label: 'מילוי הריקוד', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, at: (s) => s.fight?.full ?? 0, rows: effectTimelineRows('f') },
+  { id: 'k', label: 'התקדמות K.O.', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, at: (s) => s.fight?.ko ?? 0, rows: effectTimelineRows('k') },
+];
+export const meta = { title: 'FIGHT: ריקוד + אפקטים', strips: 5, fold: 'max',
+  note: 'הריקוד של FIGHT והאפקטים שנוספים למכות, כל אפקט בשורה משלו בטבלה: מתי הוא נכנס (עוצמת מכה, מילוי הריקוד, התקדמות K.O.), כל כמה מכות, כמה חזק ובאיזה צבע. הכול כבוי עד שמדליקים. הצבעים תמיד של הסצנה. ההבזק והעלייה של המכה עצמה הם בטאב "מכה"; כאן אפשר להציג אותם יחד (הצג גם את המכה עצמה). צד A (Rust) לא השתנה: הוא עדיין מראה את המשחק של היום, עם המד וערכת הצבעים שלו.',
+  axes, timeline: axes[0].rows, defaultGroup: G_FX };
 export const params = [
   { group: G_DANCE, key: 'mode', label: 'סגנון הריקוד (beat_dance)', min: 0, max: 6, step: 1, def: 2, names: BEAT_MODES.map((m) => m.name), moreList: BEAT_MODES.map((m, i) => `${i} ${m.name}: ${m.help}`),
     help: 'איך האורות התחתונים רוקדים עם הביט. המספר והשם מופיעים ליד הערך; לחץ ⓘ לתיאור כל סגנון. 2 = ברירת המחדל במשחק.' },
@@ -39,30 +42,9 @@ export const params = [
   { group: G_DANCE, key: 'gain', label: 'עוצמה כללית (Gain)', min: 0, max: 2, step: 0.05, def: 1,
     help: 'מכפיל את כל האור של הריקוד (רק במעבדה, לא פרמטר במשחק). 1 = כמו שהוא.' },
   { group: G_DANCE, key: 'showPunch', label: 'הצג גם את המכה עצמה (הבזק + עלייה)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
-    help: 'דולק = ההבזק והעלייה של המכה (כמו בלשונית "מכה", עם ההגדרות שלה) מתנגנים כאן על הריקוד, כמו במשחק. כבוי = רק הריקוד ואפקטי השלבים, בלי המכה עצמה.' },
-  { group: G_DANCE, key: 'accents', label: 'אפקטי השלבים על המכות (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
-    help: 'דולק = האפקטים שהמד מוסיף (טבעת חום, ארקייד, סערה) מתנגנים על המכות. כבוי = כולם מושתקים בבת אחת, בלי לגעת בהגדרות של כל אחד (הם בטאבים שלהם).' },
-
-  { group: G_METER, key: 'maxTier', label: 'שלב מקסימלי (meter_max_tier)', min: 0, max: 3, step: 1, def: MD.maxTier, names: ['0 כבוי', '1 אש + טבעת', '2 ארקייד', '3 סערה'],
-    help: 'עד איזה שלב המד מגיע: 0 = המד לא משנה כלום, 1 = פס מלא + טבעת חום, 2 = + ארקייד, 3 = + סערה. ברירת המחדל במשחק 1; העלו ל-3 כדי לראות הכול.' },
-  { group: G_METER, key: 'fillSec', label: 'שניות עד שהמד מלא (meter_fill_sec)', min: 2, max: 120, step: 1, def: MD.fillSec,
-    help: 'כמה שניות של מכות חזקות ורצופות ממלאות את המד מאפס. גבוה = קשה להגיע לשלבים הגבוהים. (מכה 85 פעמיים בשנייה: שלב 1 אחרי ~4 ש׳, 2 אחרי ~10, 3 אחרי ~16.)' },
-  { group: G_METER, key: 'drainSec', label: 'שניות להתרוקנות המד (meter_drain_sec)', min: 0.5, max: 30, step: 0.5, def: MD.drainSec,
-    help: 'כמה שניות לוקח למד מלא להתרוקן אחרי שהמכות נפסקות. שלב 0 חוזר כ-2.5 שניות אחרי המכה האחרונה.' },
-  { group: G_METER, key: 'activityFull', label: 'מחלק יעד הפעילות (ACTIVITY_FULL)', min: 0.5, max: 6, step: 0.1, def: MC.activityFull,
-    help: 'היעד של המד = פעילות ÷ המספר הזה. 2 = שתי מכות 85 בשנייה מחזיקות אותו על 1. נמוך = קל למלא (מכות בינוניות מספיקות), גבוה = צריך להכות הרבה יותר.' },
-  { group: G_METER, key: 'activityTau', label: 'דעיכת הפעילות בשניות (ACTIVITY_TAU)', min: 0.3, max: 6, step: 0.1, def: MC.activityTau,
-    help: 'כל מכה מוסיפה (עוצמה÷100)² לפעילות, והיא דועכת בקבוע הזמן הזה. נמוך = המד רגיש לקצב הנוכחי בלבד, גבוה = זוכר מכות ישנות.' },
-  { group: G_METER, key: 'tierAt1', label: 'סף שלב 1 (TIER_AT[0])', min: 0.05, max: 0.5, step: 0.01, def: MC.tierAt1,
-    help: 'באיזו מלאות של המד מתחיל שלב 1 (מוצג בסימון על הפס, וקובע את חיתוך השלב המקסימלי). הטווחים של כל אפקט הם משלו, בטאבים של האפקטים. קבוע בקוד: 0.2.' },
-  { group: G_METER, key: 'tierAt2', label: 'סף שלב 2 (TIER_AT[1])', min: 0.1, max: 0.8, step: 0.01, def: MC.tierAt2,
-    help: 'באיזו מלאות מתחיל שלב 2 (צבעי ארקייד ואפקטי ארקייד על מכות 75+). קבוע בקוד: 0.5.' },
-  { group: G_METER, key: 'tierAt3', label: 'סף שלב 3 (TIER_AT[2])', min: 0.3, max: 1, step: 0.01, def: MC.tierAt3,
-    help: 'באיזו מלאות מתחיל שלב 3 (סערה: ברק, רעם, ברד, משב ורעם רחוק). קבוע בקוד: 0.8.' },
-  { group: G_METER, key: 'hyst', label: 'היסטרזיס בין שלבים (TIER_HYST)', min: 0, max: 0.2, step: 0.01, def: MC.hyst,
-    help: 'כמה מתחת לסף השלב צריך לרדת כדי לצאת ממנו, כדי שהאפקטים לא יהבהבו על הגבול. קבוע בקוד: 0.05.' },
-  { group: G_METER, key: 'fadeSec', label: 'שניות למעבר צבעים בין שלבים (FADE_SEC)', min: 0.1, max: 4, step: 0.1, def: MC.fadeSec,
-    help: 'כמה זמן לוקח לצבעי המכה להיגלל מפלטה לפלטה (אש → ארקייד → סערה) כשהשלב משתנה. קבוע בקוד: 1.' },
+    help: 'דולק = ההבזק והעלייה של המכה (כמו בלשונית "מכה", עם ההגדרות שלה) מתנגנים כאן על הריקוד, כמו במשחק. כבוי = רק הריקוד והאפקטים, בלי המכה עצמה.' },
+  { group: G_DANCE, key: 'accents', label: 'אפקטי הטבלה על המכות (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
+    help: 'דולק = האפקטים שהודלקו בטבלה מתנגנים על המכות. כבוי = כולם מושתקים בבת אחת, בלי לגעת בהגדרות של כל שורה.' },
 
   { group: G_FULL, key: 'fullSec', label: 'שניות עד פס מלא (fullstrip_sec)', min: 0.5, max: 30, step: 0.5, def: MD.fullSec,
     help: 'כמה שניות של מכות (פעם בשנייה, עוצמה 30+) עד שהריקוד ממלא את כל הפס. נמוך = מתמלא מהר.' },
@@ -75,17 +57,21 @@ export const params = [
   { group: G_FULL, key: 'fullHoldSec', label: 'שניות שמכה שומרת על הפס פעיל (FULL_HOLD_SEC)', min: 0.3, max: 4, step: 0.05, def: MC.fullHoldSec,
     help: 'אחרי מכה, הפס ממשיך להתמלא כל כך הרבה זמן (פער שעדיין נחשב מכות כל שנייה). קבוע בקוד: 1.25.' },
 
-  ...fxParams(G_PALETTE, G_FULL),
+  { group: G_KO, key: 'koBar', label: 'גודל פס הנקודות (נקודות עד K.O.)', min: 100, max: 5000, step: 50, def: 1000,
+    help: 'במצב "מהמכות": כל מכה מוסיפה לפס נקודות לפי העוצמה שלה (מדד המשחק: 33 נקודות למכה עד עוצמה 20, ומשם עד פי 5 בעוצמה 100) וההתקדמות היא הנקודות חלקי הגודל הזה. 1000 = fight_bar_size של המשחק (30 מכות רגילות). פס מלא מחזיק שנייה וחצי ומתחיל מאפס. בלי סבבים עולים ובלי בונוס תזמון.' },
+  { group: G_KO, key: 'koDecay', label: 'התרוקנות הפס (נקודות בשנייה)', min: 0, max: 500, step: 5, def: 0,
+    help: 'במצב "מהמכות": כמה נקודות הפס מאבד בשנייה, שנייה אחרי המכה האחרונה. 0 = לא מתרוקן (fight_decay_per_sec במשחק: 0).' },
+  ...fxTableParams(G_FX),
 ];
 
 export function render(t, inp, out) {
-  // the punch itself on top (the 'מכה' tab: dance ducked under flash + rise, the tier effects over them), the dance coming back here
+  // the punch itself on top (the 'מכה' tab: dance ducked under flash + rise, the effects over them), the dance coming back here
   // through punch.js's own call of this effect (inp.opts set = a sub-call: no delegating again)
   if (inp.p.showPunch >= 1 && !inp.opts) { inp.sub('punch', t, out, { fromFight: true, accents: inp.p.accents }); return; }
   const p = inp.p, n = inp.n, K = Math.max(1, inp.cols || 1), col = inp.col ?? 0, sh = inp.shared || (inp.state);
   if (col === 0) {
     // one BeatLayer for all columns, advanced once per frame by column 0
-    const own = riseColour(inp.scene), m = inp.meter;
+    const own = riseColour(inp.scene), m = inp.fight;
     const key = `${p.mode}|${p.mix}|${p.smoothness}|${p.hatSparkle}|${K}|${own}`;
     if (!sh.beat) { sh.beat = new BeatLayer(); sh.seen = -1; sh.env = new BackgroundEnvelope(); }
     if (sh.key !== key) {
@@ -95,14 +81,13 @@ export function render(t, inp, out) {
     }
     if (sh.grid !== inp.beat?.grid) { sh.grid = inp.beat?.grid; sh.beat.setTrack(sh.grid || null); }
     sh.beat.drums = p.drums;
-    // the meter on the beat style (brainleds.js meterBeat): fields toward their full-strip targets by the background level, the
-    // fallback colour in the tier palette, the boost at least the lift. No meter / level 0 at fire: the style exactly as built.
-    const bg = m ? m.background : 0, fb = m ? beatFallback(m.palette, own) : null;
+    // the follower on the beat style (brainleds.js meterBeat): fields toward their full-strip targets by the background level, the
+    // boost at least the lift. No follower / level 0: the style exactly as built.
+    const bg = m ? m.background : 0;
     let s = sh.base;
-    if (m && (bg > 0 || fb)) {
+    if (m && bg > 0) {
       s = { ...sh.base };
       for (const [k, v] of beatTargets(m.style.fullMinLit)) if (typeof s[k] === 'number') s[k] = beatField(s[k], v, bg);
-      if (fb) s.fallback = fb;
     }
     sh.beat.s = s;
     if (bg > 0) { const lift = beatLift(bg); if (lift > 0) sh.beat.boost = Math.max(sh.beat.boost, Math.min(lift, s.boostMax ?? 1.6)); }
@@ -118,7 +103,7 @@ export function render(t, inp, out) {
   }
   const f = sh.frames?.[col];
   if (f) for (let i = 0; i < out.length; i++) out[i] += f[i] * p.gain;
-  if (p.accents >= 1 && !inp.opts?.noAccents) { // the tier effects over the dance (the whole-punch tab draws them over the rise instead)
+  if (p.accents >= 1 && !inp.opts?.noAccents) { // the table's effects over the dance (the whole-punch tab draws them over the rise instead)
     const x = new Float32Array(out.length);
     inp.sub('tierfx', t, x);
     for (let i = 0; i < out.length; i++) out[i] = Math.min(1, out[i] + x[i]);

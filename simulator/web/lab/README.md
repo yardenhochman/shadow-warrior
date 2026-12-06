@@ -117,28 +117,39 @@ engine cfg.
 so it dithers like the home strip. It covers takeover, release, a closed tab, a silent tab, no fight while held, a take
 refused in FIGHT and Stop installation unchanged. It also writes the wire bytes of the rise at 30 and 95 as PNGs: time down, LED 0 left.
 
-## FIGHT: ריקוד + מד פעילות (Yarden 6.12)
+## FIGHT: ריקוד + אפקטים (Yarden 6.12)
 
-The FIGHT tab is the dance plus the game's activity meter, not the punch itself (the base flash / rise is the "מכה" tab); "הצג גם את המכה עצמה"
-(default on) layers that punch (punch.js, with its own params) over the dance so the tab matches the game. `meter.js` is a port of
-`brain-rs/led/src/meter.rs` (same constants and update order; `node simulator/web/lab/test/meter_check.mjs` re-runs the Rust tests' scenarios).
-The meter panel shows the level with the tier marks, the tier and palette, the full-strip follower and the Rust meter's readout from the A side.
+The FIGHT tab is the beat dance plus nine effects, each in its own table row; the base punch (flash + rise) is the "מכה" tab, and "הצג גם את המכה עצמה"
+(default on) layers it (punch.js) over the dance. **The theme meter is gone from side B** (Yarden: players will not understand a theme that keeps
+changing): no tiers, no palette shift (fire > arcade > storm), no activity-level gating, no level parking; the colours are always the scene's own.
+Side A (Rust / wasm) is unchanged and still shows today's game with its meter; the tab says so in one help line. `meter.js` / the old per-tier part of
+`tierset.js` stay only as the port of `meter.rs` that `test/meter_check.mjs` checks against the Rust tests; the lab does not use them.
 
-- **Dance fill (manual) / from punches**: the game has two separate things and the panel shows them apart. The *fill* (`meter.rs` `full`, exposed as
-  `background`) is how much of the strip the beat dance fills: it rises with strong punches (power >= 30) and drains ~4 s after the last one. The
-  *level* (activity) switches the tiers (0.2 / 0.5 / 0.8): palette fire > arcade > storm and the nine tier effects; live `meter_max_tier` is 1, so
-  the game never reaches arcade / storm. "מילוי ידני" (default) is "מילוי הריקוד (ידני)": the slider, or a drag on the "פס מלא" bar, parks `full`
-  (no rise, no drain, punches do not move it) and nothing else: the level still comes from the punches, capped by max tier as in the game, so the
-  palette stays the scene's own at the defaults. "מהמכות (כמו במשחק)" lets the punches drive both. Mode and fill are stored per stage
-  (`swlab:in:fight`: `meterManual`, `meterFill`). Under "מתקדם: שלב אפקטים וצבעים" (default off, key `meterParkLevel` + `meterLevel`) the old level
-  parking remains for previewing stages the live game never reaches: it parks the level (no drain, no hysteresis) and lifts the max tier cap to 3.
-  Punches (buttons, bag, auto-punch) fire the tier effects of whatever level is shown. The auto-punch's power (85) is under "מתקדם".
-- **Per effect** (`tierset.js`, one param group each): the nine tier effects (heat ring; K.O. FLASH, PIXEL BLAST, FIREBALL; LIGHTNING, THUNDERCLAP, HAIL;
-  GUST, RUMBLE), the two palette shifts and the dance's growth to the full strip each have on/off and a meter-level range (from/to, defaults = the
-  game's tier thresholds 0.2 / 0.5 / 0.8); the effects also the weakest punch (75 heavy / 45 hook), brightness and colours (the game's colour until one
-  is picked). Heavies keep the game's rotation but skip an effect that is off, out of range or too strong for the punch. The "תזמון" tab shows every
-  range on the meter-level axis (`meta.axis` / `meta.axisValue` name the axis and its cursor) and the rows light up while the level is inside.
-- `test/fight_fx_check.mjs` replays a fixed punch script through the version before the per-effect settings (git `ffbc5c4`) and the current one: level,
-  tier, palette, background, accents and the tier effects' pixels must be identical at the defaults (max tier 1 and 3); it also checks the new settings.
-- `effects/tierfx.js` plays the tier effects (a port of presets/rig.rs, accent.rs and the preset tables); `rise.js`, `flash.js` and `punch.js` take the
-  tier palette and the meter's beat duck. `meter_max_tier` is 1 in the game: raise it to 3 (or use the advanced level parking, which ignores it) to see everything. A parked fill never changes the max tier.
+`fightfx.js` is the model (`FightState`), `effects/fight.js` holds the params, `lab.js` the UI (`fightBox`, `fxTable`).
+
+- **The follower stays**: the dance grows into the whole strip by the full-strip follower (meter.rs `full` / `background`: rises with punches of power >= 30,
+  drains ~4 s after the last), same maths as before (`FightState.advance` vs `ActivityMeter`, frame for frame in the test).
+- **Manual drivers** (default manual, stored in `swlab:in:<stage>`): "מילוי הריקוד" (`meterManual`, `meterFill`: the slider or a drag on the bar parks the
+  follower) and "התקדמות ל-K.O." (`koManual`, `koLevel`). "מהמכות" lets the punches drive them. K.O. progress from punches is a simple points model:
+  each punch adds `scorePunch(...).points` (33.3 up to power 20, linear up to 5x at power 100, no timing bonus, no round growth) divided by "גודל פס
+  הנקודות" (`koBar`, default 1000 = `fight_bar_size`; 30 plain punches fill it); `koDecay` points/s drain it after 1 s without a punch (game: 0). A full
+  bar holds 1.5 s and restarts from 0. Stale keys of the removed meter (`meterParkLevel`, `meterLevel`, `maxTier`, `heatOn`, ...) are ignored.
+- **Status panel**: dance fill, K.O. progress, how many rows are on, and which rows a punch at the selected power would fire now (the same `plan()` the
+  punch uses, without moving counters); firing rows get a dot in the table. The FIGHT tab has its own power slider there; the whole-punch tab uses the drive box's.
+- **Effects table** (params group "אפקטים", `x_<effect>_<field>` keys): a collapsed row per effect (name, on/off, one-line summary), opening to
+  punch power from..to (0..100), dance fill from..to (0..1, the follower when the punch lands), K.O. progress from..to (0..1, the bar before the punch's
+  own points), "every Nth qualifying punch", brightness, colour source and a "נסה" button that fires it once ignoring every gate. **All off by default.**
+  Bounds are inclusive; the three ranges are ANDed. Power gates see the raw punch power (the follower keeps the scored intensity as before).
+- **Priority**: a punch fires the qualifying rows whose own counter reached N, in table order, at most "מקסימום אפקטים נוספים למכה" (default 1). A row cut by
+  the limit keeps its turn (its counter is not reset); there is no other rotation or turn-taking.
+- **Colours**: default "צבע הסצנה": per effect, slot colours derived from the scene's hue and accents (`sceneCols`; scenes without accents fan out around
+  the base hue), carried in the accent's `cols` (tierfx keeps each layer's own saturation, so this changes the hue). "צבעי המשחק" = the original colours.
+  "בחירה ידנית" uses the pickers, which are collapsed under "בחירת צבעים ידנית" (a pick switches to manual; "חזרה לצבעי המשחק" restores the originals).
+- **Timing tab**: the effect rows on a selectable axis (power / dance fill / K.O. progress; `meta.axes`, choice kept in `swlab:ax:<effect>`), drag the ends.
+  The whole-punch tab shows its layers plus the same rows (they edit the FIGHT params).
+- `test/fight_fx_check.mjs`: defaults (nothing fires, defaults agree with the param defs, stale keys ignored), each gate at and around its bounds for all nine
+  effects, every Nth, max-per-punch priority, preview = real punch (random mix), scene vs picked vs original colours (tierfx draws each), the K.O. model, the
+  follower against the old `ActivityMeter`, and the "all effects off" identity: the whole B frames (FIGHT tab with and without the punch, parked and live fill,
+  whole-punch tab, 5 columns) equal git `ce6ea84` at max tier 1 with the heat ring off, so the liked look is untouched. Not covered by node: the DOM wiring
+  (checked by a headless 400 px browser run: expand, toggle, gates, "נסה", slider persistence, timing axes).
+- `effects/tierfx.js` plays the effects (a port of presets/rig.rs, accent.rs and the preset tables). Hail / gust / rumble etc. are the game's drawings.

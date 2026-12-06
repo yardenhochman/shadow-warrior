@@ -5,7 +5,6 @@
 // The game plays a strong punch's echoes through the gallery's "strong" accent, whose brightness is 0.6 + 0.4 k (not the impact's 0.85 + 0.15 k): both
 // are params. The punch's rise, sparks and timing segment are the "עמוד עלייה" tab. Checked frame by frame against the wasm build by test/flash_check.mjs.
 import { clamp, mix3, fill, riseColour } from '../fxlib.js';
-import { mixPalette } from '../meter.js';
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 const G_IMP = 'הבזק פגיעה', G_STR = 'הבזק מכה חזקה', G_ECHO = 'הדהודים (מכה חזקה)', G_FEST = 'הדהודים חגיגיים (מכה בינונית)';
 const FLASH_HEX = '#ffebc7', STRONG_HEX = '#ff26d9';   // the game's exact [1, .92, .78] and [1, .15, .85]
@@ -63,7 +62,7 @@ export function look(inp, pu = inp.punches[inp.punches.length - 1]) {
   const k = clamp(pu.intensity / Math.max(1, p.peakPower), 0, 1), amp = p.amp + (1 - p.amp) * k;
   const strong = p.strongOn > 0 && power >= p.strongFrom, festive = p.strongOn > 0 && p.festiveOn > 0 && !strong ? festiveOf(p, power) : 0;
   const own = { base: riseColour(inp.scene), strong: col(p.strongColor, [1, 0.15, 0.85], STRONG_HEX) };
-  const pal = mixPalette(own, inp.meter?.palette ?? [0, 0]);   // the FIGHT meter's tier palette
+  const pal = own;
   const hold = p.ms / 1000, eh = p.echoHold * hold, echoes = [];
   const base = col(p.flashColor, [1, 0.92, 0.78], FLASH_HEX);
   const flashCol = strong ? mix3(pal.strong, [1, 1, 1], p.strongWhite) : base;

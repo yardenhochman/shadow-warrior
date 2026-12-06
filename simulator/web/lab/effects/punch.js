@@ -1,25 +1,33 @@
 // The whole punch as the strip shows it in FIGHT (Yarden 6.12): every layer of one punch together, composed as the game composes them (brain-rs
 // fight_fx.rs + brainleds.js + meter.rs), so you see how the layers sit on each other:
 //   1. the beat dance under everything (fight.js), DUCKED to `duck` (0.1) while the punch plays - flash + two climbs + 80 ms - then back over 0.25 s,
-//      ducking less while the meter's background is up (meter::duck_with);
+//      ducking less while the dance fills the strip (meter::duck_with);
 //   2. the impact FLASH takes the whole frame over while it holds (flash.js); after it the strong / festive ECHOES are added to the frame;
 //   3. the RISE, the SPARKS at its top and the timing SEGMENT (rise.js), added (look "game") or drawn over the dance as one solid run (look "lab");
-//   4. the meter's tier effects (tierfx.js) added over everything.
+//   4. the FIGHT tab's effects table (tierfx.js: the rows that are on and whose gates the punch meets) added over everything.
 // It composes the OTHER proto files, so every number of those tabs (colours, ranges, thresholds) shows here too; the params below are only what the
 // composition adds: which layers play, for which punch powers, and the duck. test/punch_check.mjs compares it with the wasm build.
 import { clamp, riseUpSec } from '../fxlib.js';
 import { duckWith } from '../meter.js';
+import { effectTimelineRows } from '../fightfx.js';
 const G_L = 'שכבות המכה', G_D = 'עמעום הריקוד בזמן המכה';
 
 export const meta = { title: 'מכה מלאה: כל השכבות יחד', strips: 5, fold: 'max', seqSec: 2.2,
-  note: 'כל מה שקורה במכה אחת במשחק, כמו שהמנוע מרכיב: ריקון הביט (FIGHT) מתחת ומעומעם בזמן המכה; הבזק הפגיעה שולט בכל הפס; אחריו הדהודים, עמוד עלייה וירידה עם ניצוצות ופס תזמון; ומעל הכול אפקטי שלבי המד. כל שכבה נקבעת בלשונית שלה (הבזק והדהוד, עמוד עלייה, FIGHT); כאן מחליטים אילו שכבות מנגנות ועם איזה עמעום.',
-  buttons: '"מכה" נותנת מכה בעוצמה שבסליידר (חזקה מ-75, חגיגית מ-40); "זמן מאז המכה" עובר על הרצף פריים אחרי פריים; כל מכה מזינה גם את מד הפעילות (למטה) ואת הריקוד.',
-  axis: { max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), label: 'עוצמת המכה (power)', at: (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower, pointText: '100' },
-  timeline: [
-    { label: 'ריקוד מעומעם', from: 'duckFrom', to: 'duckTo', on: 'dance', color: '#ffb000' },
-    { label: 'הבזק והדהודים', from: 'flashFrom', to: 'flashTo', on: 'flash', color: '#fff2d9' },
-    { label: 'עלייה, ניצוצות, פס תזמון', from: 'riseFrom', to: 'riseTo', on: 'rise', color: '#ff8a3d' },
-  ] };
+  note: 'כל מה שקורה במכה אחת במשחק, כמו שהמנוע מרכיב: ריקון הביט (FIGHT) מתחת ומעומעם בזמן המכה; הבזק הפגיעה שולט בכל הפס; אחריו הדהודים, עמוד עלייה וירידה עם ניצוצות ופס תזמון; ומעל הכול האפקטים שהודלקו בטבלת לשונית FIGHT. כל שכבה נקבעת בלשונית שלה (הבזק והדהוד, עמוד עלייה, FIGHT); כאן מחליטים אילו שכבות מנגנות ועם איזה עמעום.',
+  buttons: '"מכה" נותנת מכה בעוצמה שבסליידר (חזקה מ-75, חגיגית מ-40); "זמן מאז המכה" עובר על הרצף פריים אחרי פריים; כל מכה מזינה גם את התקדמות ה-K.O. ואת מילוי הריקוד (למטה).',
+  axes: null, timeline: null };
+const LAYER_ROWS = [
+  { label: 'ריקוד מעומעם', from: 'duckFrom', to: 'duckTo', on: 'dance', color: '#ffb000' },
+  { label: 'הבזק והדהודים', from: 'flashFrom', to: 'flashTo', on: 'flash', color: '#fff2d9' },
+  { label: 'עלייה, ניצוצות, פס תזמון', from: 'riseFrom', to: 'riseTo', on: 'rise', color: '#ff8a3d' },
+];
+// the timing tab: the layers on the punch power, and the FIGHT tab's effect rows (their params live there) on power / dance fill / K.O. progress
+meta.axes = [
+  { id: 'p', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), label: 'עוצמת המכה (power)', at: (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower, pointText: '100', rows: [...LAYER_ROWS, ...effectTimelineRows('p')] },
+  { id: 'f', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'מילוי הריקוד', at: (s) => s.fight?.full ?? 0, rows: effectTimelineRows('f') },
+  { id: 'k', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'התקדמות K.O.', at: (s) => s.fight?.ko ?? 0, rows: effectTimelineRows('k') },
+];
+meta.timeline = meta.axes[0].rows;
 export const params = [
   { group: G_L, key: 'dance', label: 'ריקוד מתחת למכה (dance)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
     help: 'דולק = הריקוד של לשונית FIGHT מתחת למכה; כבוי = רק שכבות המכה על רקע חשוך.' },
@@ -29,7 +37,7 @@ export const params = [
   { group: G_L, key: 'rise', label: 'עלייה, ניצוצות ופס תזמון (rise)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'לשונית "עמוד עלייה".' },
   { group: G_L, key: 'riseFrom', label: 'העלייה מעוצמה', min: 0, max: 100, step: 1, def: 0 },
   { group: G_L, key: 'riseTo', label: 'העלייה עד עוצמה (100 = בלי גבול)', min: 0, max: 100, step: 1, def: 100 },
-  { group: G_L, key: 'tier', label: 'אפקטי שלבי המד (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'טבעת חום, ארקייד וסערה שהמד מוסיף על מכות חזקות (מוגדרים בלשונית FIGHT).' },
+  { group: G_L, key: 'tier', label: 'אפקטי הטבלה (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'האפקטים שהודלקו בטבלה של לשונית FIGHT (שם מגדירים מתי כל אחד נכנס).' },
   { group: G_D, key: 'duck', label: 'עמעום הריקוד בזמן מכה (duck)', min: 0, max: 1, step: 0.05, def: 0.1, when: (p) => p.dance >= 1,
     help: 'כמה מהריקוד נשאר בזמן שההבזק והעלייה מתנגנים: 0.1 = 10% (כמעט כבוי), 1 = בלי עמעום. במשחק: 0.1.' },
   { group: G_D, key: 'duckPad', label: 'שניות עמעום נוספות אחרי העלייה', min: 0, max: 0.5, step: 0.01, def: 0.08, when: (p) => p.dance >= 1, help: 'העמעום נמשך הבזק + שתי עליות + הזמן הזה (base_punch_sec + 0.08). במשחק: 0.08.' },
@@ -53,7 +61,7 @@ export function render(t, inp, out) {
     }
     const tmp = new Float32Array(out.length);
     inp.sub('fight', t, tmp, { noAccents: true });
-    duck = duckWith(duck, inp.meter?.background ?? 0);
+    duck = duckWith(duck, inp.fight?.background ?? 0);
     for (let i = 0; i < out.length; i++) out[i] += tmp[i] * duck;
   }
   if (doFlash) inp.sub('flash', t, out);   // the echoes: a light added to the frame (the takeover case returned above)
@@ -64,7 +72,7 @@ export function render(t, inp, out) {
     else for (let i = 0; i < inp.n; i++) if (r[i * 3] + r[i * 3 + 1] + r[i * 3 + 2] > 0) { out[i * 3] = r[i * 3]; out[i * 3 + 1] = r[i * 3 + 1]; out[i * 3 + 2] = r[i * 3 + 2]; }   // the lab's solid run
   }
   if (inp.opts?.accents === 0 || p.tier < 1) return; // called from the FIGHT tab with its tier effects switched off, or off here
-  const x = new Float32Array(out.length); // the meter's tier effects, added over everything (accent layer, Blend::Add)
+  const x = new Float32Array(out.length); // the table's effects, added over everything (accent layer, Blend::Add)
   inp.sub('tierfx', t, x);
   for (let i = 0; i < out.length; i++) out[i] = Math.min(1, out[i] + x[i]);
 }
