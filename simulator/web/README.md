@@ -676,6 +676,8 @@ brain pages; without a bridge it says it needs one. Test: `test/music_days_e2e.m
 
 ## Test
 
+Tests that save picks (`picks_e2e.mjs`, `punch_gallery_e2e.mjs`) must never run against the live checkout: see [test/README.md](test/README.md) (`picks_safety.mjs run <test>` starts a scratch copy with a non-committing bridge; the tests refuse anything else).
+
 `test/e2e.mjs` drives the whole loop headless (fake mic, shout to FIGHT, music,
 punches, COOLDOWN, re-arm, YAML export) at desktop and phone sizes. Usage is in
 the file header; it exits 1 on any problem. `test/live.mjs` checks live mode against a

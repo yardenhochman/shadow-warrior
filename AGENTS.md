@@ -98,6 +98,9 @@ Standard Bluetooth speakers are used for the speakers. They are connected to the
 - NEVER say "ready to push when you are" - YOU must push
 - If push fails, resolve and retry until it succeeds
 
+**Before every push, check that the tuned values did not change** (Yarden's picks and config values stay as he set them):
+`git diff ecea1e3 HEAD -- simulator/web/picks.json brain-rs/config.yaml` must show only changes you intended (picks.json: none; `md5sum simulator/web/picks.json` = d07c840a98600863f291aedba39f82d2). Anything else: do not push. Tests that save picks run only on a scratch copy: `node simulator/web/test/picks_safety.mjs run simulator/web/test/picks_e2e.mjs` (see `simulator/web/test/README.md`); they refuse a bridge that commits or serves this checkout.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
 ## Beads Issue Tracker
 

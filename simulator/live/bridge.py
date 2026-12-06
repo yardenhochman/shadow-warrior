@@ -1159,8 +1159,10 @@ def make_app(hub):
     picks_lock = asyncio.Lock()
 
     async def picks(req):  # the page's "Save my picks": write simulator/web/picks.json (+ brain config.yaml values) and commit them locally
+        if req.method == "GET":  # status for tests: will a save commit, and into which checkout (test/picks_safety.mjs refuses to save unless safe)
+            return web.json_response({"commit": bool(getattr(hub, "picks_commit", True)), "repo": str(REPO.resolve())})
         if req.method != "POST":
-            return web.json_response({"error": "POST only"}, status=405)
+            return web.json_response({"error": "GET (status) or POST (save)"}, status=405)
         try:
             payload = await req.json()
             if not isinstance(payload, dict):

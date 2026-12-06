@@ -85,7 +85,7 @@ Yarden's choices survive a wiped profile, a new machine or the station sim, they
   settings to `POST /live/picks`, and the bridge (`picks.py`) writes picks.json (pretty, sorted), edits the matching values
   in `brain-rs/config.yaml`, and commits exactly those paths locally (never `-a`, never other files, never pushes). If git
   is busy or config.yaml has other uncommitted changes, it says "saved, not yet committed" (config.yaml is then left out of the commit).
-  `--no-picks-commit` turns committing off (tests).
+  `--no-picks-commit` turns committing off (tests). `GET /live/picks` answers `{commit, repo}` (will a save commit, and into which checkout); the picks tests read it and refuse to save unless commits are off and the checkout is a scratch copy.
 - The panel header shows "N unsaved" while the live values differ from picks.json; the bar lists the unsaved changes and, after a
   save, what changed against the previous picks. **Revert to saved** (`picks_revert`) puts every value back to the picks (else its default).
 - **Brain export:** config.yaml is edited in place, not an overlay file. The station only reads config.yaml through

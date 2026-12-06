@@ -7,7 +7,7 @@
 //  (d) the roles persist through "Save my picks" (picks.json prefs keys) and "Revert to saved", with the unsaved dot;
 //      a local page (no engine) then starts from the saved roles.
 // Run (fake WLED on 127.0.0.3: this test listens on its UDP port 21324; your own bridge port, no commits):
-//   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.3 --no-picks-commit
+//   node simulator/web/test/picks_safety.mjs run simulator/web/test/punch_gallery_e2e.mjs   (scratch copy + bridge with --no-picks-commit; refuses otherwise)
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/punch_gallery_e2e.mjs
 // Env: SHOTS (screenshot dir). A 404 is a problem except for music files (a worktree has no audio). The test overwrites simulator/web/picks.json and brain-rs/config.yaml of the checkout the bridge
 // serves and restores both. Exits 1 on any problem.
@@ -19,6 +19,7 @@ import dgram from 'dgram';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { assertPicksSafe } from './picks_safety.mjs';
 const require = createRequire(import.meta.url);
 const PW = process.env.PLAYWRIGHT_CORE || 'playwright-core';
 const { chromium } = require(PW);
@@ -28,6 +29,7 @@ const PAGE = `${BASE}simulator/web/index.html?live=1`;
 const OUT = process.env.SHOTS || 'sim-shots'; mkdirSync(OUT, { recursive: true });
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const PICKS = join(ROOT, 'simulator/web/picks.json'), YAML = join(ROOT, 'brain-rs/config.yaml');
+await assertPicksSafe(BASE, ROOT);  // before anything can save: exits 1 if the bridge would commit or serves the live checkout
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 const problems = [], results = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

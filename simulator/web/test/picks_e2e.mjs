@@ -10,7 +10,7 @@
 //   saves from its own button; ?picks=0 ignores the file.
 // The test overwrites simulator/web/picks.json and brain-rs/config.yaml of the checkout the bridge serves and restores both at the end.
 // Run (your own port; the bridge must not commit):
-//   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port 8798 --host 127.0.0.1 --wled none --no-picks-commit
+//   node simulator/web/test/picks_safety.mjs run simulator/web/test/picks_e2e.mjs   (scratch copy + bridge with --no-picks-commit; refuses otherwise)
 //   LIVE_URL=http://127.0.0.1:8798/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/picks_e2e.mjs
 // Exits 1 on any problem.
 import { createRequire } from 'module';
@@ -19,6 +19,7 @@ import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { assertPicksSafe } from './picks_safety.mjs';
 const require = createRequire(import.meta.url);
 const PW = process.env.PLAYWRIGHT_CORE || 'playwright-core';
 const { chromium } = require(PW);
@@ -27,6 +28,7 @@ const BASE = (process.env.LIVE_URL || 'http://127.0.0.1:8798/').replace(/\/?$/, 
 const PAGE = `${BASE}simulator/web/index.html?live=1`;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const PICKS = join(ROOT, 'simulator/web/picks.json'), YAML = join(ROOT, 'brain-rs/config.yaml');
+await assertPicksSafe(BASE, ROOT);  // before anything can save: exits 1 if the bridge would commit or serves the live checkout
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 const problems = [], results = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
