@@ -105,6 +105,35 @@ impl ArenaState {
         Self::LEGACY_NAMES.iter().find(|(_, st)| *st == self).map(|(old, _)| *old)
     }
 
+    /// The states to pass through, in order and ending with `to`, to get from this state to `to` along valid transitions
+    /// (empty when already there; `None` never happens for the five states). Off is only a stop when it is the target:
+    /// it would blank the strip and broadcast "suspended" on the way. For a forced change (`POST /api/arena/state`): FIGHT ->
+    /// STANDBY walks FIGHT -> COOLDOWN -> SHOUT -> STANDBY, so every state's hooks run and the fight's music stops.
+    pub fn path_to(self, to: ArenaState) -> Option<Vec<ArenaState>> {
+        let mut prev: Vec<(ArenaState, ArenaState)> = Vec::new(); // (state, came from)
+        let mut queue = std::collections::VecDeque::from([self]);
+        while let Some(at) = queue.pop_front() {
+            if at == to {
+                let mut path = vec![at];
+                let mut cur = at;
+                while let Some((_, from)) = prev.iter().find(|(s, _)| *s == cur) {
+                    path.push(*from);
+                    cur = *from;
+                }
+                path.reverse();
+                return Some(path[1..].to_vec());
+            }
+            for next in Self::ALL {
+                let seen = next == self || prev.iter().any(|(s, _)| *s == next);
+                if !seen && at.can_transition_to(next) && (next != ArenaState::Off || to == ArenaState::Off) {
+                    prev.push((next, at));
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
+    }
+
     /// Check if a transition from this state to another is valid (docs/GAME.md, Transitions).
     pub fn can_transition_to(&self, to: ArenaState) -> bool {
         use ArenaState::*;
@@ -405,6 +434,35 @@ mod tests {
         }
         for s in ALL {
             assert_eq!(s.to_string().parse::<ArenaState>(), Ok(s));
+        }
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::ArenaState::{self, *};
+
+    #[test]
+    fn forced_changes_walk_the_valid_transitions_and_avoid_off_on_the_way() {
+        let path = |a: ArenaState, b: ArenaState| a.path_to(b).unwrap();
+        assert_eq!(path(Fight, Standby), vec![Cooldown, Shout, Standby], "a forced STANDBY ends the fight through COOLDOWN");
+        assert_eq!(path(Cooldown, Standby), vec![Shout, Standby]);
+        assert_eq!(path(Standby, Fight), vec![Shout, Fight]);
+        assert_eq!(path(Off, Fight), vec![Standby, Shout, Fight]);
+        assert_eq!(path(Shout, Standby), vec![Standby]);
+        assert_eq!(path(Fight, Off), vec![Off]);
+        assert!(path(Shout, Shout).is_empty());
+        for a in ArenaState::ALL {
+            for b in ArenaState::ALL {
+                let steps = a.path_to(b).unwrap_or_else(|| panic!("{a} -> {b}"));
+                let mut at = a;
+                for s in &steps {
+                    assert!(at.can_transition_to(*s), "{a} -> {b}: {at} -> {s}");
+                    at = *s;
+                }
+                assert_eq!(at, b);
+                assert!(!steps.iter().take(steps.len().saturating_sub(1)).any(|s| *s == Off), "{a} -> {b} passes through OFF");
+            }
         }
     }
 }

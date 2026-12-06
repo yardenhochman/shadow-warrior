@@ -246,6 +246,30 @@ async fn shout_and_punch_return_ok_and_publish_events() {
     assert_eq!(saw, (true, true));
 }
 
+/// A forced STANDBY during a fight is not refused with the fight (and its music) still running: it walks FIGHT -> COOLDOWN ->
+/// SHOUT -> STANDBY, so the music manager sees the FIGHT exit and stops.
+#[tokio::test]
+async fn forcing_standby_during_a_fight_ends_the_fight() {
+    use crate::core::ArenaState::{Fight, Shout};
+    use crate::core::Event;
+    let api = api().await;
+    api.state.state_machine.transition(Shout).await.unwrap();
+    api.state.state_machine.transition(Fight).await.unwrap();
+    let mut rx = api.state.event_bus.subscribe();
+
+    let v = api.post("/api/arena/state", json!({"state": "Standby"})).await;
+    assert_eq!(v["success"], true, "{v}");
+    assert!(api.arena_state().await.eq_ignore_ascii_case("standby"));
+
+    let mut chain = Vec::new();
+    while let Ok(Some(e)) = tokio::time::timeout(std::time::Duration::from_millis(200), rx.recv()).await {
+        if let Event::StateChanged { from, to, .. } = e {
+            chain.push(format!("{from}->{to}"));
+        }
+    }
+    assert!(chain.starts_with(&["FIGHT->COOLDOWN".into(), "COOLDOWN->SHOUT".into(), "SHOUT->STANDBY".into()]), "{chain:?}");
+}
+
 #[tokio::test]
 async fn shout_fills_energy_and_starts_fight() {
     let api = api().await;

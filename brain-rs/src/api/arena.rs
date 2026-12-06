@@ -100,15 +100,27 @@ pub async fn punch(
     Json(ApiResponse::<()>::ok())
 }
 
-/// POST /api/arena/state - Force a state transition
+/// POST /api/arena/state - Force a state change. Leaving a running FIGHT (or COOLDOWN) for SHOUT or STANDBY is not one
+/// step for the machine; it is walked through the states in between (`ArenaState::path_to`), so the exits run: a forced
+/// STANDBY during a fight ends the fight and stops its music instead of being refused with the fight still running.
+/// Every other target is one transition, refused when the machine does not allow it (SHOUT -> COOLDOWN would have to
+/// start a fight).
 pub async fn set_state(
     State(state): State<AppState>,
     Json(payload): Json<StateTransitionRequest>,
 ) -> Json<ApiResponse<()>> {
-    match state.state_machine.transition(payload.state).await {
-        Ok(_) => Json(ApiResponse::<()>::ok()),
-        Err(e) => Json(ApiResponse::<()>::error(e.to_string())),
+    use crate::core::ArenaState::{Cooldown, Fight, Shout, Standby};
+    let from = state.state_machine.current_state().await;
+    let steps = match (from, payload.state) {
+        (Fight | Cooldown, Shout | Standby) => from.path_to(payload.state).unwrap_or_default(),
+        (_, to) => vec![to],
+    };
+    for step in steps {
+        if let Err(e) = state.state_machine.transition(step).await {
+            return Json(ApiResponse::<()>::error(e.to_string()));
+        }
     }
+    Json(ApiResponse::<()>::ok())
 }
 
 /// POST /api/arena/reset_stats - Reset statistics
