@@ -350,6 +350,53 @@ mod tests {
         assert_eq!(tr.poll(t(3)), Some(None));
     }
 
+    /// The microphone pulled and plugged back, through the real registry and the monitor service
+    /// (the tracker tests above skip the events and the one-second poll): a pull shorter than the
+    /// grace period never darkens the arena, a longer one publishes the red error with the
+    /// microphone as the reason, and plugging it back clears the fault at once.
+    /// The next `FaultChanged` within `within`, or None.
+    async fn next_fault(rx: &mut crate::core::Subscription, within: std::time::Duration) -> Option<(Option<FaultKind>, String)> {
+        let end = tokio::time::Instant::now() + within;
+        loop {
+            let left = end.saturating_duration_since(tokio::time::Instant::now());
+            match tokio::time::timeout(left, rx.recv()).await {
+                Ok(Some(Event::FaultChanged { kind, reason })) => return Some((kind, reason)),
+                Ok(Some(_)) => continue,
+                _ => return None,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn microphone_pulled_and_replugged_raises_then_clears_the_error() {
+        use std::time::Duration as Wait;
+        let bus: SharedEventBus = Arc::new(crate::core::EventBus::new(100));
+        let reg = Arc::new(StatusRegistry::new());
+        reg.set_features(FeatureFlags { audio_input: true, ..Default::default() });
+        reg.spawn(&bus);
+        let mut rx = bus.subscribe();
+        spawn(bus.clone(), reg, 2);
+        let usb = || Event::AudioDeviceConnected { device_name: "usb mic".into() };
+
+        bus.publish(usb());
+        // A blip: pulled and back well inside the 2 s grace period.
+        bus.publish(Event::AudioDeviceDisconnected);
+        tokio::time::sleep(Wait::from_millis(400)).await;
+        bus.publish(usb());
+        assert_eq!(next_fault(&mut rx, Wait::from_millis(3500)).await, None, "a short pull is no fault");
+
+        // Pulled for good: the error is published once the grace period is over.
+        bus.publish(Event::AudioDeviceDisconnected);
+        let raised = next_fault(&mut rx, Wait::from_secs(5)).await.expect("a pulled microphone raises a fault");
+        assert_eq!(raised.0, Some(FaultKind::Error), "{raised:?}");
+        assert!(raised.1.starts_with("audio input lost"), "{raised:?}");
+
+        // Plugged back: the capture supervisor reopens it and publishes AudioDeviceConnected.
+        bus.publish(usb());
+        let cleared = next_fault(&mut rx, Wait::from_secs(3)).await.expect("a replugged microphone clears the fault");
+        assert_eq!(cleared.0, None, "{cleared:?}");
+    }
+
     #[tokio::test]
     async fn service_publishes_fault_changed_from_events() {
         let bus: SharedEventBus = Arc::new(crate::core::EventBus::new(100));
