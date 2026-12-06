@@ -1,7 +1,7 @@
 // FIGHT: ריקוד + אפקטים (tab name since 6.12). Beat dance between punches, the full-strip follower that grows it into the whole strip, and the
 // nine effects as a table of rows (fightfx.js), each with its own gates; optionally with the punch itself layered (showPunch).
 // Yarden 6.12: the theme meter (tiers, palette shift, level gating) is gone - the colours are the scene's own, and every effect is tuned and
-// placed by its own row: punch power range, dance fill range, K.O. progress range, every Nth punch, brightness, colours. All off by default.
+// placed by its own row: punch power range, dance fill range, every Nth punch, brightness, colours. All off by default.
 // Seed = the live dance itself: js/beatlayer.js (the engine's BeatLayer, style from the engine's beat_dance / beat_flash_mix / beat_smooth /
 // drum_hits / hat_sparkle tunables) on a dark frame, as the strip shows it with the preset's fight look off (Controls light.fightlook off),
 // on a real song's beat grid (music/beats.json). To prototype a new dance, replace render() with your own code (inp.beat: {t, grid}, inp.punches).
@@ -17,16 +17,15 @@ import { BEAT_MODES } from '../info.js';
 import { fxTableParams, effectTimelineRows } from '../fightfx.js';
 import { beatTargets, beatField, beatLift, BackgroundEnvelope, METER_DEFAULTS as MD, METER_CONSTS as MC } from '../meter.js';
 
-const G_DANCE = 'ריקוד', G_FULL = 'מילוי הריקוד', G_FX = 'אפקטים', G_KO = 'התקדמות K.O.';
+const G_DANCE = 'ריקוד', G_FULL = 'מילוי הריקוד', G_FX = 'אפקטים';
 const pw = (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower;
-/** The timing tab's axes (lab.js timeline): the effect rows on the punch power, on the dance fill, on the K.O. progress. */
+/** The timing tab's axes (lab.js timeline): the effect rows on the punch power, on the dance fill. */
 export const axes = [
   { id: 'p', label: 'עוצמת המכה (power)', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), at: pw, rows: effectTimelineRows('p'), pointText: '100' },
   { id: 'f', label: 'מילוי הריקוד', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, at: (s) => s.fight?.full ?? 0, rows: effectTimelineRows('f') },
-  { id: 'k', label: 'התקדמות K.O.', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, at: (s) => s.fight?.ko ?? 0, rows: effectTimelineRows('k') },
 ];
 export const meta = { title: 'FIGHT: ריקוד + אפקטים', strips: 5, fold: 'max',
-  note: 'הריקוד של FIGHT והאפקטים שנוספים למכות, כל אפקט בשורה משלו בטבלה: מתי הוא נכנס (עוצמת מכה, מילוי הריקוד, התקדמות K.O.), כל כמה מכות, כמה חזק ובאיזה צבע. הכול כבוי עד שמדליקים. הצבעים תמיד של הסצנה. ההבזק והעלייה של המכה עצמה הם בטאב "מכה"; כאן אפשר להציג אותם יחד (הצג גם את המכה עצמה). צד A (Rust) לא השתנה: הוא עדיין מראה את המשחק של היום, עם המד וערכת הצבעים שלו.',
+  note: 'הריקוד של FIGHT והאפקטים שנוספים למכות, כל אפקט בשורה משלו בטבלה: מתי הוא נכנס (עוצמת מכה, מילוי הריקוד), כל כמה מכות, כמה חזק ובאיזה צבע. הכול כבוי עד שמדליקים. הצבעים תמיד של הסצנה. ההבזק והעלייה של המכה עצמה הם בטאב "מכה"; כאן אפשר להציג אותם יחד (הצג גם את המכה עצמה). צד A (Rust) לא השתנה: הוא עדיין מראה את המשחק של היום, עם המד וערכת הצבעים שלו.',
   axes, timeline: axes[0].rows, defaultGroup: G_FX };
 export const params = [
   { group: G_DANCE, key: 'mode', label: 'סגנון הריקוד (beat_dance)', min: 0, max: 6, step: 1, def: 2, names: BEAT_MODES.map((m) => m.name), moreList: BEAT_MODES.map((m, i) => `${i} ${m.name}: ${m.help}`),
@@ -57,10 +56,6 @@ export const params = [
   { group: G_FULL, key: 'fullHoldSec', label: 'שניות שמכה שומרת על הפס פעיל (FULL_HOLD_SEC)', min: 0.3, max: 4, step: 0.05, def: MC.fullHoldSec,
     help: 'אחרי מכה, הפס ממשיך להתמלא כל כך הרבה זמן (פער שעדיין נחשב מכות כל שנייה). קבוע בקוד: 1.25.' },
 
-  { group: G_KO, key: 'koBar', label: 'גודל פס הנקודות (נקודות עד K.O.)', min: 100, max: 5000, step: 50, def: 1000,
-    help: 'במצב "מהמכות": כל מכה מוסיפה לפס נקודות לפי העוצמה שלה (מדד המשחק: 33 נקודות למכה עד עוצמה 20, ומשם עד פי 5 בעוצמה 100) וההתקדמות היא הנקודות חלקי הגודל הזה. 1000 = fight_bar_size של המשחק (30 מכות רגילות). פס מלא מחזיק שנייה וחצי ומתחיל מאפס. בלי סבבים עולים ובלי בונוס תזמון.' },
-  { group: G_KO, key: 'koDecay', label: 'התרוקנות הפס (נקודות בשנייה)', min: 0, max: 500, step: 5, def: 0,
-    help: 'במצב "מהמכות": כמה נקודות הפס מאבד בשנייה, שנייה אחרי המכה האחרונה. 0 = לא מתרוקן (fight_decay_per_sec במשחק: 0).' },
   ...fxTableParams(G_FX),
 ];
 

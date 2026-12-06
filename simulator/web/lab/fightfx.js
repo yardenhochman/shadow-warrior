@@ -2,10 +2,10 @@
 // (meter.js: tiers, palette shift, level gating) is no longer used by the lab's B side; the colours are always the scene's own. What stays:
 //   (a) the punch itself (flash + rise) and (b) the beat dance with its full-strip follower (meter.js `full` / `background`, same maths:
 //       rises with strong punches, drains ~4 s after them) - the look Yarden likes, untouched;
-//   (c) NINE EFFECTS (tierset.js: heat ring, K.O. FLASH, PIXEL BLAST, FIREBALL, LIGHTNING, THUNDERCLAP, HAIL, GUST, RUMBLE), each a ROW of a table
+//   (c) NINE EFFECTS (tierset.js: heat ring, FLASH, PIXEL BLAST, FIREBALL, LIGHTNING, THUNDERCLAP, HAIL, GUST, RUMBLE), each a ROW of a table
 //       with its own gates, so Yarden decides where every effect enters: punch power range, dance fill range (the follower when the punch lands),
-//       K.O. progress range (how full the FIGHT points bar is), "every Nth qualifying punch", brightness, colours. All OFF by default.
-// A punch fires every row that is on and whose three ranges hold (bounds inclusive) and whose own counter reached N, in TABLE ORDER, at most
+//       "every Nth qualifying punch", brightness, colours. All OFF by default.
+// A punch fires every row that is on and whose two ranges hold (bounds inclusive) and whose own counter reached N, in TABLE ORDER, at most
 // `maxExtra` of them per punch (the table order is the priority; a row cut by the limit keeps its turn for the next qualifying punch). No other
 // rotation or turn-taking exists. Test: test/fight_fx_check.mjs. UI: lab.js (fxTable, fightBox); params: effects/fight.js.
 import { EFFECTS, hexHsv } from './tierset.js';
@@ -43,7 +43,7 @@ export function sceneCols(key, scene) {
 
 // ---------------------------------------------------------------- the rows (settings)
 /** Row defaults: all off; power from the game's own weakest punch for that effect, the other ranges open, every punch, brightness 1, scene colour. */
-export const ROW_DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.key, { on: 0, pFrom: e.power, pTo: 100, fFrom: 0, fTo: 1, kFrom: 0, kTo: 1, every: 1, gain: 1, colMode: 0, cols: e.cols.map(() => null) }]));
+export const ROW_DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.key, { on: 0, pFrom: e.power, pTo: 100, fFrom: 0, fTo: 1, every: 1, gain: 1, colMode: 0, cols: e.cols.map(() => null) }]));
 export const MAX_EXTRA_DEFAULT = 1;
 export const COL_MODES = ['צבע הסצנה', 'צבעי המשחק', 'בחירה ידנית'];
 const kk = (k, f) => `x_${k}_${f}`;
@@ -51,7 +51,7 @@ const kk = (k, f) => `x_${k}_${f}`;
 export function fxRowsOf(p = {}) {
   return EFFECTS.map((e) => {
     const d = ROW_DEFAULTS[e.key], g = (f) => num(p[kk(e.key, f)], d[f]);
-    return { key: e.key, on: g('on') > 0, pFrom: g('pFrom'), pTo: g('pTo'), fFrom: g('fFrom'), fTo: g('fTo'), kFrom: g('kFrom'), kTo: g('kTo'),
+    return { key: e.key, on: g('on') > 0, pFrom: g('pFrom'), pTo: g('pTo'), fFrom: g('fFrom'), fTo: g('fTo'),
       every: Math.max(1, Math.round(g('every'))), gain: g('gain'), colMode: Math.min(2, Math.max(0, Math.round(g('colMode')))),
       cols: e.cols.map((c, i) => { const v = p[kk(e.key, `C${i + 1}`)]; return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) && v.toLowerCase() !== c.def.toLowerCase() ? v : null; }) };
   });
@@ -77,9 +77,7 @@ export function fxTableParams(G) {
       { ...T, key: k('pTo'), label: `${n}: עד עוצמת מכה`, min: 0, max: 100, step: 1, def: d.pTo, help: 'המכה החזקה ביותר שיכולה להפעיל אותו. 100 = בלי גבול. הגבול כלול.' },
       { ...T, key: k('fFrom'), label: `${n}: ממילוי ריקוד`, min: 0, max: 1, step: 0.01, def: d.fFrom, help: 'כמה הריקוד ממלא את הפס ברגע שהמכה נוחתת (0..1, הפס "מילוי הריקוד"). הגבול כלול.' },
       { ...T, key: k('fTo'), label: `${n}: עד מילוי ריקוד`, min: 0, max: 1, step: 0.01, def: d.fTo, help: 'מעל המילוי הזה הוא לא מופיע. 1 = בלי גבול.' },
-      { ...T, key: k('kFrom'), label: `${n}: מהתקדמות K.O.`, min: 0, max: 1, step: 0.01, def: d.kFrom, help: 'כמה פס הנקודות של FIGHT מלא ברגע המכה (0..1, "התקדמות K.O."). הגבול כלול.' },
-      { ...T, key: k('kTo'), label: `${n}: עד התקדמות K.O.`, min: 0, max: 1, step: 0.01, def: d.kTo, help: 'מעל ההתקדמות הזאת הוא לא מופיע. 1 = בלי גבול.' },
-      { ...T, key: k('every'), label: `${n}: תדירות, כל מכה מתאימה מספר N`, min: 1, max: 20, step: 1, def: 1, help: 'כל N-ית מבין המכות שעומדות בשלושת הטווחים מפעילה אותו (1 = כל מכה מתאימה). הספירה היא של השורה הזאת בלבד ומתאפסת כשהוא רץ.' },
+      { ...T, key: k('every'), label: `${n}: תדירות, כל מכה מתאימה מספר N`, min: 1, max: 20, step: 1, def: 1, help: 'כל N-ית מבין המכות שעומדות בשני הטווחים מפעילה אותו (1 = כל מכה מתאימה). הספירה היא של השורה הזאת בלבד ומתאפסת כשהוא רץ.' },
       { ...T, key: k('gain'), label: `${n}: בהירות ×`, min: 0, max: 2, step: 0.05, def: 1, help: `כמה חזק האור שלו. 1 = כמו במשחק (${e.base}), 0 = שקוף.` },
       { ...T, key: k('colMode'), label: `${n}: מקור הצבעים`, min: 0, max: 2, step: 1, def: 0, names: COL_MODES, help: 'צבע הסצנה (ברירת המחדל): הצבעים נגזרים מהסצנה שנבחרה, בלי ערכת צבעים זרה. צבעי המשחק: הצבעים המקוריים של האפקט. בחירה ידנית: הצבעים שנבחרו בבורר.' },
       ...e.cols.map((c, i) => ({ ...T, key: k(`C${i + 1}`), type: 'color', label: `${n}: ${c.label}`, def: c.def, help: 'הצבע של המשחק מסומן מראש. בחירה בצבע אחר עוברת לבחירה ידנית (הגוון מוחלף; הרוויה והבהירות נלקחות מהבחירה).' })),
@@ -92,26 +90,24 @@ export function fxTableParams(G) {
 export const AXES = [
   { id: 'p', label: 'עוצמת המכה', from: 'pFrom', to: 'pTo' },
   { id: 'f', label: 'מילוי הריקוד', from: 'fFrom', to: 'fTo' },
-  { id: 'k', label: 'התקדמות K.O.', from: 'kFrom', to: 'kTo' },
 ];
-/** Timing-tab rows of the effects on axis `id` ('p' power, 'f' dance fill, 'k' K.O. progress), in table order. */
+/** Timing-tab rows of the effects on axis `id` ('p' power, 'f' dance fill), in table order. */
 export const effectTimelineRows = (id) => { const a = AXES.find((x) => x.id === id); return EFFECTS.map((e) => ({ label: e.name, from: kk(e.key, a.from), to: kk(e.key, a.to), on: kk(e.key, 'on'), color: e.color, of: 'fight' })); };
 
 // ---------------------------------------------------------------- the model
-export const KO_HOLD_SEC = 1.5; // a full K.O. bar holds this long (the strip shows it), then the bar starts again from 0 as in the game
 /** Rust parity of the follower: meter.rs full-strip (the same maths as ActivityMeter.advance, test/fight_fx_check.mjs compares them frame by frame). */
 export class FightState {
   constructor(style = {}, consts = {}) {
-    this.full = 0; this.since = Infinity; this.ko = 0; this.koHold = 0; this.quiet = 99;
+    this.full = 0; this.since = Infinity;
     this.counts = Object.fromEntries(EFFECTS.map((e) => [e.key, 0]));
     this.rows = fxRowsOf({}); this.maxExtra = MAX_EXTRA_DEFAULT; this.park = {};
     this.setStyle(style, consts);
   }
-  /** style: { fullSec, fullDrainSec, fullMinLit }; consts: { fullPower, fullHoldSec, koBar, koDecay }; park: { fillOn, fill, koOn, ko }; rows / maxExtra: the table. */
+  /** style: { fullSec, fullDrainSec, fullMinLit }; consts: { fullPower, fullHoldSec }; park: { fillOn, fill }; rows / maxExtra: the table. */
   setStyle(style, consts, { rows, maxExtra, park } = {}) {
     const cl = (x, lo, hi, d) => Math.min(hi, Math.max(lo, num(x, d))); // meter.js clampedStyle
     this.style = { fullSec: cl(style.fullSec, 0.5, 30, 3), fullDrainSec: cl(style.fullDrainSec, 1.5, 30, 4), fullMinLit: cl(style.fullMinLit, 0, 1, 0.6) };
-    this.c = { fullPower: num(consts.fullPower, 30), fullHoldSec: num(consts.fullHoldSec, 1.25), koBar: Math.max(1, num(consts.koBar, 1000)), koDecay: Math.max(0, num(consts.koDecay, 0)) };
+    this.c = { fullPower: num(consts.fullPower, 30), fullHoldSec: num(consts.fullHoldSec, 1.25) };
     if (rows) { // a row switched off, or whose N changed, starts counting afresh
       for (const r of rows) { const o = this.rows.find((x) => x.key === r.key); if (!r.on || (o && o.every !== r.every)) this.counts[r.key] = 0; }
       this.rows = rows;
@@ -131,7 +127,7 @@ export class FightState {
     const valid = typeof power === 'number' && !Number.isNaN(power), p = valid ? Math.min(100, Math.max(0, power)) : 0; // +-Infinity clamp; NaN / garbage = no punch
     for (let i = 0; i < this.rows.length && valid; i++) {
       const r = this.rows[i];
-      if (!r.on || p < r.pFrom || p > r.pTo || this.full < r.fFrom || this.full > r.fTo || this.ko < r.kFrom || this.ko > r.kTo) continue;
+      if (!r.on || p < r.pFrom || p > r.pTo || this.full < r.fFrom || this.full > r.fTo) continue;
       counts[r.key] += 1;
       if (counts[r.key] >= r.every) eligible.push(i);
     }
@@ -140,19 +136,14 @@ export class FightState {
     if (commit) this.counts = counts;
     return fired;
   }
-  /** One punch: `power` 0..100 as the gates see it, `intensity` the scored intensity (feeds the follower exactly as before), `points` the scored points
-   *  (the K.O. bar), `scene` for the colours. Returns the accents to play: [{ preset, tier, kind, gain, fx, cols }]. The gates see the state as the punch lands. */
-  punch(power, { intensity = power, points = 0, scene = 'inferno' } = {}) {
+  /** One punch: `power` 0..100 as the gates see it, `intensity` the scored intensity (feeds the follower exactly as before), `scene` for the colours. Returns the accents to play: [{ preset, tier, kind, gain, fx, cols }]. The gates see the state as the punch lands. */
+  punch(power, { intensity = power, scene = 'inferno' } = {}) {
     const out = this.plan(power, true).map((i) => {
       const r = this.rows[i], e = EFFECTS.find((x) => x.key === r.key);
       return { preset: e.preset, tier: e.tier, kind: e.kind, gain: e.base * r.gain, fx: e.key, cols: colsOf(r, scene) };
     });
     const p = Math.min(100, Math.max(0, num(intensity, 0)));
     if (p >= this.c.fullPower) this.since = 0;
-    if (!this.park.koOn && this.koHold <= 0 && Number.isFinite(points)) {
-      this.ko += Math.max(0, points) / this.c.koBar; this.quiet = 0;
-      if (this.ko >= 1) { this.ko = 1; this.koHold = KO_HOLD_SEC; }
-    }
     return out;
   }
   /** One effect fired by hand ("נסה"): ignores every gate and counter. */
@@ -166,10 +157,6 @@ export class FightState {
     this.since += dt;
     this.full = this.since <= c.fullHoldSec ? Math.min(1, this.full + dt / s.fullSec) : Math.max(0, this.full - dt / Math.max(0.25, s.fullDrainSec - c.fullHoldSec));
     if (this.park.fillOn) this.full = Math.min(1, Math.max(0, num(this.park.fill, 0))); // parked: no rise, no drain
-    if (this.park.koOn) { this.ko = Math.min(1, Math.max(0, num(this.park.ko, 0))); this.koHold = 0; return; }
-    this.quiet += dt;
-    if (this.koHold > 0) { this.koHold -= dt; if (this.koHold <= 0) { this.koHold = 0; this.ko = 0; } } // the K.O. bar: full holds, then restarts
-    else if (c.koDecay > 0 && this.quiet > 1) this.ko = Math.max(0, this.ko - (c.koDecay * dt) / c.koBar);
   }
 }
 

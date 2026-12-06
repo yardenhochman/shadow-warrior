@@ -14,7 +14,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 wasm.initSync({ module: readFileSync(here + '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm') });
 
 const N = 180, DT = 1 / 30;
-const labDefs = Object.fromEntries(lab.params.map((d) => [d.key, d.def]));
+const labDefs = Object.fromEntries(lab.params.filter((d) => !d.labOnly).map((d) => [d.key, d.def]));   // labOnly = proto-only keys the renderer does not have yet (the white cap)
 const arg = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : null;
 // the params under test: the renderer's defaults (Yarden's tuned values), or a file over them
 const rustDefs = Object.fromEntries(wasm.shout_fx_defaults().map((kv) => { const i = kv.indexOf('='); const k = kv.slice(0, i), v = kv.slice(i + 1); return [k, v.startsWith('#') ? v : Number(v)]; }));

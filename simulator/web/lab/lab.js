@@ -96,7 +96,7 @@ function resetSim() {
   for (const k of Object.keys(states)) states[k] = {};
   // fight: the FIGHT state (fightfx.js: the full-strip follower, the K.O. progress, the effects table) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: the effects the table fires on a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
-  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: stage.id === 'ko' ? 95 : 80, bgManual: stage.bg ? 0.5 : null,
+  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, mult: 1, multHold: false, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: stage.id === 'ko' ? 95 : 80, bgManual: stage.bg ? 0.5 : null,
     fight: null, meterManual: true, meterFill: 0, koManual: true, koLevel: 0, accents: [], accId: 0 };
   // fill and K.O. progress are parked by hand (the sliders under their bars, default) or fed by the punches; restoreInputs puts Yarden's choice back
   if (fp) { sim.fight = new FightState(); fightSet(fp); }
@@ -144,9 +144,11 @@ function stepModel(dt) {
   while (sim.auto && sim.t >= sim.nextAuto) { punch(sim.autoPower); sim.nextAuto += gap; if (sim.nextAuto < sim.t - 1) sim.nextAuto = sim.t + gap; }
   sim.fight?.advance(dt); // after this frame's punches, as the game does
 }
+/** The shout's multiplier now (the game's shout_modifier, 1..shout_strong_max_mult): a parked one, or the running shout's, else 1. */
+const shoutMult = () => (sim.multHold || sim.t < sim.shoutUntil ? sim.mult : 1);
 function inputsNow(dt) {
   const inp = {
-    n: N, dt, t: sim.t, elapsed: stage.kind === 'cooldown' ? sim.cool.el : sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, shouts: sim.shouts, punches: sim.punches,
+    n: N, dt, t: sim.t, elapsed: stage.kind === 'cooldown' ? sim.cool.el : sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, mult: shoutMult(), shouts: sim.shouts, punches: sim.punches,
     beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: sim.cool.p, bgManual: sim.bgManual,
     scene, pipe: snapPipe, cfg, fight: sim.fight, accents: sim.accents, paramsOf,
   };
@@ -298,7 +300,7 @@ const gameOf = () => { const s = store.get('swlab:game') || {}; return Object.fr
 const saveGame = (k, v) => { const s = store.get('swlab:game') || {}; store.set('swlab:game', { ...Object.fromEntries(GAME_KEYS.filter((x) => Number.isFinite(s[x])).map((x) => [x, s[x]])), [k]: v }); };
 function restoreInputs() {
   const o = ins();
-  if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; }
+  if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; if (o.mult > 1) { sim.mult = o.mult; sim.multHold = true; } }
   if (Number.isFinite(o.autoPower)) sim.autoPower = o.autoPower;
   if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterFill)) sim.meterFill = o.meterFill; sim.koManual = o.koManual !== false; if (Number.isFinite(o.koLevel)) sim.koLevel = o.koLevel; }   // default: both parked by hand (stale keys of the removed theme meter are ignored)
   if (Number.isFinite(o.autoRate)) sim.autoRate = o.autoRate;
@@ -626,6 +628,8 @@ function buildInputs() {
     slider(box, { label: 'משחקיות: כמה פעמים יותר צעקה בקטע העליון (energy_top_cost, 1 = כמו השאר)', min: 1, max: 10, step: 0.1, def: 3, value: g.energy_top_cost }, (v) => { saveGame('energy_top_cost', v); showDiff(); });
     box.append(diff); showDiff();
     slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: o.level ?? 0 }, (v) => { sim.level = v; saveIn('level', v); });
+    slider(box, { label: 'החזקת חוזק צעקה: מכפיל (shout multiplier, 1 = לא מוחזק)', min: 1, max: Math.max(2, cfg.shout_strong_max_mult ?? 2), step: 0.05, def: 1, value: sim.multHold ? sim.mult : 1,
+      help: 'המכפיל שהמשחק מכפיל בו את התקדמות הבר: 1 = צעקה רגילה, הקצה הימני = הצעקה הכי חזקה. מנהל את הכובע הלבן. מעל 1 הוא נשאר מוחזק גם בלי צעקה, כדי לראות את הגובה; כפתורי הצעקה למטה משחררים אותו וצועקים במכפיל שלהם (1 או 2).' }, (v) => { sim.mult = v; sim.multHold = v > 1; saveIn('mult', v); }, 'in-mult');
     buttons(box, [
       ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],
     ]);
@@ -691,7 +695,10 @@ function bgBox(box, o) {
   const paintBg = () => { b.firstChild.textContent = sim.bgManual == null ? 'כרגע: אוטומטי מהמכות. לחצו לקבוע ביד' : 'כרגע: ביד. לחצו לאוטומטי מהמכות'; b.firstChild.classList.toggle('on', sim.bgManual == null); };
   paintBg();
 }
-function shout(sec, mult) { sim.manual = false; sim.fullAt = null; sim.mult = mult; sim.shoutUntil = sim.t + sec; }
+function shout(sec, mult) {
+  sim.manual = false; sim.fullAt = null; sim.mult = mult; sim.multHold = false; sim.shoutUntil = sim.t + sec; saveIn('mult', 1);
+  const m = $('in-mult'); if (m) { m.value = 1; m.parentElement.querySelector('output').textContent = '1'; }
+}
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // ---------------------------------------------------------------- timing tab: every effect's range on one bar-fill axis

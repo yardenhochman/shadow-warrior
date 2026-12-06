@@ -16,9 +16,11 @@ export const meta = { title: 'SHOUT מיכל טעינה', strips: 5,
     { label: 'ניצוצות', from: 'sparkAt', peak: 'sparkPeakAt', to: 'sparkEnd', on: 'sparkOn', color: '#9cc4ff' },
     { label: 'ברק עולה', from: 'boltAt', peak: 'boltPeakAt', to: 'boltEnd', on: 'boltOn', color: '#5b8cff' },
     { label: 'מעבר צבעים', from: 'cycAt', to: 'cycEnd', on: 'cycMode', color: '#d86bff' },
+    { label: 'כובע לבן', from: 'capAt', to: 'capEnd', on: 'capOn', color: '#ffffff' },
     { label: 'פיצוץ', point: true, on: 'blast', color: '#ffffff' },
   ],
   note: 'לכל אפקט טאב משלו עם טווח משלו: מתחיל ב-, שיא ב-, נפסק ב-.' };
+const G_CAP = 'כובע לבן (עוצמת הצעקה)';
 export const params = [
   { group: 'צבע', key: 'useScene', label: 'צבע הסצנה (1) או צבע משלי (0)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'צבע', key: 'fillColor', type: 'color', label: 'צבע המילוי', def: '#ffd500' },
@@ -84,6 +86,33 @@ export const params = [
   { group: 'מעבר צבעים', key: 'cycHz', label: 'קצב בסוף הטווח (בקפיצה מוגבל ל-3)', min: 0.05, max: 6, step: 0.05, def: 1.75 },
   { group: 'מעבר צבעים', key: 'cycCurve', label: 'עקומת ההאצה (1 שווה, גבוה = מאיץ בעיקר בסוף)', min: 0.3, max: 4, step: 0.1, def: 1.5 },
   { group: 'מעבר צבעים', key: 'cycWave', label: 'אורך הגל (נורות, סגנון 2)', min: 10, max: 180, step: 5, def: 60 },
+  // The white cap (Yarden 6.12, "a hat flying in the wind"): the white at the top of the fill lifts off the bar with the
+  // shout's multiplier. Lab only for now (labOnly: the Rust renderer has no such keys yet); off = the frames are unchanged.
+  { group: G_CAP, labOnly: true, key: 'capOn', label: 'כובע לבן (0 כבוי, 1 דולק)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'],
+    help: 'דולק = הלבן שבראש המילוי עף מעל הבר לפי חוזק הצעקה עכשיו: צעקה שקטה = הכובע יושב על המילוי, צעקה חזקה = הוא למעלה. כבוי = המראה של היום, בלי שינוי.',
+    more: 'מה מניע אותו: המכפיל של הצעקה, אותו מספר שהמשחק מכפיל בו את ההתקדמות של הבר (scoring.rs shout_modifier: 1 = צעקה רגילה, עד shout_strong_max_mult = הכי חזקה). הוא נכנס כ-inp.mult; בלי צעקה = 1. הגובה = (מכפיל−1) / (מקסימום−1), מ-0 עד 1, ואז העקומה וההחלקה. כשהכובע דולק הלבן של "הראש" עובר אליו, והנורה העליונה של המילוי בצבע המילוי.' },
+  { group: G_CAP, labOnly: true, key: 'capMaxLift', label: 'גובה מקסימלי מעל המילוי (שבר מהפס)', min: 0, max: 0.5, step: 0.01, def: 0.15, when: (p) => p.capOn > 0,
+    help: 'כמה גבוה מעל ראש המילוי הכובע עולה בצעקה הכי חזקה. 0.15 = 15% מאורך הפס. בצעקה שקטה הוא על המילוי, ואף פעם לא עובר את סוף הפס.' },
+  { group: G_CAP, labOnly: true, key: 'capSize', label: 'גודל הכובע (נורות)', min: 1, max: 30, step: 1, def: 3, when: (p) => p.capOn > 0,
+    help: 'כמה נורות שלמות בכובע. הנורה התחתונה שלו היא הנורה העליונה של המילוי כשהצעקה שקטה.' },
+  { group: G_CAP, labOnly: true, key: 'capColor', type: 'color', label: 'צבע הכובע', def: '#ffffff', when: (p) => p.capOn > 0 },
+  { group: G_CAP, labOnly: true, key: 'capBri', label: 'בהירות הכובע', min: 0, max: 1, step: 0.05, def: 1, when: (p) => p.capOn > 0,
+    help: '1 = בצבע המלא, 0 = כבוי.' },
+  { group: G_CAP, labOnly: true, key: 'capRiseMs', label: 'זמן עלייה (מילישניות)', min: 0, max: 1000, step: 10, def: 80, when: (p) => p.capOn > 0,
+    help: 'כמה זמן לוקח לו לעלות 90% מהדרך כשהצעקה מתחזקת. קצר = קופץ עם הצעקה. 0 = מיד.' },
+  { group: G_CAP, labOnly: true, key: 'capFallMs', label: 'זמן ירידה (מילישניות)', min: 0, max: 2000, step: 10, def: 350, when: (p) => p.capOn > 0,
+    help: 'כמה זמן לוקח לו לרדת 90% מהדרך כשהצעקה נחלשת. ארוך = הוא מרחף ונוחת לאט, כמו כובע ברוח. 0 = מיד.' },
+  { group: G_CAP, labOnly: true, key: 'capCurve', label: 'עקומה: חוזק צעקה ← גובה (1 ישר, גבוה = עולה רק בצעקות חזקות)', min: 0.3, max: 4, step: 0.1, def: 1, when: (p) => p.capOn > 0,
+    help: 'הגובה = (חוזק הצעקה 0..1) בחזקת המספר הזה. 1 = פרופורציונלי. 2 = צעקה בינונית מרימה רק רבע מהגובה.' },
+  { group: G_CAP, labOnly: true, key: 'capGap', label: 'מה בין המילוי לכובע (0 חשוך, 1 שובל)', min: 0, max: 1, step: 1, def: 0, names: ['חשוך', 'שובל'], when: (p) => p.capOn > 0,
+    help: 'חשוך = רווח שחור, הכובע צף לבד. שובל = הנורות שבין המילוי לכובע דולקות בצבע המילוי בעמעום.' },
+  { group: G_CAP, labOnly: true, key: 'capTrailBri', label: 'בהירות השובל', min: 0, max: 1, step: 0.05, def: 0.3, when: (p) => p.capOn > 0 && p.capGap > 0,
+    help: 'כמה מבהירות המילוי יש בנורות שבין המילוי לכובע (רק כשהבחירה למעלה היא שובל).' },
+  { group: G_CAP, labOnly: true, key: 'capSnap', label: 'צמצום לרמות הפס (snap)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], when: (p) => p.capOn > 0,
+    help: 'דולק = הצבע מוזז לרמות האור האמיתיות של הפס, ושולי הכובע על נורות שלמות, כדי שייראה כצורה מלאה אחרי הדיתרינג. כבוי = הצבע המדויק.' },
+  { group: G_CAP, labOnly: true, key: 'capAt', label: 'מופיע מ- (מילוי הבר)', min: 0, max: 1, step: 0.01, def: 0, when: (p) => p.capOn > 0,
+    help: 'הכובע מופיע רק כשהבר מלא לפחות כל כך. בפיצוץ בסוף הוא תמיד מוסתר.' },
+  { group: G_CAP, labOnly: true, key: 'capEnd', label: 'נעלם ב- (1 = עד הסוף)', min: 0, max: 1, step: 0.01, def: 1, when: (p) => p.capOn > 0 },
   { group: 'פיצוץ בסוף', key: 'blast', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 2.2 },
   { group: 'פיצוץ בסוף', key: 'blinkN', label: '1. כמה הבהובים לשחור לפני (0 בלי)', min: 0, max: 6, step: 1, def: 2 },
   { group: 'פיצוץ בסוף', key: 'blinkHz', label: '1. קצב ההבהובים (בשנייה, עד 3)', min: 0.5, max: 3, step: 0.1, def: 2.7 },
@@ -151,6 +180,10 @@ export function render(t, inp, out) {
   const w = allWhite ? 1 : p.whiten * wk, v = allWhite ? 1 : lerp(p.lo, p.hi, x), hw = Math.min(1, w + p.headWhite);
   const body = c.map((ch) => v * (ch + (1 - ch) * w)), head = c.map((ch) => ch + (1 - ch) * hw);
   const lit = x > 0 ? clamp(Math.ceil(x * n), 1, n) : 0;
+  // The white cap (capOn): the smoothed loudness 0..1 of the shout drives how far it floats above the fill top. It is hidden
+  // during the end sequence; when it is shown the fill's top LED takes the body colour (the white moved into the cap).
+  const capAct = capStep(p, inp, s, dt, x, lit);
+  const headIdx = capAct ? -1 : lit;
 
   // Flicker: phase integrates the rising rate, so speeding up never jumps.
   const f = p.flickStyle > 0 ? flick(p, x) : null;
@@ -222,14 +255,14 @@ export function render(t, inp, out) {
   if (ownS) SP.arcs = SP.arcs.filter((a) => (a.age += dt) < a.life);
 
   for (let i = 0; i < n; i++) {
-    let col = i + 1 < lit ? body : i + 1 === lit ? head : null;
+    let col = i + 1 < lit || (capAct && i + 1 === lit) ? body : i + 1 === lit ? head : null;
     if (col && cycCols && !allWhite) {
       const u = p.cycMode === 2 ? s.cph - i / p.cycWave : s.cph;   // mode 2: the colours travel up the strip
       const cc = cycColour(cycCols, u, p.cycMode === 3), base = c.map((ch, j) => lerp(ch, cc[j], p.cycMix));
-      const ww = i + 1 === lit ? hw : w, vv = i + 1 === lit ? 1 : v;
+      const ww = i + 1 === headIdx ? hw : w, vv = i + 1 === headIdx ? 1 : v;
       col = base.map((ch) => vv * (ch + (1 - ch) * ww));
     }
-    let k = i + 1 === lit ? dipHead : dipBody;
+    let k = i + 1 === headIdx ? dipHead : dipBody;
     if (col && f && p.flickStyle === 3) k = f.depth * (Math.random() < 0.5 ? Math.random() : 0);
     const kIn = p.flickOver ? 0 : k;   // flickOver: the dip is applied after the sparks/bolts, so it hides them too
     let r = col ? lerp(col[0], dipCol[0], kIn) : 0, g = col ? lerp(col[1], dipCol[1], kIn) : 0, b = col ? lerp(col[2], dipCol[2], kIn) : 0;
@@ -253,7 +286,35 @@ export function render(t, inp, out) {
     if (col && p.flickOver && k > 0) { r = lerp(r, dipCol[0], k); g = lerp(g, dipCol[1], k); b = lerp(b, dipCol[2], k); }
     out[i * 3] = r; out[i * 3 + 1] = g; out[i * 3 + 2] = b;
   }
+  if (capAct) capDraw(p, inp, s, n, lit, body, dipHead, dipCol, out);
   if (s.blastAge != null) blastFrame(p, s, n, dt, out, blinkSec);
+}
+
+// ---- the white cap ("a hat flying in the wind", Yarden 6.12) ----
+// Loudness 0..1 = the game's shout multiplier (inp.mult, scoring.rs shout_modifier: 1 = normal, shout_strong_max_mult = the
+// loudest) mapped (mult - 1) / (max - 1). No shout = mult 1 = 0. The cap's lift follows it with its own rise / fall times.
+function capLoud(inp) {
+  const mx = Math.max(Number.isFinite(inp.cfg?.shout_strong_max_mult) ? inp.cfg.shout_strong_max_mult : 2, 1), m = Number.isFinite(inp.mult) ? inp.mult : 1;
+  return mx > 1 ? clamp((m - 1) / (mx - 1), 0, 1) : 0;
+}
+/** Advance the smoothed loudness (an exponential approach, rise / fall = the time to cover 90 % of the way); true when the cap is drawn this frame. */
+function capStep(p, inp, s, dt, x, lit) {
+  if (!(p.capOn > 0)) { s.capL = 0; return false; }
+  const target = capLoud(inp), cur = s.capL ?? 0, ms = target > cur ? p.capRiseMs : p.capFallMs;
+  s.capL = ms > 0 ? cur + (target - cur) * (1 - Math.exp(-dt / ((ms / 1000) / Math.LN10))) : target;
+  return lit > 0 && s.blastAge == null && x >= p.capAt && x <= p.capEnd;
+}
+/** Lift in whole LEDs above the fill top for the current smoothed loudness, never past the strip end. */
+export function capLift(p, n, lit, loud) {
+  const room = Math.max(0, n - Math.max(1, Math.round(p.capSize)) - (lit - 1));
+  return Math.min(Math.round(p.capMaxLift * n * clamp(loud, 0, 1) ** p.capCurve), room);
+}
+function capDraw(p, inp, s, n, lit, body, dipHead, dipCol, out) {
+  const size = Math.max(1, Math.round(p.capSize)), lift = capLift(p, n, lit, s.capL), b0 = lit - 1 + lift;
+  const fix = (c) => (p.capSnap > 0 && inp.pipe?.snap ? inp.pipe.snap(c) : c);
+  const cc = fix(hexRgb(p.capColor).map((ch, j) => lerp(ch * p.capBri, dipCol[j], dipHead)));
+  if (p.capGap > 0) { const tc = fix(body.map((ch) => ch * p.capTrailBri)); for (let i = lit; i < b0; i++) { out[i * 3] = tc[0]; out[i * 3 + 1] = tc[1]; out[i * 3 + 2] = tc[2]; } }
+  for (let i = b0; i < Math.min(n, b0 + size); i++) { out[i * 3] = cc[0]; out[i * 3 + 1] = cc[1]; out[i * 3 + 2] = cc[2]; }
 }
 
 // 1. blackouts of the whole strip (effects included), at most 3 a second; between them the normal frame shows.

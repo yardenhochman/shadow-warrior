@@ -1,10 +1,10 @@
 // The FIGHT tab's effects table (fightfx.js), without the theme meter (Yarden 6.12):   node simulator/web/lab/test/fight_fx_check.mjs
 // Exit 1 on a failed check. Needs the git history for the "before" files (commit OLD, the last version with the theme meter).
-//  1. defaults: all 9 effects off, so nothing extra fires at any power / fill / K.O. progress; stale keys of the removed meter are ignored;
-//  2. every gate (punch power, dance fill, K.O. progress) at and around its bounds, for each of the 9 effects (bounds inclusive);
+//  1. defaults: all 9 effects off, so nothing extra fires at any power / fill; stale keys of the removed meter and of the removed K.O. progress are ignored;
+//  2. every gate (punch power, dance fill) at and around its bounds, for each of the 9 effects (bounds inclusive);
 //  3. every Nth qualifying punch; max extra effects per punch with the table order as the priority; preview = what a punch then does;
 //  4. colours: the scene's own (default) vs hand-picked vs the game's originals; tierfx draws every effect in each mode;
-//  5. the K.O. progress model (points -> progress, hold, restart, parked by hand);
+//  5. no K.O. progress anywhere in the FIGHT / whole-punch tabs (state, params, help, labels, UI code, timing axes); Yarden 6.12: the knock-out is not a game element;
 //  6. the follower is the old meter's, frame for frame; and with every effect off the whole B frames (dance, growth, punch flash / rise, 5 columns,
 //     the FIGHT and whole-punch tabs) equal the old ones at the game's max tier 1 with the heat ring excluded: the look Yarden likes is untouched.
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FightState, fxRowsOf, maxExtraOf, fxTableParams, sceneCols, sceneHues, colsOf, ROW_DEFAULTS, KO_HOLD_SEC } from '../fightfx.js';
+import { FightState, fxRowsOf, maxExtraOf, fxTableParams, sceneCols, sceneHues, colsOf, ROW_DEFAULTS } from '../fightfx.js';
 import { EFFECTS } from '../tierset.js';
 import { StripPipe } from '../pipeline.js';
 import { scorePunch } from '../../js/scoring.js';
@@ -28,9 +28,9 @@ let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
 const KEYS = EFFECTS.map((e) => e.key), k = (key, f) => `x_${key}_${f}`;
 const on = (...keys) => Object.fromEntries(keys.map((x) => [k(x, 'on'), 1]));
-/** A state with the given param overrides (a partial `p` as the lab's paramsOf would give), full / ko parked at `at`. */
+/** A state with the given param overrides (a partial `p` as the lab's paramsOf would give), the dance fill parked at `at.full`. */
 function state(p = {}, at = {}) {
-  const s = new FightState({}, {}); s.setStyle({}, {}, { rows: fxRowsOf(p), maxExtra: maxExtraOf(p), park: { fillOn: at.full != null, fill: at.full ?? 0, koOn: at.ko != null, ko: at.ko ?? 0 } });
+  const s = new FightState({}, {}); s.setStyle({}, {}, { rows: fxRowsOf(p), maxExtra: maxExtraOf(p), park: { fillOn: at.full != null, fill: at.full ?? 0 } });
   s.advance(0); return s;
 }
 const fired = (s, power) => s.punch(power, { intensity: power }).map((a) => a.fx);
@@ -38,14 +38,14 @@ const fired = (s, power) => s.punch(power, { intensity: power }).map((a) => a.fx
 // ---------------------------------------------------------------- 1. defaults
 {
   let any = 0;
-  for (const full of [0, 0.5, 1]) for (const ko of [0, 0.5, 1]) for (let pw = 0; pw <= 100; pw += 5) any += fired(state({}, { full, ko }), pw).length;
-  check(any === 0, 'defaults: nothing extra fires at any power, fill or K.O. progress');
+  for (const full of [0, 0.5, 1]) for (let pw = 0; pw <= 100; pw += 5) any += fired(state({}, { full }), pw).length;
+  check(any === 0, 'defaults: nothing extra fires at any power or fill');
   check(fxRowsOf({}).every((r) => !r.on) && fxRowsOf({}).length === 9, 'defaults: all 9 rows off');
   // the lab fills a param's default from the param definition; fxRowsOf({}) must say the same (a drifting default would show only in the UI)
   const defs = Object.fromEntries(fxTableParams('g').map((d) => [d.key, d.def]));
   check(JSON.stringify(fxRowsOf(defs)) === JSON.stringify(fxRowsOf({})) && maxExtraOf(defs) === 1, 'defaults: the params\' defaults equal fxRowsOf({}) (max extra 1)');
-  const stale = { maxTier: 3, fillSec: 9, tierAt2: 0.1, heatOn: 1, koOn: 1, koFrom: 0, palStormOn: 1, meterLevel: 0.9, ko_on: 1, [k('ko', 'on')]: 'x' };
-  check(JSON.stringify(fxRowsOf(stale)) === JSON.stringify(fxRowsOf({})), 'stale keys of the removed meter (maxTier, heatOn, koFrom, ...) and junk values are ignored, no error');
+  const stale = { maxTier: 3, fillSec: 9, tierAt2: 0.1, heatOn: 1, koOn: 1, koFrom: 0, palStormOn: 1, meterLevel: 0.9, ko_on: 1, koManual: true, koLevel: 0.5, koBar: 100, koDecay: 9, [k('ko', 'kFrom')]: 0.7, [k('ko', 'kTo')]: 0.9, [k('pix', 'kFrom')]: 0.5, [k('ko', 'on')]: 'x' };
+  check(JSON.stringify(fxRowsOf(stale)) === JSON.stringify(fxRowsOf({})), 'stale keys of the removed meter (maxTier, heatOn, koFrom, koManual, x_*_kFrom, ...) and junk values are ignored, no error');
   check(fxTableParams('g').every((d) => d.label && d.help), 'every table param has a Hebrew label and help');
   check([FIGHT, PUNCH].every((m) => m.params.every((d) => d.label && /[֐-׿]/.test(d.label))), 'every FIGHT / whole-punch param label is Hebrew');
 }
@@ -61,18 +61,17 @@ for (const key of KEYS) {
   // dance fill
   const F = { [k(key, 'pFrom')]: 0, [k(key, 'fFrom')]: 0.3, [k(key, 'fTo')]: 0.6 };
   check(!run(F, { full: 0.29 }, 50) && run(F, { full: 0.3 }, 50) && run(F, { full: 0.6 }, 50) && !run(F, { full: 0.61 }, 50), `${key}: dance fill gate 0.3..0.6 (inclusive)`);
-  // K.O. progress
-  const K = { [k(key, 'pFrom')]: 0, [k(key, 'kFrom')]: 0.7, [k(key, 'kTo')]: 1 };
-  check(!run(K, { ko: 0.69 }, 50) && run(K, { ko: 0.7 }, 50) && run(K, { ko: 1 }, 50), `${key}: K.O. progress gate 0.7..1 (inclusive, 1 = no upper bound)`);
-  // the three gates are an AND
-  const A = { ...P, ...F, ...K, [k(key, 'pFrom')]: a, [k(key, 'pTo')]: b };
-  check(run(A, { full: 0.4, ko: 0.8 }, 50) && !run(A, { full: 0.1, ko: 0.8 }, 50) && !run(A, { full: 0.4, ko: 0.2 }, 50) && !run(A, { full: 0.4, ko: 0.8 }, 10), `${key}: the three gates are ANDed (each one alone blocks)`);
+  // the two gates are an AND; stale K.O. range keys change nothing (a row with them behaves as before)
+  const A = { ...P, ...F, [k(key, 'pFrom')]: a, [k(key, 'pTo')]: b };
+  check(run(A, { full: 0.4 }, 50) && !run(A, { full: 0.1 }, 50) && !run(A, { full: 0.4 }, 10), `${key}: the two gates are ANDed (each one alone blocks)`);
+  const Z = { ...A, [k(key, 'kFrom')]: 0.9, [k(key, 'kTo')]: 0.95 };
+  check(run(Z, { full: 0.4 }, 50) === run(A, { full: 0.4 }, 50) && !run(Z, { full: 0.1 }, 50), `${key}: stale K.O. range keys are ignored`);
   check(e.power >= 0 && ROW_DEFAULTS[key].pFrom === e.power, `${key}: default weakest power is the game's (${e.power})`);
 }
-{ // the gate reads the follower as the punch LANDS: the punch's own contribution does not count; and the K.O. before its own points
-  const s = new FightState({}, { koBar: 100 }); s.setStyle({}, { koBar: 100 }, { rows: fxRowsOf({ ...on('ko'), [k('ko', 'kFrom')]: 0.9, [k('ko', 'pFrom')]: 0 }), maxExtra: 1, park: {} });
-  s.ko = 0.85; const a1 = s.punch(50, { points: 10 }).length; s.ko = 0.95; const a2 = s.punch(50, { points: 1 }).length;
-  check(a1 === 0 && a2 === 1, 'the K.O. gate sees the bar as the punch lands (0.85 + this punch\'s 10 points does not pass 0.9)');
+{ // the gate reads the follower as the punch LANDS: the punch's own contribution does not count
+  const s = new FightState({}, {}); s.setStyle({}, {}, { rows: fxRowsOf({ ...on('ko'), [k('ko', 'fFrom')]: 0.5, [k('ko', 'pFrom')]: 0 }), maxExtra: 1, park: {} });
+  s.full = 0.4; const a1 = s.punch(80, { intensity: 80 }).length; s.advance(0.1); s.full = 0.5; const a2 = s.punch(80, { intensity: 80 }).length;
+  check(a1 === 0 && a2 === 1, 'the fill gate sees the follower as the punch lands (this strong punch\'s own rise does not count)');
 }
 
 // ---------------------------------------------------------------- 3b. counters across toggling / N changes, garbage power, Hebrew help text
@@ -122,8 +121,8 @@ for (const key of KEYS) {
   let same = 0, total = 0;
   for (let t = 0; t < 300; t++) {
     const p = { maxExtra: Math.floor(rnd() * 4) };
-    for (const key of KEYS) if (rnd() < 0.5) Object.assign(p, on(key), { [k(key, 'pFrom')]: Math.floor(rnd() * 60), [k(key, 'every')]: 1 + Math.floor(rnd() * 3), [k(key, 'kTo')]: rnd() < 0.5 ? 1 : 0.5 });
-    const s = state(p, { full: rnd(), ko: rnd() });
+    for (const key of KEYS) if (rnd() < 0.5) Object.assign(p, on(key), { [k(key, 'pFrom')]: Math.floor(rnd() * 60), [k(key, 'every')]: 1 + Math.floor(rnd() * 3), [k(key, 'fTo')]: rnd() < 0.5 ? 1 : 0.5 });
+    const s = state(p, { full: rnd() });
     for (let i = 0; i < 6; i++) { const pw = Math.floor(rnd() * 101), pre = s.plan(pw, false).map((j) => KEYS[j]).join(), act = fired(s, pw).join(); total++; if (pre === act) same++; }
   }
   check(same === total, `preview equals the real punch in ${total} random punches`);
@@ -161,26 +160,30 @@ for (const key of KEYS) {
 }
 function hueOf(hex) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); if (!d) return 0; const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return h * 60; }
 
-// ---------------------------------------------------------------- 5. the K.O. progress model
+// ---------------------------------------------------------------- 5. no K.O. progress in the FIGHT / whole-punch tabs (Yarden 6.12)
 {
-  const cfg = defaults(), pts = (pw) => scorePunch(cfg, pw, 1).points;
-  const s = new FightState({}, { koBar: 1000 });
-  s.setStyle({}, { koBar: 1000 }, { rows: fxRowsOf({}), maxExtra: 1, park: {} });
-  s.punch(20, { points: pts(20) });
-  check(Math.abs(s.ko - 33.3333 / 1000) < 1e-4, `a power-20 punch adds ${pts(20).toFixed(1)} points = ${(s.ko * 100).toFixed(2)} % of a 1000 bar`);
-  const before = s.ko; s.punch(100, { points: pts(100) });
-  check(Math.abs(s.ko - before - pts(100) / 1000) < 1e-9 && pts(100) > pts(55) && pts(55) > pts(20), 'a harder punch adds more points (100 > 55 > 20)');
-  const t = new FightState({}, { koBar: 100 }); t.setStyle({}, { koBar: 100 }, { rows: fxRowsOf({}), maxExtra: 1, park: {} });
-  t.punch(100, { points: 60 }); t.punch(100, { points: 60 });
-  check(t.ko === 1 && t.koHold > 0, 'filling the bar clamps at 1 and holds');
-  t.punch(100, { points: 60 }); check(t.ko === 1, 'points during the hold do not count (the K.O. sequence)');
-  t.advance(KO_HOLD_SEC - 0.1); check(t.ko === 1, 'still full just before the hold ends'); t.advance(0.2); check(t.ko === 0 && t.koHold === 0, `after ${KO_HOLD_SEC} s the bar restarts from 0`);
-  const d = new FightState({}, { koBar: 100, koDecay: 50 }); d.setStyle({}, { koBar: 100, koDecay: 50 }, { rows: fxRowsOf({}), maxExtra: 1, park: {} });
-  d.punch(50, { points: 40 }); d.advance(0.9); const k1 = d.ko; d.advance(0.5);
-  check(Math.abs(k1 - 0.4) < 1e-9 && d.ko < 0.4 - 0.1, 'decay starts only after 1 s without a punch');
-  const m = new FightState({}, { koBar: 100 }); m.setStyle({}, { koBar: 100 }, { rows: fxRowsOf({}), maxExtra: 1, park: { koOn: true, ko: 0.42 } });
-  m.punch(100, { points: 99 }); m.advance(1); check(m.ko === 0.42, 'parked by hand: the punches do not move it, no decay');
-  m.setStyle({}, { koBar: 100 }, { park: { koOn: false, ko: 0.42 } }); m.punch(100, { points: 10 }); check(Math.abs(m.ko - 0.52) < 1e-9, 'back to "from punches": continues from the parked value (the UI hands it over)');
+  const KOKEY = /^ko[A-Z]|_k(From|To)$|^k(From|To)$/;   // koBar, koDecay, koManual, koLevel, x_<effect>_kFrom / kTo (x_ko_on is the effect row 'ko')
+  const KOHEB = /K\.O\.|KO\b|נוקאאוט|התקדמות ל/;
+  const texts = (d) => [d.label, d.help, d.group, ...(d.names || []), ...(d.moreList || [])].filter((x) => typeof x === 'string');
+  const params = [...FIGHT.params, ...PUNCH.params, ...fxTableParams('g')];
+  check(!params.some((d) => KOKEY.test(d.key)), 'no K.O. key among the FIGHT / whole-punch params (koBar, koDecay, kFrom, kTo, ...)');
+  check(!params.some((d) => texts(d).some((t) => KOKEY.test(t) || KOHEB.test(t))), 'no K.O. wording in any FIGHT / whole-punch param label, help or group');
+  check(![FIGHT.meta, PUNCH.meta].some((m) => [m.title, m.note, m.buttons].some((t) => KOHEB.test(t || ''))), 'no K.O. wording in the FIGHT / whole-punch tab title, note or button help');
+  const axTexts = [FIGHT, PUNCH].flatMap((m) => m.meta.axes.flatMap((a) => [a.label, a.id, ...a.rows.map((r) => r.label)]));
+  check(!axTexts.some((t) => KOHEB.test(t)) && FIGHT.meta.axes.map((a) => a.id).join() === 'p,f' && PUNCH.meta.axes.map((a) => a.id).join() === 'p,f', 'timing tab: only the punch power and dance fill axes');
+  check(!EFFECTS.some((e) => [e.name, e.en, e.help, ...e.cols.map((c) => c.label)].some((t) => KOHEB.test(t))), 'no K.O. wording in the nine effects\' names, English names, help or colour labels');
+  check(EFFECTS.find((e) => e.key === 'ko').name === 'הבזק צבעוני' && EFFECTS.find((e) => e.key === 'ko').en === 'FLASH', 'the former "K.O. FLASH" row is the neutral "הבזק צבעוני / FLASH" (internal key stays ko)');
+  const rows = fxRowsOf({});
+  check(rows.every((r) => !Object.keys(r).some((x) => /^k[A-Z]/.test(x))), 'the rows have no K.O. gate fields');
+  const f = new FightState();
+  check(!['ko', 'koHold', 'quiet'].some((x) => x in f) && !('koBar' in f.c) && !('koDecay' in f.c), 'FightState has no K.O. progress or points model');
+  f.punch(100, { intensity: 100, points: 999 }); f.advance(5);
+  check(!('ko' in f), 'points passed to punch() are ignored, no K.O. state appears');
+  const src = readFileSync(join(lab, 'lab.js'), 'utf8'), a = src.indexOf('the FIGHT drivers, status and effects table'), b = src.indexOf('timing tab: every effect', a);
+  const wiring = (src.slice(a, b) + src.slice(src.indexOf('function punch(power)'), src.indexOf('function stepModel')) + src.slice(src.indexOf('function restoreInputs'), src.indexOf('function buildInputs'))).split('\n').filter((l) => !/kind === 'ko'/.test(l)).join('\n');   // the separate פיצוץ K.O. tab keeps its own button
+  check(a > 0 && b > a && !/\bko(Manual|Level|Hold|Bar|Decay)\b|\.ko\b|'k(From|To)'|K\.O\.|נקודות/.test(wiring), 'lab.js FIGHT / punch drivers, status, table and input restore have no K.O. progress (manual driver, status line, gate fields, Hebrew help)');
+  const tab = src.slice(src.indexOf('function punchInputs'), src.indexOf('function driveBox') > 0 ? src.indexOf('function punchInputs') + 6000 : undefined);
+  check(!/ה-K\.O\.|פס ה-K|K\.O\. ידני/.test(tab), 'the punch input box mentions no K.O. bar');
 }
 
 // ---------------------------------------------------------------- 6. the follower and the whole frames against the old version
@@ -249,13 +252,13 @@ if (OLDTREE) {
   let litFrames = 0;
   for (const [stage, over, park, scene, label] of [['fight', {}, false, 'inferno', 'FIGHT tab (dance + punch), fill from the punches'], ['fight', {}, true, 'storm', 'FIGHT tab, fill parked, storm scene'], ['fight', { fight: { showPunch: 0 } }, false, 'inferno', 'FIGHT tab, the dance alone'], ['punch', {}, false, 'neon_dojo', 'whole-punch tab']]) {
     const A = frames(OLDM, stage, over, oldFight(park), (m) => m.advance(DT), (m, pw, sc) => m.punch(sc.intensity, sc.strong), scene, 30 * 20);
-    const B = frames(NEW, stage, over, newFight(park), (m) => m.advance(DT), (m, pw, sc) => m.punch(pw, { intensity: sc.intensity, points: sc.points, scene }), scene, 30 * 20);
+    const B = frames(NEW, stage, over, newFight(park), (m) => m.advance(DT), (m, pw, sc) => m.punch(pw, { intensity: sc.intensity, scene }), scene, 30 * 20);
     const d = cmp(A, B); litFrames = A.filter((fr) => fr[2].some((v) => v > 0.2)).length;
     check(!d && litFrames > 50, `all effects off: ${label} - B frames equal the old ones (${A.length} frames x 5 columns, ${litFrames} lit)${d ? `: ${d}` : ''}`);
   }
-  // the harness can fail: with the K.O. FLASH on, the frames differ from the old ones (so "equal" above is not trivially true)
+  // the harness can fail: with the FLASH effect on, the frames differ from the old ones (so "equal" above is not trivially true)
   const A = frames(OLDM, 'fight', {}, oldFight(false), (m) => m.advance(DT), (m, pw, sc) => m.punch(sc.intensity, sc.strong), 'inferno', 30 * 6);
-  const B = frames(NEW, 'fight', {}, () => { const s = newFight(false)(); s.setStyle({ fullSec: 3 }, O.METER_CONSTS, { rows: fxRowsOf({ ...on('ko'), [k('ko', 'pFrom')]: 0 }), maxExtra: 1, park: {} }); return s; }, (m) => m.advance(DT), (m, pw, sc) => m.punch(pw, { intensity: sc.intensity, points: sc.points, scene: 'inferno' }), 'inferno', 30 * 6);
+  const B = frames(NEW, 'fight', {}, () => { const s = newFight(false)(); s.setStyle({ fullSec: 3 }, O.METER_CONSTS, { rows: fxRowsOf({ ...on('ko'), [k('ko', 'pFrom')]: 0 }), maxExtra: 1, park: {} }); return s; }, (m) => m.advance(DT), (m, pw, sc) => m.punch(pw, { intensity: sc.intensity, scene: 'inferno' }), 'inferno', 30 * 6);
   check(cmp(A, B) !== null, 'harness sensitivity: with one effect on, the B frames differ from the old ones');
 }
 
@@ -265,8 +268,8 @@ if (OLDTREE) {
   check(!/ActivityMeter|TIER_NAMES|PALETTE_NAMES|meterParkLevel|mixPalette/.test(src), 'lab.js no longer uses the theme meter (ActivityMeter, tiers, palette names, level parking)');
   const rs = readFileSync(join(lab, 'effects/rise.js'), 'utf8') + readFileSync(join(lab, 'effects/flash.js'), 'utf8') + readFileSync(join(lab, 'effects/fight.js'), 'utf8');
   check(!/mixPalette|beatFallback|inp\.meter/.test(rs), 'rise / flash / fight draw no palette shift');
-  check(FIGHT.meta.axes.length === 3 && PUNCH.meta.axes.length === 3 && FIGHT.meta.axes.every((a) => a.rows.length === 9) && FIGHT.meta.axes.every((a) => a.rows.every((r) => FIGHT.params.some((d) => d.key === r.from) && FIGHT.params.some((d) => d.key === r.to) && FIGHT.params.some((d) => d.key === r.on))), 'timing tab: nine effect rows on each of the 3 axes, every row names real params');
-  check(PUNCH.meta.axes[0].rows.length === 12 && PUNCH.meta.axes[1].rows.length === 9, 'whole-punch timing: layers + effects on power, effects on fill / K.O.');
+  check(FIGHT.meta.axes.length === 2 && PUNCH.meta.axes.length === 2 && FIGHT.meta.axes.every((a) => a.rows.length === 9) && FIGHT.meta.axes.every((a) => a.rows.every((r) => FIGHT.params.some((d) => d.key === r.from) && FIGHT.params.some((d) => d.key === r.to) && FIGHT.params.some((d) => d.key === r.on))), 'timing tab: nine effect rows on each of the 2 axes, every row names real params');
+  check(PUNCH.meta.axes[0].rows.length === 12 && PUNCH.meta.axes[1].rows.length === 9, 'whole-punch timing: layers + effects on power, effects on fill');
 }
 console.log(bad ? `\n${bad} check(s) FAILED` : '\nall checks passed');
 process.exit(bad ? 1 : 0);

@@ -23,7 +23,7 @@ export const EFFECTS = [
   { key: 'heat', cat: 'heat', tierNo: 1, preset: 'inferno', tier: 'hook', kind: 1, base: 0.6, from: 0.2, to: 0.5, power: 75, name: 'טבעת חום', en: 'Heat ring', color: '#ff7a1a',
     help: 'שתי טבעות אור חמות שנפתחות מנקודת המכה לשני הצדדים ודועכות תוך שליש שנייה. גוון האש מתחלף בין מכה למכה.',
     cols: [{ label: 'צבע הטבעת (עד שבוחרים: גווני אש מתחלפים)', def: H(20, 1) }] },
-  { key: 'ko', cat: 'heavy', tierNo: 2, preset: 'retro', tier: 'heavy', kind: 0, base: 1, from: 0.5, to: 0.8, power: 75, name: 'הבזק K.O.', en: 'K.O. FLASH', color: '#ffd23f',
+  { key: 'ko', cat: 'heavy', tierNo: 2, preset: 'retro', tier: 'heavy', kind: 0, base: 1, from: 0.5, to: 0.8, power: 75, name: 'הבזק צבעוני', en: 'FLASH', color: '#ffd23f',
     help: 'חמישה הבזקי לוח שחמט (בלוקים לסירוגין על העמודים) ברצף של כחצי שנייה, כל הבזק בצבע אחר.',
     cols: [52, 0, 300, 232, 112].map((h, i) => ({ label: `צבע הבזק ${i + 1}`, def: H(h, 0.85) })) },
   { key: 'pix', cat: 'heavy', tierNo: 2, preset: 'retro', tier: 'heavy', kind: 1, base: 1, from: 0.5, to: 0.8, power: 75, name: 'פיצוץ פיקסלים', en: 'PIXEL BLAST', color: '#ff4fd8',

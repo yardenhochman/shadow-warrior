@@ -14,18 +14,17 @@ const G_L = 'שכבות המכה', G_D = 'עמעום הריקוד בזמן המ�
 
 export const meta = { title: 'מכה מלאה: כל השכבות יחד', strips: 5, fold: 'max', seqSec: 2.2,
   note: 'כל מה שקורה במכה אחת במשחק, כמו שהמנוע מרכיב: ריקון הביט (FIGHT) מתחת ומעומעם בזמן המכה; הבזק הפגיעה שולט בכל הפס; אחריו הדהודים, עמוד עלייה וירידה עם ניצוצות ופס תזמון; ומעל הכול האפקטים שהודלקו בטבלת לשונית FIGHT. כל שכבה נקבעת בלשונית שלה (הבזק והדהוד, עמוד עלייה, FIGHT); כאן מחליטים אילו שכבות מנגנות ועם איזה עמעום.',
-  buttons: '"מכה" נותנת מכה בעוצמה שבסליידר (חזקה מ-75, חגיגית מ-40); "זמן מאז המכה" עובר על הרצף פריים אחרי פריים; כל מכה מזינה גם את התקדמות ה-K.O. ואת מילוי הריקוד (למטה).',
+  buttons: '"מכה" נותנת מכה בעוצמה שבסליידר (חזקה מ-75, חגיגית מ-40); "זמן מאז המכה" עובר על הרצף פריים אחרי פריים; כל מכה מזינה גם את מילוי הריקוד (למטה).',
   axes: null, timeline: null };
 const LAYER_ROWS = [
   { label: 'ריקוד מעומעם', from: 'duckFrom', to: 'duckTo', on: 'dance', color: '#ffb000' },
   { label: 'הבזק והדהודים', from: 'flashFrom', to: 'flashTo', on: 'flash', color: '#fff2d9' },
   { label: 'עלייה, ניצוצות, פס תזמון', from: 'riseFrom', to: 'riseTo', on: 'rise', color: '#ff8a3d' },
 ];
-// the timing tab: the layers on the punch power, and the FIGHT tab's effect rows (their params live there) on power / dance fill / K.O. progress
+// the timing tab: the layers on the punch power, and the FIGHT tab's effect rows (their params live there) on power / dance fill
 meta.axes = [
   { id: 'p', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), label: 'עוצמת המכה (power)', at: (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower, pointText: '100', rows: [...LAYER_ROWS, ...effectTimelineRows('p')] },
   { id: 'f', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'מילוי הריקוד', at: (s) => s.fight?.full ?? 0, rows: effectTimelineRows('f') },
-  { id: 'k', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'התקדמות K.O.', at: (s) => s.fight?.ko ?? 0, rows: effectTimelineRows('k') },
 ];
 meta.timeline = meta.axes[0].rows;
 export const params = [

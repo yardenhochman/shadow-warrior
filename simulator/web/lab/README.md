@@ -47,7 +47,7 @@ export function render(t, inp, out) { /* out: Float32Array(180 * 3), RGB 0..1, L
 ```
 
 `inp` has `n`, `dt`, `t`, `elapsed`, `p` (the param values), `state` (your object, reset on stage change or reload), `energy` (the SHOUT
-bar 0..1), `level` (the voice meter), `shouts`, `punches` (`{id, t, power, intensity, strong, festive}`, newest last), `beat`
+bar 0..1), `level` (the voice meter), `mult` (the shout's multiplier now, the game's shout_modifier: 1 = normal .. `shout_strong_max_mult` = loudest; 1 without a shout), `shouts`, `punches` (`{id, t, power, intensity, strong, festive}`, newest last), `beat`
 (`{grid, t}`), `progress` (COOLDOWN 0..1), `scene`, `cfg` (the engine tunables), and `pipe`. `pipe.snap(rgb)` moves a colour to whole
 duty levels so the dither cannot break a solid line. `sub(name, t, out)` renders another proto (`punch.js` composes `fight`, `rise`, `flash`).
 Shared helpers are in `fxlib.js` (hsv, scene colours, the rise timing).
@@ -129,26 +129,24 @@ Side A (Rust / wasm) is unchanged and still shows today's game with its meter; t
 
 - **The follower stays**: the dance grows into the whole strip by the full-strip follower (meter.rs `full` / `background`: rises with punches of power >= 30,
   drains ~4 s after the last), same maths as before (`FightState.advance` vs `ActivityMeter`, frame for frame in the test).
-- **Manual drivers** (default manual, stored in `swlab:in:<stage>`): "מילוי הריקוד" (`meterManual`, `meterFill`: the slider or a drag on the bar parks the
-  follower) and "התקדמות ל-K.O." (`koManual`, `koLevel`). "מהמכות" lets the punches drive them. K.O. progress from punches is a simple points model:
-  each punch adds `scorePunch(...).points` (33.3 up to power 20, linear up to 5x at power 100, no timing bonus, no round growth) divided by "גודל פס
-  הנקודות" (`koBar`, default 1000 = `fight_bar_size`; 30 plain punches fill it); `koDecay` points/s drain it after 1 s without a punch (game: 0). A full
-  bar holds 1.5 s and restarts from 0. Stale keys of the removed meter (`meterParkLevel`, `meterLevel`, `maxTier`, `heatOn`, ...) are ignored.
-- **Status panel**: dance fill, K.O. progress, how many rows are on, and which rows a punch at the selected power would fire now (the same `plan()` the
+- **Manual driver** (default manual, stored in `swlab:in:<stage>`): "מילוי הריקוד" (`meterManual`, `meterFill`: the slider or a drag on the bar parks the
+  follower); "מהמכות" lets the punches drive it. There is no K.O. progress (Yarden 6.12: the knock-out is not a game element right now; the FIGHT and
+  whole-punch tabs do not mention it). Stale keys of the removed meter and of the removed progress (`meterParkLevel`, `meterLevel`, `maxTier`, `heatOn`,
+  `koManual`, `koLevel`, `koBar`, `koDecay`, `x_<effect>_kFrom` / `kTo`, ...) are ignored. The separate "פיצוץ K.O." tab (stage `ko`) is untouched.
+- **Status panel**: dance fill, how many rows are on, and which rows a punch at the selected power would fire now (the same `plan()` the
   punch uses, without moving counters); firing rows get a dot in the table. The FIGHT tab has its own power slider there; the whole-punch tab uses the drive box's.
 - **Effects table** (params group "אפקטים", `x_<effect>_<field>` keys): a collapsed row per effect (name, on/off, one-line summary), opening to
-  punch power from..to (0..100), dance fill from..to (0..1, the follower when the punch lands), K.O. progress from..to (0..1, the bar before the punch's
-  own points), "every Nth qualifying punch", brightness, colour source and a "נסה" button that fires it once ignoring every gate. **All off by default.**
-  Bounds are inclusive; the three ranges are ANDed. Power gates see the raw punch power (the follower keeps the scored intensity as before).
+  punch power from..to (0..100), dance fill from..to (0..1, the follower when the punch lands), "every Nth qualifying punch", brightness, colour source and a "נסה" button that fires it once ignoring every gate. **All off by default.**
+  Bounds are inclusive; the two ranges are ANDed. Power gates see the raw punch power (the follower keeps the scored intensity as before).
 - **Priority**: a punch fires the qualifying rows whose own counter reached N, in table order, at most "מקסימום אפקטים נוספים למכה" (default 1). A row cut by
   the limit keeps its turn (its counter is not reset); there is no other rotation or turn-taking.
 - **Colours**: default "צבע הסצנה": per effect, slot colours derived from the scene's hue and accents (`sceneCols`; scenes without accents fan out around
   the base hue), carried in the accent's `cols` (tierfx keeps each layer's own saturation, so this changes the hue). "צבעי המשחק" = the original colours.
   "בחירה ידנית" uses the pickers, which are collapsed under "בחירת צבעים ידנית" (a pick switches to manual; "חזרה לצבעי המשחק" restores the originals).
-- **Timing tab**: the effect rows on a selectable axis (power / dance fill / K.O. progress; `meta.axes`, choice kept in `swlab:ax:<effect>`), drag the ends.
+- **Timing tab**: the effect rows on a selectable axis (power / dance fill; `meta.axes`, choice kept in `swlab:ax:<effect>`), drag the ends.
   The whole-punch tab shows its layers plus the same rows (they edit the FIGHT params).
 - `test/fight_fx_check.mjs`: defaults (nothing fires, defaults agree with the param defs, stale keys ignored), each gate at and around its bounds for all nine
-  effects, every Nth, max-per-punch priority, preview = real punch (random mix), scene vs picked vs original colours (tierfx draws each), the K.O. model, the
+  effects, every Nth, max-per-punch priority, preview = real punch (random mix), scene vs picked vs original colours (tierfx draws each), no K.O. progress left in the FIGHT / whole-punch params, help, labels, axes and wiring, the
   follower against the old `ActivityMeter`, and the "all effects off" identity: the whole B frames (FIGHT tab with and without the punch, parked and live fill,
   whole-punch tab, 5 columns) equal git `ce6ea84` at max tier 1 with the heat ring off, so the liked look is untouched. Not covered by node: the DOM wiring
   (checked by a headless 400 px browser run: expand, toggle, gates, "נסה", slider persistence, timing axes).
