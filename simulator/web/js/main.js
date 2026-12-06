@@ -9,7 +9,7 @@ import { ShoutDetector } from './shout_detector.js';
 import { FeatureSource } from './feature_source.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { LedRig, COLUMNS, EFFECT_LABELS } from './wled.js';
-import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, momentName, brainLedError, PUNCH_FX, ACCENT_IDS } from './brainleds.js';
+import { BrainLeds, BRAIN_COLUMNS, STANDBY_EASE_SEC, PRESET_NAMES, presetLabel, momentName, brainLedError, PUNCH_FX, ACCENT_IDS } from './brainleds.js';
 import { rolePrefDefaults } from './punch_fx.js';
 import { initPunchFxGallery } from './punch_fx_ui.js';
 import { initPresetSelect } from './preset_select.js';
@@ -65,6 +65,7 @@ let ctlStr = loadStrengths(); // Controls: strength 0..2 per light layer (1 = to
 const strength = (id) => ctlStr[id] ?? 1;
 let fxWin = null;    // { until, s }: a one-off sandbox effect (fight-start flash, victory) scaled by its strength while it plays
 let lightPv = null;  // { state, until, sandbox }: a ▶ preview that shows a base look (idle glow, cooldown fire, sandbox effects)
+let standbySince = null; // performance.now() / 1000 when the empty arena (IDLE / SUSPENDED, not stopped) began: the breath's clock
 const reactMask = new ReactionMask(); // sandbox/idle frames when 'SHOUT bar and FIGHT look' is off
 let simNow = 0;
 const now = () => simNow;
@@ -981,7 +982,7 @@ const LIGHT_PREVIEWS = {
   fullbar: () => brainPreview('fullbar'),
   'light.beat': () => brainPreview('beat'),
   'light.drums': () => brainPreview('drums'),
-  'light.idle': () => { lightPreviewState(S.Idle, 4); },
+  'light.idle': () => { lightPreviewState(S.Idle, 8); }, // a whole breath from its floor
   'light.cooldown': () => { lightPreviewState(S.Cooldown, 5); },
   'light.fightlook': () => brainPreview('fightlook'),
   'light.punchflash': () => brainPreview('flash'),
@@ -1348,6 +1349,8 @@ function frame(tms) {
     const pvl = lightPv && t < lightPv.until ? lightPv : (lightPv = null); // a ▶ base-look preview in progress
     const bpv = brainLeds.hasPreview(); // a ▶ layer preview on the brain renderer replaces the base look
     const shown = pvl ? pvl.state : bpv ? 'PREVIEW' : st;
+    // nobody there (and not stopped): the breath's clock starts when the empty arena does (it rises from dark, Yarden 6.12)
+    if ((st === S.Idle || st === S.Suspended) && !stopped) { if (standbySince == null) standbySince = t; } else standbySince = null;
     if (R) { /* rig.cols hold the engine's last strip frame (remote.js) */ }
     else if (!BRAIN && (sandbox() || pvl?.sandbox) && !bpv) {
       rig.render(st, { energyPct: info.energyPercentage, fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, level });
@@ -1357,7 +1360,9 @@ function frame(tms) {
       if (pvl || !brainLeds.render(dt, rig, info.energy ?? 0, info.maxEnergy ?? 1)) {
         // COOLDOWN: the brain's slow fade in the fight's colour (a ▶ preview plays it over its few seconds)
         const cdP = shown === S.Cooldown && !bpv ? (pvl ? Math.min(1, (t - pvl.from) / pvl.sec) : cooldownProgress) : null;
-        if (cdP == null || !brainLeds.cooldownFrame(rig, cdP, cdP * (pvl ? pvl.sec : coolTotal))) rig.renderBrainWled(shown, t, dt * 60);
+        // STANDBY: the brain's red breath (led::standby; a ▶ preview starts at its floor)
+        const sbE = (shown === S.Idle || shown === S.Suspended) && !bpv ? (pvl ? STANDBY_EASE_SEC + t - pvl.from : standbySince == null ? 0 : t - standbySince) : null;
+        if (sbE != null ? !brainLeds.standbyFrame(rig, sbE) : cdP == null || !brainLeds.cooldownFrame(rig, cdP, cdP * (pvl ? pvl.sec : coolTotal))) rig.renderBrainWled(shown, t, dt * 60);
       }
     }
     if (fxWin) { if (t >= fxWin.until) fxWin = null; else if (!R) scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength

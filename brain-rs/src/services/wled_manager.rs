@@ -383,6 +383,17 @@ impl WledManager {
     /// caches only: no request is made here.
     async fn desired_pushes(&self, state: ArenaState) -> Vec<Pending> {
         if self.is_realtime(state) {
+            if state == ArenaState::Standby {
+                // The breath streams as realtime, but after OFF the strip is switched off, and the master brightness
+                // `standby_brightness` is what SHOUT / FIGHT then run at too (as when standby was a WLED effect).
+                let bri = self.config.effects.standby_brightness;
+                return self
+                    .targets()
+                    .await
+                    .into_iter()
+                    .map(|(ip, _)| (ip, json!({ "on": true, "bri": bri }), "Standby breath: power on".to_string()))
+                    .collect();
+            }
             return Vec::new();
         }
         let targets = self.targets().await;
@@ -517,13 +528,14 @@ impl WledManager {
                 }
                 return Ok(());
             }
-            ArenaState::Standby => {
+            ArenaState::Standby if !self.is_realtime(ArenaState::Standby) => {
                 // Minor ambient light: the standby effect under its own low master brightness.
                 let e = self.standby_effect();
                 self.stop_realtime_mode().await;
                 self.set_http_effect(&e).await?;
                 return Ok(());
             }
+            ArenaState::Standby => &self.config.effects.standby,
             ArenaState::Shout => &self.config.effects.shout,
             ArenaState::Fight => &self.config.effects.fight,
             ArenaState::Cooldown => &self.config.effects.cooldown,
@@ -1217,6 +1229,8 @@ enum Scene {
     Live { scene: ArenaScene, presets: Option<Arc<PresetSelector>>, beat: Option<Box<BeatState>>, extras: Box<FightPunchExtras> },
     /// COOLDOWN: the strip fades out in the colour of the fight's preset (`led::cooldown`).
     Cooldown { colour: [f32; 3], fade_sec: f32, elapsed: f32, light: f32, frame: Vec<u8> },
+    /// STANDBY: the slow breath (`led::standby`), `elapsed` seconds since it began (wrapped to whole breaths).
+    Standby { style: shadow_warrior_led::standby::BreathStyle, elapsed: f32, frame: Vec<u8> },
     Dark,
 }
 
@@ -1286,6 +1300,16 @@ struct BeatState {
     calm: shadow_warrior_led::meter::BackgroundEnvelope,
 }
 
+/// The STANDBY breath from the brain's `led:` config.
+fn standby_style(led: &LedConfig) -> shadow_warrior_led::standby::BreathStyle {
+    shadow_warrior_led::standby::BreathStyle {
+        hue: led.standby_hue,
+        period_sec: led.standby_period_sec,
+        floor: led.standby_floor,
+        peak: led.standby_peak,
+    }
+}
+
 /// The renderer's style from the brain's `led:` config.
 fn scene_style(led: &LedConfig) -> SceneStyle {
     SceneStyle {
@@ -1327,6 +1351,9 @@ impl Scene {
             ArenaState::Fight => PresetMode::Fight,
             ArenaState::Cooldown => {
                 return Scene::Cooldown { colour: shadow_warrior_led::cooldown::scene_colour(None), fade_sec: 30.0, elapsed: 0.0, light: led.cooldown_light, frame: Vec::new() }
+            }
+            ArenaState::Standby => {
+                return Scene::Standby { style: standby_style(led), elapsed: 0.0, frame: Vec::new() };
             }
             _ => return Scene::Dark,
         };
@@ -1428,7 +1455,7 @@ impl Scene {
     fn active(&self) -> Option<crate::led::presets::PresetId> {
         match self {
             Scene::Live { scene, .. } => scene.preset(),
-            Scene::Cooldown { .. } | Scene::Dark => None,
+            Scene::Cooldown { .. } | Scene::Standby { .. } | Scene::Dark => None,
         }
     }
 
@@ -1512,6 +1539,10 @@ impl Scene {
                 *elapsed += dt;
                 Inputs::default()
             }
+            Scene::Standby { style, elapsed, .. } => {
+                *elapsed = style.wrap(*elapsed + dt);
+                Inputs::default()
+            }
             Scene::Dark => Inputs::default(),
         }
     }
@@ -1559,6 +1590,14 @@ impl Scene {
                 let mut out = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
                 for strip in strips {
                     shadow_warrior_led::cooldown::render(*colour, strip.leds, progress, *elapsed, *light, frame);
+                    shadow_warrior_led::layout::append_strip(&mut out, frame, strip.reverse);
+                }
+                out
+            }
+            Scene::Standby { style, elapsed, frame } => {
+                let mut out = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+                for strip in strips {
+                    shadow_warrior_led::standby::render(style, strip.leds, *elapsed, frame);
                     shadow_warrior_led::layout::append_strip(&mut out, frame, strip.reverse);
                 }
                 out

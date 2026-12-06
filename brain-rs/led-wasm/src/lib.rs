@@ -294,6 +294,46 @@ impl CooldownRenderer {
     }
 }
 
+/// The STANDBY breath (`led::standby`): every column breathes in one colour between a floor and a peak.
+#[wasm_bindgen]
+pub struct StandbyRenderer {
+    style: shadow_warrior_led::standby::BreathStyle,
+    columns: usize,
+    leds: usize,
+    one: Vec<u8>,
+    frame: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl StandbyRenderer {
+    /// `columns` strips of `leds` LEDs, the default look (red, 6.6 s, 0.35..0.8).
+    #[wasm_bindgen(constructor)]
+    pub fn new(columns: u32, leds: u32) -> StandbyRenderer {
+        StandbyRenderer {
+            style: Default::default(),
+            columns: columns.max(1) as usize,
+            leds: leds.max(1) as usize,
+            one: Vec::new(),
+            frame: Vec::new(),
+        }
+    }
+
+    /// `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak`.
+    pub fn set_style(&mut self, hue: f32, period_sec: f32, floor: f32, peak: f32) {
+        self.style = shadow_warrior_led::standby::BreathStyle { hue, period_sec, floor, peak };
+    }
+
+    /// Every column `elapsed_sec` after STANDBY began, each `leds * 3` RGB bytes from LED 0.
+    pub fn render(&mut self, elapsed_sec: f32) -> Vec<u8> {
+        shadow_warrior_led::standby::render(&self.style, self.leds, elapsed_sec, &mut self.one);
+        self.frame.clear();
+        for _ in 0..self.columns {
+            self.frame.extend_from_slice(&self.one);
+        }
+        self.frame.clone()
+    }
+}
+
 /// The brain's preset rules (`PresetPicker`): a random enabled preset when a mode starts and
 /// when the fight bar fills, never the one that ran last in that mode.
 #[wasm_bindgen]

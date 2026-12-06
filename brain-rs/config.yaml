@@ -163,6 +163,10 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   shout_white_exp: 1               # SHOUT: exponent of that ramp (1 = linear, higher = later and steeper)
   fight_ambient: false             # FIGHT: draw the preset's own ambient look (fire, lava, rain...) between punches; off = dark between punches, only music/beat show (Yarden 5.12)
   strong_echoes: 3                 # FIGHT: echo flashes after a strong punch (0..6)
+  standby_hue: 0                   # STANDBY breath (docs/GAME.md "Red breath", Yarden 6.12): colour hue in degrees, 0 = red
+  standby_period_sec: 6.6          # STANDBY breath: seconds per breath
+  standby_floor: 0.35              # STANDBY breath: level 0..1 at the bottom (above 0 = never dark)
+  standby_peak: 0.8                # STANDBY breath: level 0..1 at the top (home strip: ~16/255 duty at WLED bus brightness 37)
   cooldown_light: 1                # COOLDOWN: brightness (0..1) of the yellow light that starts full and drains from the top to empty at the end; 0 = the old ember fade
   punch_flash_ms: 80               # FIGHT: length of the impact flash every punch starts with, before the light rises (20..300)
   timing_fall_from_led0: false     # false (default): the FIGHT timing piece starts at the top (LED n-1, 179 on the 180-LED strip) and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way
@@ -238,37 +242,42 @@ wled:
   # colors (up to 3 RGB triples, e.g. [[255,0,0],[0,0,255]]).
   effects:
     standby:
-      # STANDBY, the minor ambient light: a slow red breath (Yarden 2026-12-05: was purple) while nobody is there (Yarden 2026-12-04, was ember orange; 2026-12-05: never dark, floor 35 % of the peak, peak ~2.5x brighter so the installation is visible). WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim red Solid
-      # underneath, a white Fade on top blended by multiply: the red breathes to true black
-      # (~6 s at speed 0, the slowest Fade; speed 45 is the breath now, Avishai 2026-12-05). `effect` is ignored while `segments` is set.
-      # Needs gamma 1.8 on the controller (deploy/wled_set_gamma.py). Blend: a name (normal,
-      # add, multiply, screen ... see config.rs BLEND_MODES) or the WLED `bm` number.
-      # Traps: Sine (speed < 16 freezes, its step is speed/16), Breathe never reaches black.
-      effect: "Solid"
-      segments:
-        - effect: "Solid"
-          colors: [[255, 0, 0], [0, 0, 0], [0, 0, 0]]
-          brightness: 160
-          blend: normal
-        - effect: "Fade"
-          speed: 45
-          intensity: 128
-          colors: [[255, 255, 255], [90, 90, 90], [0, 0, 0]]
-          brightness: 255
-          blend: multiply
-      # Controllers older than WLED 16 (no blend modes) get this single-segment look:
-      # 2026-11-19 "Tri Fade": red -> black -> black -> red, a third of the cycle each, so
-      # a slow breath with a short dark rest. Cycle = 65.536 s / ((speed >> 3) + 1): speed 48-55
-      # give 9.4 s. Brightness 44 keeps the peak under the controller's 1000 mA limit (ABL).
-      fallback:
-        effect: "Tri Fade"
-        speed: 48
-        brightness: 110
-        colors: [[255, 0, 0], [90, 0, 0], [90, 0, 0]]
-    # Master brightness (0-255) of the STANDBY light, applied to the effect above (and its
-    # fallback). Low on purpose: the installation only has to be findable.
+      # STANDBY, the minor ambient light: the slow red breath (docs/GAME.md "Red breath"), rendered by the brain and
+      # streamed as UDP realtime like the other states (Yarden 2026-12-06: "the light in standby should be the breaths
+      # we talked about"; the WLED overlay below read as black on the home strip). Its colour, period, floor and peak
+      # are led.standby_* (above). The old built-in WLED look, kept for reference (set `effect` to it and uncomment):
+      effect: "realtime"
+      # # STANDBY, the minor ambient light: a slow red breath (Yarden 2026-12-05: was purple) while nobody is there (Yarden 2026-12-04, was ember orange; 2026-12-05: never dark, floor 35 % of the peak, peak ~2.5x brighter so the installation is visible). WLED 16+ (2026-11-25): two overlaid segments over the whole strip. A dim red Solid
+      # # underneath, a white Fade on top blended by multiply: the red breathes to true black
+      # # (~6 s at speed 0, the slowest Fade; speed 45 is the breath now, Avishai 2026-12-05). `effect` is ignored while `segments` is set.
+      # # Needs gamma 1.8 on the controller (deploy/wled_set_gamma.py). Blend: a name (normal,
+      # # add, multiply, screen ... see config.rs BLEND_MODES) or the WLED `bm` number.
+      # # Traps: Sine (speed < 16 freezes, its step is speed/16), Breathe never reaches black.
+      # effect: "Solid"
+      # segments:
+      #   - effect: "Solid"
+      #     colors: [[255, 0, 0], [0, 0, 0], [0, 0, 0]]
+      #     brightness: 160
+      #     blend: normal
+      #   - effect: "Fade"
+      #     speed: 45
+      #     intensity: 128
+      #     colors: [[255, 255, 255], [90, 90, 90], [0, 0, 0]]
+      #     brightness: 255
+      #     blend: multiply
+      # # Controllers older than WLED 16 (no blend modes) get this single-segment look:
+      # # 2026-11-19 "Tri Fade": red -> black -> black -> red, a third of the cycle each, so
+      # # a slow breath with a short dark rest. Cycle = 65.536 s / ((speed >> 3) + 1): speed 48-55
+      # # give 9.4 s. Brightness 44 keeps the peak under the controller's 1000 mA limit (ABL).
+      # fallback:
+      #   effect: "Tri Fade"
+      #   speed: 48
+      #   brightness: 110
+      #   colors: [[255, 0, 0], [90, 0, 0], [90, 0, 0]]
+    # Master brightness (0-255) of the STANDBY light: sent with the realtime breath when STANDBY begins (WLED scales
+    # realtime frames by it, SHOUT / FIGHT included), or applied to a built-in effect above (and its fallback).
     standby_brightness: 110
-    # Only standby and cooldown use built-in WLED effects. Shout and fight are always UDP
+    # Every state is UDP realtime by default (standby and cooldown can still name a built-in effect). Shout and fight are always UDP
     # realtime, rendered by the brain (docs/LEDS.md). Set them to anything else and the
     # layered scenes are lost. (Old names idle / warming for standby / shout still load.)
     shout:

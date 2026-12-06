@@ -42,7 +42,7 @@ The punching bag is a physical object that is used to play the game. It is equip
 
 ## The LED Strips
 
-Standard WLED controllers are used for the LED strips. They are connected to the brain via Wi-Fi and are used to display visual feedback to the user. Brain communicates with WLED controllers via HTTP API and UDP realtime API. Only standby and cooldown use built-in WLED effects (HTTP); shout and fight are always UDP realtime (OFF is dark, or a red / yellow middle light on a fault), rendered by the brain's `led` module. The arena has 4-5 columns, each a 180-LED strip (3 m, 60/m), usually one controller per column, some controllers host several strips. See `brain-rs/docs/LEDS.md`.
+Standard WLED controllers are used for the LED strips. They are connected to the brain via Wi-Fi and are used to display visual feedback to the user. Brain communicates with WLED controllers via HTTP API and UDP realtime API. Every state is UDP realtime by default, rendered by the brain's `led` module (STANDBY is the red breath `led::standby`; standby and cooldown can still name a built-in WLED effect); OFF is dark, or a red / yellow middle light on a fault. The arena has 4-5 columns, each a 180-LED strip (3 m, 60/m), usually one controller per column, some controllers host several strips. See `brain-rs/docs/LEDS.md`.
 
 ## The Smart Plugs
 

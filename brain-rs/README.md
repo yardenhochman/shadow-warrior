@@ -147,7 +147,7 @@ music:
   volume: 0.8
 ```
 
-LED modes per arena state (standby/cooldown built-in effects, shout/fight UDP realtime, OFF = dark or error light): see
+LED modes per arena state (standby breath, shout, fight and cooldown UDP realtime, OFF = dark or error light): see
 [docs/LEDS.md](docs/LEDS.md).
 
 Sensor station (radar presence, remote microphones, levels): see [docs/STATION.md](docs/STATION.md).

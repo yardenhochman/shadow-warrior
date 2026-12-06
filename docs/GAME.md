@@ -316,7 +316,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 
 | Part | Control | Pick | Code | Default |
 |---|---|---|---|---|
-| Red breath | Idle glow (switch, strength) | `ctl/str.light.idle` | wled.js `STANDBY_RGB`, main.js `lampK` | on, [255,0,0], 6.6 s breath |
+| Red breath | Idle glow (switch, strength; sliders colour, breath length, lowest and highest level) | `ctl/str.light.idle`, `cfg.standby_hue` / `standby_period_sec` / `standby_floor` / `standby_peak` | brain-rs `led::standby` (wasm `StandbyRenderer`, brainleds.js `standbyFrame`), main.js `lampK` | on, hue 0 (red), 6.6 s breath, 0.35..0.8, rises from dark over 2.5 s; the brain streams the same bytes (Yarden 6.12) |
 | Preset idle look instead | Preset idle, fight start and victory | `ctl.leds.moments` | brainleds.js `syncMoment` | **off** |
 | Wind and crickets | Night wind; mixer `wind` | `ctl.sound.wind`, `vol.wind` | ambience_live.js `update` | on |
 | Leaving without a presence sensor | Leave after no sign of life for | `cfg.leave_timeout_sec` | presence.js | 60 s |
@@ -375,7 +375,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 
 **Switches outside the flow:** Music only (explicit switch, off by default, `prefs.musicOnly`),
 the brain's `arena.punch_starts_fight` (mic-dead fallback, brain config only, off; the simulator has no such switch, only `?kiosk`).
-Not changeable without code: the breath's colour and speed (also the brain's WLED look), the end banners, the track order (next track each fight).
+Not changeable without code: the end banners, the track order (next track each fight).
 
 ## Old to new
 

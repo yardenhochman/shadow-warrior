@@ -733,6 +733,55 @@ export class PresetPicker {
 if (Symbol.dispose) PresetPicker.prototype[Symbol.dispose] = PresetPicker.prototype.free;
 
 /**
+ * The STANDBY breath (`led::standby`): every column breathes in one colour between a floor and a peak.
+ */
+export class StandbyRenderer {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        StandbyRendererFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_standbyrenderer_free(ptr, 0);
+    }
+    /**
+     * `columns` strips of `leds` LEDs, the default look (red, 6.6 s, 0.35..0.8).
+     * @param {number} columns
+     * @param {number} leds
+     */
+    constructor(columns, leds) {
+        const ret = wasm.standbyrenderer_new(columns, leds);
+        this.__wbg_ptr = ret;
+        StandbyRendererFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Every column `elapsed_sec` after STANDBY began, each `leds * 3` RGB bytes from LED 0.
+     * @param {number} elapsed_sec
+     * @returns {Uint8Array}
+     */
+    render(elapsed_sec) {
+        const ret = wasm.standbyrenderer_render(this.__wbg_ptr, elapsed_sec);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak`.
+     * @param {number} hue
+     * @param {number} period_sec
+     * @param {number} floor
+     * @param {number} peak
+     */
+    set_style(hue, period_sec, floor, peak) {
+        wasm.standbyrenderer_set_style(this.__wbg_ptr, hue, period_sec, floor, peak);
+    }
+}
+if (Symbol.dispose) StandbyRenderer.prototype[Symbol.dispose] = StandbyRenderer.prototype.free;
+
+/**
  * Every accent id of the effect gallery, in catalogue order (`strong`, `explosion`, `pulse`, `sig:*`, `<preset>:*`).
  * @returns {string[]}
  */
@@ -925,6 +974,9 @@ const MomentRendererFinalization = (typeof FinalizationRegistry === 'undefined')
 const PresetPickerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_presetpicker_free(ptr, 1));
+const StandbyRendererFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_standbyrenderer_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();

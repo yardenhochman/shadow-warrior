@@ -5,12 +5,12 @@ Two ways to drive a WLED strip, one per arena state (states and rules: [../../do
 | State | Mode | Who animates | Look |
 |-------|------|--------------|------|
 | Off | HTTP | - | strip off; when the cause is a fault, a **red** (error) or **yellow** (network error) light in the middle of every strip, rest dark (see below) |
-| Standby | **built-in WLED effects** (HTTP) | the controller | minor ambient light: red breathing that never goes dark (floor 35 % of the peak), dimmed by `wled.effects.standby_brightness` (default 110/255); two overlaid segments (WLED 16), single Tri Fade on older firmware; the Fade is a triangle (WLED has no eased fade, Breathe keeps a corner at its peak), while the home sim engine draws the same period, floor and peak as a raised cosine and its bridge dithers the dim levels (`simulator/live/bridge.py`) |
+| Standby | **UDP realtime** (default since 2026-12-06) | the brain, 30 fps (`led::standby`) | the red breath: a raised cosine between `led.standby_floor` 0.35 and `led.standby_peak` 0.8, `led.standby_period_sec` 6.6 s, hue `led.standby_hue` 0 (red); rises from dark over 2.5 s when STANDBY begins; the HTTP side only sends `{"on": true, "bri": standby_brightness}`. The old built-in WLED overlay below can still be configured |
 | Shout | **UDP realtime** | the brain, 30 fps | energy bar (persistent) + shout meter (live, cyan) + shout glow (live) |
 | Fight | **UDP realtime** | the brain, 30 fps | punch pulses, shout effects, music-driven effects, optional energy bar |
 | Cooldown | **built-in WLED effect** (HTTP) | the controller | "Fire 2012", Lava palette |
 
-**Rule:** only standby and cooldown use built-in effects. Shout and fight are always realtime. Standby does not react to
+**Rule:** shout and fight are always realtime; standby and cooldown are realtime by default and can still name a built-in effect. Standby does not react to
 shouts or punches at all (the arena manager drops them, and the HTTP effect has no inputs anyway).
 
 ## Why
@@ -26,6 +26,23 @@ shouts or punches at all (the arena manager drops them, and the HTTP effect has 
   UDP realtime costs the controller almost nothing.
 
 ## Standby: the breathing look
+
+**Realtime breath (default, 2026-12-06).** Yarden 6.12: "the light in standby should be the breaths we talked about".
+The WLED overlay below, and the simulator's copy of it, peaked at ~33 wire bytes on the home strip (bridge brightness 0.7,
+gamma 2.2), ~5/255 duty at WLED bus brightness 37: it read as black. Now `wled.effects.standby.effect: realtime` and the
+brain streams `led::standby` (brain-rs/led/src/standby.rs), the same bytes the simulator draws through the wasm build
+(`StandbyRenderer`; `led/testdata/standby_golden.txt`, checked by the crate, the brain's `stage_port` test and
+`simulator/web/test/led_parity.mjs`). One colour on every LED, level `floor + (peak - floor) * (1 - cos)/2` per
+`standby_period_sec`, starting at the floor after a 2.5 s smoothstep from dark (a cooldown ends dark, OFF is dark: never a
+jump). Tunables `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak` (sliders under
+Controls > Idle glow). Home numbers (`simulator/web/test/idle_breath_e2e.mjs`): strip mean 17-110 wire bytes, ~16/255 duty at
+the peak. On entering STANDBY the brain also sends `{"on": true, "bri": standby_brightness}` (after OFF the strip is
+switched off; SHOUT / FIGHT run at that master brightness, as before). At the event the controller's ABL may flatten the
+peak of a full red strip at master 110: lower `standby_peak` or `standby_brightness` if the top looks flat. OFF (Stop
+installation, schedule closed) streams nothing and switches the strip off.
+
+**Built-in WLED look (before 2026-12-06, still configurable)**, `legacy_standby_effect` in config.rs, commented out in config.yaml:
+
 
 **WLED 16+ (two overlaid segments, 2026-11-25).** `wled.effects.standby.segments`, over the strip's
 whole LED range (each strip of a multi-strip controller gets its own pair, ids `strip*2`, `strip*2+1`):
@@ -57,8 +74,8 @@ setting: `uv run deploy/wled_set_gamma.py <ip>` (sends the whole `gc` object, `{
 - `Sine` (fx 108): the step is `sx / 16` as an integer, so **speed below 16 freezes the animation**.
 - `Breathe` (fx 2) **never reaches black** (it keeps a floor), so it cannot be a clean breath.
 
-**Brightness.** `wled.effects.standby_brightness` (0..255, default 40) is the master brightness the brain sends with the
-standby effect (and with its `fallback`); it replaces any `brightness` set on the effect itself. It is the "minor
+**Brightness.** `wled.effects.standby_brightness` (0..255, default 110) is the master brightness the brain sends with the
+standby effect (and with its `fallback`, or with the realtime breath); it replaces any `brightness` set on the effect itself. It is the "minor
 light so the installation can be found": about a sixth of the old idle level. The fallback's Tri Fade is also slower
 (speed 48, a ~9 s cycle).
 
@@ -515,7 +532,7 @@ over the preset's own FIGHT ambient (the open kicks its rage like the sim), with
 | Ice / ghost | ghost wisps and frost twinkle | the columns freeze, then the ice shatters (1.8) | ice crystals, cold crest |
 | Inferno | lava lamp | eruption from the floor (1.8) | fire fountains |
 
-Nothing in `ArenaScene` or `wled_manager` uses them: STANDBY stays the WLED red breath, the brain has no
+Nothing in `ArenaScene` or `wled_manager` uses them: STANDBY stays the red breath (`led::standby`), the brain has no
 knock-out, and the SHOUT / FIGHT frames and `golden.txt` are unchanged. In the simulator (and so on the strip the
 PC engine drives) they are behind **All controls > LED effect preset > Preset idle, fight start and victory**
 (`leds.moments`, off by default; the Fight start / Victory light switches gate theirs). The idle look uses the

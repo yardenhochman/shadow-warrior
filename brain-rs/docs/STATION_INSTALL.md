@@ -196,8 +196,8 @@ The current playlist, the exact tracks and the rebuild steps are in [MUSIC.md](M
 
 The arena has 4-5 columns, each one 3 m strip at 60 LEDs/m = **180 LEDs**, normally one WLED
 controller per column. A controller may host 2-4 strips (its LED outputs concatenated, so
-`num_leds = 180 x strips`). Design and rendering: [LEDS.md](LEDS.md). Only standby and cooldown use
-built-in WLED effects; shout and fight are UDP realtime from the brain.
+`num_leds = 180 x strips`). Design and rendering: [LEDS.md](LEDS.md). Every state is UDP realtime
+from the brain by default (standby and cooldown can still name a built-in WLED effect).
 
 On each controller (WLED web UI):
 

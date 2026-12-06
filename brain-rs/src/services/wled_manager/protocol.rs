@@ -299,7 +299,7 @@ mod tests {
     }
 
     fn overlay_effect() -> WledEffect {
-        crate::config::Config::default().wled.effects.standby
+        crate::config::legacy_standby_effect()
     }
 
     #[test]

@@ -95,7 +95,9 @@ const INFO_16: &str = include_str!("fixtures/info_16_0_1.json");
 const INFO_0: &str = include_str!("fixtures/info_0_15_4.json");
 
 async fn idle_manager(info: &str, strips: usize) -> (WledManager, crate::test_util::Seen) {
-    let config = Config::default();
+    // the HTTP standby path: the built-in WLED look (the default standby is the realtime breath since 6.12)
+    let mut config = Config::default();
+    config.wled.effects.standby = crate::config::legacy_standby_effect();
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
     let wled = WledManager::new(config.wled.clone(), db, bus);
@@ -1444,4 +1446,24 @@ async fn payload_building_makes_no_request_for_an_unknown_version() {
     })
     .await
     .expect("applier did not re-apply after the version was learned");
+}
+
+/// STANDBY by default is the brain's realtime breath (Yarden 6.12): the HTTP side only switches the strip on at the
+/// standby master brightness (after OFF it is off; SHOUT / FIGHT keep running at that brightness, as with the old
+/// WLED effect), while OFF (Stop, schedule closed) still switches it off and streams nothing.
+#[tokio::test]
+async fn standby_breath_is_realtime_and_off_stays_dark() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    wled.set_controllers_for_test(&["127.0.0.1:9"]).await;
+    assert!(wled.is_realtime(ArenaState::Standby));
+    let pushes = wled.desired_pushes(ArenaState::Standby).await;
+    assert_eq!(pushes.len(), 1);
+    assert_eq!(pushes[0].1, json!({ "on": true, "bri": config.wled.effects.standby_brightness }));
+    assert!(!wled.is_realtime(ArenaState::Off));
+    let off = wled.desired_pushes(ArenaState::Off).await;
+    assert_eq!(off[0].1, json!({ "on": false }), "OFF: the strip is switched off");
+    assert!(matches!(Scene::new(ArenaState::Off, &crate::config::LedConfig::default()), Scene::Dark));
 }

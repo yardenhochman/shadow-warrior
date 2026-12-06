@@ -362,7 +362,7 @@ fn a_shout_in_fight_shows_its_ripple() {
     assert!(mean(s.last().unwrap()) < lit * 0.5, "and it is short");
 }
 
-/// COOLDOWN: 30 s fade from the fight's colour to dark (the strip then goes to the WLED red breath of STANDBY).
+/// COOLDOWN: 30 s fade from the fight's colour to dark (the strip then goes to the red breath of STANDBY, which rises from dark).
 #[test]
 fn cooldown_fades_out_over_30_seconds() {
     let mut r = Rig::new(ArenaState::Cooldown, &led(), false);
@@ -830,3 +830,45 @@ fn dance_mode_pumps_low_in_fight_and_ducks_under_a_punch() {
     }
 }
 
+
+/// STANDBY (Yarden 6.12: "the light in standby should be the breaths we talked about"): the realtime breath, red only, from
+/// dark into a raised cosine between `led.standby_floor` and `led.standby_peak` with `led.standby_period_sec`, never a jump,
+/// and byte for byte the led crate's frames (`led::standby`, which `led_parity.mjs` pins for the simulator's wasm).
+/// A bug this still misses: the real strip's look at the event (the controller's ABL and master brightness scale it).
+#[test]
+fn standby_is_the_red_breath_byte_for_byte_the_renderers() {
+    let led = led();
+    let style = standby_style(&led);
+    let mut scene = Scene::new(ArenaState::Standby, &led);
+    let strips = vec![ColumnLayout::new(0, 1, N, false)];
+    let (mut levels, mut one, mut t) = (Vec::new(), Vec::new(), 0.0f32);
+    for k in 0..(20.0 / DT) as usize {
+        let inputs = scene.begin_frame(DT);
+        let rgb = scene.render(0, &strips, &inputs, DT);
+        t = style.wrap(t + DT); // the scene's clock: dt summed, whole breaths dropped
+        shadow_warrior_led::standby::render(&style, N, t, &mut one);
+        assert_eq!(rgb, one, "frame {k}: the brain draws the renderer's bytes");
+        assert!(rgb.chunks(3).all(|p| p[1] == 0 && p[2] == 0 && p[0] == rgb[0]), "frame {k}: one red on every LED");
+        levels.push(rgb[0] as f32 / 255.0);
+    }
+    assert!(levels[0] < 0.01, "starts from dark: {}", levels[0]);
+    assert!(levels.windows(2).all(|w| (w[1] - w[0]).abs() <= 3.0 / 255.0), "smooth: no step over 3/255");
+    let settled = &levels[(shadow_warrior_led::standby::EASE_IN_SEC / DT) as usize..];
+    let (lo, hi) = settled.iter().fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+    assert!((hi - led.standby_peak).abs() < 0.01 && (lo - led.standby_floor).abs() < 0.01, "breathes {lo}..{hi}");
+    let mid = (lo + hi) / 2.0; // upward crossings of the middle level, one per breath
+    let ups: Vec<usize> = (1..settled.len()).filter(|&i| settled[i - 1] < mid && settled[i] >= mid).collect();
+    let period = (ups[1] - ups[0]) as f32 * DT;
+    assert!((period - led.standby_period_sec).abs() < 0.1, "one breath every {period} s");
+    // the colour and levels follow the config
+    let blue = LedConfig { standby_hue: 240.0, standby_peak: 0.5, ..led };
+    let mut s = Scene::new(ArenaState::Standby, &blue);
+    let mut top = 0u8;
+    for _ in 0..(12.0 / DT) as usize {
+        let inputs = s.begin_frame(DT);
+        let rgb = s.render(0, &strips, &inputs, DT);
+        assert!(rgb[0] == 0 && rgb[1] == 0, "blue only");
+        top = top.max(rgb[2]);
+    }
+    assert_eq!(top, (0.5f32 * 255.0).round() as u8);
+}

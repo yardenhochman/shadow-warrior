@@ -69,5 +69,16 @@ const [elecOn, elecOff, elecOff2] = [buildUp(null), buildUp([0, 1, 0]), buildUp(
 const elecOk = elecOn !== elecOff && elecOff === elecOff2;
 if (!elecOk) bad++;
 console.log(`${elecOk ? 'ok  ' : 'FAIL'} SHOUT build-up (wasm set_shout_elec): on differs from off, off is off`);
+// STANDBY breath (led::standby): 600 frames of the default look on 180 LEDs hash like brain-rs/led/testdata/standby_golden.txt
+// (the led crate's golden_frames test and the brain's realtime Scene draw the same bytes)
+{
+  const r = new wasm.StandbyRenderer(1, 180);
+  let h = 0x811c9dc5;
+  for (let k = 0; k < 600; k++) { const f = r.render(Math.fround((k + 1) * Math.fround(1 / 30))); for (const b of f) h = Math.imul(h ^ b, 0x01000193) >>> 0; }
+  r.free();
+  const got = h.toString(16).padStart(8, '0'), want = readFileSync(join(repo, 'brain-rs/led/testdata/standby_golden.txt'), 'utf8').trim();
+  if (got !== want) bad++;
+  console.log(`${got === want ? 'ok  ' : 'FAIL'} standby breath (wasm StandbyRenderer) ${got}  brain ${want}`);
+}
 console.log(bad ? `${bad} problem(s)` : `${results.length} cases byte-identical to the brain; picker never repeats`);
 process.exit(bad ? 1 : 0);

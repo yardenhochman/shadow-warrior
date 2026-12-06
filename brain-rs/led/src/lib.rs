@@ -9,8 +9,8 @@
 //!
 //! Layers are pure functions of `(dt, Inputs)` and draw into one reused buffer, so rendering
 //! does no per-frame allocation and tests are exact. Colours are display-space `f32` (what the
-//! eye should see); WLED applies its own gamma. Standby and cooldown stay WLED built-in effects;
-//! this module is for the states that react live (shout, fight).
+//! eye should see); WLED applies its own gamma. Standby ([`standby`]) and cooldown ([`cooldown`]) are realtime too;
+//! the layered scenes are for the states that react live (shout, fight).
 //!
 //! This crate is the renderer only: no async runtime, no config store, no event bus. The brain
 //! (`brain-rs/src/led`, `wled_manager`) feeds it from its events and config; the browser simulator
@@ -31,6 +31,7 @@ pub mod meter;
 mod px;
 pub mod presets;
 pub mod scenes;
+pub mod standby;
 
 #[cfg(test)]
 mod preview;

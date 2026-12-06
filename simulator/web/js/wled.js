@@ -617,6 +617,8 @@ export class LedRig {
    */
   renderBrainWled(state, t, frameScale) {
     const n = this.n, k = this.cols.length;
+    // Since 6.12 main.js draws IDLE / SUSPENDED with the brain's own breath (brainleds.js standbyFrame, led::standby); this
+    // JS copy of the old WLED overlay is only the fallback when the wasm renderer failed to load (and heartbeat.mjs's unit look).
     if (state === ArenaState.Idle || state === ArenaState.Suspended) { // nobody there: the same red breath in both (empty-arena, 2026-12-04)
       // The station's WLED Fade is a triangle (triwave16, 6.55 s); here a raised cosine with the same period, floor
       // and peak, so the turn at the bright end is smooth instead of a corner (Yarden 5.12: choppy bright -> dim).

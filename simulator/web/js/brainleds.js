@@ -19,7 +19,7 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, MomentRenderer, CooldownRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { LedRenderer, MomentRenderer, CooldownRenderer, StandbyRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
 import { PunchRoles, catalogue, DEFAULT_BASE } from './punch_fx.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
@@ -62,6 +62,10 @@ export const BRAIN_DEFAULTS = {
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
   'led.cooldown_light': 1,
+  'led.standby_hue': 0,
+  'led.standby_period_sec': 6.6,
+  'led.standby_floor': 0.35,
+  'led.standby_peak': 0.8,
   'led.meter_max_tier': 1,
   'led.meter_fill_sec': 20,
   'led.meter_drain_sec': 3,
@@ -99,6 +103,8 @@ export const presetLabel = (p) => (p === 'classic' ? 'Classic (no preset)' : was
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 
 const MODE = { [ArenaState.Warming]: 'shout', [ArenaState.Fight]: 'fight' };
+/** brain-rs led::standby::EASE_IN_SEC: the breath rises from dark to its floor over this long. */
+export const STANDBY_EASE_SEC = 2.5;
 const IDLE_STATES = new Set([ArenaState.Idle, ArenaState.Suspended]);
 
 export class BrainLeds {
@@ -230,6 +236,24 @@ export class BrainLeds {
     if (!this.cd || this.cd.p !== p || this.cd.n !== rig.n || this.cd.k !== k) { this.cd?.r.free(); this.cd = { r: new CooldownRenderer(k, rig.n, p), p, n: rig.n, k }; }
     this.cd.r.set_light(clamp(live(this.cfg, 'led.cooldown_light'), 0, 1)); // led.cooldown_light: 0 = the ember fade
     const frame = this.cd.r.render(progress, elapsedSec), n = rig.n;
+    for (let c = 0; c < k; c++) { const a = rig.cols[c], off = c * n * 3; for (let j = 0; j < n * 3; j++) a[j] = frame[off + j] / 255; }
+    return true;
+  }
+
+  /**
+   * STANDBY / OFF with nobody there: the red breath (brain-rs led::standby, led.standby_hue / _period_sec / _floor / _peak),
+   * `elapsedSec` since it began (dark at 0, eased up to the floor over STANDBY_EASE_SEC, then the breath). Fills `rig.cols`;
+   * the caller applies the light.idle gate. False when the wasm renderer is not there (main.js then draws the old JS look).
+   */
+  standbyFrame(rig, elapsedSec) {
+    if (wasmError) return false;
+    const k = Math.min(this.columns, rig.cols.length);
+    if (!this.sb || this.sb.n !== rig.n || this.sb.k !== k) { this.sb?.r.free(); this.sb = { r: new StandbyRenderer(k, rig.n), n: rig.n, k }; }
+    const p = Math.max(1, live(this.cfg, 'led.standby_period_sec'));
+    this.sb.r.set_style(live(this.cfg, 'led.standby_hue'), p, clamp(live(this.cfg, 'led.standby_floor'), 0, 1), clamp(live(this.cfg, 'led.standby_peak'), 0, 1));
+    let e = Math.max(0, elapsedSec);
+    if (e > STANDBY_EASE_SEC + 2 * p) e = STANDBY_EASE_SEC + p + ((e - STANDBY_EASE_SEC) % p); // whole breaths dropped (the brain's BreathStyle::wrap)
+    const frame = this.sb.r.render(e), n = rig.n;
     for (let c = 0; c < k; c++) { const a = rig.cols[c], off = c * n * 3; for (let j = 0; j < n * 3; j++) a[j] = frame[off + j] / 255; }
     return true;
   }

@@ -85,6 +85,15 @@ pub struct LedConfig {
     /// COOLDOWN: brightness 0..1 of the yellow light that starts full and drains from the top down to empty exactly when the
     /// cooldown ends (Yarden 5.12). 0 = off: the old ember fade in the fight's colour. Default 1.
     pub cooldown_light: f32,
+    /// STANDBY breath (docs/GAME.md "Red breath", Yarden 6.12): the whole strip breathes in one colour between a floor and a
+    /// peak, rendered by the brain (`wled.effects.standby.effect: realtime`, `led::standby`). Hue in degrees, 0 = red.
+    pub standby_hue: f32,
+    /// STANDBY breath: one breath, seconds (default 6.6).
+    pub standby_period_sec: f32,
+    /// STANDBY breath: level 0..1 at the bottom of the breath (default 0.35; above 0 = never dark).
+    pub standby_floor: f32,
+    /// STANDBY breath: level 0..1 at the top of the breath (default 0.8).
+    pub standby_peak: f32,
     /// FIGHT timing mechanic: false (default) = the light segment that falls after each punch starts at the top (LED n-1)
     /// and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way.
     pub timing_fall_from_led0: bool,
@@ -153,6 +162,10 @@ impl Default for LedConfig {
             strong_echoes: 3,
             punch_flash_ms: 80.0,
             cooldown_light: 1.0,
+            standby_hue: 0.0,
+            standby_period_sec: 6.6,
+            standby_floor: 0.35,
+            standby_peak: 0.8,
             timing_fall_from_led0: false,
             beat_layer: true,
             beat_latency: 0.0,
@@ -401,6 +414,43 @@ fn default_mdns_name() -> String {
 /// How long a fault must persist before the arena goes OFF (services/fault_monitor.rs).
 pub(crate) fn default_fault_grace_sec() -> u64 {
     30
+}
+
+/// The STANDBY look before 6.12, a built-in WLED effect: a dim red Solid under a white Fade (speed 45) blended by multiply
+/// on WLED 16+, the single-segment Tri Fade `fallback` on 0.x (docs/LEDS.md "Standby on a built-in effect"). The tests of
+/// the HTTP standby path configure it explicitly; config.yaml keeps it as a commented alternative.
+#[cfg(test)]
+pub(crate) fn legacy_standby_effect() -> WledEffect {
+    WledEffect {
+        effect: "Solid".to_string(),
+        segments: vec![
+            WledSegment {
+                effect: "Solid".to_string(),
+                colors: Some(vec![[255, 0, 0], [0, 0, 0], [0, 0, 0]]),
+                brightness: Some(160),
+                blend: Some("normal".to_string()),
+                ..Default::default()
+            },
+            WledSegment {
+                effect: "Fade".to_string(),
+                speed: Some(45), // the breath speed (0 = the slowest, ~6 s)
+                intensity: Some(128),
+                // Fade white -> grey: the multiply never reaches black (floor 90/255).
+                colors: Some(vec![[255, 255, 255], [90, 90, 90], [0, 0, 0]]),
+                brightness: Some(255),
+                blend: Some("multiply".to_string()),
+                ..Default::default()
+            },
+        ],
+        fallback: Some(Box::new(WledEffect {
+            effect: "Tri Fade".to_string(),
+            speed: Some(48), // slow breathing
+            brightness: Some(110), // the controller's ABL (1000 mA) caps the peak
+            colors: Some(vec![[255, 0, 0], [90, 0, 0], [90, 0, 0]]),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
 }
 
 /// Master brightness (0..255) of the STANDBY ambient light.
@@ -828,40 +878,10 @@ impl Default for WledConfig {
             columns: None,
             udp_fps: 30,
             effects: WledEffects {
-                // Same looks as config.yaml (see docs/LEDS.md): standby and cooldown are
-                // built-in WLED effects, shout and fight are UDP realtime.
-                // Standby on WLED 16+: a dim red Solid under a white Fade (slowest, ~6 s)
-                // blended by multiply. `fallback` is the single-segment Tri Fade for 0.x.
-                standby: WledEffect {
-                    effect: "Solid".to_string(),
-                    segments: vec![
-                        WledSegment {
-                            effect: "Solid".to_string(),
-                            colors: Some(vec![[255, 0, 0], [0, 0, 0], [0, 0, 0]]),
-                            brightness: Some(160),
-                            blend: Some("normal".to_string()),
-                            ..Default::default()
-                        },
-                        WledSegment {
-                            effect: "Fade".to_string(),
-                            speed: Some(45), // the breath speed (0 = the slowest, ~6 s)
-                            intensity: Some(128),
-                            // Fade white -> grey: the multiply never reaches black (floor 90/255).
-                            colors: Some(vec![[255, 255, 255], [90, 90, 90], [0, 0, 0]]),
-                            brightness: Some(255),
-                            blend: Some("multiply".to_string()),
-                            ..Default::default()
-                        },
-                    ],
-                    fallback: Some(Box::new(WledEffect {
-                        effect: "Tri Fade".to_string(),
-                        speed: Some(48), // slow breathing
-                        brightness: Some(110), // the controller's ABL (1000 mA) caps the peak
-                        colors: Some(vec![[255, 0, 0], [90, 0, 0], [90, 0, 0]]),
-                        ..Default::default()
-                    })),
-                    ..Default::default()
-                },
+                // Same looks as config.yaml (see docs/LEDS.md): every state is UDP realtime, rendered by the
+                // brain. Standby is the red breath (`led.standby_*`, Yarden 6.12; until then a built-in WLED
+                // Solid x Fade overlay, `legacy_standby_effect`, which a config can still name).
+                standby: WledEffect { effect: "realtime".to_string(), ..Default::default() },
                 standby_brightness: default_standby_brightness(),
                 shout: WledEffect {
                     effect: "realtime".to_string(),
@@ -1038,7 +1058,7 @@ pub fn columns_total(controllers: &[WledController], configured: Option<usize>) 
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WledEffects {
-    /// STANDBY: minor ambient light (built-in WLED effect). Old name: `idle`.
+    /// STANDBY: minor ambient light: `realtime` (default, the brain's breath `led::standby`) or a built-in WLED effect. Old name: `idle`.
     pub standby: WledEffect,
     /// Master brightness (0..255) of the STANDBY light, applied on top of `standby`.
     #[serde(default = "default_standby_brightness")]
@@ -1322,8 +1342,8 @@ mod load_tests {
     fn configured_effect_replaces_default_not_merges() {
         let cfg = Config::from_sources(Figment::from(Yaml::string(REAL_YAML))).unwrap();
         let idle = &cfg.wled.effects.standby;
-        assert_eq!(idle.segments.len(), 2);
-        assert_eq!(idle.fallback.as_ref().unwrap().effect, "Tri Fade");
+        // STANDBY is the brain's realtime breath (6.12): no WLED overlay, no fallback
+        assert_eq!((idle.effect.as_str(), idle.segments.len(), idle.fallback.is_none()), ("realtime", 0, true));
         assert_eq!(idle.palette, None, "default ocean palette must not leak");
         // config.yaml and the built-in defaults describe the same idle look
         assert_eq!(*idle, Config::default().wled.effects.standby);
