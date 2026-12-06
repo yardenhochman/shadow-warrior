@@ -44,7 +44,7 @@ async function loadProto(name, force = false) {
   const mod = await import(`${url}?v=${Date.now()}`);
   const had = !!protos[name];
   protos[name] = { mod, text, url };
-  states[name] = {}; for (const k of Object.keys(states)) if (k.startsWith(`${name}#`)) delete states[k];
+  states[name] = {}; for (const k of Object.keys(states)) if (k.startsWith(`${name}#`) || k === `${name}@shared`) delete states[k];
   if (had) say(`${name}.js reloaded ${new Date().toLocaleTimeString()}`);
   return true;
 }
@@ -413,7 +413,7 @@ function drawMore(m, inp, b) {
     let bytes = b;
     if (p.stripVar !== 0) {
       const o = new Float32Array(N * 3);
-      try { m.render(sim.t, { ...inp, p, state: (states[`${stage.id}#${i + 2}`] ??= {}) }, o); } catch { /* shown for column 1 */ }
+      try { m.render(sim.t, { ...inp, col: i + 1, shared: (states[`${stage.id}@shared`] ??= {}), p, state: (states[`${stage.id}#${i + 2}`] ??= {}) }, o); } catch { /* shown for column 1 */ }
       bytes = toBytes(o);
     }
     draw(moreCv[i], bytes, pipes.proto);
@@ -433,7 +433,7 @@ function loop(now) {
     const inp = inputsNow(dt);
     const a = current.render(sim.t, inp);
     const out = new Float32Array(N * 3), m = protos[stage.id]?.mod;
-    if (m) { try { m.render(sim.t, { ...inp, p: paramsOf(stage.id), state: (states[stage.id] ??= {}) }, out); } catch (e) { if (frames % 60 === 0) say(`proto error: ${e.message}`); } }
+    if (m) { try { m.render(sim.t, { ...inp, col: 0, shared: (states[`${stage.id}@shared`] ??= {}), p: paramsOf(stage.id), state: (states[stage.id] ??= {}) }, out); } catch (e) { if (frames % 60 === 0) say(`proto error: ${e.message}`); } }
     const b = toBytes(out);
     draw(cv.current, a, pipes.current); draw(cv.proto, b, pipes.proto);
     drawMore(m, inp, b);

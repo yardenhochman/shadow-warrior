@@ -49,6 +49,7 @@ export const params = [
   { group: 'הבהוב', key: 'flickC3', type: 'color', onPick: (p) => ({ flickCols: 1, flickTo: p.flickTo >= 2 ? p.flickTo : 2 }), label: 'סבב: צבע 3', def: '#000000' },
   { group: 'הבהוב', key: 'depthFast', label: 'עומק בבר מלא', min: 0, max: 1, step: 0.05, def: 0.7 },
   { group: 'ניצוצות', key: 'sparkOn', label: 'פעיל (0 כבוי, 1 נקודות, 2 קשתות)', min: 0, max: 2, step: 1, def: 1 },
+  { group: 'ניצוצות', key: 'sparkSync', label: 'בין עמודי המתקן (1 זהה בכולם, 0 כל עמוד אקראי בנפרד)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'ניצוצות', key: 'sparkColor', type: 'color', label: 'צבע הניצוצות', def: '#bfd9ff' },
   { group: 'ניצוצות', key: 'sparkAt', label: 'מתחיל ב-', min: 0, max: 1, step: 0.01, def: 0.4 },
   { group: 'ניצוצות', key: 'sparkPeakAt', label: 'מגיע לשיא ב-', min: 0, max: 1, step: 0.01, def: 0.65 },
@@ -58,7 +59,7 @@ export const params = [
   { group: 'ניצוצות', key: 'sparkRate', label: 'כמה בשנייה בשיא', min: 0.5, max: 60, step: 0.5, def: 30 },
   { group: 'ניצוצות', key: 'sparkLife', label: 'משך כל ניצוץ (שניות)', min: 0.05, max: 1.5, step: 0.05, def: 0.35 },
   { group: 'ניצוצות', key: 'sparkCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 0 },
-  { group: 'ברק עולה', key: 'stripVar', label: 'בין עמודי המתקן (0 זהה, 1 כל עמוד אקראי בנפרד)', min: 0, max: 1, step: 1, def: 1 },
+  { group: 'ברק עולה', key: 'boltSync', label: 'בין עמודי המתקן (1 אותו ברק בכולם, 0 כל עמוד בנפרד)', min: 0, max: 1, step: 1, def: 1 },
   { group: 'ברק עולה', key: 'boltOn', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 1 },
   { group: 'ברק עולה', key: 'boltColor', type: 'color', label: 'צבע הברק', def: '#bfd9ff' },
   { group: 'ברק עולה', key: 'boltAt', label: 'מתחיל ב-', min: 0, max: 1, step: 0.01, def: 0.7 },
@@ -116,7 +117,6 @@ export function render(t, inp, out) {
   const p = inp.p, s = inp.state, n = inp.n, dt = Math.max(0, inp.dt);
   const x = clamp(Number.isFinite(inp.energy) ? inp.energy : 0, 0, 1);
   const c = p.useScene ? (SCENES[inp.scene]?.shout ?? SCENES.inferno.shout) : hexRgb(p.fillColor);
-  s.arcs ??= [];
   if (s.blastAge != null) { s.blastAge += dt; if (s.blastAge >= s.blastSec) s.blastAge = null; }
   if (x >= 0.999 && !s.fired) { s.fired = true; s.blastSec = p.blast; s.blastAge = p.blast > 0 ? 0 : null; }
   else if (x < 0.9) s.fired = false;
@@ -159,33 +159,42 @@ export function render(t, inp, out) {
   }
 
   // Sparks: short points/arcs at random places inside the fill, with their own range and rate.
+  const SP = p.sparkSync && inp.shared ? (inp.shared.spark ??= {}) : s, ownS = !(p.sparkSync && inp.shared) || (inp.col ?? 0) === 0;
+  SP.arcs ??= [];
   const sk = p.sparkOn > 0 && lit > 4 ? strength(x, p.sparkAt, p.sparkPeakAt, p.sparkEnd, p.sparkCurve) : null;
-  if (sk != null) {
-    s.eAcc = (s.eAcc ?? 0) + dt * lerp(p.sparkRateMin, p.sparkRate, sk);
-    while (s.eAcc >= 1) {
-      s.eAcc -= Math.random() * 1.2 + 0.4;       // irregular spacing
+  if (!ownS) { /* another column advances the shared sparks */ }
+  else if (sk != null) {
+    SP.eAcc = (SP.eAcc ?? 0) + dt * lerp(p.sparkRateMin, p.sparkRate, sk);
+    while (SP.eAcc >= 1) {
+      SP.eAcc -= Math.random() * 1.2 + 0.4;       // irregular spacing
       const life = p.sparkLife * (0.7 + 0.6 * Math.random());
       const len = p.sparkOn === 2 ? 3 + Math.floor(Math.random() * 6) : 1;
-      s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life, age: 0 });
+      SP.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life, age: 0 });
     }
-  } else s.eAcc = 0;
+  } else SP.eAcc = 0;
 
   // Rising bolts: a bright head that climbs from LED 0 to the top of the fill with a fading tail, own range and rate.
   // Random spacing: the mean gap is 1 / rate; boltRandom blends a fixed gap with an exponential (Poisson) one.
+  // boltSync: one bolt list for all the rig's columns (inp.shared), advanced by column 0 only, so every column shows
+  // the same bolts at the same moment; sparkSync likewise for the sparks.
+  const col0 = (inp.col ?? 0) === 0;
+  const B = p.boltSync && inp.shared ? (inp.shared.bolt ??= {}) : s, ownB = !(p.boltSync && inp.shared) || col0;
+  B.bolts ??= [];
   const bk = p.boltOn > 0 && lit > 4 ? strength(x, p.boltAt, p.boltPeakAt, p.boltEnd, p.boltCurve) : null;
-  if (bk != null) {
+  if (!ownB) { /* another column advances the shared bolts */ }
+  else if (bk != null) {
     const rate = lerp(p.boltRateMin, p.boltRate, bk);
-    s.bNext = (s.bNext ?? Math.random() / Math.max(0.05, rate)) - dt;   // a random first gap, so columns do not fire together
-    if (rate > 0.01 && s.bNext <= 0) {
+    B.bNext = (B.bNext ?? Math.random() / Math.max(0.05, rate)) - dt;   // a random first gap, so separate columns do not fire together
+    if (rate > 0.01 && B.bNext <= 0) {
       const jitter = lerp(1, -Math.log(1 - Math.random() * 0.999), p.boltRandom);
-      s.bNext = clamp(jitter, 0.12, 5) / rate;
+      B.bNext = clamp(jitter, 0.12, 5) / rate;
       const sp = p.boltSpeed * (1 + p.boltSpeedVar * (Math.random() * 2 - 1));
-      s.arcs.push({ bolt: true, pos: 0, life: 99, age: 0, speed: sp });
+      B.bolts.push({ bolt: true, pos: 0, speed: sp });
     }
-  } else s.bNext = undefined;
+  } else B.bNext = undefined;
   const sc = hexRgb(p.sparkColor), bc = hexRgb(p.boltColor);
-  for (const a of s.arcs) if (a.bolt) a.pos += (a.speed ?? p.boltSpeed) * dt;
-  s.arcs = s.arcs.filter((a) => (a.age += dt) < a.life && (!a.bolt || a.pos - p.boltTail < lit));
+  if (ownB) { for (const a of B.bolts) a.pos += a.speed * dt; B.bolts = B.bolts.filter((a) => a.pos - p.boltTail < lit); }
+  if (ownS) SP.arcs = SP.arcs.filter((a) => (a.age += dt) < a.life);
 
   for (let i = 0; i < n; i++) {
     let col = i + 1 < lit ? body : i + 1 === lit ? head : null;
@@ -199,7 +208,7 @@ export function render(t, inp, out) {
     if (col && f && p.flickStyle === 3) k = f.depth * (Math.random() < 0.5 ? Math.random() : 0);
     const kIn = p.flickOver ? 0 : k;   // flickOver: the dip is applied after the sparks/bolts, so it hides them too
     let r = col ? lerp(col[0], dipCol[0], kIn) : 0, g = col ? lerp(col[1], dipCol[1], kIn) : 0, b = col ? lerp(col[2], dipCol[2], kIn) : 0;
-    if (col) for (const a of s.arcs) {
+    if (col) for (const a of [...B.bolts, ...SP.arcs]) {
       if (a.bolt) {
         const d = a.pos - i;                                   // LEDs behind the head (fractional, so it glides)
         if (i < lit && d > -1 && d < p.boltTail) {
