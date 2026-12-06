@@ -101,6 +101,7 @@ function liftCases(label, extra, withPipe) {
   check(L({}, 3) === Math.round(0.15 * N), 'mult 3 (above the max): clamped to the max lift');
   check(L({ capMaxLift: 0.3 }, 2) === Math.round(0.3 * N), 'capMaxLift 0.3: lift = 0.3 of the strip');
   check(L({ capCurve: 2 }, 1.5) === Math.round(0.15 * N * 0.25), 'capCurve 2 at half loudness: a quarter of the lift');
+  check(L({}, Infinity) === L({}, 2) && L({}, 1e9) === L({}, 2), 'mult Infinity / huge = the maximum lift, not the base lift');
   check(L({}, 1.5, { shout_strong_max_mult: 3 }) === Math.round(0.15 * N * 0.25), 'loudness = (mult-1)/(max-1) of the engine max');
 }
 

@@ -94,7 +94,7 @@ export const params = [
   { group: G_CAP, labOnly: true, key: 'capMaxLift', label: 'גובה מקסימלי מעל המילוי (שבר מהפס)', min: 0, max: 0.5, step: 0.01, def: 0.15, when: (p) => p.capOn > 0,
     help: 'כמה גבוה מעל ראש המילוי הקו הלבן עולה בצעקה הכי חזקה. 0.15 = 15% מאורך הפס. בצעקה שקטה הוא על המילוי, ואף פעם לא עובר את סוף הפס.' },
   { group: G_CAP, labOnly: true, key: 'capBaseLift', label: 'הרמה בצעקה רגילה (שבר מהגובה המקסימלי)', min: 0, max: 1, step: 0.05, def: 0.35, when: (p) => p.capOn > 0,
-    help: 'כמה מהגובה המקסימלי הקו הלבן כבר עולה בזמן שיש צעקה רגילה (מכפיל 1). בצעקה חזקה יותר הוא ממשיך עד הגובה המקסימלי. בשקט (אין צעקה) הוא יושב על המילוי והפס כמו בכבוי. "יש צעקה" = עוצמת הקול שהמעבדה מזינה (inp.level) מעל 0.05, או מכפיל מעל 1. 0 = בצעקה רגילה הוא לא עולה.' },
+    help: 'כמה מהגובה המקסימלי הקו הלבן כבר עולה בזמן שיש צעקה רגילה (מכפיל 1). בצעקה חזקה יותר הוא ממשיך עד הגובה המקסימלי. בשקט (אין צעקה) הוא יושב על המילוי והפס כמו בכבוי. "יש צעקה" = עוצמת הקול שהמעבדה מזינה (inp.level) מעל 0.05, או מכפיל מעל 1. מד הקול במעבדה יורד מהר אחרי הצעקה, אז ההרמה נגמרת כרבע שנייה אחריה; במצב ידני בלי מכפיל מעל 1 אין הרמה. 0 = בצעקה רגילה הוא לא עולה.' },
   { group: G_CAP, labOnly: true, key: 'capRiseMs', label: 'זמן עלייה (מילישניות)', min: 0, max: 1000, step: 10, def: 80, when: (p) => p.capOn > 0,
     help: 'כמה זמן לוקח לו לעלות 90% מהדרך כשהצעקה מתחזקת. קצר = קופץ עם הצעקה. 0 = מיד.' },
   { group: G_CAP, labOnly: true, key: 'capFallMs', label: 'זמן ירידה (מילישניות)', min: 0, max: 2000, step: 10, def: 350, when: (p) => p.capOn > 0,
@@ -294,7 +294,7 @@ export function render(t, inp, out) {
 // Loudness 0..1 = the game's shout multiplier (inp.mult, scoring.rs shout_modifier: 1 = normal, shout_strong_max_mult = the
 // loudest) mapped (mult - 1) / (max - 1). The lift target is 0 in silence, capBaseLift at a normal shout (mult 1) and 1 at the loudest; it follows with its own rise / fall times.
 function capLoud(inp) {
-  const mx = Math.max(Number.isFinite(inp.cfg?.shout_strong_max_mult) ? inp.cfg.shout_strong_max_mult : 2, 1), m = Number.isFinite(inp.mult) ? inp.mult : 1;
+  const mx = Math.max(Number.isFinite(inp.cfg?.shout_strong_max_mult) ? inp.cfg.shout_strong_max_mult : 2, 1), m = Number.isNaN(inp.mult) || typeof inp.mult !== 'number' ? 1 : Math.min(inp.mult, mx);
   return mx > 1 ? clamp((m - 1) / (mx - 1), 0, 1) : 0;
 }
 /** A shout is sounding now: the lab's / game's voice level (inp.level) is up, or the multiplier is above 1 (the game only has one while shouting). */
