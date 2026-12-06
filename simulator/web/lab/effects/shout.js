@@ -1,11 +1,11 @@
 // SHOUT (WARMING): Yarden's "charging tank" (6.12), lab iteration 2.
 // Base = a port of shout_tank.rs (branch shoutfill-rust): a solid fill in the scene colour from LED 0 to ceil(fill*n),
-// whitening a little as it rises, with a brighter head, and a white blast at a full bar.
+// whitening a little as it rises, with a brighter head; at a full bar an end sequence (blackouts, fireball, mushroom, fireworks).
 // Iteration 2 (Yarden in the lab): no colour cycling at the end; less colour (lower whitening);
 // the flicker starts around 1/3, slow, and speeds up and deepens especially in the last fifth;
 // Iteration 3 (6.12): sparks and rising bolts are separate layers, each with its own range (start, peak, end) and colour;
 // a colour-cycle layer (whole fill, a rising wave, or jumps) with its own colours, range and accelerating rate.
-import { SCENES, clamp } from '../fxlib.js';
+import { SCENES, clamp, smooth, mix3 } from '../fxlib.js';
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 
 export const meta = { title: 'SHOUT מיכל טעינה', strips: 5,
@@ -84,7 +84,25 @@ export const params = [
   { group: 'מעבר צבעים', key: 'cycHz', label: 'קצב בסוף הטווח (בקפיצה מוגבל ל-3)', min: 0.05, max: 6, step: 0.05, def: 1.5 },
   { group: 'מעבר צבעים', key: 'cycCurve', label: 'עקומת ההאצה (1 שווה, גבוה = מאיץ בעיקר בסוף)', min: 0.3, max: 4, step: 0.1, def: 1.5 },
   { group: 'מעבר צבעים', key: 'cycWave', label: 'אורך הגל (נורות, סגנון 2)', min: 10, max: 180, step: 5, def: 60 },
-  { group: 'פיצוץ בסוף', key: 'blast', label: 'משך (שניות, 0 כבוי)', min: 0, max: 5, step: 0.1, def: 1.2 },
+  { group: 'פיצוץ בסוף', key: 'blast', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 1 },
+  { group: 'פיצוץ בסוף', key: 'blinkN', label: '1. כמה הבהובים לשחור לפני (0 בלי)', min: 0, max: 6, step: 1, def: 3 },
+  { group: 'פיצוץ בסוף', key: 'blinkHz', label: '1. קצב ההבהובים (בשנייה, עד 3)', min: 0.5, max: 3, step: 0.1, def: 2.5 },
+  { group: 'פיצוץ בסוף', key: 'blinkOffMs', label: '1. כמה זמן שחור בכל הבהוב (מילישניות)', min: 40, max: 300, step: 10, def: 150 },
+  { group: 'פיצוץ בסוף', key: 'fireSec', label: '2. כדור אש: משך (שניות)', min: 0, max: 2, step: 0.05, def: 0.45 },
+  { group: 'פיצוץ בסוף', key: 'fireC1', type: 'color', label: '2. כדור אש: צבע 1', def: '#ff1e00' },
+  { group: 'פיצוץ בסוף', key: 'fireC2', type: 'color', label: '2. כדור אש: צבע 2', def: '#ff8a00' },
+  { group: 'פיצוץ בסוף', key: 'mushSec', label: '3. פטריה לבנה: משך (שניות)', min: 0, max: 3, step: 0.05, def: 1.0 },
+  { group: 'פיצוץ בסוף', key: 'mushColor', type: 'color', label: '3. פטריה: צבע', def: '#ffffff' },
+  { group: 'פיצוץ בסוף', key: 'capLen', label: '3. פטריה: גודל הכיפה (נורות)', min: 5, max: 120, step: 1, def: 45 },
+  { group: 'פיצוץ בסוף', key: 'stemBri', label: '3. פטריה: בהירות הגבעול', min: 0, max: 1, step: 0.05, def: 0.45 },
+  { group: 'פיצוץ בסוף', key: 'fwSec', label: '4. זיקוקים: משך (שניות)', min: 0, max: 6, step: 0.1, def: 2.5 },
+  { group: 'פיצוץ בסוף', key: 'fwBursts', label: '4. זיקוקים: כמה פיצוצים', min: 1, max: 40, step: 1, def: 10 },
+  { group: 'פיצוץ בסוף', key: 'fwParts', label: '4. זיקוקים: ניצוצות בכל פיצוץ', min: 2, max: 30, step: 1, def: 10 },
+  { group: 'פיצוץ בסוף', key: 'fwSpeed', label: '4. זיקוקים: מהירות פיזור (נורות בשנייה)', min: 10, max: 200, step: 5, def: 70 },
+  { group: 'פיצוץ בסוף', key: 'fwGravity', label: '4. זיקוקים: כוח משיכה (נפילה למטה)', min: 0, max: 200, step: 5, def: 60 },
+  { group: 'פיצוץ בסוף', key: 'fwC1', type: 'color', label: '4. זיקוקים: צבע 1', def: '#ffd500' },
+  { group: 'פיצוץ בסוף', key: 'fwC2', type: 'color', label: '4. זיקוקים: צבע 2', def: '#ffffff' },
+  { group: 'פיצוץ בסוף', key: 'fwC3', type: 'color', label: '4. זיקוקים: צבע 3', def: '#ff5a00' },
 ];
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -117,8 +135,12 @@ export function render(t, inp, out) {
   const p = inp.p, s = inp.state, n = inp.n, dt = Math.max(0, inp.dt);
   const x = clamp(Number.isFinite(inp.energy) ? inp.energy : 0, 0, 1);
   const c = p.useScene ? (SCENES[inp.scene]?.shout ?? SCENES.inferno.shout) : hexRgb(p.fillColor);
-  if (s.blastAge != null) { s.blastAge += dt; if (s.blastAge >= s.blastSec) s.blastAge = null; }
-  if (x >= 0.999 && !s.fired) { s.fired = true; s.blastSec = p.blast; s.blastAge = p.blast > 0 ? 0 : null; }
+  // The end sequence at a full bar: blackouts -> fireball -> white mushroom -> fireworks (Yarden 6.12). Its clock runs
+  // on its own, so it plays out even when the bar resets meanwhile.
+  const blinkSec = p.blinkN > 0 ? p.blinkN / Math.min(3, p.blinkHz) : 0;
+  const blastSec = blinkSec + p.fireSec + p.mushSec + p.fwSec;
+  if (s.blastAge != null) { s.blastAge += dt; if (s.blastAge >= blastSec) { s.blastAge = null; s.fw = []; } }
+  if (x >= 0.999 && !s.fired) { s.fired = true; s.blastAge = p.blast > 0 ? 0 : null; s.fw = []; s.fwDone = 0; }
   else if (x < 0.9) s.fired = false;
 
   const wk = clamp((x - p.whitenFrom) / Math.max(1e-3, p.whitenTo - p.whitenFrom), 0, 1) ** p.whitenCurve;
@@ -228,9 +250,59 @@ export function render(t, inp, out) {
     if (col && p.flickOver && k > 0) { r = lerp(r, dipCol[0], k); g = lerp(g, dipCol[1], k); b = lerp(b, dipCol[2], k); }
     out[i * 3] = r; out[i * 3 + 1] = g; out[i * 3 + 2] = b;
   }
-  if (s.blastAge != null) {
-    const hold = 0.2 * s.blastSec;
-    const a = s.blastAge <= hold ? 1 : clamp(1 - (s.blastAge - hold) / Math.max(1e-3, s.blastSec - hold), 0, 1) ** 2;
-    for (let i = 0; i < n * 3; i++) out[i] = out[i] + (1 - out[i]) * a;
+  if (s.blastAge != null) blastFrame(p, s, n, dt, out, blinkSec);
+}
+
+// 1. blackouts of the whole strip (effects included), at most 3 a second; between them the normal frame shows.
+// 2. fireball: red/orange rising from LED 0 to the top in a flickering gradient.
+// 3. white mushroom: a stem climbing from the bottom and a bright cap at the top growing down, then fading.
+// 4. fireworks: bursts at random heights throwing particles up and down, slowed by drag, pulled down, fading.
+function blastFrame(p, s, n, dt, out, blinkSec) {
+  let t = s.blastAge;
+  const put = (i, c, k) => { if (i < 0 || i >= n || k <= 0) return; const o = i * 3; out[o] = Math.min(1, out[o] + c[0] * k); out[o + 1] = Math.min(1, out[o + 1] + c[1] * k); out[o + 2] = Math.min(1, out[o + 2] + c[2] * k); };
+  if (t < blinkSec) {
+    const per = 1 / Math.min(3, p.blinkHz), ph = t % per;
+    if (ph < Math.min(per * 0.8, p.blinkOffMs / 1000)) out.fill(0);
+    return;
+  }
+  t -= blinkSec;
+  out.fill(0);
+  if (t < p.fireSec) {
+    const u = t / Math.max(1e-3, p.fireSec), h = Math.ceil(n * Math.min(1, (u * 1.6) ** 0.7)), c1 = hexRgb(p.fireC1), c2 = hexRgb(p.fireC2);
+    for (let i = 0; i < h; i++) {
+      const m = clamp(i / Math.max(1, h) + 0.25 * (Math.random() - 0.5), 0, 1);   // red at the bottom, orange towards the top
+      put(i, mix3(c1, c2, m), 0.75 + 0.25 * Math.random());
+    }
+    return;
+  }
+  t -= p.fireSec;
+  if (t < p.mushSec) {
+    const u = t / Math.max(1e-3, p.mushSec), mc = hexRgb(p.mushColor), warm = hexRgb(p.fireC2);
+    const fade = u < 0.6 ? 1 : (1 - (u - 0.6) / 0.4) ** 1.5;
+    const stemTop = Math.ceil(n * Math.min(1, u / 0.3));                  // the stem climbs in the first 30 %
+    const cap = Math.ceil(p.capLen * smooth(clamp((u - 0.15) / 0.4, 0, 1)));   // then the cap swells down from the top
+    for (let i = 0; i < stemTop; i++) put(i, mc, p.stemBri * fade);
+    for (let j = 0; j < cap; j++) {
+      const i = n - 1 - j, edge = j / Math.max(1, cap);                    // the lower rim of the cap glows warm
+      put(i, edge > 0.8 ? mix3(mc, warm, (edge - 0.8) / 0.2) : mc, fade);
+    }
+    return;
+  }
+  t -= p.mushSec;
+  // fireworks: spawn bursts spread over the first 70 % of the phase
+  s.fw ??= []; s.fwDone ??= 0;
+  const due = Math.min(p.fwBursts, Math.floor((t / Math.max(1e-3, p.fwSec * 0.7)) * p.fwBursts) + 1);
+  const cols = [p.fwC1, p.fwC2, p.fwC3].map(hexRgb);
+  while (s.fwDone < due) {
+    s.fwDone++;
+    const at = n * (0.25 + 0.7 * Math.random()), c = cols[Math.floor(Math.random() * cols.length)];
+    for (let k = 0; k < p.fwParts; k++) s.fw.push({ x: at, v: (Math.random() * 2 - 1) * p.fwSpeed, age: 0, life: 0.6 + Math.random() * 0.9, c });
+  }
+  for (const f of s.fw) { f.age += dt; f.v = f.v * Math.exp(-2.5 * dt) - p.fwGravity * dt; f.x += f.v * dt; }
+  s.fw = s.fw.filter((f) => f.age < f.life && f.x > -2);
+  for (const f of s.fw) {
+    const k = (1 - f.age / f.life) ** 1.3 * (f.age < 0.05 ? 1 : 0.7 + 0.3 * Math.random());   // fading, twinkling
+    const i = Math.floor(f.x), fr = f.x - i;
+    put(i, f.c, k * (1 - fr)); put(i + 1, f.c, k * fr);
   }
 }
