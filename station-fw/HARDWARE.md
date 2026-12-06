@@ -84,10 +84,9 @@ Estimates from the layout, re-check once the box is printed.
 
 ## Perfboard notes
 
-- Board: PY-5CM*7CM single-sided, 24 x 18 isolated pads (silkscreen columns A..X, rows 01..18, on the
-  copper side), four mounting holes about 3 mm in from the corners.
-- Layout: `docs/PERFBOARD.md` / `docs/perfboard.svg` (`perfboard-mirrored.svg` has column X on the left, for
-  boards whose labels are printed on the component side). Devkit sockets in rows 05 and 15, columns J..X (USB
+- Board: PY-5CM*7CM single-sided, 24 x 18 isolated pads (silkscreen columns A..X, rows 01..18, printed on
+  the component side; X is on the left looking at it), four mounting holes about 3 mm in from the corners.
+- Layout: `docs/PERFBOARD.md` / `docs/perfboard.svg` (component side, column X on the left). Devkit sockets in rows 05 and 15, columns J..X (USB
   at X, the devkit PCB overhangs the board there), antenna keep-out in columns A-I. J_MIC in O01..T02 (pin 1 =
   column T) with the mic filter (R3, C1, C2) beside it along rows 01-03, J_RADAR in O18..S18 with C3/C4 beside
   it. Nothing sits under the devkit.
