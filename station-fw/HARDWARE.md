@@ -31,6 +31,9 @@ Box: `enclosure/box.py` (CadQuery, `uv run enclosure/box.py`) writes `enclosure/
 - WROOM antenna end overhangs the perfboard edge; no copper or metal near it.
 - Radar must not point at the bag if the bag is in range (see bead ll3 notes).
 
+> **Warning:** everything here assumes the 38-pin DevKitC. A 30-pin devkit (15 pins per side) has a different pinout
+> (3V3 and VIN both at the USB end); it needs its own layout.
+
 ## Pins (38-pin devkit, USB at the bottom)
 
 | Left header (top to bottom) | Right header (top to bottom) |
