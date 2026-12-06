@@ -45,7 +45,7 @@ WROOM module (a WROVER uses GPIO16/17 for PSRAM).
 
 | Net | From | To |
 |---|---|---|
-| VMIC | devkit 3V3 -> R3a 100 ohm in parallel with R3b 100 ohm (50 ohm) | C1 10 uF + C2 100 nF to GND; J_MIC_A pin 1; J_MIC_B pin 1 |
+| VMIC | devkit 3V3 -> R3 50 ohm | C1 10 uF + C2 100 nF to GND; J_MIC_A pin 1; J_MIC_B pin 1 |
 | BCLK | GPIO26 (R1 33 ohm not fitted) | J_MIC_A pin 3; J_MIC_B pin 3 |
 | LRCL | GPIO25 (R2 33 ohm not fitted) | J_MIC_A pin 4; J_MIC_B pin 4 |
 | DOUT | J_MIC_A pin 5 and J_MIC_B pin 5 joined | GPIO33 (no series part) |
@@ -74,7 +74,7 @@ Estimates from the layout, re-check once the box is printed.
 
 - ESP32 38-pin devkit + 2x 19-pin female headers
 - 2x ICS-43434 breakouts (3V, GND, BCLK, DOUT, LRCL, SEL), LD2410 module (TX RX OUT GND VCC)
-- R3a, R3b: 100 ohm in parallel (= 50 ohm; 22 ohm was the first plan, 100 ohm is what is in stock), 1/4 W
+- R3: 50 ohm (22 ohm was the first plan; a single 50 ohm is in stock), 1/4 W
 - R1, R2 (33 ohm series on BCLK/LRCL): not fitted, breadboard tests with long wires worked without them
 - C1: 10 uF (ceramic or small electrolytic); C2, C4 + 2 at the mics: 100 nF; C3: 470 uF (radar 5 V bulk, >= 10 V, mind polarity)
 - J_MIC: one 2x6 male pin header, a 1x6 Dupont housing per mic in each row (same nets column by column);

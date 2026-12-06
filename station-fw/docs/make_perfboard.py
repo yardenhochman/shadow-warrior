@@ -53,7 +53,7 @@ NET_COL = {
 }
 NET_DESC = {
     "3V3": "devkit 3V3 (unfiltered), filter input only",
-    "VMIC": "filtered mic supply (after R3a||R3b = 50 ohm)",
+    "VMIC": "filtered mic supply (after R3 = 50 ohm)",
     "5V": "devkit 5V (USB) to the radar VCC",
     "GND": "ground, one star at S16",
     "BCLK": "I2S bit clock, GPIO26",
@@ -114,8 +114,7 @@ RADAR_COL0, RADAR_ROW = 15, 1
 
 PARTS: list[Part] = [
     devkit(),
-    Part("R3a", "resistor", "100 ohm", {"1": (6, 17), "2": (10, 17)}, {"1": "3V3", "2": "VMIC"}, rect_body(6.76, 16.52, 9.24, 17.48), 2.5, "R3a 100"),
-    Part("R3b", "resistor", "100 ohm", {"1": (6, 18), "2": (10, 18)}, {"1": "3V3", "2": "VMIC"}, rect_body(6.76, 17.52, 9.24, 18.48), 2.5, "R3b 100"),
+    Part("R3", "resistor", "50 ohm", {"1": (6, 17), "2": (10, 17)}, {"1": "3V3", "2": "VMIC"}, rect_body(6.76, 16.52, 9.24, 17.48), 2.5, "R3 50"),
     Part("C2", "ceramic", "100 nF", {"1": (18, 18), "2": (18, 17)}, {"1": "VMIC", "2": "GND"}, rect_body(17.6, 16.7, 18.4, 18.3), 5.0, "C2"),
     Part("C1", "electrolytic", "10 uF >= 6.3 V (5 mm can)", {"+": (20, 18), "-": (20, 17)}, {"+": "VMIC", "-": "GND"}, ("circle", 20, 17.5, 0.98), 11.0, "C1", plus="+"),
     Part("TP1", "header", "1x2 male pin header", {"1": (22, 17), "2": (22, 18)}, {"1": "GND", "2": "VMIC"}, rect_body(21.5, 16.5, 22.5, 18.5), 8.5, "TP1", {"1": "GND", "2": "VMIC"}),
@@ -164,8 +163,7 @@ CONNS: list[Conn] = [
     bridge((19, 16), (19, 17), "GND"),
     # mic header: each column's two pads carry the same net
     *[bridge((MIC_PIN1_COL + 1 - k, 17), (MIC_PIN1_COL + 1 - k, 18), MIC_PINS[k]) for k in MIC_PINS],
-    # R3a || R3b
-    bridge((6, 17), (6, 18), "3V3"),
+    # R3 (50 ohm): J17 bridged to J18 so W2 and the VMIC rail link still start at J18
     bridge((10, 17), (10, 18), "VMIC"),
     # rails beside the mic header
     link((17, 18), (22, 18), "VMIC", "L1", "row 18, Q18 to V18 (J1 pin 1, C2, C1 +, TP1 VMIC)", (21, 18.45)),
@@ -199,9 +197,9 @@ STEPS = [
     ("Star ground", [], ["bridge:GND:(19, 15)", "bridge:GND:(19, 16)"],
      "Solder blobs S15-S16 and S16-S17. S16 is the star: later W4 (mics) and W11 (radar) end here. Keep R16/T16 clean.",
      [((19, 15), (19, 17))], [((19, 16), (18, 15)), ((19, 16), (20, 15)), ((19, 16), (18, 16)), ((19, 16), (20, 16))]),
-    ("Mic supply filter", ["R3a", "R3b"], ["bridge:3V3:(6, 17)", "bridge:VMIC:(10, 17)", "W1"],
-     "R3a F17-J17 and R3b F18-J18 lying flat. Bridge F17-F18 and J17-J18. Wire W1 F15 to F17 (the devkit 3V3 pin).",
-     [((6, 15), (6, 18))], [((6, 15), (7, 15)), ((6, 15), (19, 15))]),
+    ("Mic supply filter", ["R3"], ["bridge:VMIC:(10, 17)", "W1"],
+     "R3 (50 ohm) F17-J17 lying flat. Bridge J17-J18. Wire W1 F15 to F17 (the devkit 3V3 pin).",
+     [((6, 15), (6, 17))], [((6, 15), (7, 15)), ((6, 15), (19, 15))]),
     ("Mic header and I2S", ["J1"], [f"bridge:{MIC_PINS[k]}:({MIC_PIN1_COL + 1 - k}, 17)" for k in MIC_PINS] + ["W5", "W6", "W7"],
      "J1 (2x6 male) in L17..Q18, short pins on the copper side. Bridge each column L..Q from row 17 to row 18 and "
      "nothing sideways. Wires W5 M15-M17 (GPIO33 DOUT), W6 N15-N17 (GPIO25 LRCL), W7 O15-O17 (GPIO26 BCLK).",
@@ -229,7 +227,7 @@ FINAL_ISOLATION = [  # power nets pairwise, devkit NOT plugged in, no mics/radar
     ("3V3", (6, 15), "GND", (19, 15), "open (no beep)"),
     ("VMIC", (22, 18), "GND", (22, 17), "starts low, climbs (C1 charging), ends > 10 kohm; never a steady 0"),
     ("5V", (24, 15), "GND", (19, 15), "starts low, climbs (C3 470 uF charges slowly), ends > 10 kohm"),
-    ("3V3", (6, 15), "VMIC", (22, 18), "50 ohm (R3a and R3b in parallel); 100 ohm means one is open"),
+    ("3V3", (6, 15), "VMIC", (22, 18), "50 ohm (R3); open means R3 or W1 is not soldered"),
     ("3V3", (6, 15), "5V", (24, 15), "open"),
     ("VMIC", (22, 18), "5V", (24, 15), "open"),
     ("BCLK", (15, 15), "GND", (19, 15), "open"),
@@ -893,8 +891,8 @@ def render_md(rep: Report, info) -> str:
     a("| - | 2x 1x6 Dupont housings + crimps (mic cables), 1x 1x5 (radar cable) | | J1, J2 | - |")
     a("")
     a("Not fitted: R1/R2 (33 ohm series on BCLK/LRCL; breadboard tests with long wires worked without them; if ever")
-    a("needed, put them in the cable at the board end). R3 = 22 ohm in HARDWARE.md v1 is replaced by R3a || R3b = 2x")
-    a("100 ohm = 50 ohm (fc with C1 about 320 Hz; both mics together draw about 1-1.5 mA, so the drop is under 0.1 V).")
+    a("needed, put them in the cable at the board end). R3 = 22 ohm in HARDWARE.md v1 is replaced by one 50 ohm resistor")
+    a("(fc with C1 about 320 Hz; both mics together draw about 1-1.5 mA, so the drop is under 0.1 V).")
     a("Radar OUT (J2 pin 3) and GPIO27 are not connected. No separate 5 V test point: measure 5 V on the C3 leads")
     a("V01/V02. The README suggests a 100 kohm pull-down on the shared DOUT line: there is no room for it next to")
     a("M15..M18 (an upright resistor would hit the devkit PCB), so enable the GPIO33 internal pull-down in firmware")

@@ -107,7 +107,7 @@ text(rails["GND"] + 16, 580, "star GND pad", 10, "middle", GRN)
 # ---- 3V3 filter: devkit 3V3 -> R3 -> VMIC rail ----------------------------------------
 y = left["3V3"]
 poly([(ex0 - 12, y), (404, y)], PWR)
-resistor_h(350, y, "R3", "2 x 100 ohm parallel")
+resistor_h(350, y, "R3", "50 ohm")
 poly([(360, y), (140, y)], PWR)
 dot(140, y, PWR)
 cap(320, y, -1, "C1", "10 uF", -1)
