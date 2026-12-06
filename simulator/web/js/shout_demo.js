@@ -2,7 +2,7 @@
 // (what the detector measures), so the SHOUT bar reacts for real and the readout shows the measured dB and the
 // resulting fill rate. Pure parts (targets, level mapping, fill statistics) are tested in test/shout_demo.mjs;
 // the playing is shout_pad_ui.js (runDemo), on the PC engine when this page is a remote.
-import { Bars, shoutModifier, shoutPoints } from './scoring.js';
+import { Bars, energyCurveGain, shoutModifier, shoutPoints } from './scoring.js';
 import { PAD_DB_MIN, PAD_DB_MAX } from './shout_pad.js';
 
 export const DEMO_HOLD_S = 3;
@@ -16,7 +16,7 @@ export const DEMO_PAD_MAX_DB = CAL[CAL.length - 1][0];
 
 export const DEMOS = [
   { id: 'counts', label: 'Just counts', sub: 'the detector threshold', title: 'A shout right at the detector threshold (shout margin + 2 dB): the smallest sound that still counts' },
-  { id: 'average', label: 'Average', sub: 'fills in ~10 s', title: 'A normal shout (a few dB above the normal-shout level): about 1x points, the bar fills in about 10 s' },
+  { id: 'average', label: 'Average', sub: 'fills in ~9 s', title: 'A normal shout (a few dB above the normal-shout level): about 1x points, the bar fills in about 9 s' },
   { id: 'strong', label: 'Strong', sub: 'max points', title: 'A very loud shout at the full-strength loudness: the loud-shout bonus is at its maximum' },
 ];
 
@@ -68,10 +68,12 @@ export function fillStats(cfg, dets, heldS) {
   const db = dets.reduce((a, d) => a + d.db_above_floor * d.duration_sec, 0) / shoutS;
   const mod = shoutModifier(cfg, db);
   const pps = cfg.shout_points_per_sec * mod;
-  // the SHOUT bar's fill curve (arena.energy_curve): the points the bar really got from an empty one, and the whole-bar time
+  // the SHOUT bar's fill curve (arena.energy_gain_start -> _end): the points the bar really got from an empty one, and the
+  // whole-bar time (the integral of 1 / gain over the bar)
   const bar = new Bars(); let points = 0;
   for (const d of dets) points = bar.addShout(cfg, shoutPoints(cfg, d.duration_sec, d.db_above_floor)).value;
-  const k = Math.min(Math.max(cfg.energy_curve || 0, 0), 0.8), curveSlow = k > 0 ? Math.log((1 + k) / (1 - k)) / (2 * k) : 1;
+  const g0 = energyCurveGain(cfg, 0), g1 = energyCurveGain(cfg, 1);
+  const curveSlow = Math.abs(g0 - g1) > 1e-9 ? Math.log(g0 / g1) / (g0 - g1) : 1 / g0;
   return {
     counted: true, detections: dets.length, held_s: heldS, shout_s: shoutS, db, mod, pts_per_sec: pps,
     secs_to_fill: pps > 0 ? cfg.energy_bar_size / pps * curveSlow : null,

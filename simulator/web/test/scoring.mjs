@@ -20,8 +20,8 @@ const repo = join(here, '../../..');
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} ${a} vs ${b}`);
-const cfg = () => ({ ...defaults(), energy_curve: 0 }); // linear SHOUT fill: the older checks count exact points (the curve is tested below)
-const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power', 'energy_curve', 'strong_punch_power', 'timing_fall_sec', 'timing_window_sec', 'timing_max_mult'];
+const cfg = () => ({ ...defaults(), energy_gain_start: 1, energy_gain_end: 1 }); // linear SHOUT fill: the older checks count exact points (the curve is tested below)
+const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power', 'energy_gain_start', 'energy_gain_end', 'strong_punch_power', 'timing_fall_sec', 'timing_window_sec', 'timing_max_mult'];
 
 // ---- defaults: one key, one unit, one default on both sides
 t('scoring tunables = brain-rs/config.yaml arena: (same keys and defaults, section arena)', () => {
@@ -34,7 +34,7 @@ t('scoring tunables = brain-rs/config.yaml arena: (same keys and defaults, secti
     assert.ok(tun && tun.section === 'arena', `${k} is an arena tunable`);
     assert.equal(tun.def, Number(m[1]), k);
   }
-  for (const old of ['warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate', 'energy_gain_start', 'energy_gain_end']) {
+  for (const old of ['warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate', 'energy_curve']) { // energy_curve: the 5.12 curve, replaced by energy_gain_start / _end (6.12)
     assert.ok(!TUNABLES.some((x) => x.key === old), `old key ${old} is gone`);
   }
 });
@@ -53,17 +53,17 @@ t('scoring tunables = BRAIN_DEFAULTS in brainleds.js (checked against config.rs 
 t('shout meter tunables = BRAIN_DEFAULTS (the brain test checks those against config.rs); export under audio: / led:', () => {
   const js = readFileSync(join(here, '../js/brainleds.js'), 'utf8');
   const block = js.split('export const BRAIN_DEFAULTS = {')[1].split('};')[0];
-  for (const [sec, k] of [['audio', 'shout_meter_shout_lo_db'], ['audio', 'shout_meter_shout_hi_db'], ['audio', 'shout_meter_release_ms'], ['led', 'shout_meter_shout_scale']]) {
+  for (const [sec, k] of [['audio', 'shout_meter_shout_lo_db'], ['audio', 'shout_meter_shout_hi_db'], ['audio', 'shout_meter_release_ms'], ['led', 'shout_whiten'], ['led', 'shout_flicker_at'], ['led', 'shout_flicker_hz'], ['led', 'shout_blast_sec']]) {
     const tun = TUNABLES.find((x) => x.key === k);
     assert.ok(tun && tun.section === sec, `${k} is a ${sec} tunable`);
     const m = block.match(new RegExp(`'${sec}\\.${k}':\\s*([-0-9.]+)`));
     assert.ok(m, `${sec}.${k} in BRAIN_DEFAULTS`);
     assert.equal(tun.def, Number(m[1]), k);
   }
-  const c = cfg(); c.shout_meter_shout_scale = 0.6; c.shout_meter_release_ms = 300;
+  const c = cfg(); c.shout_flicker_hz = 6; c.shout_meter_release_ms = 300;
   const y = exportYaml(c);
   assert.match(y, /^audio:\n {2}shout_meter_release_ms: 300  # default 200$/m);
-  assert.match(y, /^led:\n {2}shout_meter_shout_scale: 0\.6  # default 0\.4$/m);
+  assert.match(y, /^led:\n {2}shout_flicker_hz: 6\.0  # default 8\.0$/m);
 });
 t('export YAML emits the brain keys under arena:', () => {
   const c = defaults(); c.energy_decay_per_sec = 8; c.shout_points_per_sec = 120;
@@ -245,14 +245,19 @@ t('continuous shouting to FIGHT at default and loud levels (no drain while shout
 
 console.log(`\n${n} scoring tests passed`);
 
-t('SHOUT bar fill curve (arena.energy_curve 0.35): early shouts count more, the whole bar still takes about 10 s', () => {
-  const c = { ...cfg(), energy_curve: 0.35 };
-  assert.equal(energyCurveGain(c, 0), 1.35); near(energyCurveGain(c, 1), 0.65, 1e-9); near(energyCurveGain(c, 0.5), 1, 1e-9);
-  const timeTo = (lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.energy_bar_size - 1e-6) { if (at == null && b.shout >= lo * c.energy_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
-  const first = timeTo(0, 0.25), last = timeTo(0.75, 1), total = timeTo(0, 1);
-  assert.ok(first < last * 0.6, `first quarter ${first.toFixed(2)} s vs last ${last.toFixed(2)} s`);
-  assert.ok(total > 9.5 && total < 11, `average shout: ${total.toFixed(2)} s`);
-  const b = new Bars(); b.addShout({ ...c, energy_curve: 0 }, 100); assert.equal(b.shout, 100, '0 = linear');
+t('SHOUT bar fill curve (arena.energy_gain_start 1.7 -> energy_gain_end 0.65, the 17.11 sim): each tenth takes longer, loud times as the brain', () => {
+  const c = { ...cfg(), energy_gain_start: 1.7, energy_gain_end: 0.65 };
+  near(energyCurveGain(c, 0), 1.7, 1e-9); near(energyCurveGain(c, 1), 0.65, 1e-9); near(energyCurveGain(c, 0.5), 1.175, 1e-9);
+  // continuous normal shouting: every tenth of the bar takes longer than the one before
+  const at = []; { const b = new Bars(); let t = 0; for (let k = 1; k <= 10; k++) { while (b.shout < k / 10 * c.energy_bar_size - 1e-3) { b.addShout(c, shoutPoints(c, 0.001, 30)); t += 0.001; } at.push(t); } }
+  const steps = at.map((v, i) => v - (i ? at[i - 1] : 0));
+  assert.ok(steps.every((v, i) => !i || v > steps[i - 1]), `tenths: ${steps.map((v) => v.toFixed(2))}`);
+  assert.ok(at[9] > 8.8 && at[9] < 9.6, `normal shouting fills in ${at[9].toFixed(2)} s`);
+  // steady loud shout (a 0.2 s detection every 0.2 s at 65 dB): 50 / 80 / 95 / 100 % as brain-rs scoring.rs checks
+  const loud = []; { const b = new Bars(); let t = 0; for (const m of [0.5, 0.8, 0.95, 1]) { while (b.shout < m * c.energy_bar_size - 1e-3) { b.addShout(c, shoutPoints(c, 0.2, 65)); t += 0.2; } loud.push(t); } }
+  [1.8, 3.2, 4.2, 4.6].forEach((w, i) => assert.ok(Math.abs(loud[i] - w) <= 0.21, `loud ${loud.map((v) => v.toFixed(1))}`));
+  const b = new Bars(); b.addShout({ ...c, energy_gain_start: 1, energy_gain_end: 1 }, 100); assert.equal(b.shout, 100, 'both 1 = linear');
+  near(energyCurveGain({ energy_gain_start: NaN, energy_gain_end: 99 }, 0), 1, 1e-9); near(energyCurveGain({ energy_gain_start: NaN, energy_gain_end: 99 }, 1), 3, 1e-9);
   // the drain stays linear
   const d = new Bars(); d.shout = 500; d.decayShout({ ...c, energy_decay_per_sec: 100, shout_drain_grace_sec: 0 }, 1); assert.equal(d.shout, 400);
 });

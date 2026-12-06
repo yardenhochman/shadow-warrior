@@ -1,8 +1,8 @@
 //! Storm: rain and lightning, a dark sky that gets wilder the harder you hit.
 //! Port of `PRESETS.storm` (presets.js).
 use crate::math::DetMath;
-use super::rig::{fract, hash, hsv, hx, pal, scale, smooth, Fx, Rgb, Rig, Tier};
-use super::{kd, kicks, warm_base, KindDef, Look};
+use super::rig::{fract, hash, hsv, hx, pal, smooth, Fx, Rgb, Rig, Tier};
+use super::{kd, KindDef, Look};
 
 pub struct Storm;
 
@@ -21,32 +21,6 @@ const STRIKE_ORDER: [usize; 5] = [1, 3, 0, 2, 4];
 const STRIKE_AT: [f32; 5] = [0.0, 0.09, 0.18, 0.3, 0.4];
 
 impl Look for Storm {
-    fn shout(&self, r: &mut Rig, t: f32, energy: f32) {
-        let (e, stage) = warm_base(r, energy);
-        let (c, sk) = (r.cf, r.stage_kick);
-        let fl = if stage >= 2 && hash((t * 5.0).floor(), 3.0) > 0.75 { 1.0 - fract(t * 5.0) } else { 0.0 };
-        r.fill(|x, _| {
-            if x < e {
-                let rel = x / e.max(0.01);
-                let churn = 0.5 + 0.5 * (x * 14.0 - t * (1.0 + 2.0 * e) + c * 2.0).sin_d() * (x * 5.0 + t * 0.7).sin_d();
-                let col = cloud(0.45 + 0.4 * rel + 0.15 * churn + 0.3 * sk);
-                return [col[0] + 0.5 * fl * rel, col[1] + 0.5 * fl * rel, col[2] + 0.6 * fl * rel];
-            }
-            if x < e + 0.012 {
-                return hsv(235.0, 0.45, 0.8 + 0.2 * (t * 12.0).sin_d());
-            }
-            scale(cloud(0.4), 0.25 * (1.0 - (x - e) * 3.0).max(0.0))
-        });
-        if stage >= 3 && hash(c, (t * 9.0).floor()) > 0.7 {
-            for i in 0..r.n {
-                let x = r.x(i);
-                if (x - e).abs() < 0.08 && hash(c + i as f32, (t * 30.0).floor()) > 0.4 {
-                    r.glow(x, 0.006, hsv(50.0, 0.25, 1.0), 0.8);
-                }
-            }
-        }
-        kicks(r, e, hsv(230.0, 0.3, 1.0), 0.035);
-    }
 
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;

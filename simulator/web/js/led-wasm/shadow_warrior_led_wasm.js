@@ -137,6 +137,13 @@ export class LedRenderer {
         }
     }
     /**
+     * FIGHT starts on a full SHOUT bar: the whole strip blasts white and fades (`ArenaScene::blast`). `flash_active()` is
+     * true while it plays.
+     */
+    blast() {
+        wasm.ledrenderer_blast(this.__wbg_ptr);
+    }
+    /**
      * An explosion: the fight starts, or the FIGHT bar filled. `strength` 0..2.
      * @param {number} strength
      */
@@ -402,53 +409,16 @@ export class LedRenderer {
         }
     }
     /**
-     * `led.shout_flicker` (0..1, 1), `led.shout_flicker_dir` (-1..1, 1 = slows as the bar fills) and `led.shout_electric`
-     * (0..1, 1): the SHOUT build-up. A change rebuilds the shout strips (an instant cut).
-     * @param {number} flicker
-     * @param {number} flicker_dir
-     * @param {number} electric
+     * `led.shout_whiten` (0..1, 0.6), `led.shout_flicker_at` (0.5..1, 0.88), `led.shout_flicker_hz` (2..20, 8) and
+     * `led.shout_blast_sec` (0..5, 1.2): the SHOUT charging tank. A change rebuilds the shout strips (an instant cut); in
+     * fight it sets the length of the next `blast()`.
+     * @param {number} whiten
+     * @param {number} flicker_at
+     * @param {number} flicker_hz
+     * @param {number} blast_sec
      */
-    set_shout_elec(flicker, flicker_dir, electric) {
-        wasm.ledrenderer_set_shout_elec(this.__wbg_ptr, flicker, flicker_dir, electric);
-    }
-    /**
-     * `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
-     * 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.65: the fill whitens from this bar level,
-     * 1 = never) and `led.shout_white_exp` (1). A change rebuilds the shout strips (an instant cut).
-     * @param {number} hue
-     * @param {number} seed
-     * @param {number} white_point
-     * @param {number} white_exp
-     */
-    set_shout_fill(hue, seed, white_point, white_exp) {
-        wasm.ledrenderer_set_shout_fill(this.__wbg_ptr, hue, seed, white_point, white_exp);
-    }
-    /**
-     * `led.shout_alive` / `led.shout_sparks` / `led.shout_charge` (0..1, brain defaults 1, 1, 1): the alive fill, the sparks
-     * and crackle, the charge-up near the top. A change rebuilds the shout strips (an instant cut).
-     * @param {number} alive
-     * @param {number} sparks
-     * @param {number} charge
-     */
-    set_shout_fx(alive, sparks, charge) {
-        wasm.ledrenderer_set_shout_fx(this.__wbg_ptr, alive, sparks, charge);
-    }
-    /**
-     * `led.shout_fill_boost` / `led.shout_low_flame` (0..2, brain defaults 1 and 1): the SHOUT points-bar
-     * emphasis and the low flame. A change rebuilds the shout strips (an instant cut).
-     * @param {number} fill_boost
-     * @param {number} low_flame
-     */
-    set_shout_look(fill_boost, low_flame) {
-        wasm.ledrenderer_set_shout_look(this.__wbg_ptr, fill_boost, low_flame);
-    }
-    /**
-     * `led.shout_meter_shout_scale` (0..1, brain default 0.4): the voice meter's strength over
-     * the points bar in SHOUT. A change rebuilds the shout strips (an instant cut).
-     * @param {number} scale
-     */
-    set_shout_meter_shout_scale(scale) {
-        wasm.ledrenderer_set_shout_meter_shout_scale(this.__wbg_ptr, scale);
+    set_shout_tank(whiten, flicker_at, flicker_hz, blast_sec) {
+        wasm.ledrenderer_set_shout_tank(this.__wbg_ptr, whiten, flicker_at, flicker_hz, blast_sec);
     }
     /**
      * `ShoutDetected { intensity }`.
@@ -456,14 +426,6 @@ export class LedRenderer {
      */
     shout(intensity) {
         wasm.ledrenderer_shout(this.__wbg_ptr, intensity);
-    }
-    /**
-     * The hue the SHOUT fill is drawn in (degrees), or -1 outside SHOUT.
-     * @returns {number}
-     */
-    shout_fill_hue() {
-        const ret = wasm.ledrenderer_shout_fill_hue(this.__wbg_ptr);
-        return ret;
     }
     /**
      * `ShoutLevel { level }` (0..1, ~30 Hz while audio flows).

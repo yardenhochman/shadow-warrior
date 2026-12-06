@@ -141,7 +141,6 @@ const frameStats = (t0, t1) => page.evaluate(([a, b]) => {
   });
 }, [t0, t1]);
 const p90 = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(0.9 * (s.length - 1))] ?? 0; };
-const hueDist = (a, b) => (a == null || b == null ? null : Math.min(Math.abs(a - b), 360 - Math.abs(a - b)));
 
 // ---------------------------------------------------------------- the phone: commands through the bridge, as the panel sends them
 // the page protocol the bridge expects from remotes (js/live.js REMOTE_PROTO): an old phone page is refused
@@ -192,7 +191,7 @@ async function shoutStage(round, { talk = true } = {}) {
   const dt = await waitState('WARMING', 3000);
   check(dt != null, `round ${round}: someone there -> WARMING (${st0} -> WARMING in ${dt?.toFixed(1) ?? '-'} s)`);
   const tW = await now();
-  const fillHue = await page.evaluate(() => window.sim.brainLeds.r?.shout_fill_hue?.() ?? null);
+  const scene = await page.evaluate(() => window.sim.brainLeds.r?.preset?.() ?? null); // the tank's colour is this scene's shout colour (6.12)
   await sleep(2500);
   const t1 = await now(), fr = await frameStats(t1 - 1500, t1), log = await logSince(tW, t1);
   const red = fr.reduce((a, f) => a + f.R, 0), gb = fr.reduce((a, f) => a + f.G + f.B, 0);
@@ -230,8 +229,8 @@ async function shoutStage(round, { talk = true } = {}) {
   check(w50 != null && w95 != null && w95 > w50 + 0.15 && w95 > 0.6, `round ${round}: the fill whitens from 0.65 of the bar (whiteness of the fill: ${w50?.toFixed(2)} at 50 %, ${w80?.toFixed(2)} at 80 %, ${w95?.toFixed(2)} at 95 %)`);
   const h = at(0.4, 0.6).map((f) => f.fillHue).filter((v) => v != null);
   const seen = h.length ? h[Math.floor(h.length / 2)] : null;
-  hues.push(fillHue);
-  note(`round ${round}: fill hue`, `${fillHue?.toFixed(0) ?? '-'} deg set, ${seen?.toFixed(0) ?? '-'} deg measured on the strip at half a bar`);
+  hues.push(seen);
+  note(`round ${round}: fill colour`, `${scene ?? '-'} scene, ${seen?.toFixed(0) ?? '-'} deg measured on the strip at half a bar`);
   return tF;
 }
 
@@ -357,13 +356,7 @@ try {
     `the second round starts clean (state ${r2.st}, bar ${((r2.shoutE ?? 0) / 10).toFixed(0)} %, K.O.s ${r2.kos}, music ${r2.playing}, jukebox ${r2.jukebox}, Music only ${r2.musicOnly}, force ${JSON.stringify(r2.force)})`);
   await cmd({ cmd: 'tunable', key: 'shadow_hp', value: 60 }); // a quick K.O. (the phone's Shadow health)
   const tF2 = await shoutStage(2, { talk: false });
-  check(hueDist(hues[0], hues[1]) >= 60, `round 2 has a clearly new fill hue (${hues.map((h) => h?.toFixed(0)).join(' -> ')} deg)`);
-  { // any two sessions in a row, whatever the start: the next eight WARMING sessions' hues (each renderer() call is one session)
-    const seq = await page.evaluate(() => { const b = window.sim.brainLeds, out = []; for (let i = 0; i < 9; i++) { const r = b.renderer(180, 'shout', 'neon_dojo'); out.push(r.shout_fill_hue()); r.free(); } return out; });
-    const gaps = seq.slice(1).map((x, i) => hueDist(x, seq[i]));
-    hues.push(seq.at(-1)); // the session before round 3's
-    check(Math.min(...gaps) >= 60, `consecutive sessions always change hue clearly (hues ${seq.map((x) => x.toFixed(0)).join(' ')}; smallest step ${Math.min(...gaps).toFixed(0)} deg)`);
-  }
+  note('fill hues by round (the scene\'s shout colour, Yarden 6.12; no per-session palette any more)', hues.map((h) => h?.toFixed(0)).join(' -> '));
   const song2 = await fightStart(2, tF2);
   note('fight tracks', `${song1} -> ${song2}`);
   const g2 = await page.evaluate(() => ({ punches: window.sim.arena.currentSessionPunches, kos: window.sim.game.kos, round: window.sim.game.round, hp: window.sim.game.hp, maxHp: window.sim.game.maxHp }));
@@ -385,7 +378,6 @@ try {
   await cmd({ cmd: 'tunable', key: 'fight_duration_sec', value: 10 });
   await cmd({ cmd: 'tunable', key: 'synth_shout_db', value: 65 });
   const tF3 = await shoutStage(3, { talk: false });
-  check(hueDist(hues.at(-2), hues.at(-1)) >= 60, `round 3 has a clearly new fill hue again (${hues.map((h) => h?.toFixed(0)).join(' -> ')} deg; the palette check ran sessions in between)`);
   for (let i = 0; i < 7; i++) { if ((await page.evaluate(() => window.sim.state)) !== 'FIGHT') break; await cmd({ cmd: 'punch', power: 50 + 5 * i }); await sleep(2000); }
   const cool3 = await waitState('COOLDOWN', 8000);
   const l3 = await last(), tC3 = (await logSince(tF3, await now())).find((x) => x.st === 'COOLDOWN')?.t ?? (await now());

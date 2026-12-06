@@ -259,26 +259,12 @@ overlays.
 
 Scenes:
 
-- **Shout:** `EnergyBar` (persistent: rises fast, falls slowly, anti-aliased edge, bright head,
-  white flash while full) + `ShoutMeter` + `ShoutGlow` (added around the bar head, wider and
-  brighter with a louder shout, nothing in silence).
-  - **Bar + meter:** the bar (red to amber) fills slowly as shouts are counted. Over it the
-    **shout meter** (cyan, `[0,200,255]`) grows from the base of every strip to
-    `shout_level * strip_length` with a soft ~2.5 LED top edge and a lighter head, and falls
-    back in ~150 ms. It is blended with `Screen` after the bar (never exceeds its own colour
-    at `intensity` 1; where it overlaps the bar the result is pale, above the bar it is pure
-    cyan). `shout_level` comes from `Event::ShoutLevel` (docs/SOUND.md), ~30 Hz, not from the
-    delayed `ShoutDetected`. Each strip renders its own compositor, so a controller with several
-    strips (different lengths, `reverse`) gets a meter per strip, flipped like the bar.
-    `led.shout_meter_shout_scale` (0.4) is the meter's intensity in SHOUT, so the points bar
-    leads and the voice meter reads as a lighter cyan wash over it (the sim's "Prominence over
-    the points bar" slider sets it live through the wasm `set_shout_meter_shout_scale`).
-    In SHOUT the meter is capped to the bar (`cap_to_fill`: it never lights the strip above the fill), and the
-    preset layer's `ShoutLook` (`led.shout_fill_boost`, 1: the filled part is brightest, with a bright leading edge;
-    `led.shout_low_flame`, 1: a low flame above the bar that follows the voice level and rises on a shout; both set
-    live through the wasm `set_shout_look`) makes the bar the dominant element. SHOUT has no full-strip burst: a
-    shout reads as the bar filling; the burst stays in FIGHT. LED 0 is the base end, the bar fills 0 toward n-1.
-  - **Fight:** the same layer sits under the shout ripple and the punch pulses at
+- **Shout:** the charging tank, one `ShoutTank` layer (see "SHOUT look" below). The shout meter is not drawn in SHOUT.
+  - **Shout meter** (`ShoutMeter`, FIGHT only): cyan (`[0,200,255]`), grows from the base of every strip to
+    `shout_level * strip_length` with a soft ~2.5 LED top edge and a lighter head, and falls back in ~150 ms, blended with
+    `Screen`. `shout_level` comes from `Event::ShoutLevel` (docs/SOUND.md), ~30 Hz, not from the delayed `ShoutDetected`.
+    Each strip renders its own compositor, so a controller with several strips gets a meter per strip, flipped like the bar.
+  - **Fight:** the meter sits under the shout ripple and the punch pulses at
     `led.shout_meter_fight_scale` (0.5): subtle, base-only, cyan is the shout colour of the
     fight scene anyway. `0` turns it off in the fight.
 - **Fight** (`scenes::fight(len, layout)` -> `FightScene`, one per strip; all numbers in
@@ -314,7 +300,10 @@ Config (`config.yaml`, all optional):
 led:
   shout_meter_color: [0, 200, 255]   # RGB 0..255; keep it unlike the energy bar (red to amber)
   shout_meter_fight_scale: 0.5       # fight-scene intensity, 0 = no meter in the fight
-  shout_meter_shout_scale: 0.4       # SHOUT-scene intensity: below 1 the points bar shows through
+  shout_whiten: 0.6                  # SHOUT tank: white share of the fill on a full bar
+  shout_flicker_at: 0.88             # bar level from which the fill flickers white / yellow / red
+  shout_flicker_hz: 8.0              # colour changes a second in that final stretch
+  shout_blast_sec: 1.2               # full-bar white blast length (0 = none)
 audio:                               # the signal itself: docs/SOUND.md
   shout_meter_shout_lo_db: 13    # SHOUT mode range (the meter is silent in STANDBY)
   shout_meter_shout_hi_db: 50
@@ -373,38 +362,36 @@ fight scene that ran** (first accent hue of the preset, ember for the classic lo
 the parity frames in `sim_parity.json`, and `simulator/web/test/cooldown_light_e2e.mjs` on an own bridge.
 `arena.cooldown_effect` defaults to `realtime`; the built-in Fire 2012 / Lava stay selectable.
 
-**SHOUT fill look.** A new hue per WARMING session from a palette that excludes white and the idle red breath (`led.shout_fill_hue`
--1 = random, or a fixed hue), mostly colour until `led.shout_white_point` (0.65, visibly paler from 70 %, min/max about 0.45 at 80 %) then ramping linearly to a strong white at a full bar
-(`led.shout_white_exp`, 1 = linear), and an always-on low flame that nudges with speech.
-With the fill emphasis on, the filled part is one continuous bar: a dark LED inside it (retro_arcade's gaps between its
-pixel blocks, 4 black LEDs every 15 on a 180-LED strip) takes the colour of the lit LEDs around it (`close_fill_holes`, 5.12).
+**SHOUT look: the charging tank** (`layers/shout_tank.rs`, `scenes::shout_tank`; Yarden 6.12, replacing the 5.12 fill
+look, fill life, build-up flicker, electricity, low flame and per-session fill hue, which are gone with their settings). One layer per strip:
+- A solid fill in the scene's shout colour (`presets::shout_colour`: storm blue, inferno orange, neon_dojo pink, ice_ghost
+  pale blue, retro_arcade green, classic orange-red) rises from LED 0 with the SHOUT bar. Every LED below the head has the same
+  bytes; it gets brighter (0.6 -> 0.9) and whiter (`led.shout_whiten`, 0.6 = white share on a full bar) as it rises.
+- The head is one LED, the fill colour lifted toward white at full brightness: the brightest point.
+- Final stretch: from `led.shout_flicker_at` (0.88) of the bar the whole fill switches white -> yellow -> red at
+  `led.shout_flicker_hz` (8 changes a second, 125 ms per colour, about 4 frames at the bridge's 30 fps, so the page's per-LED
+  max fold never hides a colour), starting on white, until the bar is full.
+- Full bar: the whole strip blasts white, holds for a fifth of `led.shout_blast_sec` (1.2) and fades. The game switches to
+  FIGHT on that frame, so the FIGHT scene plays the blast (`ArenaScene::blast`, called by the brain's `fight_start_burst` and
+  the sim's `BrainLeds.enter`; wasm `blast()`), mixing its own frame toward white.
+- No voice meter, sparks, noise or preset animation in SHOUT: a frame is a pure function of the bar and the time in the final
+  stretch (wasm `set_shout_tank(whiten, flicker_at, flicker_hz, blast_sec)` sets the four live).
+Tests: `led/src/stage_tests.rs` (one colour, head brightest, alternation, blast), `simulator/web/test/shout_tank_wire.mjs`
+(the same on the frames a real engine page sends its bridge and on the bridge's UDP output). Pictures:
+`uv run brain-rs/led/tools/shout_tank_png.py <shout_tank_<preset>.json> <out.png>` turns that test's frames into a time-strip
+PNG (x = time, LED 0 at the bottom; top panel the wire bytes, bottom panel through the bridge dither at WLED bus 37).
 
-**SHOUT fill life** (`presets/shoutfx.rs`, drawn by `shout_look_pass` on the finished fill; Yarden 5.12: "the SHOUT lighting is a bit boring"). The
-fill emphasis alone flattened every preset's own SHOUT animation (storm's in-fill frame-to-frame change fell from about 0.04 to 0.002), so three layers
-bring life back, each with a 0..1 strength (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, default 1, live through the wasm
-`set_shout_fx`; 0 = the layer's code does not run) and all in the session's fill colour. *Alive*: the emphasis gain comes from a slow (about 0.6 s)
-average of each LED instead of the LED itself, so the preset's own flicker shows, plus a flicker of 3-LED cells re-rolled 14 times a second, 0 deep at 35 %
-of the bar and about 38 % at full. It only dims: never below 35 % of the full level (the strobe excepted), so no LED inside the bar is black, on the screen or
-on the strip (WLED runs at an effective 37/255, about 26 duty steps per channel: a 38 % dip is 26 -> 9 steps, `stage_tests` checks the swing through the bridge's scaling).
-*Sparks*: from 25 % sparks leave the fill line (rate about 4 per second at 60 %, 16 at 85 %, rising speed and height; up to 70 LEDs high near the top), from 50 % the 7 LEDs above the line
-crackle. *Charge*: from 70 % short jagged arcs run through the top 18-58 LEDs of the bar; from 90 % the fill pulses 4 to 10 times a second (up to
-30 % dips), and at a full bar the first 0.6 s strobe (50 ms halves, dark phase 12 %). At 30 % only the alive fill is on (the preset's own movement, no flicker yet); at 50 % light
-flicker, a few sparks and the crackling line; at 70 % arcs start and the flicker is at about 22 %; at 90 % arcs and sparks are dense and the pulse starts; at 100 % the strobe. All the noise is integer-hash noise
-and a small LCG over the input sequence, so the wasm build and the brain draw the same bytes (`golden.txt`, `led_parity.mjs`). Only the SHOUT path changed: timing and the detector are as before.
-
-**SHOUT build-up** (`presets/shoutelec.rs`, drawn by `shout_look_pass` on the finished fill; Yarden 5.12: flicker that slows as the bar fills, electricity at some stage). Two layers, each behind its own strength (0 = not run; both 0 = byte-identical to the frame without them; live through the wasm `set_shout_elec`). `led.shout_flicker` (0..1, default 1): the filled bar dips in brightness at a rate that follows the fill. `led.shout_flicker_dir` 1 (default) starts as a fast shallow irregular flicker (about 6.5 dips a second) and slows into big heavy pulses near the top (about 1.1 a second: a white slam, a long sag, a quick rise); -1 flips it; 0 keeps one steady rate. A dip is a smooth curve of at least 0.13 s (4 frames at 30 fps) and never goes below 30 % of the steady level. `led.shout_electric` (0..1, default 1): from 45 % of the fill, short jagged arcs strike in the preset's accent colours, from inside the bar to well above the fill line, re-striking every 70 ms slot, plus single-LED crackle pops near the line; more often, longer and higher the fuller the bar. Time-based with integer hashing, so the brain and the wasm simulator draw the same bytes at any frame rate. Tests: `led/tests/shout_elec.rs`. Pictures: `cargo run -p shadow-warrior-led --example shout_strip -- <preset> [secs] [fps] [k=v ...]` writes raw frames and `led/tools/strip_png.py` turns them into a time-strip PNG (x = time, LED 0 at the bottom).
-
-| Preset (`name`) | SHOUT (energy bar look) | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
+| Preset (`name`) | SHOUT tank colour | FIGHT (ambient driven by punch rage) | Punches (jab / hook / heavy) | Fight shout ripple |
 |---|---|---|---|---|
-| Neon dojo (`neon_dojo`) | tick meter, colour shift, chasers, double line | chasers, more and faster with rage | blip, dash / slash, bracket / katana, overdrive, neon burst | thin teal lines |
-| Storm (`storm`) | clouds fill, inner flashes, crawling bolts | flashes grow with rage | drop, spark / gust, rumble / lightning, thunderclap, hail | wind call |
-| Retro arcade (`retro_arcade`) | 12 chunky blocks per column, level-up blink | equalizer bars + scanline | pixel, coin / block runner, combo stack / K.O. flash, pixel blast, fireball | 8-bit ping |
-| Ice / ghost (`ice_ghost`) | frost crawl, crystal spikes, cold-white shimmer | frostbite glow and crystals grow with rage | chip, flake / frost sweep, cold ring / avalanche, glacier, spectre | frost breath |
-| Inferno (`inferno`) | heat gauge: embers, flames, white-hot shimmer | rising lava, embers above | ember, cinder / flame lick, heat ring / eruption, meltdown, firestorm | steam ripple |
+| Neon dojo (`neon_dojo`) | pink | chasers, more and faster with rage | blip, dash / slash, bracket / katana, overdrive, neon burst | thin teal lines |
+| Storm (`storm`) | blue | flashes grow with rage | drop, spark / gust, rumble / lightning, thunderclap, hail | wind call |
+| Retro arcade (`retro_arcade`) | green | equalizer bars + scanline | pixel, coin / block runner, combo stack / K.O. flash, pixel blast, fireball | 8-bit ping |
+| Ice / ghost (`ice_ghost`) | pale blue | frostbite glow and crystals grow with rage | chip, flake / frost sweep, cold ring / avalanche, glacier, spectre | frost breath |
+| Inferno (`inferno`) | orange | rising lava, embers above | ember, cinder / flame lick, heat ring / eruption, meltdown, firestorm | steam ripple |
 
 All colours are display-space, the same as the sim; punch colours rotate through the preset's accents and stay out of
-the teal band (150 to 200 degrees), which belongs to shouts. The live **shout meter** (cyan) is still screened over
-every preset (SHOUT: `led.shout_meter_shout_scale`, FIGHT: `led.shout_meter_fight_scale`). A frame is limited to a mean channel level of 0.72
+the teal band (150 to 200 degrees), which belongs to shouts. The live **shout meter** (cyan) is screened over
+every preset in FIGHT (`led.shout_meter_fight_scale`); SHOUT is the tank in the preset's shout colour. A frame is limited to a mean channel level of 0.72
 like the sim.
 
 How the sim maps onto the brain:
@@ -419,7 +406,7 @@ How the sim maps onto the brain:
 - `rage` is the sim's (adds `0.08 + 0.4 p^2` per punch, x0.72 per second), `esc` (escalation of heavies) uses a combo
   counter (punches under 2 s apart) and rage. Shouts come from the rising edge of `Inputs.shout`.
 - Not ported: the per-stage Speed / Size / Intensity / Colour-shift tunables, the hit direction (a random side per
-  punch) and shout ripples in SHOUT mode beyond the bar kicks (`ShoutGlow` is not used with presets). The idle look,
+  punch) and every preset SHOUT animation (SHOUT is the tank). The idle look,
   the fight-start "open" effect and the victory finale are ported as opt-in **preset moments** (below); the brain's
   realtime loop does not draw them.
 
@@ -633,13 +620,13 @@ station sends its own chunks) + event publish (every 2nd frame, 0..16 ms) + tick
 audio buffer. Raising `udp_fps` to 60 would cut the tick wait to ~8 ms (not tried; Wi-Fi
 packet rate doubles). The loop is **30 fps, not slower**.
 
-All colours and timings live in style structs (`EnergyBarStyle`, `ShoutGlowStyle`, `ShoutMeterStyle`, `EmberStyle`,
+All colours and timings live in style structs (`EnergyBarStyle`, `ShoutTankStyle`, `ShoutMeterStyle`, `EmberStyle`,
 `PunchStyle`/`TierStyle`, `ShoutRippleStyle`, `FightStyle`).
 
 ## Status
 
-- Built and tested: compositor, `EnergyBar`, `ShoutGlow`, `LiveInputs` (event smoothing).
-- **Shout is wired**: `wled_manager`'s realtime loop renders `led::scenes::warming(len)` (the scene function keeps its old name) per
+- Built and tested: compositor, `EnergyBar`, `ShoutTank`, `LiveInputs` (event smoothing).
+- **Shout is wired**: `wled_manager`'s realtime loop renders `led::scenes::shout_tank(len, preset, style)` per
   strip (rebuilt when the device reports a different LED count) at `udp_fps`, using real
   `dt`. Inputs come from the event bus: `EnergyChanged` -> `energy / max_energy` clamped to 0..1 (it carries the active
   bar: SHOUT bar, then the FIGHT bar from 0 once the fight starts);

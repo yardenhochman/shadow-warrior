@@ -183,15 +183,15 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
     tuns: [...document.querySelectorAll(`${g} .ctlItem[data-id="light.meter"] .tun`)].map((r) => `${r.dataset.tkey}:${r.querySelector('.nm').textContent}`),
     bg: [...document.querySelectorAll(`${g} .ctlItem[data-id="light.background"] .tun`)].map((r) => `${r.dataset.tkey}:${r.querySelector('.nm').textContent}`),
     labels: [...document.querySelectorAll(`${g} .ctlStr span:first-child`)].map((s) => s.textContent),
-    inTuning: !!document.querySelector('#tunables [data-tkey="shout_meter_shout_scale"]'),
+    inTuning: !!document.querySelector('#tunables [data-tkey="shout_flicker_hz"]'),
   }), g);
   check(rows.items.join() === 'light.background,light.meter', `Shout meter group: points bar and voice level (${rows.items})`);
-  check(rows.tuns.length === 4 && /Prominence over the points bar/.test(rows.tuns[0]) && /Fall speed/.test(rows.tuns[3]), `voice level sliders: ${rows.tuns.join(' | ')}`);
-  check(rows.bg.some((t) => /Points bar fill brightness/.test(t)) && rows.bg.some((t) => /shout_low_flame/.test(t)), `points bar sliders hold fill brightness and low flame: ${rows.bg.join(' | ')}`);
-  check(rows.labels.join() === 'Brightness,Height' && !rows.inTuning, `labels ${rows.labels}; prominence not repeated in Game tuning (${rows.inTuning})`);
-  await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_scale'); r.value = '0.8'; r.dispatchEvent(new Event('input')); });
-  const sc = await page.evaluate(() => ({ cfg: window.sim.cfg.shout_meter_shout_scale, r: window.sim.brainLeds.meterScale, saved: JSON.parse(localStorage.getItem('sw-sim-tunables-v1') || '{}').shout_meter_shout_scale }));
-  check(sc.cfg === 0.8 && sc.r === 0.8 && sc.saved === 0.8, `Controls prominence -> cfg, renderer, saved (${JSON.stringify(sc)})`);
+  check(rows.tuns.length === 3 && /Sensitivity: starts at/.test(rows.tuns[0]) && /Fall speed/.test(rows.tuns[2]), `voice level sliders: ${rows.tuns.join(' | ')}`);
+  check(['shout_whiten', 'shout_flicker_at', 'shout_flicker_hz', 'shout_blast_sec'].every((k) => rows.bg.some((t) => t.startsWith(`${k}:`))), `points bar sliders hold the tank's four: ${rows.bg.join(' | ')}`);
+  check(rows.labels.join() === 'Brightness,Height' && !rows.inTuning, `labels ${rows.labels}; tank sliders not repeated in Game tuning (${rows.inTuning})`);
+  await page.evaluate(() => { const r = document.getElementById('t_shout_flicker_hz'); r.value = '6'; r.dispatchEvent(new Event('input')); });
+  const sc = await page.evaluate(() => ({ cfg: window.sim.cfg.shout_flicker_hz, r: window.sim.brainLeds.tank?.[2], saved: JSON.parse(localStorage.getItem('sw-sim-tunables-v1') || '{}').shout_flicker_hz }));
+  check(sc.cfg === 6 && sc.r === 6 && sc.saved === 6, `Controls flicker rate -> cfg, renderer, saved (${JSON.stringify(sc)})`);
   await page.evaluate(() => { for (const [k, v] of [['shout_meter_shout_lo_db', 40], ['shout_meter_release_ms', 600]]) { const r = document.getElementById(`t_${k}`); r.value = String(v); r.dispatchEvent(new Event('input')); } });
   // sensitivity: a 30 dB voice frame moves the meter at the default start (13 dB), not at 40 dB
   const meterAt = () => page.evaluate(() => { const L = window.sim.brainLeds; L.meter = 0; L.meterIndex = null; L.meterFrame({ index: 1, db_above_floor: 30 }, 'WARMING', false); return L.meter; });
@@ -206,7 +206,7 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   await page.click(`${g} button[data-preview="fullbar"]`);
   check(await page.evaluate(() => window.sim.brainLeds.pv?.kind === 'fullbar'), '▶ Full bar moment plays the full-bar preview');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '375 px: no horizontal scroll with the Shout meter open');
-  await page.evaluate(() => { const r = document.getElementById('t_shout_meter_shout_scale'); r.value = '0.4'; r.dispatchEvent(new Event('input')); });
+  await page.evaluate(() => { const r = document.getElementById('t_shout_flicker_hz'); r.value = '8'; r.dispatchEvent(new Event('input')); });
   await (await page.$(g)).screenshot({ path: `${OUT}/controls-375-shout-meter.png` });
   await ctx.close();
 }

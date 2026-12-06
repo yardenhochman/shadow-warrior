@@ -70,7 +70,7 @@ fn every_preset_renders_finite_nonblack_frames_in_both_modes() {
     for p in PresetId::ALL {
         for energy in [0.0f32, 0.1, 0.3, 0.6, 0.9, 1.0] {
             for l in layouts() {
-                let mut c = scenes::warming_preset(l, ShoutMeterStyle::new([0, 200, 255], 0.0), p);
+                let mut c = scenes::shout_tank(l.leds, Some(p), crate::layers::ShoutTankStyle::default());
                 let mut f = Vec::new();
                 for _ in 0..60 {
                     f = c.render(DT, &Inputs { energy, ..Default::default() }).to_vec();
@@ -126,7 +126,7 @@ fn fight_responds_to_punches_and_calms_down() {
 fn all_strips_agree_on_which_effect_a_punch_is() {
     for p in PresetId::ALL {
         let mut layers: Vec<PresetLayer> =
-            (0..COLS).map(|c| PresetLayer::new(p, Mode::Fight, LEN, c, COLS, ColumnLayout::new(c, COLS, LEN, false).bag_distance)).collect();
+            (0..COLS).map(|c| PresetLayer::new(p, LEN, c, COLS, ColumnLayout::new(c, COLS, LEN, false).bag_distance)).collect();
         let mut px = vec![Px::CLEAR; LEN];
         for id in 1..=12u64 {
             let power = [20.0, 60.0, 95.0][(id % 3) as usize];
@@ -146,7 +146,7 @@ fn all_strips_agree_on_which_effect_a_punch_is() {
 
 #[test]
 fn no_kind_twice_in_a_row_per_tier() {
-    let mut layer = PresetLayer::new(PresetId::Inferno, Mode::Fight, LEN, 0, COLS, 1.0);
+    let mut layer = PresetLayer::new(PresetId::Inferno, LEN, 0, COLS, 1.0);
     let mut px = vec![Px::CLEAR; LEN];
     let mut last = None;
     for id in 1..=40u64 {
@@ -161,7 +161,7 @@ fn no_kind_twice_in_a_row_per_tier() {
 #[test]
 fn punch_hues_stay_out_of_the_shout_band() {
     for p in PresetId::ALL {
-        let mut layer = PresetLayer::new(p, Mode::Fight, LEN, 1, COLS, 0.5);
+        let mut layer = PresetLayer::new(p, LEN, 1, COLS, 0.5);
         let mut px = vec![Px::CLEAR; LEN];
         for id in 1..=60u64 {
             let power = [20.0, 60.0, 95.0][(id % 3) as usize];
@@ -180,12 +180,12 @@ fn punch_hues_stay_out_of_the_shout_band() {
 fn a_preset_switch_is_an_instant_cut() {
     let l = ColumnLayout::new(2, COLS, LEN, false);
     let inp = Inputs { energy: 0.6, ..Default::default() };
-    let mut a = scenes::warming_preset(l, ShoutMeterStyle::new([0, 200, 255], 0.0), PresetId::Inferno);
+    let mut a = scenes::shout_tank(l.leds, Some(PresetId::Inferno), crate::layers::ShoutTankStyle::default());
     for _ in 0..60 {
         a.render(DT, &inp);
     }
-    let mut fresh = scenes::warming_preset(l, ShoutMeterStyle::new([0, 200, 255], 0.0), PresetId::IceGhost);
-    let mut also = scenes::warming_preset(l, ShoutMeterStyle::new([0, 200, 255], 0.0), PresetId::IceGhost);
+    let mut fresh = scenes::shout_tank(l.leds, Some(PresetId::IceGhost), crate::layers::ShoutTankStyle::default());
+    let mut also = scenes::shout_tank(l.leds, Some(PresetId::IceGhost), crate::layers::ShoutTankStyle::default());
     assert_eq!(fresh.render(DT, &inp), also.render(DT, &inp), "a rebuilt scene does not depend on the old one");
 }
 
@@ -207,7 +207,7 @@ fn render_cost() {
             let mut scs: Vec<_> = Vec::new();
             for l in layouts() {
                 match mode {
-                    Mode::Shout => comps.push(scenes::warming_preset(l, ShoutMeterStyle::new([0, 200, 255], 1.0), p)),
+                    Mode::Shout => comps.push(scenes::shout_tank(l.leds, Some(p), crate::layers::ShoutTankStyle::default())),
                     Mode::Fight => scs.push(scenes::fight_with(
                         LEN,
                         l,
@@ -265,7 +265,7 @@ fn filmstrip(p: PresetId, mode: Mode) -> Vec<Vec<u8>> {
     let mut fights: Vec<_> = Vec::new();
     for l in layouts() {
         match mode {
-            Mode::Shout => shout_comps.push(scenes::warming_preset(l, ShoutMeterStyle::new([0, 200, 255], 0.0), p)),
+            Mode::Shout => shout_comps.push(scenes::shout_tank(l.leds, Some(p), crate::layers::ShoutTankStyle::default())),
             Mode::Fight => fights.push(scenes::fight_with(LEN, l, fight_style(p))),
         }
     }

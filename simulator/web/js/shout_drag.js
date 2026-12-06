@@ -4,7 +4,7 @@
 // machinery (shout_pad_ui.js holdStart): the sustained synth shout (or the recorded voice picked on the pad) plays through the speakers (the PC engine's speakers on a
 // remote) and the same signal goes through the detector into the game, at the dragged dB above the background.
 // The slider follows the drag; a floating readout shows the target, the fill time and, when known, the measured dB.
-import { shoutModifier } from './scoring.js';
+import { energyCurveGain, shoutModifier } from './scoring.js';
 
 export const DRAG_DB_MIN = 20, DRAG_DB_MAX = 70, DRAG_PX = 200; // 20..70 dB over 200 px = 0.25 dB per px
 export const DRAG_START_PX = 6;       // vertical movement before a press becomes a drag
@@ -14,11 +14,14 @@ const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 /** Dragged dB: `startDb` plus the upward movement (px) at 0.25 dB per px, whole dB, within 20..70. */
 export const dbFromDrag = (startDb, dyUpPx) => clamp(Math.round(startDb + dyUpPx * (DRAG_DB_MAX - DRAG_DB_MIN) / DRAG_PX), DRAG_DB_MIN, DRAG_DB_MAX);
 
-/** Seconds of shouting at `db` to fill the bar, or null when it does not count (below the shout margin). */
+/** Seconds of shouting at `db` to fill the bar, or null when it does not count (below the shout margin). With the fill
+ * curve (gain g0 on an empty bar falling linearly to g1 on a full one) the time is the linear one x ln(g0/g1)/(g0-g1). */
 export function fillSecs(cfg, db) {
   if (db < cfg.shout_margin_db) return null;
   const pps = cfg.shout_points_per_sec * shoutModifier(cfg, db);
-  return cfg.energy_bar_size / Math.max(pps, 1e-6);
+  const g0 = energyCurveGain(cfg, 0), g1 = energyCurveGain(cfg, 1);
+  const slow = Math.abs(g0 - g1) > 1e-9 ? Math.log(g0 / g1) / (g0 - g1) : 1 / g0;
+  return cfg.energy_bar_size / Math.max(pps, 1e-6) * slow;
 }
 /**
  * The readout text. `measured` = the detector's dB above the floor (NaN/null when unknown). `ear` = {calibrated, dba, capped}

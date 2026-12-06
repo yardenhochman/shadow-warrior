@@ -80,14 +80,16 @@ One energy bar, **1000 points**.
   `punch_ref_power` 20: a normal punch (power up to 20) is 1x, power 100 is 5x, linear in between.
 - **Shout (initial):** 100 points per shout-second, so about 10 s of normal shouting fills the bar
   and 5 s of loud shouting does. To be checked against how people actually shout.
-- **Fill curve (5.12, `energy_curve` k = 0.35):** after the loudness modifier a shout's points are multiplied by a gain that
-  falls linearly from 1+k on an empty bar to 1-k on a full one, so the bar fills fast at first and slower at the end. A whole
-  bar of average shouting takes about 10.4 s (10 s linear); at 30 dB the first quarter fills in 2.0 s, the last in 3.4 s; at
-  65 dB the whole bar takes 5.2 s. At 30 dB the bar is 31 / 57 / 79 % full after 2.5 / 5 / 7.5 s, at 65 dB 57 / 97 / 100 %.
-  The drain stays linear. Punches (FIGHT bar) have no curve.
+- **Fill curve (6.12, the old simulator's, `energy_gain_start` 1.7 -> `energy_gain_end` 0.65):** after the loudness modifier
+  a shout's points are multiplied by a gain that falls linearly with the fill, from 1.7 on an empty bar to 0.65 on a full one,
+  so each step is harder than the last and the final stretch builds tension (the last tenth takes about 2.3x as long as the
+  first). Steady loud shouting (2x) reaches 50 / 80 / 95 / 100 % in 1.8 / 3.2 / 4.2 / 4.6 s (the 5.12 curve, k = 0.35:
+  2.2 / 3.8 / 4.8 / 5.2 s); average shouting fills the bar in about 9.2 s. The end gain is the 5.12 one, so the last 20 % take
+  as long as before; the start is faster. Same code in the brain (`scoring.rs`) and the sim (`scoring.js`). The drain stays
+  linear. Punches (FIGHT bar) have no curve.
 - **Talk fill (5.12):** so that people see the installation react to ordinary talk, voice between `talk_fill_min_db`
   (20 dB over the floor) and the shout margin moves the SHOUT bar a little, in its first part only. The signal is the shout
-  meter's `ShoutLevel` (the same one that drives the low flame; with the meter's voice gate when `shout_meter_gate` is on).
+  meter's `ShoutLevel` (with the meter's voice gate when `shout_meter_gate` is on).
   Points per second rise linearly from 0 at 20 dB to `talk_points_per_sec` (20, i.e. 6 % of the bar in 3 s) at 30 dB. Talk stops
   at `talk_fill_cap` (0.15 of the bar); above it only `ShoutDetected` points count, exactly as before. Talk points are **not**
   reduced by the energy curve (plain, so the early part is easy). Talk resets the drain grace like a shout, so continuous talk
@@ -96,21 +98,15 @@ One energy bar, **1000 points**.
 - **Decay (4.12):** the **SHOUT bar only**, and only in silence: nothing drains while shouting or in the
   `shout_drain_grace_sec` (0.7 s) after the last detected shout; then it loses `energy_decay_per_sec` = 200 points
   per second, so a full bar empties in 5 s. The FIGHT bar does **not** decay.
-- **Fill time:** at 30 dB over the floor or quieter (modifier 1x) a continuous shout fills the bar in 10 s; at
-  47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. The sim has three demo buttons for this (shout meter controls and the pad).
-- **SHOUT look (5.12):** the strip is the meter and fills bottom-up (LED 0 at the bottom). A low flame is always on
-  (`led.shout_low_flame`). The fill colour is a new hue each session (`led.shout_fill_hue` -1; never the red idle breath or the old
-  purple) and turns towards white from `led.shout_white_point` (0.65 of the bar, linear `led.shout_white_exp` 1): visibly paler at 70 %, about 45 % of the way to white at 80 %, ending bright white on a full bar (fight_stage.mjs measures min/max of the fill at 70/80/90/100 %). The shout chime
-  (`sound.shout` in the simulator) is **off** by default.
-- **SHOUT life (5.12):** the bar gets livelier as it fills, in the session's colour, behind three 0-1 picks (default 1): *Alive fill*
-  (`led.shout_alive`: the effect's own flicker shows and a flicker grows from 35 % to about 38 % at a full bar; it only dims, never dark), *Sparks off the fill line*
-  (`led.shout_sparks`: sparks from 25 %, more and higher towards the top, the line crackles from 50 %) and *Charge-up near the top* (`led.shout_charge`: arcs
-  through the top of the bar from 70 %, a faster pulse from 90 %, a brief strobe at full). They are in the Controls panel under the points bar. The fill speed and
-  the fight start are unchanged. Detail: brain-rs/docs/LEDS.md "SHOUT fill life".
-- **SHOUT build-up (5.12):** three more picks under the points bar: *Build-up flicker* (`led.shout_flicker`, 0-1, default 1: the fill flickers at a rate that
-  follows the fill, fast and nervous at first, slowing into big heavy pulses near the top; never dark), *Flicker direction* (`led.shout_flicker_dir`, default 1;
-  -1 = faster as it fills, 0 = one steady rate) and *Electricity* (`led.shout_electric`, 0-1, default 1: from 45 % of the bar, jagged arcs and crackle in the
-  preset's colours, more and longer as it fills). 0 on both strengths = the frame is untouched. Detail: brain-rs/docs/LEDS.md "SHOUT build-up".
+- **Fill time:** with the fill curve, at 30 dB over the floor or quieter (modifier 1x) a continuous shout fills the bar in
+  about 9.2 s; at 65 dB and louder (2x) in 4.6 s. The sim has three demo buttons for this (shout meter controls and the pad).
+- **SHOUT look (6.12, the charging tank):** the strip is the bar and fills bottom-up (LED 0 at the bottom) with one solid colour,
+  the scene's shout colour (storm blue, inferno orange, neon_dojo pink, ...), brighter and whiter as it rises
+  (`led.shout_whiten`, 0.6); the top LED is the brightest point. From `led.shout_flicker_at` (0.88) of the bar the whole fill
+  flickers white / yellow / red, `led.shout_flicker_hz` (8) colour changes a second, until full; then the whole strip blasts
+  white and fades over `led.shout_blast_sec` (1.2 s, played over the start of FIGHT). No flame, sparks, arcs, noise or voice
+  meter in SHOUT (the 5.12 layers and their picks are gone). Sliders: Controls, "Points bar (SHOUT)". The shout chime
+  (`sound.shout` in the simulator) is **off** by default. Detail: brain-rs/docs/LEDS.md "SHOUT look".
 - A punch's points are rendered as an LED effect (stronger punch, bigger effect) **and** added to the bar.
 - **Two bars.** SHOUT fills its own bar to 1000 to start the fight. FIGHT has a **separate bar that starts at 0**
   and is filled by punches and shouts. Nothing is carried over.
@@ -273,7 +269,7 @@ One energy bar, **1000 points**.
 
 All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
 `shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
-`punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `fight_inactivity_warn_sec`, `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec`, `cooldown_duration_sec`; `punch_starts_fight` is config only) and the dashboard
+`punch_ref_power`, `energy_gain_start`, `energy_gain_end`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `fight_inactivity_warn_sec`, `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec`, `cooldown_duration_sec`; `punch_starts_fight` is config only) and the dashboard
 tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
 
 | Tunable | Default | Note |
@@ -320,13 +316,12 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 
 | Part | Control | Pick | Code | Default |
 |---|---|---|---|---|
-| Points bar, brightness | Points bar (SHOUT); Points bar fill brightness | `ctl/str.light.background`, `cfg.shout_fill_boost` | brainleds.js `lookNow` | on, 1 |
-| Low flame | Low flame above the bar | `cfg.shout_low_flame` | brainleds.js `lookNow` | 1 |
-| Fill life | Alive fill; Sparks off the fill line; Charge-up near the top | `cfg.shout_alive`, `cfg.shout_sparks`, `cfg.shout_charge` | brainleds.js `lifeNow` | 1, 1, 1 |
-| SHOUT build-up | Build-up flicker; Flicker direction; Electricity | `cfg.shout_flicker`, `cfg.shout_flicker_dir`, `cfg.shout_electric` | brainleds.js (wasm `set_shout_elec`) | 1, 1, 1 |
-| Fill colour | SHOUT fill colour (hue) | `cfg.shout_fill_hue` | brainleds.js `pushFill`; palette brain-rs `FILL_HUES` | -1 = next palette hue each session |
-| Whitening | Fill whitens from; its exponent | `cfg.shout_white_point`, `cfg.shout_white_exp` | brainleds.js `pushFill` | 0.65, 1 |
-| Fill speed and curve | SHOUT bar fill curve; shout points; loudness bonus | `cfg.energy_curve`, `cfg.shout_points_per_sec`, `cfg.shout_strong_*` | scoring.js | 0.35, 100/s, 30-65 dB x1-2 |
+| Points bar on/off | Points bar (SHOUT) | `ctl/str.light.background` | brainleds.js | on |
+| Tank colour | (the scene's shout colour) | `brainPreset` | brain-rs `presets::shout_colour` | per scene |
+| Whitening | SHOUT fill whitening | `cfg.shout_whiten` | brainleds.js `tankNow` (wasm `set_shout_tank`) | 0.6 |
+| Final stretch | SHOUT final stretch from; SHOUT final stretch flicker rate | `cfg.shout_flicker_at`, `cfg.shout_flicker_hz` | brainleds.js `tankNow` | 0.88, 8/s |
+| Full-bar blast | SHOUT full-bar blast | `cfg.shout_blast_sec` | brainleds.js `tankNow`, `enter` (wasm `blast`) | 1.2 s |
+| Fill speed and curve | SHOUT fill gain, empty bar; SHOUT fill gain, full bar; shout points; loudness bonus | `cfg.energy_gain_start`, `cfg.energy_gain_end`, `cfg.shout_points_per_sec`, `cfg.shout_strong_*` | scoring.js | 1.7, 0.65, 100/s, 30-65 dB x1-2 |
 | Drain | SHOUT drain grace; SHOUT bar drain | `cfg.shout_drain_grace_sec`, `cfg.energy_decay_per_sec` | scoring.js `decayShout` | 0.7 s, 200/s |
 | Talk fill | Talk fill from / rate / cap | `cfg.talk_fill_*` | arena_manager.js `handleTalk` | 20 dB, 20/s, 0.15 |
 | Voice level on the LEDs | Voice level on the LEDs; its sliders | `ctl/str.light.meter`, `cfg.shout_meter_shout_*` | brainleds.js `meterFrame` | on |

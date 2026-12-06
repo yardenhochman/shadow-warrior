@@ -11,7 +11,8 @@
 // IDLE / SUSPENDED, its fight start when FIGHT begins and its victory finale after a knock-out, drawn by the
 // led crate's MomentRenderer (brain-rs/led/src/presets/moments). Off: those states keep today's looks.
 //   config led.heavy_signatures -> set_heavy_signatures (tunable heavy_signatures, off by default)
-//   config led.shout_meter_shout_scale -> set_shout_meter_shout_scale (tunable, 0.4: the voice level's strength over the points bar)
+//   config led.shout_whiten / _flicker_at / _flicker_hz / _blast_sec -> set_shout_tank (the SHOUT charging tank, Yarden 6.12)
+//   FIGHT start -> blast() (the full SHOUT bar's white blast) and the explosion, as wled_manager::Scene::fight_start_burst
 //   config audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms -> the meter port below (live tunables)
 // The SHOUT and FIGHT bars and all scoring live in the sim's arena (js/arena_manager.js +
 // js/scoring.js, tunables from config.js); render() gets the active bar from it.
@@ -47,18 +48,10 @@ export const BRAIN_DEFAULTS = {
   'audio.shout_meter_shout_attack_ms': 30,
   'audio.shout_meter_release_ms': 200,
   'audio.shout_playback_margin_db': 8,
-  'led.shout_meter_shout_scale': 0.4,
-  'led.shout_fill_boost': 1,
-  'led.shout_low_flame': 1,
-  'led.shout_fill_hue': -1,
-  'led.shout_white_point': 0.65,
-  'led.shout_white_exp': 1,
-  'led.shout_alive': 1,
-  'led.shout_sparks': 1,
-  'led.shout_charge': 1,
-  'led.shout_flicker': 1,
-  'led.shout_flicker_dir': 1,
-  'led.shout_electric': 1,
+  'led.shout_whiten': 0.6,
+  'led.shout_flicker_at': 0.88,
+  'led.shout_flicker_hz': 8,
+  'led.shout_blast_sec': 1.2,
   'led.strong_echoes': 3,
   'led.punch_flash_ms': 80,
   'led.cooldown_light': 1,
@@ -67,8 +60,8 @@ export const BRAIN_DEFAULTS = {
   'led.meter_drain_sec': 3,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
-const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
-const ELEC_KEYS = ['led.shout_flicker', 'led.shout_flicker_dir', 'led.shout_electric'];
+/** The SHOUT tank's tunables, in `set_shout_tank` order, with their ranges (brain-rs ShoutTankStyle::clamped). */
+const TANK_KEYS = [['led.shout_whiten', 0, 1], ['led.shout_flicker_at', 0.5, 1], ['led.shout_flicker_hz', 2, 20], ['led.shout_blast_sec', 0, 5]];
 /** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
 const live = (cfg, k) => { const v = cfg?.[k.slice(k.indexOf('.') + 1)]; return Number.isFinite(v) ? v : D(k); };
 /** The brain's test and filmstrip layout: 5 columns of one 180-LED strip (docs/LEDS.md: 4-5 columns). */
@@ -119,7 +112,7 @@ export class BrainLeds {
     // Strength sliders (0..2, 1 = today's frames exactly): shout / punch / meter scale the input the renderer gets,
     // background scales the whole SHOUT / FIGHT frame, beat / drums scale what that layer adds.
     this.strength = { shout: 1, meter: 1, punch: 1, background: 1, fightlook: 1, beat: 1, drums: 1, flash: 1, strong: 1, timing: 1, barfull: 1, fightstart: 1 };
-    this.fillSession = (Math.random() * 8 | 0); this.lastFightPreset = null; this.cd = null; // the COOLDOWN fade renderer (cooldownFrame)
+    this.lastFightPreset = null; this.cd = null; // the COOLDOWN fade renderer (cooldownFrame)
     this.drumLayer = new BeatLayer(); // only used when beat and drums have different strengths
     this.pv = null;        // a one-off preview of one layer (the ▶ buttons): { kind, mode, r, t0, until, ... }
     this.fx = new PunchRoles(BASE_LOOKS, ACCENT_IDS); // the gallery's roles: the base look, strong and bar-full accents
@@ -149,7 +142,9 @@ export class BrainLeds {
     let p = this.picker.enter(this.mode); // FIGHT: the activity meter's fire base (inferno), SHOUT: random
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
     this.r = this.renderer(leds, this.mode, p);
-    // the fight opens with the explosion, the same one the FIGHT bar plays when it fills
+    // the fight opens with the full SHOUT bar's white blast (led.shout_blast_sec) fading into the explosion, the same one the
+    // FIGHT bar plays when it fills (brain: wled_manager Scene::fight_start_burst)
+    if (this.mode === 'fight') this.r.blast();
     if (this.mode === 'fight' && this.level('fightstart') > 0) this.r.burst(this.level('fightstart'));
     this.meter = 0;
     this.log(this.pin ? 'pinned' : 'random pick on entry');
@@ -159,17 +154,8 @@ export class BrainLeds {
   renderer(leds, mode, preset) {
     const r = new LedRenderer(this.columns, leds, mode, preset);
     if (this.signatures) r.set_heavy_signatures(true);
-    this.meterScale = this.meterScaleNow();
-    if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
-    this.look = this.lookNow();
-    if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
-    this.fxLife = this.lifeNow();
-    if (this.fxLife.some((v, i) => v !== D(LIFE_KEYS[i]))) r.set_shout_fx(...this.fxLife);
-    this.elec = this.elecNow();
-    if (this.elec.some((v, i) => v !== D(ELEC_KEYS[i]))) r.set_shout_elec(...this.elec);
-    // a new fill hue per WARMING session: the next entry of the palette (brain-rs FILL_HUES is ordered so that list neighbours
-    // differ by 72 deg or more; the old step of 3 gave pairs only 17-40 deg apart, e.g. amber 48 -> orange 28; rehearsal_e2e.mjs 5.12)
-    if (mode === 'shout') { this.fillSession = (this.fillSession + 1) >>> 0; this.pushFill(r); }
+    this.tank = this.tankNow();
+    if (this.tank.some((v, i) => v !== D(TANK_KEYS[i][0]))) r.set_shout_tank(...this.tank);
     this.pushFx(r);
     if (this.fx.base !== DEFAULT_BASE) r.set_base_look(this.fx.base);
     return r;
@@ -182,14 +168,6 @@ export class BrainLeds {
   fireAccent(r, id, power, gain) {
     try { r.accent(id, power, gain); return true; } catch (e) { const m = `accent ${id} failed: ${e?.message || e}`; console.error(`[punch fx] ${m}`); this.onLog?.(m); return false; }
   }
-
-  /** `led.shout_fill_hue` (-1 = a new hue per session), `led.shout_white_point` and `led.shout_white_exp` onto a SHOUT renderer. */
-  pushFill(r) {
-    r.set_shout_fill(clamp(live(this.cfg, 'led.shout_fill_hue'), -1, 360), this.fillSession, clamp(live(this.cfg, 'led.shout_white_point'), 0, 1), clamp(live(this.cfg, 'led.shout_white_exp'), 0.1, 8));
-  }
-
-  /** One of those three changed (Controls): the SHOUT strip follows now. */
-  updateFill() { if (this.r && this.mode === 'shout') this.pushFill(this.r); if (this.pv && this.pv.mode === 'shout') this.pushFill(this.pv.r); }
 
   /** Controls level of a FIGHT stage effect: its strength slider (0..2), 0 when its toggle is off. */
   level(k) { return this.gate[k] ? this.strength[k] : 0; }
@@ -225,46 +203,15 @@ export class BrainLeds {
     return true;
   }
 
-  lookNow() { return [clamp(live(this.cfg, 'led.shout_fill_boost'), 0, 2), clamp(live(this.cfg, 'led.shout_low_flame'), 0, 2)]; }
+  /** The SHOUT tank (`led.shout_whiten`, `led.shout_flicker_at`, `led.shout_flicker_hz`, `led.shout_blast_sec`). */
+  tankNow() { return TANK_KEYS.map(([k, lo, hi]) => clamp(live(this.cfg, k), lo, hi)); }
 
-  /** `led.shout_fill_boost` / `led.shout_low_flame` changed (Controls: points bar fill brightness, low flame): SHOUT cuts to it now. */
-  updateLook() {
-    const v = this.lookNow();
-    if (this.look && v[0] === this.look[0] && v[1] === this.look[1]) return;
-    this.look = v;
-    this.r?.set_shout_look(v[0], v[1]); this.pv?.r.set_shout_look(v[0], v[1]);
-  }
-
-  /** The three SHOUT fill life layers (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, 0..1). */
-  lifeNow() { return LIFE_KEYS.map((k) => clamp(live(this.cfg, k), 0, 1)); }
-
-  /** One of the three layers changed (Controls: alive fill, sparks and crackle, charge-up): SHOUT cuts to it now. */
-  updateLife() {
-    const v = this.lifeNow();
-    if (this.fxLife && v.every((x, i) => x === this.fxLife[i])) return;
-    this.fxLife = v;
-    this.r?.set_shout_fx(...v); this.pv?.r.set_shout_fx(...v);
-  }
-
-  /** The SHOUT build-up (`led.shout_flicker` 0..1, `led.shout_flicker_dir` -1..1, `led.shout_electric` 0..1). */
-  elecNow() { return ELEC_KEYS.map((k, i) => clamp(live(this.cfg, k), i === 1 ? -1 : 0, 1)); }
-
-  /** Flicker, its direction or the electricity changed (Controls): SHOUT cuts to it now. */
-  updateElec() {
-    const v = this.elecNow();
-    if (this.elec && v.every((x, i) => x === this.elec[i])) return;
-    this.elec = v;
-    this.r?.set_shout_elec(...v); this.pv?.r.set_shout_elec(...v);
-  }
-
-  meterScaleNow() { return clamp(live(this.cfg, 'led.shout_meter_shout_scale'), 0, 1); }
-
-  /** `led.shout_meter_shout_scale` changed (the "Prominence over the points bar" slider): SHOUT cuts to it now. */
-  updateMeterScale() {
-    const v = this.meterScaleNow();
-    if (v === this.meterScale) return;
-    this.meterScale = v;
-    this.r?.set_shout_meter_shout_scale(v); this.pv?.r.set_shout_meter_shout_scale(v);
+  /** One of the tank's sliders changed (Controls): SHOUT cuts to it now (FIGHT takes the blast length for its next start). */
+  updateTank() {
+    const v = this.tankNow();
+    if (this.tank && v.every((x, i) => x === this.tank[i])) return;
+    this.tank = v;
+    this.r?.set_shout_tank(...v); this.pv?.r.set_shout_tank(...v);
   }
 
   /** `led.heavy_signatures`: heavy punches draw the brain's six signatures (cuts in now in FIGHT). */
@@ -604,7 +551,7 @@ export class BrainLeds {
 // ▶ previews: the renderer mode, how long (s) and the SHOUT bar fill over time.
 const PREVIEWS = {
   shout: { mode: 'fight', dur: 1.8, energy: () => 0 },
-  meter: { mode: 'shout', dur: 2.6, energy: () => 0.4 },
+  meter: { mode: 'fight', dur: 2.6, energy: () => 0 }, // the voice level is drawn in FIGHT only (SHOUT is the tank, 6.12)
   punch: { mode: 'fight', dur: 1.8, energy: () => 0 },
   background: { mode: 'shout', dur: 3.5, energy: (a) => Math.min(1, a / 3) },
   // the moment the points bar is full: the whole bar flashing white (in the game FIGHT starts right then)

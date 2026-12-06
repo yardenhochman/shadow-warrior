@@ -127,16 +127,17 @@ t('Shout meter group: points bar (brightness, Full bar moment) and voice level (
   assert.deepStrictEqual(items, ['light.background', 'light.meter']);
   assert.strictEqual(C.ITEM_BY_ID['light.background'].strengthLabel, 'Brightness');
   assert.strictEqual(C.ITEM_BY_ID['light.background'].preview2.id, 'fullbar');
-  assert.deepStrictEqual(C.SHOUT_METER_TUNABLES, ['shout_meter_shout_scale', 'shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']);
+  assert.deepStrictEqual(C.SHOUT_METER_TUNABLES, ['shout_meter_shout_lo_db', 'shout_meter_shout_hi_db', 'shout_meter_release_ms']);
   // the points-bar sliders sit under the points-bar switch (light.background), not under the voice level's
   const bg = C.ITEM_BY_ID['light.background'].sliders.map((x) => x.key);
-  assert(bg.includes('shout_fill_boost') && bg.includes('shout_low_flame'), `background sliders ${bg}`);
+  assert(['shout_whiten', 'shout_flicker_at', 'shout_flicker_hz', 'shout_blast_sec'].every((k) => bg.includes(k)), `background sliders ${bg}`);
+  for (const old of ['shout_fill_boost', 'shout_low_flame', 'shout_alive', 'shout_sparks', 'shout_charge', 'shout_flicker', 'shout_electric', 'shout_fill_hue', 'shout_white_point', 'shout_meter_shout_scale']) assert(!C.ITEMS.some((i) => (i.sliders || []).some((x) => x.key === old)), `old SHOUT slider ${old} is gone`);
   for (const sl of C.ITEM_BY_ID['light.meter'].sliders) assert(sl.name && sl.help, sl.key);
   // every preset still has both layers in the state, and 'Everything' keeps them on
   assert(C.allOn()['light.background'] && C.allOn()['light.meter']);
 });
 t('Shout meter tunables exist in config.js with brain sections', () => {
   const sec = Object.fromEntries(TUNABLES.map((x) => [x.key, x.section]));
-  assert.deepStrictEqual(C.SHOUT_METER_TUNABLES.map((k) => sec[k]), ['led', 'audio', 'audio', 'audio']);
+  assert.deepStrictEqual(C.SHOUT_METER_TUNABLES.map((k) => sec[k]), ['audio', 'audio', 'audio']);
 });
 console.log(`${n} controls checks passed`);

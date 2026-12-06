@@ -1,8 +1,8 @@
 //! Ice / ghost: cold palette, frost that crawls up the columns, ice that shatters.
 //! Port of `PRESETS.ice` (presets.js).
 use crate::math::DetMath;
-use super::rig::{hash, hsv, hx, pal, phase, scale, smooth, Fx, Rgb, Rig, Tier};
-use super::{kd, kicks, warm_base, KindDef, Look};
+use super::rig::{hash, hsv, hx, pal, phase, smooth, Fx, Rgb, Rig, Tier};
+use super::{kd, KindDef, Look};
 
 pub struct Ice;
 
@@ -18,41 +18,6 @@ const HEAVY: [KindDef; 3] =
 const SHOUT: [KindDef; 1] = [kd("Frost breath", 178.0, false, 1.1)];
 
 impl Look for Ice {
-    fn shout(&self, r: &mut Rig, t: f32, energy: f32) {
-        let (e, stage) = warm_base(r, energy);
-        let (c, sk) = (r.cf, r.stage_kick);
-        r.fill(|x, i| {
-            let i = i as f32;
-            let edge = e + if stage >= 1 { 0.04 * (hash(c, (x * 30.0).floor()) - 0.3) } else { 0.0 };
-            if x < edge {
-                let rel = x / e.max(0.01);
-                let sp = if hash(i + c * 131.0, (t * (2.0 + 6.0 * e)).floor()) > 0.9 { 0.3 } else { 0.0 };
-                let mut v = 0.24 + 0.36 * rel + sp + 0.3 * sk;
-                if stage >= 2 {
-                    v += 0.15 * (x * 22.0 - t * 6.0 + c).sin_d().max(0.0);
-                }
-                let col = frost((v * (0.6 + 0.4 * e)).min(0.98));
-                return if stage >= 3 {
-                    [col[0] + 0.12 * (t * 17.0 + c).sin_d().max(0.0), col[1], col[2] + 0.05]
-                } else {
-                    col
-                };
-            }
-            let ab = x - edge;
-            if stage >= 2 && ab < 0.1 && hash(c * 7.0 + (x * 40.0).floor(), (t * 3.0).floor()) > 0.82 {
-                return frost(0.8);
-            }
-            scale(frost(0.3), 0.25 * (1.0 - ab * 3.0).max(0.0))
-        });
-        // crack flashes on one (shared, random) column
-        if stage >= 3 && hash((t * 6.0).floor(), 1.0) > 0.7 {
-            let pick = (hash((t * 6.0).floor(), 2.0) * r.cols as f32) as usize;
-            if pick == r.col {
-                r.glow_band((e - 0.25).max(0.0), e, [0.9, 0.95, 1.0], 0.5);
-            }
-        }
-        kicks(r, e, hsv(220.0, 0.25, 1.0), 0.035);
-    }
 
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;

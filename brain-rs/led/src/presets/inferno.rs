@@ -4,7 +4,7 @@
 //! shout = steam ripple.
 use crate::math::DetMath;
 use super::rig::{hash, hsv, hx, pal, phase, scale, smooth, Fx, Rgb, Rig, Tier};
-use super::{kd, kicks, warm_base, KindDef, Look};
+use super::{kd, KindDef, Look};
 
 pub struct Inferno;
 
@@ -21,35 +21,6 @@ const HEAVY: [KindDef; 3] =
 const SHOUT: [KindDef; 1] = [kd("Steam ripple", 176.0, false, 1.1)];
 
 impl Look for Inferno {
-    fn shout(&self, r: &mut Rig, t: f32, energy: f32) {
-        let (e, stage) = warm_base(r, energy);
-        let (c, sk) = (r.cf, r.stage_kick);
-        r.fill(|x, i| {
-            let i = i as f32;
-            if x < e - 0.01 {
-                let rel = x / e.max(0.01);
-                let fl = 0.8 + 0.2 * (t * (5.0 + 9.0 * e) + i * 0.9 + c * 2.0).sin_d();
-                let mut h = (0.28 + 0.5 * rel) * (0.5 + 0.5 * e) * fl + 0.3 * sk;
-                if stage >= 3 {
-                    h += 0.12 * (x * 46.0 - t * 26.0 + c).sin_d() + 0.1 * hash(i + c * 99.0, (t * 24.0).floor());
-                }
-                return heat(h.min(0.97));
-            }
-            if x < e + 0.012 {
-                return heat(0.85 + 0.1 * (t * 13.0).sin_d());
-            }
-            let ab = x - e;
-            if stage >= 2 && ab < 0.12 && hash(c * 31.0 + i, (t * 14.0).floor()) > 0.45 {
-                return scale(heat(0.6), 0.9 * (1.0 - ab / 0.12));
-            }
-            [0.05 * (1.0 - ab * 4.0).max(0.0), 0.008, 0.0]
-        });
-        for k in 0..[0, 4, 7, 11][stage] {
-            let ph = phase(t, c, k as f32, 0.9);
-            r.glow(e + ph * 0.5, 0.012, hsv(28.0, 0.85, 1.0), 0.65 * (1.0 - ph));
-        }
-        kicks(r, e, hsv(42.0, 0.5, 1.0), 0.035);
-    }
 
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;

@@ -37,37 +37,28 @@ for (let i = 0; i < 200; i++) {
 if (seen.size !== 5) { bad++; console.log(`FAIL picker reached ${[...seen]}`); }
 const classic = new wasm.PresetPicker([], [], 1);
 if (classic.change('shout') !== 'classic') { bad++; console.log('FAIL empty list is not the classic look'); }
-// led.shout_meter_shout_scale through the wasm setter: the voice meter's light on a 90% bar (LED 10; the meter stays on the bar)
-// scales with it (brain default 0.4 = the golden SHOUT frames); FIGHT ignores it.
-const topBlue = (mode, scale) => {
-  const r = new wasm.LedRenderer(1, 60, mode, 'classic');
-  if (scale != null) r.set_shout_meter_shout_scale(scale);
-  r.energy(900, 1000);
-  let f = null;
-  for (let i = 0; i < 6; i++) { r.shout_level(1); f = r.render(0.033); }
-  r.free();
-  return f[10 * 3 + 2];
-};
-const [bDef, b04, b1, b0] = [topBlue('shout'), topBlue('shout', 0.4), topBlue('shout', 1), topBlue('shout', 0)];
-const scaleOk = bDef === b04 && b1 > 200 && Math.abs(b04 / b1 - 0.4) < 0.05 && b0 < 8;
-if (!scaleOk) bad++;
-console.log(`${scaleOk ? 'ok  ' : 'FAIL'} shout meter scale (wasm setter): default ${bDef}, 0.4 ${b04}, 1 ${b1}, 0 ${b0}`);
-const fightSame = topBlue('fight') === topBlue('fight', 1);
-if (!fightSame) bad++;
-console.log(`${fightSame ? 'ok  ' : 'FAIL'} FIGHT ignores the SHOUT meter scale`);
-// led.shout_flicker / _flicker_dir / _electric through the wasm setter: the SHOUT build-up changes a filling storm bar, and
-// switching it off again gives the frames of a renderer that never had it on
-const buildUp = (v) => {
+// The SHOUT tank's sliders through the wasm setter (led.shout_whiten / _flicker_at / _flicker_hz / _blast_sec): the defaults
+// give the golden frames, another value changes a filling storm bar, and FIGHT's blast() opens on every LED white.
+const tank = (v) => {
   const r = new wasm.LedRenderer(1, 180, 'shout', 'storm');
-  if (v) r.set_shout_elec(...v);
+  if (v) r.set_shout_tank(...v);
   const out = [];
   for (let i = 0; i < 240; i++) { r.energy(Math.min(1, i / 200) * 1000, 1000); out.push(...r.render(0.033)); }
   r.free();
   return out.join(',');
 };
-const [elecOn, elecOff, elecOff2] = [buildUp(null), buildUp([0, 1, 0]), buildUp([0, -1, 0])];
-const elecOk = elecOn !== elecOff && elecOff === elecOff2;
-if (!elecOk) bad++;
-console.log(`${elecOk ? 'ok  ' : 'FAIL'} SHOUT build-up (wasm set_shout_elec): on differs from off, off is off`);
+const tankOk = tank(null) === tank([0.6, 0.88, 8, 1.2]) && tank(null) !== tank([0.6, 0.88, 6, 1.2]) && tank(null) !== tank([0, 0.88, 8, 1.2]);
+if (!tankOk) bad++;
+console.log(`${tankOk ? 'ok  ' : 'FAIL'} SHOUT tank (wasm set_shout_tank): defaults = the plain renderer, a changed slider changes the frames`);
+{
+  const r = new wasm.LedRenderer(2, 60, 'fight', 'inferno');
+  r.blast();
+  const first = r.render(0.033), during = r.flash_active();
+  for (let i = 0; i < 40; i++) r.render(0.033);
+  const blastOk = first.every((b) => b === 255) && during && !r.flash_active();
+  r.free();
+  if (!blastOk) bad++;
+  console.log(`${blastOk ? 'ok  ' : 'FAIL'} FIGHT blast (wasm blast): opens white on every LED, flash_active while it plays, over after 1.2 s`);
+}
 console.log(bad ? `${bad} problem(s)` : `${results.length} cases byte-identical to the brain; picker never repeats`);
 process.exit(bad ? 1 : 0);

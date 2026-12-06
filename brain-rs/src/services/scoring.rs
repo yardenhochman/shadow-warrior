@@ -47,11 +47,14 @@ pub fn punch_pulse_intensity(cfg: &ArenaConfig, points: f32) -> f32 {
     if max > 0.0 { (points / max * 100.0).clamp(0.0, 100.0) } else { 0.0 }
 }
 
-/// SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level `x` (0..1) falls linearly from
-/// `1 + k` on an empty bar to `1 - k` on a full one, `k = energy_curve` (0..0.8). Applied after the loudness modifier.
+/// SHOUT bar fill curve (the 17.11 simulator's EnergyBar, restored 6.12): the gain on shout points at bar level `x` (0..1)
+/// slides linearly from `energy_gain_start` on an empty bar to `energy_gain_end` on a full one (each 0.1..3; a non-finite
+/// value counts as 1). Applied after the loudness modifier. With 1.7 -> 0.65 a steady shout fills the first half in 38 % of
+/// the whole-bar time and the last fifth at a third of the starting pace.
 pub fn energy_curve_gain(cfg: &ArenaConfig, x: f32) -> f32 {
-    let k = if cfg.energy_curve.is_finite() { cfg.energy_curve.clamp(0.0, 0.8) } else { 0.0 };
-    1.0 + k - 2.0 * k * x.clamp(0.0, 1.0)
+    let g = |v: f32| if v.is_finite() { v.clamp(0.1, 3.0) } else { 1.0 };
+    let (g0, g1) = (g(cfg.energy_gain_start), g(cfg.energy_gain_end));
+    g0 + (g1 - g0) * x.clamp(0.0, 1.0)
 }
 
 /// dB above the floor at which talk fills at the full `talk_points_per_sec` rate (the detector's normal shout margin).
@@ -332,7 +335,7 @@ mod tests {
 
     /// Linear SHOUT fill (the older tests count exact points); the curve has its own test.
     fn cfg() -> ArenaConfig {
-        ArenaConfig { energy_curve: 0.0, round_hp_growth: 0.0, ..ArenaConfig::default() }
+        ArenaConfig { energy_gain_start: 1.0, energy_gain_end: 1.0, round_hp_growth: 0.0, ..ArenaConfig::default() }
     }
 
     #[test]
@@ -359,29 +362,47 @@ mod tests {
         assert_eq!(shout_points(&c2, 1.0, 65.0), 300.0, "tunable max");
     }
 
+    /// The 17.11 simulator's curve (gain 1.7 on an empty bar sliding to 0.65 on a full one, restored 6.12): every tenth of the
+    /// bar takes longer than the one before, and at a steady loud shout (a 0.2 s detection every 0.2 s at 65 dB, x2) the bar
+    /// reaches 50 / 80 / 95 / 100 % after about 1.8 / 3.2 / 4.2 / 4.6 s (with the 5.12 curve, 1.35 -> 0.65: 2.2 / 3.8 / 4.8 / 5.2).
     #[test]
-    fn the_curve_fills_the_start_faster_than_the_end_and_the_total_stays_about_ten_seconds() {
-        let c = ArenaConfig { energy_curve: 0.35, ..cfg() };
-        let t_for = |lo: f32, hi: f32| {
+    fn each_step_is_harder_than_the_last_and_the_loud_fill_times_are_the_old_simulators() {
+        let c = ArenaConfig::default();
+        let size = c.energy_bar_size;
+        // seconds of continuous shouting at `db` (detections every `step` s) until each mark
+        let times = |db: f32, step: f32, marks: &[f32]| {
             let mut b = Bars::default();
-            let (mut t, mut at_lo) = (0.0f32, None);
-            while b.shout() < hi * c.energy_bar_size {
-                if at_lo.is_none() && b.shout() >= lo * c.energy_bar_size { at_lo = Some(t); }
-                b.add_shout(&c, shout_points(&c, 0.01, 30.0));
-                t += 0.01;
-            }
-            t - at_lo.unwrap_or(0.0)
+            let mut t = 0.0f32;
+            marks
+                .iter()
+                .map(|m| {
+                    while b.shout() < m * size - 1e-3 {
+                        b.add_shout(&c, shout_points(&c, step, db));
+                        t += step;
+                    }
+                    t
+                })
+                .collect::<Vec<f32>>()
         };
-        let (first, last) = (t_for(0.0, 0.25), t_for(0.75, 1.0));
-        assert!(first < last * 0.6, "first quarter {first:.2} s, last quarter {last:.2} s");
-        let total = t_for(0.0, 1.0 - 1e-4);
-        assert!((9.5..11.0).contains(&total), "average shout fills the bar in about 10 s: {total:.2}");
-        let flat = ArenaConfig { energy_curve: 0.0, ..cfg() };
+        let tenths: Vec<f32> = (1..=10).map(|k| k as f32 / 10.0).collect();
+        let at = times(30.0, 0.001, &tenths);
+        let steps: Vec<f32> = std::iter::once(at[0]).chain(at.windows(2).map(|w| w[1] - w[0])).collect();
+        assert!(steps.windows(2).all(|w| w[1] > w[0]), "each tenth takes longer: {steps:?}");
+        assert!(steps[9] > 2.2 * steps[0], "the last tenth takes more than twice as long as the first: {steps:?}");
+        assert!((8.8..9.6).contains(&at[9]), "normal shouting fills the bar in about 9.2 s: {}", at[9]);
+        let loud = times(65.0, 0.2, &[0.5, 0.8, 0.95, 1.0]);
+        let want = [1.8, 3.2, 4.2, 4.6];
+        for (got, want) in loud.iter().zip(want) {
+            assert!((got - want).abs() <= 0.21, "loud: {loud:?}, the old simulator's {want:?}");
+        }
+        assert_eq!(energy_curve_gain(&c, 0.0), 1.7);
+        assert!((energy_curve_gain(&c, 1.0) - 0.65).abs() < 1e-6);
+        let flat = ArenaConfig { energy_gain_start: 1.0, energy_gain_end: 1.0, ..c.clone() };
         let mut b = Bars::default();
         b.add_shout(&flat, 100.0);
-        assert_eq!(b.shout(), 100.0, "0 = linear");
-        assert_eq!(energy_curve_gain(&c, 0.0), 1.35);
-        assert!((energy_curve_gain(&c, 1.0) - 0.65).abs() < 1e-6);
+        assert_eq!(b.shout(), 100.0, "both 1 = linear");
+        let nan = ArenaConfig { energy_gain_start: f32::NAN, energy_gain_end: 99.0, ..c };
+        assert_eq!((energy_curve_gain(&nan, 0.0), energy_curve_gain(&nan, 1.0)), (1.0, 3.0), "NaN counts as 1, the range is 0.1..3");
     }
 
     #[test]

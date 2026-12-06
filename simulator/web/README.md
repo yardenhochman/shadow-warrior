@@ -259,11 +259,13 @@ One panel for every audible or visible layer, to isolate effects one at a time (
   *Sound only* (lights keep only idle glow, cooldown fire, SHOUT bar and FIGHT look). *Custom* shows
   after a manual change; **Reset to everything** goes back. **Reset volumes** restores the 100 % levels.
 - **Groups** (collapsible): Reactions, Shout meter, Music, Ambience, Game flow, Base LED looks, Input, Game tuning.
-- **Shout meter** (the SHOUT LEDs): *Points bar (and FIGHT look)*, the
-  `light.background` switch with *Brightness* (its strength) and **▶ Full bar moment** (the SHOUT renderer at a full
-  bar for 3 s: the white flash); *Voice level on the LEDs*, the `light.meter` switch with *Height* (its strength),
-  *Prominence over the points bar* (brain `led.shout_meter_shout_scale`, 0.4, set live in the wasm renderer),
-  *Points bar fill brightness* (`led.shout_fill_boost`) *Low flame above the bar* (`led.shout_low_flame`) the three fill-life layers (`led.shout_alive`, `led.shout_sparks`, `led.shout_charge`, 0-1) and the three build-up sliders (*Build-up flicker* `led.shout_flicker` 0-1, *Flicker direction* `led.shout_flicker_dir` 1 / -1 / 0, *Electricity* `led.shout_electric` 0-1; wasm `set_shout_elec`), then *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
+- **Shout meter** (the SHOUT LEDs): *Points bar (SHOUT)*, the
+  `light.background` switch with *Brightness* (its strength) and **▶ Full bar moment**, with the charging-tank sliders
+  (brain-rs/docs/LEDS.md "SHOUT look"; set live in the wasm renderer through `set_shout_tank`): *SHOUT fill whitening*
+  (`led.shout_whiten`, 0.6), *SHOUT final stretch from* (`led.shout_flicker_at`, 0.88), *SHOUT final stretch flicker rate*
+  (`led.shout_flicker_hz`, 8 a second), *SHOUT full-bar blast* (`led.shout_blast_sec`, 1.2 s) and the fill curve
+  (`arena.energy_gain_start` 1.7, `arena.energy_gain_end` 0.65); *Voice level on the LEDs (FIGHT, at half strength)*, the
+  `light.meter` switch with *Height* (its strength), then *Sensitivity: starts at / full at* (`audio.shout_meter_shout_lo_db` / `_hi_db`) and *Fall speed*
   (`audio.shout_meter_release_ms`). These are brain tunables: the My picks change list names them as in
   config.yaml (`led.…`, `audio.…`, `arena.…`; simulator-only keys stay bare).
   Each toggleable group has a master switch and **Solo** (only this group on; again = Everything).

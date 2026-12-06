@@ -17,10 +17,11 @@ export function shoutModifier(cfg, dbAboveFloor) {
   return 1 + t * (Math.max(cfg.shout_strong_max_mult, 1) - 1);
 }
 
-/** SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level x (0..1) falls linearly from 1+k on an empty bar to 1-k on a full one (k = energy_curve, 0..0.8). */
+/** SHOUT bar fill curve (the 17.11 simulator's, restored 6.12): the gain on shout points at bar level x (0..1) slides linearly from energy_gain_start (1.7) on an empty bar to energy_gain_end (0.65) on a full one (each 0.1..3, non-finite = 1). */
 export function energyCurveGain(cfg, x) {
-  const k = Number.isFinite(cfg.energy_curve) ? Math.min(Math.max(cfg.energy_curve, 0), 0.8) : 0;
-  return 1 + k - 2 * k * clamp01(x);
+  const g = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0.1), 3) : 1);
+  const g0 = g(cfg.energy_gain_start), g1 = g(cfg.energy_gain_end);
+  return g0 + (g1 - g0) * clamp01(x);
 }
 
 /** dB above the floor at which talk fills at the full `talk_points_per_sec` (the detector's normal shout margin). */

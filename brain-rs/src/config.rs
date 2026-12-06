@@ -36,34 +36,14 @@ pub struct LedConfig {
     pub shout_meter_color: [u8; 3],
     /// Meter intensity in the fight scene relative to shout (0 = no meter in the fight).
     pub shout_meter_fight_scale: f32,
-    /// Meter intensity in the SHOUT scene, 0..1 (below 1 the red/amber points bar shows through).
-    pub shout_meter_shout_scale: f32,
-    /// SHOUT: strength 0..2 of the points-bar emphasis (the filled part at the full brightness of its own
-    /// colours with a bright leading edge; 0 = the preset's own bar). The voice meter stays secondary.
-    pub shout_fill_boost: f32,
-    /// SHOUT: strength 0..2 of the low flame in the unfilled part that moves with the live voice level
-    /// (speech included) and rises on every detected shout. 0 = off.
-    pub shout_low_flame: f32,
-    /// SHOUT: fill hue in degrees (0..360), or negative = a new hue per WARMING session from a pleasant palette
-    /// (no white, not the idle purple). Default -1.
-    pub shout_fill_hue: f32,
-    /// SHOUT: bar level (0..1) from which the fill brightens and whitens, ending as a strong white at full. 1 = never. Default 0.65.
-    pub shout_white_point: f32,
-    /// SHOUT: exponent of that whitening ramp (1 = linear, higher = later and steeper). Default 1.
-    pub shout_white_exp: f32,
-    /// SHOUT: strength 0..1 of the alive fill (the preset's own flicker shows through the emphasis, plus a flicker that grows with the bar). 0 = off. Default 1.
-    pub shout_alive: f32,
-    /// SHOUT: strength 0..1 of the sparks off the fill line and the crackling line. 0 = off. Default 1.
-    pub shout_sparks: f32,
-    /// SHOUT: strength 0..1 of the charge-up near the top (arcs from 70 %, a faster pulse from 90 %, a strobe at full). 0 = off. Default 1.
-    pub shout_charge: f32,
-    /// SHOUT: strength 0..1 of the fill flicker whose rate follows the fill. 0 = off. Default 1.
-    pub shout_flicker: f32,
-    /// SHOUT: direction of that rate: 1 = fast and nervous at first, slowing into heavy pulses near the top; -1 = the
-    /// opposite; 0 = a steady middle rate. Default 1.
-    pub shout_flicker_dir: f32,
-    /// SHOUT: strength 0..1 of the electricity from 45 % of the fill (arcs and crackle in the preset's accents). 0 = off. Default 1.
-    pub shout_electric: f32,
+    /// SHOUT charging tank (Yarden 6.12, docs/LEDS.md "SHOUT look"): how white the fill is on a full bar, 0..1. Default 0.6.
+    pub shout_whiten: f32,
+    /// SHOUT: bar level (0.5..1) from which the whole fill flickers white / yellow / red until full. 1 = never. Default 0.88.
+    pub shout_flicker_at: f32,
+    /// SHOUT: colour changes per second of that flicker, 2..20. Default 8.
+    pub shout_flicker_hz: f32,
+    /// SHOUT: seconds the full-bar white blast takes to fade (it plays over the first frames of FIGHT), 0..5. 0 = none. Default 1.2.
+    pub shout_blast_sec: f32,
     /// Effect presets that may be picked when SHOUT starts (names: `neon_dojo`, `storm`,
     /// `retro_arcade`, `ice_ghost`, `inferno`). Default all; an empty list keeps the classic
     /// energy-bar look.
@@ -127,18 +107,10 @@ impl Default for LedConfig {
         Self {
             shout_meter_color: [0, 200, 255],
             shout_meter_fight_scale: 0.5,
-            shout_meter_shout_scale: 0.4,
-            shout_fill_boost: 1.0,
-            shout_low_flame: 1.0,
-            shout_fill_hue: -1.0,
-            shout_white_point: 0.65,
-            shout_white_exp: 1.0,
-            shout_alive: 1.0,
-            shout_sparks: 1.0,
-            shout_charge: 1.0,
-            shout_flicker: 1.0,
-            shout_flicker_dir: 1.0,
-            shout_electric: 1.0,
+            shout_whiten: 0.6,
+            shout_flicker_at: 0.88,
+            shout_flicker_hz: 8.0,
+            shout_blast_sec: 1.2,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
             heavy_signatures: false,
@@ -421,9 +393,12 @@ pub struct ArenaConfig {
     /// SHOUT bar drain starts only after this many quiet seconds since the last detected shout;
     /// while shouting there is no drain.
     pub shout_drain_grace_sec: f32,
-    /// SHOUT bar fill curve k (0..0.8): the gain on shout points falls linearly from 1+k on an empty bar to 1-k
-    /// on a full one (fast at first, slower at the end; Yarden 5.12). 0 = linear. The drain stays linear.
-    pub energy_curve: f32,
+    /// SHOUT bar fill curve (the 17.11 simulator's, restored 6.12): the gain on shout points falls linearly from this on an
+    /// empty bar ... (0.1..3, default 1.7: early shouts race ahead)
+    pub energy_gain_start: f32,
+    /// ... to this on a full one (0.1..3, default 0.65: every step is harder than the last, the top takes longest).
+    /// Both 1 = linear. Applied after the loudness modifier; the drain and the talk fill stay linear.
+    pub energy_gain_end: f32,
     /// Talk fill (Yarden 5.12): voice between this many dB above the floor and the shout margin moves the SHOUT bar a
     /// little, so people see the installation react to ordinary talk. 0 points at this level, full rate at 30 dB.
     pub talk_fill_min_db: f32,
@@ -484,7 +459,8 @@ impl Default for ArenaConfig {
             energy_bar_size: 1000.0,
             energy_decay_per_sec: 200.0,
             shout_drain_grace_sec: 0.7,
-            energy_curve: 0.35,
+            energy_gain_start: 1.7,
+            energy_gain_end: 0.65,
             talk_fill_min_db: 20.0,
             talk_points_per_sec: 20.0,
             talk_fill_cap: 0.15,

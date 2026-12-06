@@ -1,7 +1,7 @@
 //! Frame checks for the FIGHT stage effects, the WARMING fill look and the COOLDOWN fade (Yarden 5.12),
 //! through the same `ArenaScene` the brain and the simulator draw with.
 use crate::arena::{ArenaScene, SceneStyle};
-use crate::presets::{fill_hue_for, Mode, PresetId};
+use crate::presets::{Mode, PresetId};
 use crate::math::DetMath;
 use crate::ColumnLayout;
 
@@ -319,125 +319,6 @@ fn a_timing_hit_shows_its_cue_at_the_far_end() {
     assert!(cue(true) > cue(false) + 0.1, "cue {} vs {}", cue(true), cue(false));
 }
 
-// ---- WARMING fill
-
-fn shout_scene(seed: u32, hue: f32) -> ArenaScene {
-    let mut sc = scene(Mode::Shout, Some(PresetId::Inferno));
-    sc.set_shout_fill(hue, seed, 0.65, 1.0);
-    sc.set_shout_elec(0.0, 1.0, 0.0); // the fill's colour and whitening alone (the build-up's arcs are in the preset's accents)
-    sc
-}
-
-fn fill_at(sc: &mut ArenaScene, level: f32) -> Vec<[f32; 3]> {
-    let l = layout();
-    let mut f = Vec::new();
-    for _ in 0..40 {
-        f = frame(sc, &l, |s| s.inputs().on_energy(level * 1000.0, 1000.0));
-    }
-    f.truncate((level * N as f32) as usize);
-    f
-}
-
-fn hue(p: [f32; 3]) -> f32 {
-    let (mx, mn) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
-    let d = mx - mn;
-    if d < 1e-4 { return 0.0; }
-    let h = if mx == p[0] { ((p[1] - p[2]) / d).rem_euclid(6.0) } else if mx == p[1] { (p[2] - p[0]) / d + 2.0 } else { (p[0] - p[1]) / d + 4.0 };
-    h * 60.0
-}
-
-/// The most colourful fill pixel (the bar's body, not its bright leading edge).
-fn body(f: &[[f32; 3]]) -> [f32; 3] {
-    *f.iter().take(f.len().saturating_sub(6)).max_by(|a, b| sat(**a).partial_cmp(&sat(**b)).unwrap()).unwrap()
-}
-
-fn sat(p: [f32; 3]) -> f32 {
-    let mx = p[0].max(p[1]).max(p[2]);
-    if mx <= 0.0 { 0.0 } else { (mx - p[0].min(p[1]).min(p[2])) / mx }
-}
-
-fn hue_gap(a: f32, b: f32) -> f32 {
-    ((a - b + 540.0).rem_euclid(360.0) - 180.0).abs()
-}
-
-#[test]
-fn the_fill_hue_differs_between_warming_sessions_and_avoids_white_and_purple() {
-    let seed = 1000;
-    let (a, b) = (fill_hue_for(seed), fill_hue_for(seed + 3));
-    assert!(hue_gap(a, b) > 20.0, "consecutive sessions: {a} then {b}");
-    for k in 0..8 {
-        let h = fill_hue_for(seed + 3 * k);
-        assert!(!(245.0..=305.0).contains(&h) && !(150.0..=200.0).contains(&h) && !(h <= 15.0 || h >= 345.0), "{h} is not the idle red, the old purple or the teal");
-    }
-    let mut s1 = shout_scene(seed, -1.0);
-    let mut s2 = shout_scene(seed + 3, -1.0);
-    let (h1, h2) = (hue(body(&fill_at(&mut s1, 0.5))), hue(body(&fill_at(&mut s2, 0.5))));
-    assert!(hue_gap(h1, h2) > 20.0, "the drawn fills differ: {h1} vs {h2}");
-    assert!(hue_gap(h1, a) < 40.0, "the fill is in the session's hue: drawn {h1}, picked {a}");
-    // a fixed hue wins over the session
-    let mut fixed = shout_scene(seed, 215.0);
-    assert!(hue_gap(hue(body(&fill_at(&mut fixed, 0.5))), 215.0) < 40.0);
-}
-
-#[test]
-fn half_full_is_still_colour_and_full_is_a_strong_white() {
-    let mut sc = shout_scene(7, -1.0);
-    let half = fill_at(&mut sc, 0.5);
-    let b = body(&half);
-    assert!(sat(b) > 0.5, "50% fill is still saturated: {b:?}");
-    let mut sc = shout_scene(7, -1.0);
-    let full = fill_at(&mut sc, 1.0);
-    let mid = &full[20..160];
-    let white = mid.iter().filter(|p| sat(**p) < 0.12 && p[0].min(p[1]).min(p[2]) > 0.5).count();
-    assert!(white as f32 > mid.len() as f32 * 0.9, "100% fill is near white: {white} of {}", mid.len());
-    assert!(mean(mid) > mean(&half[20..half.len() - 5]) * 1.3, "and brighter than at 50%: {} vs {}", mean(mid), mean(&half));
-    // mostly colour until the white point: 70% still saturated, 90% clearly whiter than 70%
-    let mut sc = shout_scene(7, -1.0);
-    let b70 = body(&fill_at(&mut sc, 0.7));
-    let mut sc = shout_scene(7, -1.0);
-    let f90 = fill_at(&mut sc, 0.9);
-    let b90 = body(&f90);
-    assert!(sat(b70) > 0.5 && sat(b90) < sat(b70) - 0.15, "ramps late: sat 70% {} 90% {}", sat(b70), sat(b90));
-}
-
-#[test]
-fn the_fill_is_visibly_pale_from_70_percent_and_white_at_full() {
-    // Yarden 5.12: "whitens near 70-80%+, ending bright white". min/max of a fill pixel away from the leading edge.
-    let ratio = |level: f32| {
-        let mut sc = shout_scene(7, -1.0);
-        let p = fill_at(&mut sc, level)[10];
-        p[0].min(p[1]).min(p[2]) / p[0].max(p[1]).max(p[2]).max(1e-3)
-    };
-    let (r50, r70, r80, r90, r100) = (ratio(0.5), ratio(0.7), ratio(0.8), ratio(0.9), ratio(1.0));
-    assert!(r70 > r50 + 0.08, "paler already at 70%: {r50} -> {r70}");
-    assert!(r80 >= 0.35, "80% is clearly paler: {r80}");
-    assert!(r70 < r80 && r80 < r90 && r90 < r100, "monotone {r70} {r80} {r90} {r100}");
-    assert!(r100 >= 0.9, "100% is bright white: {r100}");
-}
-
-#[test]
-fn the_low_flame_is_always_there_and_speech_only_nudges_it() {
-    let l = layout();
-    let top = |level: f32, shout: f32| {
-        let mut sc = scene(Mode::Shout, Some(PresetId::Inferno));
-        sc.set_shout_fill(-1.0, 1, 1.0, 2.0);
-        let mut m = 0.0;
-        for _ in 0..40 {
-            let f = frame(&mut sc, &l, |s| {
-                s.inputs().on_energy(0.0, 1000.0);
-                s.inputs().on_shout_level(level);
-                if shout > 0.0 { s.inputs().on_shout(shout) }
-            });
-            m = mean(&f[..60]);
-        }
-        m
-    };
-    let (rest, speech, shout) = (top(0.0, 0.0), top(0.3, 0.0), top(0.0, 1.0));
-    assert!(rest > 0.01, "always visible at rest: {rest}");
-    assert!(speech < rest * 1.8 + 0.02, "ordinary speech is subtle: {speech} vs {rest}");
-    assert!(shout > speech * 1.5, "a detected shout is what lifts it: {shout} vs {speech}");
-}
-
 #[test]
 fn between_punches_the_fight_strip_is_dark_unless_the_ambient_look_is_on() {
     let l = layout();
@@ -548,268 +429,154 @@ fn strip_duty(v: f32) -> u32 {
     (byte * (bri + 1)) >> 8
 }
 
-/// Yarden 5.12 ("empty parts" on the strip, retro_arcade): the SHOUT fill is one continuous bar on the real strip. Every LED
-/// inside it (bar edge excluded) is lit after the bridge and WLED, and none falls to a seam far below the bar's typical level
-/// (neon_dojo's ruler body sits at about 1/9 of its tick marks by design: 3 vs 26 duty levels).
-#[test]
-fn the_shout_fill_has_no_dark_holes_on_the_strip() {
-    let l = layout();
-    for p in PresetId::ALL {
-        for &e in &[0.1f32, 0.2, 0.35, 0.5, 0.64, 0.8] {
-            let mut sc = scene(Mode::Shout, Some(p));
-            sc.set_shout_look(1.0, 2.0); // the live picks: fill emphasis 1, low flame 2
-            sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
-            for k in 0..90 {
-                let f = frame(&mut sc, &l, |s| s.inputs().on_energy(e * 1000.0, 1000.0));
-                if k < 45 {
-                    continue; // the bar settles
-                }
-                let top = (e * N as f32) as usize - 2;
-                let duty: Vec<u32> = f[..top].iter().map(|px| strip_duty(px[0].max(px[1]).max(px[2]))).collect();
-                let mut sorted = duty.clone();
-                sorted.sort_unstable();
-                let median = sorted[sorted.len() / 2];
-                for (i, &d) in duty.iter().enumerate() {
-                    assert!(d >= 1, "{} at {e}: LED {i} inside the fill is black on the strip ({:?})", p.name(), f[i]);
-                    assert!(d * 10 >= median, "{} at {e}: LED {i} is a dark seam: duty {d} vs the bar's {median}", p.name());
-                }
-            }
+// ---- SHOUT: the charging tank (Yarden 6.12) ----
+
+/// One SHOUT strip frame at bar `level`, with a loud voice and a shout every 6th frame (they must change nothing).
+fn tank_frame(sc: &mut ArenaScene, level: f32, k: usize) -> Vec<[f32; 3]> {
+    frame(sc, &layout(), |s| {
+        s.inputs().on_energy(level * 1000.0, 1000.0);
+        s.inputs().on_shout_level(1.0);
+        if k % 6 == 0 {
+            s.inputs().on_shout(1.0);
         }
-    }
+    })
 }
 
-/// The hole filling leaves the preset's own bar alone when the fill emphasis is off (`led.shout_fill_boost` 0).
+/// Lit LEDs: everything above them is black.
+fn lit_count(f: &[[f32; 3]]) -> usize {
+    f.iter().rposition(|p| p.iter().any(|&c| c > 0.0)).map_or(0, |i| i + 1)
+}
+
+fn hue_deg(p: [f32; 3]) -> f32 {
+    let (mx, mn) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+    let d = (mx - mn).max(1e-6);
+    60.0 * if mx == p[0] { ((p[1] - p[2]) / d).rem_euclid(6.0) } else if mx == p[1] { (p[2] - p[0]) / d + 2.0 } else { (p[0] - p[1]) / d + 4.0 }
+}
+
+/// Below the final stretch the fill is one solid colour (every LED under the head the same bytes), it only grows and
+/// brightens as the bar rises, the head is the single brightest LED, and above it the strip is black, however loud the
+/// voice and however many shouts arrive (no flame, sparks, arcs, flicker or voice meter).
 #[test]
-fn without_the_fill_emphasis_retro_keeps_its_block_gaps() {
-    let l = layout();
-    let mut sc = scene(Mode::Shout, Some(PresetId::RetroArcade));
-    sc.set_shout_look(0.0, 0.0);
-    let mut f = Vec::new();
-    for _ in 0..30 {
-        f = frame(&mut sc, &l, |s| s.inputs().on_energy(500.0, 1000.0));
-    }
-    assert!(f[..80].iter().any(|px| px[0].max(px[1]).max(px[2]) == 0.0), "retro's gaps between blocks");
-}
-
-// ---- SHOUT fill life (alive fill, sparks and crackle, charge-up; Yarden 5.12 "the SHOUT lighting is a bit boring")
-
-/// A SHOUT scene with the three life layers at the given strengths, the live picks otherwise (emphasis 1, low flame 2).
-fn life_scene(p: PresetId, alive: f32, sparks: f32, charge: f32) -> ArenaScene {
-    let mut sc = scene(Mode::Shout, Some(p));
-    sc.set_shout_look(1.0, 2.0);
-    sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
-    sc.set_shout_fx(alive, sparks, charge);
-    sc.set_shout_elec(0.0, 1.0, 0.0); // the build-up (flicker, electricity) has its own tests: tests/shout_elec.rs
-    sc
-}
-
-/// `frames` frames at a steady bar level, after 45 settling frames.
-fn hold(sc: &mut ArenaScene, level: f32, frames: usize) -> Vec<Vec<[f32; 3]>> {
-    let l = layout();
-    (0..45 + frames).map(|_| frame(sc, &l, |s| s.inputs().on_energy(level * 1000.0, 1000.0))).skip(45).collect()
-}
-
-fn lum(p: &[f32; 3]) -> f32 {
-    p[0].max(p[1]).max(p[2])
-}
-
-/// Mean frame-to-frame change of the brightest channel of the LEDs well inside the fill.
-fn in_fill_change(frames: &[Vec<[f32; 3]>], level: f32) -> f32 {
-    let top = (level * N as f32) as usize - 8;
-    let (mut sum, mut cnt) = (0.0, 0);
-    for w in frames.windows(2) {
-        for i in 4..top {
-            sum += (lum(&w[1][i]) - lum(&w[0][i])).abs();
-            cnt += 1;
-        }
-    }
-    sum / cnt as f32
-}
-
-/// The emphasis used to flatten every preset's own SHOUT animation (storm 0.04 -> 0.002 per frame in the fill). With the
-/// alive fill the in-fill change is there again and grows with the bar.
-#[test]
-fn the_fill_is_alive_and_more_so_the_fuller_it_gets() {
-    let change = |p: PresetId, alive: f32, level: f32| {
-        let mut sc = life_scene(p, alive, 0.0, 0.0);
-        in_fill_change(&hold(&mut sc, level, 90), level)
-    };
-    let (c30, c60, c90) = (change(PresetId::Storm, 1.0, 0.3), change(PresetId::Storm, 1.0, 0.6), change(PresetId::Storm, 1.0, 0.9));
-    let flat = change(PresetId::Storm, 0.0, 0.6);
-    assert!(c60 > 0.01, "storm at 60% changes {c60} per frame inside the fill");
-    assert!(c60 > flat * 3.0, "alive {c60} vs flattened {flat}");
-    assert!(c30 < c60 && c60 < c90, "rises with the fill: {c30} < {c60} < {c90}");
-    for p in PresetId::ALL {
-        assert!(change(p, 1.0, 0.6) > 0.004, "{} is alive at 60%: {}", p.name(), change(p, 1.0, 0.6));
-    }
-}
-
-/// Differences between two renders of the same inputs, per frame: the LED indices where they differ by more than 0.03 (a bright
-/// addition can move the whole frame's mean past `FRAME_CAP`, which rescales every LED by a hair).
-fn differing(a: &[Vec<[f32; 3]>], b: &[Vec<[f32; 3]>]) -> Vec<Vec<usize>> {
-    a.iter().zip(b).map(|(x, y)| (0..N).filter(|&i| x[i].iter().zip(&y[i]).any(|(p, q)| (p - q).abs() > 0.03)).collect()).collect()
-}
-
-/// LEDs where `a` is brighter than `b` by more than 0.06: what an added spark or arc looks like (not the hair-thin rescale a
-/// frame-mean cap puts on everything else).
-fn brighter(a: &[Vec<[f32; 3]>], b: &[Vec<[f32; 3]>]) -> Vec<Vec<usize>> {
-    a.iter().zip(b).map(|(x, y)| (0..N).filter(|&i| x[i].iter().zip(&y[i]).any(|(p, q)| p - q > 0.06)).collect()).collect()
-}
-
-#[test]
-fn sparks_leave_the_fill_line_only_at_the_higher_levels() {
-    for p in PresetId::ALL {
-        for (level, want) in [(0.15f32, false), (0.2, false), (0.6, true), (0.85, true)] {
-            let on = hold(&mut life_scene(p, 0.0, 1.0, 0.0), level, 90);
-            let off = hold(&mut life_scene(p, 0.0, 0.0, 0.0), level, 90);
-            let line = (level * N as f32) as usize + 1;
-            let above: usize = brighter(&on, &off).iter().map(|d| d.iter().filter(|&&i| i > line + 8).count()).sum();
-            assert_eq!(above > 0, want, "{} at {level}: {above} LED-frames of sparks above the line", p.name());
-            if !want {
-                assert!(brighter(&on, &off).iter().all(|d| d.is_empty()), "{} at {level}: nothing differs", p.name());
-            }
-        }
-    }
-    // the line crackles from 50 % (sparks alone rise from 25 %)
-    let (on, off) = (hold(&mut life_scene(PresetId::Storm, 0.0, 1.0, 0.0), 0.55, 60), hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), 0.55, 60));
-    let line = (0.55 * N as f32) as usize;
-    assert!(brighter(&on, &off).iter().any(|d| d.iter().any(|&i| (line..line + 7).contains(&i))), "the line crackles at 55%");
-}
-
-#[test]
-fn arcs_flicker_through_the_top_of_the_bar_from_70_percent() {
-    for p in PresetId::ALL {
-        for (level, want) in [(0.5f32, false), (0.6, false), (0.69, false), (0.8, true), (0.88, true)] {
-            let on = hold(&mut life_scene(p, 0.0, 0.0, 1.0), level, 120);
-            let off = hold(&mut life_scene(p, 0.0, 0.0, 0.0), level, 120);
-            let d = brighter(&on, &off);
-            let hit: usize = d.iter().map(Vec::len).sum();
-            assert_eq!(hit > 0, want, "{} at {level}: {hit} LED-frames of arcs", p.name());
-            // the arcs stay in the bar's upper part: nothing in its bottom third, nothing far above the line
-            let edge = (level * N as f32) as usize;
-            let bad: Vec<usize> = d.iter().flatten().copied().filter(|&i| !(i + 70 > edge && i <= edge + 6)).collect();
-            assert!(bad.is_empty(), "{} at {level}: arc outside the top of the bar {:?} edge {edge}", p.name(), &bad[..bad.len().min(6)]);
-        }
-    }
-}
-
-/// The pulse from 90 %: the fill dims and brightens in turn, faster the fuller it is; a full bar opens with a strobe.
-#[test]
-fn from_90_percent_the_fill_pulses_and_a_full_bar_strobes() {
-    let l = layout();
-    let series = |level: f32, frames: usize| -> Vec<f32> {
-        let mut sc = life_scene(PresetId::Inferno, 0.0, 0.0, 1.0);
-        (0..frames).map(|_| mean(&frame(&mut sc, &l, |s| s.inputs().on_energy(level * 1000.0, 1000.0))[..100])).collect()
-    };
-    let swing = |v: &[f32]| v[45..].iter().cloned().fold(0.0f32, f32::max) - v[45..].iter().cloned().fold(1.0f32, f32::min);
-    assert!(swing(&series(0.8, 120)) < 0.02, "no pulse at 80%");
-    assert!(swing(&series(0.97, 120)) > 0.03, "pulse at 97%");
-    // full: the first 0.6 s alternate, with the dark frames well below the lit ones, then it settles
-    let full = series(1.0, 60);
-    let dark = full[..16].iter().filter(|&&m| m < 0.5 * full[..16].iter().cloned().fold(0.0f32, f32::max)).count();
-    assert!(dark >= 4, "strobe at 100%: {dark} dark frames in the first 16 ({:?})", &full[..16]);
-    assert!(full[30..].iter().all(|&m| m > 0.2), "after the strobe the bar stays lit");
-    // charge 0 = no pulse, no strobe
-    let mut sc = life_scene(PresetId::Inferno, 0.0, 0.0, 0.0);
-    let calm: Vec<f32> = (0..60).map(|_| mean(&frame(&mut sc, &l, |s| s.inputs().on_energy(1000.0, 1000.0))[..100])).collect();
-    assert!(swing(&calm) < 0.02, "charge 0 is steady at full");
-}
-
-/// Flicker only dims: no LED inside the fill goes black or far below its steady level (the strobe at a full bar excepted), at any
-/// level the bar passes through, in every preset, with the real strip's scaling.
-#[test]
-fn the_living_fill_has_no_black_led_inside_it() {
-    let l = layout();
-    for p in PresetId::ALL {
-        let mut sc = life_scene(p, 1.0, 1.0, 1.0);
-        for k in 0..420 {
-            let e = (k as f32 / 400.0).min(0.99); // a slow climb through every level, up to just under full
-            let f = frame(&mut sc, &l, |s| s.inputs().on_energy(e * 1000.0, 1000.0));
-            if k < 30 {
+fn below_the_final_stretch_the_fill_is_one_solid_colour_that_grows_and_brightens() {
+    for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
+        let mut sc = scene(Mode::Shout, p);
+        let (mut last_lit, mut last_body) = (0usize, 0.0f32);
+        for k in 0..=260 {
+            let level = 0.87 * k as f32 / 260.0;
+            let f = tank_frame(&mut sc, level, k);
+            let lit = lit_count(&f);
+            assert!(lit >= last_lit, "{p:?} {level:.3}: the fill shrank {last_lit} -> {lit}");
+            assert_eq!(lit, (level * N as f32).ceil() as usize, "{p:?} {level:.3}: lit LEDs follow the bar");
+            last_lit = lit;
+            if lit < 2 {
                 continue;
             }
-            let top = (e * N as f32) as usize;
-            for (i, px) in f[..top.saturating_sub(2)].iter().enumerate() {
-                assert!(strip_duty(lum(px)) >= 1, "{} at {e:.2}: LED {i} inside the fill is black on the strip ({px:?})", p.name());
-                assert!(lum(px) > 0.05, "{} at {e:.2}: LED {i} dark inside the fill ({px:?})", p.name());
-            }
+            let (body, head) = (f[0], f[lit - 1]);
+            assert!(f[..lit - 1].iter().all(|q| *q == body), "{p:?} {level:.3}: the body is one colour");
+            assert!(head.iter().zip(&body).all(|(h, b)| h >= b) && head.iter().sum::<f32>() > body.iter().sum::<f32>() + 0.1, "{p:?} {level:.3}: head {head:?} is the brightest point over {body:?}");
+            let b = body.iter().sum::<f32>();
+            assert!(b + 2.0 / 255.0 >= last_body, "{p:?} {level:.3}: the body got darker ({last_body} -> {b})");
+            last_body = b;
+        }
+        // a steady bar is a still frame: nothing moves
+        let a = tank_frame(&mut sc, 0.6, 1);
+        for k in 2..60 {
+            assert_eq!(tank_frame(&mut sc, 0.6, k), a, "{p:?}: a steady 60 % bar changed on frame {k}");
         }
     }
 }
 
-/// The flicker is visible on the real strip, not only on the screen: through the bridge's transfer and WLED's bus brightness
-/// (37/255, about 26 steps per channel) the LEDs of a 85 % bar swing by several duty levels, where the flattened bar barely moved.
+/// The scene colours Yarden named (storm blue, inferno orange, neon pink), and it whitens as it fills.
 #[test]
-fn the_flicker_is_visible_on_the_real_strip() {
-    let swing = |alive: f32| {
-        let mut sc = life_scene(PresetId::Inferno, alive, 0.0, 0.0);
-        let frames = hold(&mut sc, 0.85, 90);
-        let mut total = 0u32;
-        for i in 10..120 {
-            let d: Vec<u32> = frames.iter().map(|f| strip_duty(lum(&f[i]))).collect();
-            total += d.iter().max().unwrap() - d.iter().min().unwrap();
-        }
-        total as f32 / 110.0
+fn each_scene_fills_in_its_own_colour_and_whitens_toward_the_top() {
+    let body = |p: PresetId, level: f32| {
+        let mut sc = scene(Mode::Shout, Some(p));
+        tank_frame(&mut sc, level, 1)[0]
     };
-    let (on, off) = (swing(1.0), swing(0.0));
-    assert!(on >= 4.0, "mean duty swing per LED with the alive fill: {on} levels (of ~26)");
-    assert!(on > off + 2.0, "alive {on} vs flattened {off}");
+    for (p, lo, hi) in [(PresetId::Storm, 210.0, 235.0), (PresetId::Inferno, 15.0, 35.0), (PresetId::NeonDojo, 315.0, 340.0)] {
+        let h = hue_deg(body(p, 0.3));
+        assert!((lo..=hi).contains(&h), "{}: hue {h}", p.name());
+        let sat = |c: [f32; 3]| 1.0 - c[0].min(c[1]).min(c[2]) / c[0].max(c[1]).max(c[2]);
+        let (s_lo, s_hi) = (sat(body(p, 0.2)), sat(body(p, 0.85)));
+        assert!(s_hi < s_lo - 0.25, "{}: whiter near the top ({s_lo} -> {s_hi})", p.name());
+        // on the real strip the body keeps its colour: the second channel survives the bus brightness
+        let c = body(p, 0.05);
+        assert!(strip_duty(c[0].max(c[1]).max(c[2])) >= 8, "{}: a nearly empty bar is clearly lit on the strip", p.name());
+    }
 }
 
-/// The climb is a pure function of the inputs: replaying it gives the same bytes (the wasm build and the brain run the same code;
-/// `golden.txt` pins the bytes for every preset and `simulator/web/test/led_parity.mjs` checks the wasm against them).
+/// From `flicker_at` (0.88) the whole fill is white, yellow or red, one colour at a time, in that order, changing 8 times a
+/// second (3-4 frames each at 30 fps), starting on white; below it again, the solid fill is back.
 #[test]
-fn the_charge_up_climb_replays_byte_for_byte_in_every_preset() {
-    let l = layout();
-    for p in PresetId::ALL {
-        let run = || {
-            let mut sc = life_scene(p, 1.0, 1.0, 1.0);
-            let mut bytes = Vec::new();
-            for k in 0..360 {
-                let e = (k as f32 / 330.0).min(1.0);
-                f(&mut sc, &l, e, &mut bytes);
-            }
-            bytes
-        };
-        fn f(sc: &mut ArenaScene, l: &ColumnLayout, e: f32, out: &mut Vec<u8>) {
-            sc.inputs().on_energy(e * 1000.0, 1000.0);
-            let inputs = sc.begin_frame(DT);
-            out.extend(sc.render_strip(0, 0, l, &inputs, DT));
+fn the_final_stretch_cycles_white_yellow_red_over_the_whole_fill() {
+    use crate::layers::shout_tank::FLICKER_COLOURS;
+    for p in [PresetId::Storm, PresetId::Inferno, PresetId::NeonDojo] {
+        let mut sc = scene(Mode::Shout, Some(p));
+        let mut seq = Vec::new();
+        for k in 0..60 {
+            let level = 0.88 + 0.1 * k as f32 / 60.0;
+            let f = tank_frame(&mut sc, level, k);
+            let lit = lit_count(&f);
+            let head = f[lit - 1];
+            let idx = FLICKER_COLOURS.iter().position(|c| c.iter().zip(&head).all(|(a, b)| (a - b).abs() < 0.01)).unwrap_or_else(|| panic!("{p:?} frame {k}: head {head:?} is not white / yellow / red"));
+            assert!(f[..lit - 1].iter().all(|q| q.iter().zip(&FLICKER_COLOURS[idx]).all(|(a, b)| (a - 0.9 * b).abs() < 0.01)), "{p:?} frame {k}: the whole fill is that colour");
+            seq.push(idx);
         }
-        assert!(run() == run(), "{}: two replays differ", p.name());
+        assert_eq!(seq[0], 0, "starts on white");
+        let mut runs = vec![(seq[0], 1)];
+        for &c in &seq[1..] {
+            if c == runs.last().unwrap().0 { runs.last_mut().unwrap().1 += 1 } else { runs.push((c, 1)) }
+        }
+        for w in runs.windows(2) {
+            assert_eq!(w[1].0, (w[0].0 + 1) % 3, "{p:?}: white -> yellow -> red -> white: {runs:?}");
+        }
+        assert!(runs[1..runs.len() - 1].iter().all(|r| (3..=5).contains(&r.1)), "{p:?}: 3-5 frames per colour at 8 Hz: {runs:?}");
+        // and it reads on the strip: red has no green, yellow has plenty
+        let g = |c: [f32; 3]| strip_duty(0.9 * c[1]);
+        assert!(g(FLICKER_COLOURS[2]) == 0 && g(FLICKER_COLOURS[1]) >= 10 && g(FLICKER_COLOURS[0]) >= 20);
+        // drained below the stretch: solid again
+        let f = tank_frame(&mut sc, 0.8, 1);
+        let lit = lit_count(&f);
+        assert!(f[..lit - 1].iter().all(|q| *q == f[0]) && hue_deg(f[0]) != hue_deg(FLICKER_COLOURS[2]));
     }
 }
 
-/// Switching a layer off gives back what it added: with all three at 0 the fill is the plain emphasised bar.
+/// A full bar: the whole strip white at once, a fade to the full tank over `blast_sec`; FIGHT (which starts on that frame)
+/// draws the same blast over its first frames and keeps the beat layer off it.
 #[test]
-fn each_layer_has_its_own_switch() {
+fn a_full_bar_blasts_the_whole_strip_white_then_fades() {
+    let mut sc = scene(Mode::Shout, Some(PresetId::Storm));
+    tank_frame(&mut sc, 0.95, 1);
+    let f = tank_frame(&mut sc, 1.0, 1);
+    assert!(f.iter().all(|p| *p == [1.0; 3]), "full bar: every LED white");
+    let mut whites = Vec::new();
+    for k in 0..50 {
+        let f = tank_frame(&mut sc, 1.0, k);
+        whites.push(f.iter().map(|p| p[0].min(p[1]).min(p[2])).sum::<f32>() / N as f32);
+    }
+    // under the blast the full tank cycles white / yellow / red: on its yellow and red frames the least channel is the blast
+    let tinted: Vec<f32> = whites.iter().copied().filter(|&w| w < 0.89).collect(); // (its white frames are 0.9 and more)
+    assert!(whites[..6].iter().all(|&w| w > 0.999), "held white first: {:?}", &whites[..8]);
+    assert!(tinted.windows(2).all(|w| w[1] <= w[0] + 1e-6), "the white only fades: {tinted:?}");
+    assert!(tinted.last().is_some_and(|&w| w < 0.01), "gone after 1.2 s: {whites:?}");
+
+    // FIGHT entered on the full bar
     let l = layout();
-    let all_off = hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), 0.8, 30);
-    let plain = {
-        let mut sc = scene(Mode::Shout, Some(PresetId::Storm));
-        sc.set_shout_look(1.0, 2.0);
-        sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
-        sc.set_shout_fx(0.0, 0.0, 0.0);
-        sc.set_shout_elec(0.0, 1.0, 0.0);
-        hold(&mut sc, 0.8, 30)
-    };
-    assert!(all_off == plain);
-    let _ = l;
-    for (a, s, c) in [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)] {
-        let got = hold(&mut life_scene(PresetId::Storm, a, s, c), 0.8, 60);
-        let base = hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), 0.8, 60);
-        assert!(differing(&got, &base).iter().any(|d| !d.is_empty()), "layer ({a}, {s}, {c}) draws something at 80%");
-    }
-}
-
-/// Yarden 5.12: "Storm's rain, remove it completely". The falling white-blue drops used to reach from the top of the strip
-/// down to the bar even at an empty bar; above the bar edge Storm's SHOUT is now only its dim cloud (sparks off here).
-#[test]
-fn storm_shout_has_no_rain_above_the_bar() {
-    for level in [0.0f32, 0.5] {
-        let frames = hold(&mut life_scene(PresetId::Storm, 0.0, 0.0, 0.0), level, 240);
-        let edge = (level * N as f32) as usize;
-        let worst = frames.iter().flat_map(|f| f[edge + 12..].iter().map(lum)).fold(0.0f32, f32::max);
-        assert!(worst < 0.12, "level {level}: a lit LED {worst} above the bar edge {edge}");
+    let mut plain = scene(Mode::Fight, Some(PresetId::Inferno));
+    let mut blasted = scene(Mode::Fight, Some(PresetId::Inferno));
+    blasted.blast();
+    let first = frame(&mut blasted, &l, |_| {});
+    frame(&mut plain, &l, |_| {});
+    assert!(first.iter().all(|p| *p == [1.0; 3]) && blasted.flash_active(0, 0), "FIGHT opens on the white blast");
+    let mut prev = 1.0f32;
+    for k in 1..40 {
+        let (a, b) = (frame(&mut blasted, &l, |_| {}), frame(&mut plain, &l, |_| {}));
+        let m = mean(&a);
+        assert!(m <= prev + 1e-6, "frame {k}: the blast only fades");
+        prev = m;
+        if k >= 37 {
+            assert!(!blasted.flash_active(0, 0));
+            assert_eq!(a, b, "frame {k}: after the blast FIGHT is exactly as without it");
+        }
     }
 }

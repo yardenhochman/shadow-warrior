@@ -148,7 +148,7 @@ fn kinds_over_script(preset: Option<PresetId>) -> Vec<Vec<usize>> {
             };
             match preset {
                 Some(p) => {
-                    let mut l = PresetLayer::new(p, crate::presets::Mode::Fight, 180, c, 5, lay.bag_distance).with_signatures(true);
+                    let mut l = PresetLayer::new(p, 180, c, 5, lay.bag_distance).with_signatures(true);
                     let mut out = vec![Px::CLEAR; 180];
                     for f in 0..frames {
                         let inp = punch_inputs(&punches, f);

@@ -1,9 +1,10 @@
 //! Effect presets for SHOUT and FIGHT, ported from the browser simulator
 //! (`simulator/web/js/presets.js`): neon dojo, storm, retro arcade, ice / ghost, inferno.
 //!
-//! * [`Look`] is one preset: its SHOUT ambient (energy bar look), its FIGHT ambient (driven by
-//!   punch "rage") and its effect tables (jab / hook / heavy punches, the fight shout ripple).
-//! * [`PresetLayer`] renders a preset for one strip as a normal compositor [`Layer`](super::Layer).
+//! * [`Look`] is one preset: its FIGHT ambient (driven by punch "rage") and its effect tables (jab / hook / heavy
+//!   punches, the fight shout ripple). SHOUT draws no preset art any more: it is the charging tank
+//!   (`layers::shout_tank`, Yarden 6.12) in the preset's [`shout_colour`].
+//! * [`PresetLayer`] renders a preset's FIGHT look for one strip as a normal compositor [`Layer`](super::Layer).
 //! * [`pick_from`] chooses a random preset for a mode, never the one that just ran; [`PresetPicker`]
 //!   holds the enabled list and the current preset per mode and switches on request (SHOUT start,
 //!   FIGHT start, fight bar full). A switch is an instant cut: the scenes are simply rebuilt with
@@ -14,15 +15,12 @@
 //! preset's idle look, fight-start "open" effect and victory finale are in [`moments`] (opt-in, only
 //! the simulator / PC engine draws them; standby stays a WLED effect). The six heavy "signatures" of
 //! the sim's proposal preset are in [`signatures`], behind `led.heavy_signatures` (off by default).
-use crate::math::DetMath;
 pub mod accent;
 mod ice;
 mod inferno;
 mod layer;
 mod neon;
 mod retro;
-pub mod shoutelec;
-mod shoutfx;
 pub mod rig;
 pub mod moments;
 pub mod signatures;
@@ -31,7 +29,7 @@ mod storm;
 use rand::rngs::StdRng;
 use rand::Rng;
 
-pub use layer::{fill_hue_for, PresetLayer, ShoutLook, FILL_HUES};
+pub use layer::PresetLayer;
 use rig::{Fx, Rgb, Rig, Tier};
 
 /// The two game modes that render a preset.
@@ -121,6 +119,19 @@ impl PresetId {
     }
 }
 
+/// The SHOUT tank's colour in a scene (Yarden 6.12: storm blue, inferno orange, neon pink); `None` = the classic look.
+/// Full saturation, brightest channel 1. None is in the teal band (150..200 deg) the FIGHT shout ripple owns.
+pub fn shout_colour(p: Option<PresetId>) -> Rgb {
+    match p {
+        Some(PresetId::Storm) => [0.12, 0.3, 1.0],
+        Some(PresetId::Inferno) => [1.0, 0.42, 0.0],
+        Some(PresetId::NeonDojo) => [1.0, 0.08, 0.62],
+        Some(PresetId::IceGhost) => [0.5, 0.68, 1.0],
+        Some(PresetId::RetroArcade) => [0.25, 1.0, 0.08],
+        None => [1.0, 0.22, 0.0],
+    }
+}
+
 /// All preset names, for config defaults.
 pub fn all_names() -> Vec<String> {
     PresetId::ALL.iter().map(|p| p.name().to_string()).collect()
@@ -168,8 +179,6 @@ pub const fn kd(name: &'static str, hue: f32, big: bool, dur: f32) -> KindDef {
 
 /// One preset (the sim's `PRESETS[id]`).
 pub trait Look: Sync {
-    /// SHOUT ambient: the energy bar (0..1) in this preset's style, incl. stage kicks and shout waves.
-    fn shout(&self, r: &mut Rig, t: f32, energy: f32);
     /// FIGHT ambient, driven by `r.rage`.
     fn fight(&self, r: &mut Rig, t: f32);
     /// Effect table for a punch tier (`Shout` = the fight shout ripple, one entry).
@@ -178,42 +187,6 @@ pub trait Look: Sync {
     fn accents(&self) -> &'static [f32];
     /// Draw effect `f` at age `a` seconds.
     fn fx(&self, r: &mut Rig, f: &Fx, a: f32);
-}
-
-// ---- shared pieces of the SHOUT ambients (the sim's warmBase / kicks) ----
-
-/// Stage 0..3 from the bar; a new stage flares the bar and sends a shout wave up it.
-pub(crate) fn warm_base(r: &mut Rig, energy: f32) -> (f32, usize) {
-    let e = energy.clamp(0.0, 1.0);
-    let stage = if e < 0.25 {
-        0
-    } else if e < 0.5 {
-        1
-    } else if e < 0.75 {
-        2
-    } else {
-        3
-    };
-    if stage as i32 > r.w_stage {
-        r.stage_kick = 1.0;
-        r.shout_waves.push((r.now, 1.1));
-    }
-    r.w_stage = stage as i32;
-    (e, stage)
-}
-
-/// Shout kicks in SHOUT: a pulse runs up the bar and bursts at the fill line.
-pub(crate) fn kicks(r: &mut Rig, e: f32, rgb: Rgb, w: f32) {
-    let waves = r.shout_waves.clone();
-    for (t0, k) in waves {
-        let a = r.now - t0;
-        let xf = a * (2.2 + e);
-        if xf < e + 0.04 {
-            r.glow(xf, w + 0.02 * k, rgb, 0.6 * k);
-        } else {
-            r.glow(e, w + 0.01 + 0.06 * k, rgb, 0.7 * k * (-(a - (e + 0.04) / (2.2 + e)) / 0.12).exp_d());
-        }
-    }
 }
 
 // ---- selection state ----

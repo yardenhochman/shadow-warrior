@@ -9,7 +9,7 @@ use rand::rngs::StdRng;
 use rand::SeedableRng;
 use shadow_warrior_led::arena::{ArenaScene, SceneStyle};
 use shadow_warrior_led::presets::moments::{self, Moment};
-use shadow_warrior_led::layers::BaseLook;
+use shadow_warrior_led::layers::{BaseLook, ShoutTankStyle};
 use shadow_warrior_led::presets::accent::Accent;
 use shadow_warrior_led::presets::{self, Mode, PresetId};
 use shadow_warrior_led::meter::{self, MeterStyle};
@@ -85,40 +85,17 @@ impl LedRenderer {
         self.scene.set_heavy_signatures(on);
     }
 
-    /// `led.shout_meter_shout_scale` (0..1, brain default 0.4): the voice meter's strength over
-    /// the points bar in SHOUT. A change rebuilds the shout strips (an instant cut).
-    pub fn set_shout_meter_shout_scale(&mut self, scale: f32) {
-        self.scene.set_shout_meter_shout_scale(scale);
+    /// `led.shout_whiten` (0..1, 0.6), `led.shout_flicker_at` (0.5..1, 0.88), `led.shout_flicker_hz` (2..20, 8) and
+    /// `led.shout_blast_sec` (0..5, 1.2): the SHOUT charging tank. A change rebuilds the shout strips (an instant cut); in
+    /// fight it sets the length of the next `blast()`.
+    pub fn set_shout_tank(&mut self, whiten: f32, flicker_at: f32, flicker_hz: f32, blast_sec: f32) {
+        self.scene.set_shout_tank(ShoutTankStyle { whiten, flicker_at, flicker_hz, blast_sec });
     }
 
-    /// `led.shout_fill_boost` / `led.shout_low_flame` (0..2, brain defaults 1 and 1): the SHOUT points-bar
-    /// emphasis and the low flame. A change rebuilds the shout strips (an instant cut).
-    pub fn set_shout_look(&mut self, fill_boost: f32, low_flame: f32) {
-        self.scene.set_shout_look(fill_boost, low_flame);
-    }
-
-    /// `led.shout_alive` / `led.shout_sparks` / `led.shout_charge` (0..1, brain defaults 1, 1, 1): the alive fill, the sparks
-    /// and crackle, the charge-up near the top. A change rebuilds the shout strips (an instant cut).
-    pub fn set_shout_fx(&mut self, alive: f32, sparks: f32, charge: f32) {
-        self.scene.set_shout_fx(alive, sparks, charge);
-    }
-
-    /// `led.shout_flicker` (0..1, 1), `led.shout_flicker_dir` (-1..1, 1 = slows as the bar fills) and `led.shout_electric`
-    /// (0..1, 1): the SHOUT build-up. A change rebuilds the shout strips (an instant cut).
-    pub fn set_shout_elec(&mut self, flicker: f32, flicker_dir: f32, electric: f32) {
-        self.scene.set_shout_elec(flicker, flicker_dir, electric);
-    }
-
-    /// `led.shout_fill_hue` (degrees 0..360, negative = a new hue per WARMING session), the session `seed` (the sim advances it by
-    /// 3 per session so two sessions never repeat a hue), `led.shout_white_point` (0.65: the fill whitens from this bar level,
-    /// 1 = never) and `led.shout_white_exp` (1). A change rebuilds the shout strips (an instant cut).
-    pub fn set_shout_fill(&mut self, hue: f32, seed: u32, white_point: f32, white_exp: f32) {
-        self.scene.set_shout_fill(hue, seed, white_point, white_exp);
-    }
-
-    /// The hue the SHOUT fill is drawn in (degrees), or -1 outside SHOUT.
-    pub fn shout_fill_hue(&self) -> f32 {
-        self.scene.shout_fill_hue().unwrap_or(-1.0)
+    /// FIGHT starts on a full SHOUT bar: the whole strip blasts white and fades (`ArenaScene::blast`). `flash_active()` is
+    /// true while it plays.
+    pub fn blast(&mut self) {
+        self.scene.blast();
     }
 
     /// `EnergyChanged { energy, max_energy }`: the active bar (SHOUT bar in shout, FIGHT bar in fight).

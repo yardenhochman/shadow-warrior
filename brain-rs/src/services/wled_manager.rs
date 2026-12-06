@@ -1220,25 +1220,6 @@ enum Scene {
     Dark,
 }
 
-/// Seed of the WARMING fill hue: starts at a clock-derived value, then steps by 1 per session: the next entry of `FILL_HUES`,
-/// whose list neighbours differ by 72 deg or more (the simulator's brainleds.js steps the same way).
-fn next_fill_seed() -> u32 {
-    if cfg!(test) {
-        return 0; // the golden frames must not depend on the clock
-    }
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static SEED: AtomicU32 = AtomicU32::new(u32::MAX);
-    let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() / 1000);
-    let mut cur = SEED.load(Ordering::Relaxed);
-    loop {
-        let next = if cur == u32::MAX { start } else { cur.wrapping_add(1) };
-        match SEED.compare_exchange(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return next,
-            Err(c) => cur = c,
-        }
-    }
-}
-
 /// What the FIGHT scene adds to the renderer's punches: the gallery roles and the beat duck.
 #[derive(Default)]
 struct FightPunchExtras {
@@ -1291,19 +1272,12 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
     SceneStyle {
         shout_meter_color: led.shout_meter_color,
         shout_meter_fight_scale: led.shout_meter_fight_scale,
-        shout_meter_shout_scale: led.shout_meter_shout_scale,
-        shout_fill_boost: led.shout_fill_boost,
-        shout_low_flame: led.shout_low_flame,
-        shout_fill_hue: led.shout_fill_hue,
-        shout_fill_seed: 0,
-        shout_white_point: led.shout_white_point,
-        shout_white_exp: led.shout_white_exp,
-        shout_alive: led.shout_alive,
-        shout_sparks: led.shout_sparks,
-        shout_charge: led.shout_charge,
-        shout_flicker: led.shout_flicker,
-        shout_flicker_dir: led.shout_flicker_dir,
-        shout_electric: led.shout_electric,
+        shout: shadow_warrior_led::layers::ShoutTankStyle {
+            whiten: led.shout_whiten,
+            flicker_at: led.shout_flicker_at,
+            flicker_hz: led.shout_flicker_hz,
+            blast_sec: led.shout_blast_sec,
+        },
         heavy_signatures: led.heavy_signatures,
         fight_ambient: if led.fight_ambient { 1.0 } else { 0.0 },
         strong_echoes: led.strong_echoes,
@@ -1332,10 +1306,6 @@ impl Scene {
         let mut scene = Self::new(state, led);
         if let Scene::Live { scene, presets, .. } = &mut scene {
             scene.set_preset(sel.enter(scene.mode()));
-            // Each WARMING session gets its own fill hue (docs/GAME.md): the seed steps by 1 per session
-            if scene.mode() == PresetMode::Shout {
-                scene.set_shout_fill(led.shout_fill_hue, next_fill_seed(), led.shout_white_point, led.shout_white_exp);
-            }
             *presets = Some(sel);
         } else if let Scene::Cooldown { colour, .. } = &mut scene {
             // fade in the colour of the preset the fight ran in
@@ -1344,10 +1314,12 @@ impl Scene {
         scene
     }
 
-    /// The fight opens with the explosion (the same one the FIGHT bar plays when it fills); called when the realtime loop starts.
+    /// The fight opens with the full SHOUT bar's white blast (`led.shout_blast_sec`) fading into the explosion (the same one
+    /// the FIGHT bar plays when it fills); called when the realtime loop starts.
     fn fight_start_burst(&mut self) {
         if let Scene::Live { scene, .. } = self {
             if scene.mode() == PresetMode::Fight {
+                scene.blast();
                 scene.inputs().on_burst(1.0);
             }
         }

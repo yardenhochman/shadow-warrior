@@ -594,7 +594,8 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     tokio::time::sleep(Duration::from_millis(1600)).await; // the fight-start explosion (1.1 s) has passed
 
     rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let calm = last_of(&rx, 10);
+    // the socket queued every frame since the start (the full-bar blast and the explosion first): read past them
+    let calm = last_of(&rx, 70);
     assert_eq!(calm.len(), 120 * 3);
     assert!(calm.iter().all(|&b| b < 140), "ember alone stays dim");
 

@@ -426,8 +426,8 @@ fn cooldown_is_a_yellow_light_that_drains_in_step_with_the_cooldown() {
     assert!(f[0][0] > 2.0 * f[0][1] && f[0][1] > f[0][2] && f[0][2] > 0.0 && f[N - 1][0] > 0.0, "the ember fade lights the whole strip: {:?}", f[0]);
 }
 
-/// SHOUT: about 10 s of normal shouting fills the bar (scoring.rs with the 0.35 curve), and the strip at that fill is
-/// the whitened fill: lit bottom-up to the top, pale at full.
+/// SHOUT: about 9.2 s of normal shouting fills the bar (scoring.rs with the 1.7 -> 0.65 curve), and the strip at that fill
+/// is the full-bar blast: pale white over the whole strip.
 #[test]
 fn shout_fill_after_10_seconds_is_full_and_white() {
     let cfg = crate::config::ArenaConfig::default();
@@ -441,7 +441,7 @@ fn shout_fill_after_10_seconds_is_full_and_white() {
         t += 0.1;
     }
     let full_at = full_at.expect("fills");
-    assert!((9.5..=11.0).contains(&full_at), "a whole bar of normal shouting takes about 10.4 s: {full_at}");
+    assert!((8.8..=9.6).contains(&full_at), "a whole bar of normal shouting takes about 9.2 s: {full_at}");
     let mut r = Rig::new(ArenaState::Shout, &led(), false);
     let f = r.frame(&[Event::EnergyChanged { energy: 1000.0, max_energy: 1000.0 }]);
     let f = r.run(10).pop().unwrap_or(f);

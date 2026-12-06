@@ -5,7 +5,7 @@
 //!
 //! Two buffers like the sim: `buf` is the ambient frame (`set` / `glow`), `add` the light of
 //! the one-shot effects (`blob` / `band` / `add_px`) and `dim` what effects dim the ambient
-//! by (`dim_all`). Fight frame = `buf * dim + add`; the shout frame is `buf` alone.
+//! by (`dim_all`). The frame is `buf * dim + add` (an idle moment draws `buf` alone).
 use crate::math::DetMath;
 
 pub type Rgb = [f32; 3];
@@ -103,10 +103,6 @@ pub struct Rig {
     dim: Vec<f32>,
     pub now: f32,
     pub rage: f32,
-    pub stage_kick: f32,
-    pub w_stage: i32,
-    /// (time, strength) of shouts in SHOUT mode.
-    pub shout_waves: Vec<(f32, f32)>,
     pub fx: Vec<Fx>,
 }
 
@@ -123,9 +119,6 @@ impl Rig {
             dim: vec![1.0; n],
             now: 0.0,
             rage: 0.0,
-            stage_kick: 0.0,
-            w_stage: 0,
-            shout_waves: Vec::new(),
             fx: Vec::new(),
         }
     }

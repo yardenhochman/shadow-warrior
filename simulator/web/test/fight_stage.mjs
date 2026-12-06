@@ -190,62 +190,35 @@ t('COOLDOWN: strip brightness only falls over 30 s; the arena is IDLE at 30 s an
 });
 
 // ---- 6. energy curve ----
-t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 10 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
+t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 9.2 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
   const c = defaults();
   const timeTo = (db, level) => { const b = new Bars(); let tt = 0; while (b.shout < level * c.energy_bar_size && tt < 60) { b.addShout(c, shoutPoints(c, 0.01, db)); tt += 0.01; } return tt; };
   const q1 = timeTo(30, 0.25), q4 = timeTo(30, 1) - timeTo(30, 0.75);
   assert.ok(q1 < q4, `first quarter ${q1.toFixed(2)} s vs last ${q4.toFixed(2)} s`);
   const full30 = timeTo(30, 1), full65 = timeTo(65, 1);
-  assert.ok(full30 > 9 && full30 < 11.5, `average shout fills in ${full30.toFixed(2)} s`);
+  assert.ok(full30 > 8.8 && full30 < 9.6, `average shout fills in ${full30.toFixed(2)} s`);
   const pct = (db, secs) => { const b = new Bars(); for (let tt = 0; tt < secs - 1e-9; tt += 0.01) b.addShout(c, shoutPoints(c, 0.01, db)); return Math.round(100 * b.shout / c.energy_bar_size); };
   console.log(`      fill: 30 dB ${full30.toFixed(2)} s, 65 dB ${full65.toFixed(2)} s; % at 2.5/5/7.5 s: 30 dB ${[2.5, 5, 7.5].map((s) => pct(30, s))}, 65 dB ${[2.5, 5, 7.5].map((s) => pct(65, s))}; quarter 1 ${q1.toFixed(2)} s, quarter 4 ${q4.toFixed(2)} s`);
   // drain stays linear
   const b = new Bars(); b.shout = 600; b.quietSec = 5; b.decayShout(c, 0.5); assert.equal(b.shout, 500);
 });
 
-// ---- 7. WARMING look ----
-t('WARMING fill: a new hue per session, saturated at 50 %, near-white and brighter at 100 %', 'a hue that is distinct but ugly (no human judgement of the palette)', () => {
-  const frame = (seed, pct, preset) => {
-    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, 0.65, 1); r.energy(pct * 10, 1000);
-    let f; for (let k = 0; k < 120; k++) f = r.render(DT); return { f, hue: r.shout_fill_hue() };
-  };
+// ---- 7. SHOUT look: the charging tank (Yarden 6.12) ----
+t('SHOUT tank: one solid colour per scene, brighter and whiter as it rises, the top LED the brightest, dark above', 'a scene colour that is right on the screen but muddy on the real strip (the wire test, shout_tank_wire.mjs, checks the bytes after the bridge)', () => {
+  const frame = (preset, pct, frames = 30) => { const r = new wasm.LedRenderer(1, N, 'shout', preset); r.energy(pct * 10, 1000); let f; for (let k = 0; k < frames; k++) { r.shout_level(1); f = r.render(DT); } r.free(); return f; };
   for (const p of PRESETS) {
-    const a = frame(0, 50, p), b = frame(3, 50, p);
-    assert.ok(hdist(a.hue, b.hue) > 25, `${p}: two sessions, hues ${a.hue} and ${b.hue}`);
-    const fill = led(a.f, 10), full = frame(0, 100, p);
-    assert.ok(sat(fill) > 0.4, `${p}: saturated at 50 % (${fill})`);
-    const top = led(full.f, 10);
-    assert.ok(mean(full.f) > mean(a.f) && sat(top) < sat(fill) * 0.6, `${p}: brighter and whiter at 100 % (${top} vs ${fill})`);
+    for (const pct of [10, 40, 70, 85]) {
+      const f = frame(p, pct), lit = Math.ceil(pct / 100 * N), body = led(f, 0), head = led(f, lit - 1);
+      for (let i = 1; i < lit - 1; i++) assert.deepStrictEqual(led(f, i), body, `${p} ${pct} %: LED ${i} is the body colour`);
+      assert.ok(head.every((v, c) => v >= body[c]) && head[0] + head[1] + head[2] > body[0] + body[1] + body[2], `${p} ${pct} %: head ${head} over body ${body}`);
+      for (let i = lit; i < N; i++) assert.deepStrictEqual(led(f, i), [0, 0, 0], `${p} ${pct} %: dark above the head (LED ${i})`);
+    }
+    const lo = led(frame(p, 20), 0), hi = led(frame(p, 85), 0);
+    assert.ok(Math.max(...hi) > Math.max(...lo) && sat(hi) < sat(lo) * 0.7, `${p}: brighter and whiter at 85 % (${lo} -> ${hi})`);
   }
-  // the idle breath (red, hue 0) and the old purple are never a fill hue
-  for (let seed = 0; seed < 24; seed += 1) {
-    const q = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); q.set_shout_fill(-1, seed, 0.65, 1); q.energy(500, 1000); q.render(DT);
-    assert.ok(hdist(q.shout_fill_hue(), 0) > 25 && hdist(q.shout_fill_hue(), 285) > 30, `seed ${seed}: hue ${q.shout_fill_hue()}`);
-  }
-  // fixed hue honoured
-  const r = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); r.set_shout_fill(140, 5, 0.65, 1); r.energy(500, 1000); r.render(DT);
-  assert.ok(hdist(r.shout_fill_hue(), 140) < 1);
-});
-
-// ---- 7b. the whitening curve (Yarden 5.12: "whitens near 70-80%+, ending bright white") ----
-t('WARMING whitening with the shipped defaults: visibly paler from 70 %, min/max >= 0.35 at 80 %, >= 0.9 at 100 %', 'a ramp that is right for the default hue/preset but not another (every preset and several sessions are checked, but not every fixed hue)', () => {
-  const c = defaults();
-  const whiteness = (preset, seed, pct) => {
-    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, c.shout_white_point, c.shout_white_exp); r.energy(pct * 10, 1000);
-    let f; for (let k = 0; k < 120; k++) f = r.render(DT);
-    const [R, G, B] = led(f, 10); return Math.min(R, G, B) / Math.max(R, G, B, 1);
-  };
-  const rows = [];
-  for (const p of PRESETS) for (const seed of [0, 1, 2, 3, 4]) {
-    const w = [50, 70, 80, 90, 100].map((pct) => whiteness(p, seed, pct));
-    rows.push(w.map((x) => x.toFixed(2)).join(' '));
-    assert.ok(w[0] < 0.3, `${p}/${seed}: 50 % is still colour (${w[0]})`);
-    assert.ok(w[1] > w[0] + 0.08, `${p}/${seed}: visibly paler already at 70 % (${w[0]} -> ${w[1]})`);
-    assert.ok(w[2] >= 0.35, `${p}/${seed}: 80 % ratio ${w[2]} >= 0.35`);
-    assert.ok(w[1] < w[2] && w[2] < w[3] && w[3] < w[4], `${p}/${seed}: monotone ${w}`);
-    assert.ok(w[4] >= 0.9, `${p}/${seed}: 100 % ratio ${w[4]} >= 0.9`);
-  }
-  console.log('      min/max at 50/70/80/90/100 % (preset x seed):\n        ' + rows.join('\n        '));
+  const hue = ([r, g, b]) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn || 1; return (60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4)) % 360; };
+  const named = { storm: 222, inferno: 25, neon_dojo: 327 };
+  for (const [p, h] of Object.entries(named)) assert.ok(hdist(hue(led(frame(p, 30), 0)), h) < 12, `${p}: hue ${hue(led(frame(p, 30), 0))}, want about ${h}`);
 });
 
 // ---- 8. FIGHT strip is dark between punches ----

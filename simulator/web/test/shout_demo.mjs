@@ -30,7 +30,7 @@ t('padDbFor stays on the pad, the rest goes to the detector path; the offset sli
   const o = padDbFor(40, 10); near(o.db, padDbFor(30, 0).db, 1e-9, 'offset +10 dB: the pad plays as for a 10 dB lower target');
   const low = padDbFor(5, 0); assert.equal(low.db, PAD_DB_MIN); assert.ok(low.extraDb < 0);
 });
-const cfg0 = { ...cfg, energy_curve: 0 }; // the linear numbers
+const cfg0 = { ...cfg, energy_gain_start: 1, energy_gain_end: 1 }; // the linear numbers
 t('fillStats: duration-weighted dB, the scoring modifier, fill seconds and points', () => {
   const dets = [{ duration_sec: 1, db_above_floor: 30 }, { duration_sec: 1, db_above_floor: 30 }];
   const s = fillStats(cfg0, dets, 3);
@@ -73,7 +73,7 @@ t('each demo counts, measures near its target and moves the bar by the points th
   }
   assert.ok(r.counts.stats.db < r.average.stats.db && r.average.stats.db < r.strong.stats.db, 'levels increase');
   assert.ok(r.counts.stats.db >= cfg.shout_margin_db, 'just counts is above the detector threshold');
-  assert.ok(r.average.stats.secs_to_fill > 8.5 && r.average.stats.secs_to_fill < 10.5, `average fills in ~10 s: ${r.average.stats.secs_to_fill}`);
+  assert.ok(r.average.stats.secs_to_fill > 7.5 && r.average.stats.secs_to_fill < 10, `average fills in ~8.5 s (curve 1.7 -> 0.65): ${r.average.stats.secs_to_fill}`);
   near(r.strong.stats.mod, 2, 0.15, 'strong: max bonus'); assert.ok(r.strong.stats.secs_to_fill < 5.6, `strong ${r.strong.stats.secs_to_fill}`);
   console.log('   ', Object.entries(r).map(([k, x]) => `${k}: ${x.stats.db.toFixed(1)} dB, x${x.stats.mod.toFixed(2)}, ${x.stats.secs_to_fill.toFixed(1)} s to fill`).join(' | '));
 });

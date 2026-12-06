@@ -2,7 +2,7 @@
 //! Port of `PRESETS.retro` (presets.js).
 use crate::math::DetMath;
 use super::rig::{fract, hsv, smooth, Fx, Rig, Tier};
-use super::{kd, kicks, warm_base, KindDef, Look};
+use super::{kd, KindDef, Look};
 
 pub struct Retro;
 
@@ -14,34 +14,6 @@ const HEAVY: [KindDef; 3] =
 const SHOUT: [KindDef; 1] = [kd("8-bit ping", 174.0, false, 1.0)];
 
 impl Look for Retro {
-    fn shout(&self, r: &mut Rig, t: f32, energy: f32) {
-        let (e, stage) = warm_base(r, energy);
-        let (c, sk) = (r.col as i32, r.stage_kick);
-        let nb = e * NB;
-        let hue = [112.0, 52.0, 28.0, 0.0][stage];
-        let up = sk > 0.2 && (t * 10.0).floor() as i32 % 2 != 0;
-        let scan = fract(t * (0.4 + 0.8 * e)) * NB;
-        r.fill_blocks(|b, _| {
-            let bf = b as f32;
-            if bf < nb.floor() {
-                let flash = if up { 0.5 } else { 0.0 };
-                let s = (1.0 - (bf - scan).abs()).max(0.0) * if stage >= 1 { 0.35 } else { 0.0 };
-                return hsv(
-                    hue + if stage >= 2 { 25.0 * ((b + c) % 2) as f32 } else { 0.0 },
-                    0.95 - flash,
-                    (0.35 + 0.25 * bf / NB + flash + s).min(1.0),
-                );
-            }
-            if bf == nb.floor() {
-                return hsv(hue, 0.6, 0.15 + 0.6 * fract(nb) * (0.6 + 0.4 * (t * 14.0).sin_d()));
-            }
-            if stage >= 3 && ((t * 8.0).floor() as i32 + b + c).rem_euclid(4) == 0 {
-                return hsv(0.0, 0.9, 0.18);
-            }
-            [0.015, 0.015, 0.03]
-        });
-        kicks(r, e, hsv(hue, 0.3, 1.0), 0.04);
-    }
 
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;

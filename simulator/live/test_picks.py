@@ -22,7 +22,7 @@ YAML = """arena:
 ble:
   auto_connect: true
 led:                               # brain scenes
-  shout_fill_boost: 1.0
+  shout_whiten: 0.6
 """
 
 

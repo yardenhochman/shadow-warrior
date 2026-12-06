@@ -934,11 +934,7 @@ function onTunable(key) {
   if (key === 'leds_per_column' && rig.n !== cfg.leds_per_column) { rig.resize(cfg.leds_per_column); brainLeds.enter(sm.currentState, rig.n); }
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
-  if (key === 'shout_meter_shout_scale') brainLeds.updateMeterScale();
-  if (key === 'shout_fill_boost' || key === 'shout_low_flame') brainLeds.updateLook();
-  if (key === 'shout_alive' || key === 'shout_sparks' || key === 'shout_charge') brainLeds.updateLife();
-  if (key === 'shout_flicker' || key === 'shout_flicker_dir' || key === 'shout_electric') brainLeds.updateElec();
-  if (key === 'shout_fill_hue' || key === 'shout_white_point' || key === 'shout_white_exp') brainLeds.updateFill();
+  if (key === 'shout_whiten' || key === 'shout_flicker_at' || key === 'shout_flicker_hz' || key === 'shout_blast_sec') brainLeds.updateTank();
   if (key === 'strong_echoes' || key === 'timing_fall_from_led0' || key === 'punch_flash_ms' || key.startsWith('meter_')) brainLeds.updateFx();
   if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix' || key === 'beat_smooth') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;

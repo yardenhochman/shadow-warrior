@@ -748,7 +748,9 @@ mod tests {
     async fn rig(tweak: impl FnOnce(&mut Config)) -> Rig {
         let mut config = Config::default();
         config.arena.cooldown_duration_sec = 0;
-        config.arena.energy_curve = 0.0; // these tests count linear shout points; the curve has its own tests (scoring.rs)
+        // these tests count linear shout points; the curve has its own tests (scoring.rs)
+        config.arena.energy_gain_start = 1.0;
+        config.arena.energy_gain_end = 1.0;
         tweak(&mut config);
         let bus: SharedEventBus = Arc::new(EventBus::new(256));
         let sm = Arc::new(StateMachine::new(bus.clone()));

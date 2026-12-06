@@ -5,8 +5,8 @@
 // Layers and what gates them (wired in main.js / brainleds.js / sfx.js):
 //   sound.*           the Mixer channel's on flag (sfx.mix[id].on, gain 0 and no playback_active when music is off)
 //   light.shout       BrainLeds.shout -> LedRenderer.shout (and rig.shout in the design sandbox)
-//   light.meter       BrainLeds.meterFrame -> shout_level (the live voice meter), 0 when off; its sliders are the
-//                     brain's led.shout_meter_shout_scale and audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms
+//   light.meter       BrainLeds.meterFrame -> shout_level (the live voice meter, drawn in FIGHT only since 6.12), 0 when off; its sliders are the
+//                     brain's audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms
 //   light.punch       BrainLeds.punch -> LedRenderer.punch (and rig.punch in the design sandbox)
 //   light.beat/drums  BrainLeds.beatOn / beat.drums (together with the beat_dance / drum_hits tunables)
 //   light.background  masks the renderer frame (SHOUT bar / FIGHT look) except just after a shout or punch
@@ -49,29 +49,22 @@ export const ITEMS = [
   { id: 'light.punch', group: 'reactions', name: 'Punch response (FIGHT master)', desc: 'Master switch of every punch light in FIGHT: with it off a punch shows nothing, whatever the items below say. The presets\' own random punch effects (blip, slash, thunder...) are retired: each punch is the flash, rise and fall below. Strength slider = how bright punch lights and screen flashes are.', tags: ['lights', 'punch'], slider: 'hit_fx_intensity' },
 
   { id: 'light.background', group: 'shoutmeter', name: 'Points bar (SHOUT)', strengthLabel: 'Brightness',
-    desc: 'The bar that fills with the points people earn by shouting (a new colour each session, brighter and whiter toward the top, strong white when full; then the fight starts). Off shows it only for a moment after a shout. Brightness dims the whole SHOUT frame, voice level included. The FIGHT background look has its own switch.',
+    desc: 'The charging tank (Yarden 6.12): one solid fill in the effect\'s shout colour (storm blue, inferno orange, neon pink...) rises from the bottom with the points people earn by shouting, brighter and whiter as it rises, its top LED the brightest point. Near the top the whole fill flickers white, yellow and red; a full bar blasts the whole strip white and the fight starts. Off shows it only for a moment after a shout. Brightness dims the whole SHOUT frame.',
     tags: ['lights', 'shout', 'flow'],
-    sliders: [{ key: 'shout_fill_hue', name: 'Fill colour (hue)', help: '-1 = a new colour each WARMING session from a pleasant palette; 0-360 = one fixed hue.' },
-      { key: 'shout_white_point', name: 'Whitens from (bar level)', help: 'Bar level from which the fill brightens and desaturates toward white, ending as a strong white at full. 1 = never.' },
-      { key: 'shout_white_exp', name: 'Whitening exponent', help: 'Shape of the ramp above that level: 1 = even, 2 = slow then fast; 1 (default), higher = nearly all at the very top.' },
+    sliders: [{ key: 'shout_whiten', name: 'Whitening', help: 'How white the fill is when the bar is full (it gets brighter and whiter as it rises). 0.6 (default); 0 = the pure shout colour all the way.' },
+      { key: 'shout_flicker_at', name: 'Final stretch from (bar level)', help: 'From this bar level until full the whole fill flickers white, yellow and red. 0.88 (default); 1 = never.' },
+      { key: 'shout_flicker_hz', name: 'Final stretch flicker rate', help: 'Colour changes per second in that final stretch. 8 (default): each colour holds 125 ms, about 4 frames on the strip.' },
+      { key: 'shout_blast_sec', name: 'Full-bar blast length (s)', help: 'A full bar blasts the whole strip white, fading over this many seconds into the fight. 1.2 (default); 0 = no blast.' },
       { key: 'talk_fill_min_db', name: 'Talk fill from (dB over floor)', help: 'Ordinary talk this far above the room moves the SHOUT bar a little (first part only). Default 20.' },
       { key: 'talk_points_per_sec', name: 'Talk fill rate (pts/s at 30 dB)', help: 'Default 20 = 6% of the bar in 3 s of talk at 30 dB; linear down to 0 at the start level.' },
       { key: 'talk_fill_cap', name: 'Talk fill cap (share of bar)', help: 'Talk stops here and holds the bar against the drain; above it only shouts count. Default 0.15; 0 = off.' },
-      { key: 'shout_fill_boost', name: 'Points bar fill brightness', help: 'How bright the filled part of the points bar is, with a bright leading edge: 1 (default) = full brightness of the effect\'s own colour, 0 = the effect\'s dimmer bar, up to 2 = whiter and brighter edge. The voice level stays secondary.' },
-      { key: 'shout_low_flame', name: 'Low flame above the bar', help: 'The small flame above the points bar that follows any sound, speech included, and rises on a shout. 0 = off, 1 = default, 2 = stronger.' },
-      { key: 'shout_alive', name: 'Alive fill (flicker)', help: 'The fill keeps the effect\'s own flicker and gets a flicker that grows from 35% to a full bar (dims only, never dark). 0 = flat bar, 1 = default.' },
-      { key: 'shout_sparks', name: 'Sparks off the fill line', help: 'Sparks leave the top of the bar in its colour, more and higher as it fills; the line crackles from 50%. 0 = off.' },
-      { key: 'shout_charge', name: 'Charge-up near the top', help: 'Arcs through the top of the bar from 70%, a faster pulse from 90%, a brief strobe at full. 0 = off.' },
-      { key: 'shout_flicker', name: 'Build-up flicker', help: 'The bar flickers while it fills: fast and nervous at first, slowing into big heavy pulses near the top (see the direction). Dips never go dark. 0 = off, 1 = default.' },
-      { key: 'shout_flicker_dir', name: 'Flicker direction', help: '1 (default) = gets slower as the bar fills; -1 = gets faster as it fills; 0 = one steady rate.' },
-      { key: 'shout_electric', name: 'Electricity', help: 'From about half the bar: short bright arcs jump through the top of the bar and above it, with crackle, in the effect\'s colours; more often and longer as it fills. 0 = off, 1 = default.' },
-      { key: 'energy_curve', name: 'SHOUT bar fill curve', help: 'The bar fills fast at first and slower toward the end: shout points count 1+curve on an empty bar, falling to 1-curve on a full one. 0.35 (default); 0 = linear. A whole bar still takes about 10 s of normal shouting.' }],
-    preview2: { id: 'fullbar', name: 'Full bar moment', title: 'Play the moment the points bar is full: the whole bar flashes white for 3 s (in the game the fight starts right then)' } },
-  { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs (SHOUT, and FIGHT at half strength)', strengthLabel: 'Height',
-    desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, over the points bar. Height stretches it (100% = the brain\'s).',
+      { key: 'energy_gain_start', name: 'Fill gain on an empty bar', help: 'Shout points count this much on an empty bar, sliding evenly to the full-bar gain: the first shouts race ahead. 1.7 (default, the 17.11 simulator\'s); both 1 = linear.' },
+      { key: 'energy_gain_end', name: 'Fill gain near full', help: 'Shout points count this much just below full: every step is harder than the last, so the top takes longest. 0.65 (default); lower = more tension at the end.' }],
+    preview2: { id: 'fullbar', name: 'Full bar moment', title: 'Play the moment the points bar is full: the whole strip blasts white and fades (in the game the fight starts right then)' } },
+  { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs (FIGHT, at half strength)', strengthLabel: 'Height',
+    desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, in FIGHT. SHOUT shows only the charging tank (Yarden 6.12). Height stretches it (100% = the brain\'s).',
     tags: ['lights', 'shout'],
     sliders: [
-      { key: 'shout_meter_shout_scale', name: 'Prominence over the points bar', help: 'How strongly the cyan voice level shows over the points bar. 0.4 (default) lets the points bar lead; 1 = full brightness; 0 = hidden.' },
       { key: 'shout_meter_shout_lo_db', name: 'Sensitivity: starts at', help: 'Loudness above the room noise where the voice level starts to rise. Lower = quieter voices show.' },
       { key: 'shout_meter_shout_hi_db', name: 'Sensitivity: full at', help: 'Loudness above the room noise where it reaches the top of the column. Lower = it fills more easily.' },
       { key: 'shout_meter_release_ms', name: 'Fall speed', help: 'How quickly the level drops once the shouting stops, in ms. Lower = falls faster.' },

@@ -1,8 +1,8 @@
 //! Neon dojo: thin neon lines on black, chasing segments, slashes, outlines.
 //! Port of `PRESETS.neon` (presets.js).
 use crate::math::DetMath;
-use super::rig::{fract, hash, hsv, lerp, smooth, Fx, Rig, Tier};
-use super::{kd, kicks, warm_base, KindDef, Look};
+use super::rig::{fract, hash, hsv, smooth, Fx, Rig, Tier};
+use super::{kd, KindDef, Look};
 
 pub struct Neon;
 
@@ -13,43 +13,6 @@ const HEAVY: [KindDef; 3] =
 const SHOUT: [KindDef; 1] = [kd("Sonic lines", 174.0, false, 1.0)];
 
 impl Look for Neon {
-    fn shout(&self, r: &mut Rig, t: f32, energy: f32) {
-        let (e, stage) = warm_base(r, energy);
-        let (c, sk) = (r.cf, r.stage_kick);
-        let hue = lerp(285.0, 375.0, e);
-        r.fill(|x, _| {
-            let tick = (x * 10.0 - (x * 10.0).round()).abs() < 0.06;
-            if x < e {
-                let v = if tick {
-                    if stage >= 3 && (t * 12.0 + c).floor() as i32 % 2 != 0 {
-                        0.9
-                    } else {
-                        0.55
-                    }
-                } else {
-                    0.06
-                };
-                return hsv(hue - 30.0 * (1.0 - x / e.max(0.01)), 0.9, v + 0.35 * sk);
-            }
-            if x < e + 0.014 {
-                return hsv(hue + 15.0, 0.35, 1.0);
-            }
-            if tick {
-                hsv(270.0, 0.8, 0.07)
-            } else {
-                [0.0; 3]
-            }
-        });
-        if stage >= 2 {
-            r.glow(e + 0.03, 0.006, hsv(hue + 40.0, 0.6, 1.0), 0.7);
-        }
-        for k in 0..[0, 1, 2, 4][stage] {
-            let kf = k as f32;
-            let x = fract(t * (0.6 + 0.3 * kf) + kf * 0.37 + c * 0.25) * e;
-            r.glow_band_s(x - 0.02, x + 0.02, hsv(hue + 30.0, 0.6, 1.0), 0.85, 0.004);
-        }
-        kicks(r, e, hsv(hue + 20.0, 0.35, 1.0), 0.02);
-    }
 
     fn fight(&self, r: &mut Rig, t: f32) {
         let rg = r.rage;

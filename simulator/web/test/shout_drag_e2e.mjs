@@ -107,6 +107,8 @@ try {
     await sleep(600);
     const mid = await page.evaluate(() => ({ tip: document.getElementById('shoutDragTip').textContent, hidden: document.getElementById('shoutDragTip').hidden, slider: +document.getElementById('shoutLoud').value, cfgdb: window.sim.cfg.synth_shout_db, val: document.getElementById('shoutLoudVal').textContent }));
     check(!mid.hidden && /^65 dB above background · fills in [\d.]+ s/.test(mid.tip), `readout while dragging: "${mid.tip}"`);
+    // the fill curve (1.7 -> 0.65, 6.12): a loud (2x) shout fills in 5 s x ln(1.7/0.65)/1.05 = 4.6 s, not the linear 5.0
+    check(/fills in 4\.6 s/.test(mid.tip), `the readout counts the fill curve: 65 dB fills in 4.6 s ("${mid.tip}")`);
     check(mid.cfgdb === 65 && mid.slider === 65 && mid.val === '65 dB', `(a) dB rose 25: slider ${mid.slider}, cfg ${mid.cfgdb}, label "${mid.val}"`);
     await page.screenshot({ path: `${OUT}/drag-desktop.png` });
     await sleep(HOLD_S * 1000 - 700);

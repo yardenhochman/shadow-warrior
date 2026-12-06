@@ -1,72 +1,22 @@
 //! Scene constructors: which layers, in which order, for each arena state.
 use super::layers::{
-    Ember, EmberStyle, EnergyBar, EnergyBarStyle, FightFx, FightFxStyle, PunchPulse, PunchStyle, ShoutGlow,
-    ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
+    Ember, EmberStyle, EnergyBar, EnergyBarStyle, FightFx, FightFxStyle, PunchPulse, PunchStyle, ShoutMeter,
+    ShoutMeterStyle, ShoutRipple, ShoutRippleStyle, ShoutTank, ShoutTankStyle,
 };
 use super::presets::signatures::SignatureLayer;
 use super::presets::accent::AccentLayer;
-use super::presets::{Mode, PresetId, PresetLayer, ShoutLook};
+use super::presets::{shout_colour, PresetId, PresetLayer};
 use super::layers::fight_fx::{FlashTakeover, RiseTop};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
-/// Most one-shot layers alive at once in warming (it spawns none today).
-const MAX_ONESHOTS: usize = 32;
 /// Most punch pulses alive at once per strip in a fight; the oldest is dropped beyond this.
 pub const FIGHT_MAX_PULSES: usize = 8;
 
-#[cfg(test)]
-/// SHOUT (this function keeps its old name): the persistent energy bar with the live shout glow added around its head.
-pub fn warming(len: usize) -> Compositor {
-    warming_with(len, ShoutMeterStyle::default())
-}
-
-/// WARMING with an explicit shout meter look: bar, then the live shout meter (screened over the
-/// bar, from the base up to `shout_level`), then the glow. Intensity 0 leaves the meter out.
-pub fn warming_with(len: usize, meter: ShoutMeterStyle) -> Compositor {
-    let mut c = Compositor::new(len, MAX_ONESHOTS);
-    c.push(
-        Box::new(EnergyBar::new(EnergyBarStyle::default())),
-        Blend::Normal,
-        1.0,
-    );
-    if meter.intensity > 0.0 {
-        c.push(Box::new(ShoutMeter::new(meter)), Blend::Screen, 1.0);
-    }
-    c.push(
-        Box::new(ShoutGlow::new(ShoutGlowStyle::default())),
-        Blend::Add,
-        1.0,
-    );
-    c
-}
-
-/// SHOUT drawn by an effect preset (docs/LEDS.md, presets): the preset's energy bar look, then the
-/// live shout meter screened over it. Shout kicks are the preset's own (no `ShoutGlow`).
-pub fn warming_preset(layout: ColumnLayout, meter: ShoutMeterStyle, preset: PresetId) -> Compositor {
-    warming_preset_look(layout, meter, preset, ShoutLook::OFF)
-}
-
-/// [`warming_preset`] with the SHOUT bar emphasis and low flame (`led.shout_fill_boost`, `led.shout_low_flame`).
-pub fn warming_preset_look(layout: ColumnLayout, meter: ShoutMeterStyle, preset: PresetId, look: ShoutLook) -> Compositor {
-    let mut c = Compositor::new(layout.leds, 0);
-    c.push(
-        Box::new(
-            PresetLayer::new(
-                preset,
-                Mode::Shout,
-                layout.leds,
-                layout.column,
-                layout.columns_total,
-                layout.bag_distance,
-            )
-            .with_shout_look(look),
-        ),
-        Blend::Normal,
-        1.0,
-    );
-    if meter.intensity > 0.0 {
-        c.push(Box::new(ShoutMeter::new(meter)), Blend::Screen, 1.0);
-    }
+/// SHOUT: the charging tank (`layers::shout_tank`, Yarden 6.12) in the shout colour of `preset` (`None` = the classic
+/// colour). One layer, nothing over it.
+pub fn shout_tank(len: usize, preset: Option<PresetId>, style: ShoutTankStyle) -> Compositor {
+    let mut c = Compositor::new(len, 0);
+    c.push(Box::new(ShoutTank::new(shout_colour(preset), style)), Blend::Normal, 1.0);
     c
 }
 
@@ -159,7 +109,6 @@ impl FightScene {
             comp.push(
                 Box::new(PresetLayer::new(
                     preset,
-                    Mode::Fight,
                     layout.leds,
                     layout.column,
                     layout.columns_total,
@@ -310,9 +259,24 @@ mod tests {
     use crate::layer::Punch;
     use crate::preview;
 
+    /// The voice meter screened over a plain energy bar (the FIGHT scene's optional bar and meter), as one strip.
+    fn warming(len: usize) -> Compositor {
+        warming_with(len, ShoutMeterStyle::default())
+    }
+
+    fn warming_with(len: usize, meter: ShoutMeterStyle) -> Compositor {
+        let mut c = Compositor::new(len, 0);
+        c.push(Box::new(EnergyBar::new(EnergyBarStyle::default())), Blend::Normal, 1.0);
+        if meter.intensity > 0.0 {
+            c.push(Box::new(ShoutMeter::new(meter)), Blend::Screen, 1.0);
+        }
+        c
+    }
+
     /// WARMING as the arena plays it: shouts raise the energy in steps (it drains very slowly,
     /// 0.5 of 100 points per second) and each shout is a short loud burst on the live level.
     fn warming_frames(seconds: f32, fps: f32) -> Vec<Vec<u8>> {
+        let mut c = shout_tank(180, None, ShoutTankStyle::default());
         // (time, energy gained 0..1)
         let shouts = [
             (1.0, 0.18),
@@ -321,7 +285,6 @@ mod tests {
             (7.0, 0.17),
             (9.5, 0.45),
         ];
-        let mut c = warming(180);
         let (dt, mut energy, mut frames) = (1.0 / fps, 0.0f32, Vec::new());
         for f in 0..(seconds * fps) as usize {
             let t = f as f32 * dt;
