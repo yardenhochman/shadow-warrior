@@ -268,7 +268,7 @@ if (OLDTREE) {
   check(!/ActivityMeter|TIER_NAMES|PALETTE_NAMES|meterParkLevel|mixPalette/.test(src), 'lab.js no longer uses the theme meter (ActivityMeter, tiers, palette names, level parking)');
   const rs = readFileSync(join(lab, 'effects/rise.js'), 'utf8') + readFileSync(join(lab, 'effects/flash.js'), 'utf8') + readFileSync(join(lab, 'effects/fight.js'), 'utf8');
   check(!/mixPalette|beatFallback|inp\.meter/.test(rs), 'rise / flash / fight draw no palette shift');
-  check(FIGHT.meta.axes.length === 2 && PUNCH.meta.axes.length === 2 && FIGHT.meta.axes.every((a) => a.rows.length === 9) && FIGHT.meta.axes.every((a) => a.rows.every((r) => FIGHT.params.some((d) => d.key === r.from) && FIGHT.params.some((d) => d.key === r.to) && FIGHT.params.some((d) => d.key === r.on))), 'timing tab: nine effect rows on each of the 2 axes, every row names real params');
+  check(FIGHT.meta.axes.length === 2 && PUNCH.meta.axes.length === 2 && FIGHT.meta.axes.every((a) => a.rows.filter((r) => r.of === 'fight').length === 9) && FIGHT.meta.axes.every((a) => a.rows.filter((r) => r.of === 'fight').every((r) => FIGHT.params.some((d) => d.key === r.from) && FIGHT.params.some((d) => d.key === r.to) && FIGHT.params.some((d) => d.key === r.on))), 'timing tab: nine effect rows on each of the 2 axes (the power axis also lists the punch layers: test/punch_layers_check.mjs), every row names real params');
   check(PUNCH.meta.axes[0].rows.length === 12 && PUNCH.meta.axes[1].rows.length === 9, 'whole-punch timing: layers + effects on power, effects on fill');
 }
 console.log(bad ? `\n${bad} check(s) FAILED` : '\nall checks passed');

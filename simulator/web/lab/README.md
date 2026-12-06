@@ -146,6 +146,14 @@ Side A (Rust / wasm) is unchanged and still shows today's game with its meter; t
   follower); "מהמכות" lets the punches drive it. There is no K.O. progress (Yarden 6.12: the knock-out is not a game element right now; the FIGHT and
   whole-punch tabs do not mention it). Stale keys of the removed meter and of the removed progress (`meterParkLevel`, `meterLevel`, `maxTier`, `heatOn`,
   `koManual`, `koLevel`, `koBar`, `koDecay`, `x_<effect>_kFrom` / `kTo`, ...) are ignored. The separate "פיצוץ K.O." tab (stage `ko`) is untouched.
+- **המכה עצמה (the punch's own layers, Yarden 6.12)**: above the effects table, one collapsed row per punch layer (`punchlayers.js` = the data, `lab.js` `punchLayers` = the
+  rows, same row style as the table): הבזק פגיעה, הבזק מכה חזקה, הדהודים (מכה חזקה), הדהודים חגיגיים (מכה בינונית), עמוד העלייה, **הצבע החזק (מג׳נטה: the pink/purple
+  after a strong punch)**, ניצוצות בראש העלייה, פס תזמון נופל. Collapsed: name, on/off, summary with a swatch; open: that layer's params (colour pickers collapsed) and a "נסה" button
+  (a punch at the selected test power). **No params of their own**: the controls are the very defs of `effects/flash.js` / `rise.js` (filtered by their group there), read and
+  written under `swlab:p:flash` / `swlab:p:rise`, which the FIGHT punch (punch.js -> `inp.sub` -> `paramsOf`) already read, so FIGHT, the whole-punch tab, the dedicated tabs and
+  the phone/PC store always agree (checked, not assumed: `test/punch_layers_check.mjs`). Exception by nature: the strong colour lives in both files (`strongOn`, `strongColor`,
+  `strongFrom`, `festiveFrom`, `festiveExp` each exist in flash.js and in rise.js as separate stored values); its row writes both, shows the rise value and flags a flash value that
+  drifted apart (with a button to align it). The timing tab's power axis lists these 8 layers (rows of the flash / rise params, `of`) above the nine effects.
 - **Status panel**: dance fill, how many rows are on, and which rows a punch at the selected power would fire now (the same `plan()` the
   punch uses, without moving counters); firing rows get a dot in the table. The FIGHT tab has its own power slider there; the whole-punch tab uses the drive box's.
 - **Effects table** (params group "אפקטים", `x_<effect>_<field>` keys): a collapsed row per effect (name, on/off, one-line summary), opening to
@@ -162,5 +170,5 @@ Side A (Rust / wasm) is unchanged and still shows today's game with its meter; t
   effects, every Nth, max-per-punch priority, preview = real punch (random mix), scene vs picked vs original colours (tierfx draws each), no K.O. progress left in the FIGHT / whole-punch params, help, labels, axes and wiring, the
   follower against the old `ActivityMeter`, and the "all effects off" identity: the whole B frames (FIGHT tab with and without the punch, parked and live fill,
   whole-punch tab, 5 columns) equal git `ce6ea84` at max tier 1 with the heat ring off, so the liked look is untouched. Not covered by node: the DOM wiring
-  (checked by a headless 400 px browser run: expand, toggle, gates, "נסה", slider persistence, timing axes).
+  (checked by a headless 400 px browser run: expand, toggle, gates, "נסה", slider persistence, timing axes; the punch layer rows by `test/punch_layers_e2e.mjs`: collapsed/expanded at 400x850 and 1300x800, strong colour off / new colour changes the B strip, the rise and flash tabs show the same value).
 - `effects/tierfx.js` plays the effects (a port of presets/rig.rs, accent.rs and the preset tables). Hail / gust / rumble etc. are the game's drawings.

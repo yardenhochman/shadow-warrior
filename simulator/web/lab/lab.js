@@ -11,6 +11,7 @@ import { scorePunch, energyCurveGain, shoutFillSecs } from '../js/scoring.js';
 import { createStore } from './store.js';
 import { FightState, rustMeterCfgOf, fxRowsOf, maxExtraOf, colsOf, COL_MODES } from './fightfx.js';
 import { EFFECTS } from './tierset.js';
+import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS } from './punchlayers.js';
 
 const $ = (id) => document.getElementById(id);
 const N = 180;
@@ -496,6 +497,57 @@ function fightUI() {
   const r = current?.meterStatus();
   e.rust.textContent = r ? `Rust (המשחק, מהמכות) פס מלא ${r.background.toFixed(3)} · שלב ${r.tier}` : 'Rust: אין (wasm לא נטען)';
 }
+/** The punch itself in the FIGHT tab (Yarden 6.12): a collapsed row per punch layer (punchlayers.js), above the effects table. The controls ARE the flash / rise
+ *  tabs' params (swlab:p:flash / swlab:p:rise, the keys the FIGHT punch reads through paramsOf): nothing is copied, so a change here shows in the dedicated tabs,
+ *  the whole-punch tab and on the phone, and the other way round. */
+function punchLayers(box) {
+  const wrap = mk('div', 'fxtable', box, 'punchLayers');
+  mk('h5', 'subhead', wrap).textContent = 'המכה עצמה';
+  mk('p', 'hint', wrap).textContent = 'כל שכבה של המכה בשורה: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. אלה אותם פרמטרים בדיוק של הלשוניות "הבזק והדהוד" ו"עמוד עלייה" (לא עותק): שינוי כאן מופיע שם, ושינוי שם מופיע כאן.';
+  const modOf = (fx) => protos[fx]?.mod, put = (fx, k, v) => { const o = store.get(`swlab:p:${fx}`) || {}; o[k] = v; store.set(`swlab:p:${fx}`, o); };
+  const set = (L, k, v) => { for (const fx of layerWrites(L, k)) put(fx, k, v); };
+  const P = () => ({ flash: paramsOf('flash'), rise: paramsOf('rise') });
+  const sceneHex = () => toHex(riseColour(scene));
+  const repaints = [];
+  for (const L of LAYERS) {
+    const defs = layerDefs(L, modOf); if (!defs.length) continue;
+    const det = mk('details', 'fxrow plrow', wrap, `pl-${L.id}`), sm = mk('summary', null, det), body = mk('div', 'fxbody', det);
+    const nm = mk('span', 'fxname', sm); nm.append(L.name);
+    const tog = mk('button', 'fxon', sm); tog.type = 'button'; tog.id = `plon-${L.id}`;
+    const sum = mk('span', 'fxsum', sm);
+    const key = `pl-${L.id}`;
+    det.open = fxOpen.has(key); det.addEventListener('toggle', () => { det[det.open ? 'setAttribute' : 'removeAttribute']('open', ''); if (det.open) fxOpen.add(key); else fxOpen.delete(key); });
+    const dim = [], chips = mk('div', 'fxchips', body); chips.title = 'הצבעים כרגע';
+    const paint = () => {
+      const pv = P(), own = pv[L.fx], on = own[L.on] > 0, S = summaryOf(L, pv, sceneHex());
+      sum.replaceChildren(...S.chips.map((c) => { const i = mk('i', 'chip sm'); i.style.background = c; return i; }), document.createTextNode(S.text));
+      tog.textContent = on ? 'דולק' : 'כבוי'; tog.classList.toggle('on', on); tog.setAttribute('aria-pressed', String(on)); det.classList.toggle('isoff', !on);
+      chips.replaceChildren(...S.chips.map((c) => { const i = mk('i', 'chip'); i.style.background = c; i.title = c; return i; }));
+      for (const [el, d] of dim) { el.classList.toggle('dim', !d.when(own)); el.title = d.when(own) ? '' : 'לא פעיל בהגדרה הנוכחית'; }
+      if (mism) { const diff = STRONG_KEYS.filter((k) => pv.flash[k] !== pv.rise[k]); mism.hidden = !diff.length; mismTxt.textContent = `בלשונית "הבזק והדהוד" הערכים שונים (${diff.join(', ')}). השורה הזאת מראה את ערכי העלייה.`; }
+    };
+    repaints.push(paint);
+    tog.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); set(L, L.on, P()[L.fx][L.on] > 0 ? 0 : 1); paint(); };
+    if (L.note) mk('p', 'hint plnote', body).textContent = L.note;
+    mk('p', 'hint', body).textContent = L.help;
+    let mism = null, mismTxt = null;
+    if (L.mirror) {
+      mism = mk('div', 'plmism', body); mismTxt = mk('span', null, mism);
+      buttons(mism, [['יישר את ההבזק לערכי העלייה', () => { const r = paramsOf('rise'); for (const k of STRONG_KEYS) put('flash', k, r[k]); buildParams(); }, `plsync-${L.id}`]]);
+    }
+    const cols = defs.filter((d) => d.type === 'color'), cd = cols.length ? mk('details', 'fxcols', body, `plc-${L.id}`) : null;
+    if (cd) mk('summary', null, cd).textContent = 'בחירת צבע (בורר צבעים)';
+    const own0 = P()[L.fx];
+    for (const d of defs) {
+      if (d.type === 'color') { colorPick(cd, { ...d, value: own0[d.key] }, (hex) => { set(L, d.key, hex); repaints.forEach((f) => f()); }); continue; }
+      slider(body, { ...d, value: own0[d.key] }, (v) => { set(L, d.key, v); repaints.forEach((f) => f()); }, `pls-${L.id}-${d.key}`);
+      if (d.when) dim.push([body.lastElementChild, d]);
+    }
+    if (cd) body.append(cd);   // the colour pickers (collapsed) after the sliders
+    const tr = buttons(body, [['▶ נסה (מכה בעוצמה שנבחרה)', fireNow, `pltry-${L.id}`]]); tr.classList.add('fxtry');
+    paint();
+  }
+}
 /** The effects table (in the FIGHT tab's params, group אפקטים): a collapsed row per effect; opens to its gates, brightness and colours. */
 function fxTable(box) {
   const defs = protos.fight.mod.params, by = Object.fromEntries(defs.map((d) => [d.key, d])), get = () => paramsOf('fight');
@@ -845,7 +897,7 @@ function buildParams() {
   const dimmable = []; // params that only matter for some values of another one (d.when(params)): dimmed, not hidden
   const refreshWhen = () => { const pv = paramsOf(name); for (const [el, d] of dimmable) { el.classList.toggle('dim', !d.when(pv)); el.title = d.when(pv) ? '' : 'לא פעיל בהגדרה הנוכחית'; } };
   let tblDone = false;
-  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } if (d.table) { if (!tblDone) { tblDone = true; fxTable(box); } continue; } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; const imp = d.onPick?.(paramsOf(name)); const changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(name)[k] !== x); Object.assign(s, imp || {}); store.set(`swlab:p:${name}`, s); refreshWhen(); if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); } }); if (d.when) dimmable.push([box.lastElementChild, d]); }
+  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } if (d.table) { if (!tblDone) { tblDone = true; if (name === 'fight') { punchLayers(box); mk('h5', 'subhead', box).textContent = 'האפקטים הנוספים'; } fxTable(box); } continue; } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; const imp = d.onPick?.(paramsOf(name)); const changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(name)[k] !== x); Object.assign(s, imp || {}); store.set(`swlab:p:${name}`, s); refreshWhen(); if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); } }); if (d.when) dimmable.push([box.lastElementChild, d]); }
   refreshWhen();
   if (!defs.length) box.textContent = 'לאפקט הזה אין פרמטרים.';
   aSideInfo(box);

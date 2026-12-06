@@ -15,13 +15,14 @@ import { BeatLayer, beatStyle, BEAT_STYLE } from '../../js/beatlayer.js';
 import { riseColour } from '../fxlib.js';
 import { BEAT_MODES } from '../info.js';
 import { fxTableParams, effectTimelineRows } from '../fightfx.js';
+import { layerTimelineRows } from '../punchlayers.js';
 import { beatTargets, beatField, beatLift, BackgroundEnvelope, METER_DEFAULTS as MD, METER_CONSTS as MC } from '../meter.js';
 
 const G_DANCE = 'ריקוד', G_FULL = 'מילוי הריקוד', G_FX = 'אפקטים';
 const pw = (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower;
-/** The timing tab's axes (lab.js timeline): the effect rows on the punch power, on the dance fill. */
+/** The timing tab's axes (lab.js timeline): the punch's own layers (punchlayers.js, the flash / rise params) and the effect rows on the punch power; the effect rows on the dance fill. */
 export const axes = [
-  { id: 'p', label: 'עוצמת המכה (power)', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), at: pw, rows: effectTimelineRows('p'), pointText: '100' },
+  { id: 'p', label: 'עוצמת המכה (power)', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), at: pw, rows: [...layerTimelineRows(), ...effectTimelineRows('p')], pointText: '100' },
   { id: 'f', label: 'מילוי הריקוד', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, at: (s) => s.fight?.full ?? 0, rows: effectTimelineRows('f') },
 ];
 export const meta = { title: 'FIGHT: ריקוד + אפקטים', strips: 5, fold: 'max',

@@ -210,3 +210,8 @@ figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
   .ptabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }   /* one row: a wrapped sticky bar would eat the screen */
   .ptabs button { flex: none; }
 }
+.fxsum .chip.sm { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); display: inline-block; vertical-align: -1px; margin-inline-end: 6px; }
+.plnote { color: var(--acc); font-weight: 600; }
+.plmism { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 12px; margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 8px; }
+.plmism .btns { margin: 0; }
+.plmism[hidden] { display: none; }
