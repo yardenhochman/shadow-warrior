@@ -4,6 +4,7 @@
 // generator), so it compares per phase: lit LEDs, the fill colour at LED 0, the mean colour of the strip, dark frames
 // (the blackouts), and where the end sequence's phases start.
 //   node simulator/web/test/shout_fx_parity.mjs [params.json]     (params: a lab export or a bare params object)
+// Seeded (SHOUT_PARITY_SEED, default 1): a run is reproducible. Other seeds fail the random-phase mean bounds about 1 run in 8 (40 seeds: 5 fails, by 0.3 to 2.5 over the bound), so a failure at a new seed means the bound is loose for noise, not necessarily a broken look.
 //   node simulator/web/test/shout_fx_parity.mjs simulator/web/test/fixtures/yarden_lab_shout_6_12.json   (his saved look, all keys; the flying head is in shout_cap_parity.mjs)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,13 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 wasm.initSync({ module: readFileSync(here + '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm') });
 
 const N = 180, DT = 1 / 30;
+// The lab proto draws sparks, bolts, the fireball flicker and the fireworks with Math.random; the renderer uses a seeded generator.
+// Unseeded, the mean-colour bounds of those random phases failed about 1 run in 3 (7.12: 10.46 vs 10.0, 14.07 vs 12.0). Math.random is
+// replaced here by a seeded generator (mulberry32), so a run is reproducible; SHOUT_PARITY_SEED=<n> tries another stream
+// (the seed is printed, a failure at any seed can be replayed).
+const SEED = Number(process.env.SHOUT_PARITY_SEED ?? 1) >>> 0;
+{ let a = SEED; Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+console.log(`lab randomness seeded: Math.random = mulberry32(${SEED}) (SHOUT_PARITY_SEED to change)`);
 const labDefs = Object.fromEntries(lab.params.map((d) => [d.key, d.def]));   // every lab key, the flying white head's cap* too (the renderer has them since 6.12)
 const arg = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : null;
 // the params under test: the renderer's defaults (Yarden's tuned values), or a file over them
