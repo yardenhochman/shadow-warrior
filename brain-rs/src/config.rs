@@ -969,6 +969,9 @@ pub struct MusicConfig {
     pub formats: Vec<String>,
     pub shuffle: bool,
     pub volume: f32,
+    /// Seconds the fight music takes to fade out from the start of COOLDOWN (0 = stop at once; capped by the cooldown
+    /// length). Default 4: the simulator's `cooldown_music_fade_sec`, docs/GAME.md.
+    pub cooldown_fade_sec: f32,
 }
 
 impl Default for MusicConfig {
@@ -978,6 +981,7 @@ impl Default for MusicConfig {
             formats: vec!["mp3".to_string(), "flac".to_string(), "wav".to_string(), "m4a".to_string()],
             shuffle: true,
             volume: 0.8,
+            cooldown_fade_sec: 4.0,
         }
     }
 }

@@ -129,7 +129,7 @@ async fn run() -> Result<()> {
     let audio_manager = Arc::new(AudioManager::new(config.audio.clone(), event_bus.clone()).with_config_store(config_store.clone()));
     info!("Audio manager initialized");
 
-    let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()).with_cooldown_fade_sec(config.arena.cooldown_duration_sec as f32));
+    let music_manager = Arc::new(MusicManager::new(config.music.clone(), event_bus.clone()).with_cooldown_fade_sec(config.music.cooldown_fade_sec.min(config.arena.cooldown_duration_sec as f32)));
     // A fight plays the one song it started with; its end ends the fight (docs/GAME.md).
     music_manager.set_single_track(true);
     info!("Music manager initialized");

@@ -214,6 +214,7 @@ music:
     - "m4a"
   shuffle: true
   volume: 0.8
+  cooldown_fade_sec: 4             # the fight music fades out over the first seconds of COOLDOWN, whatever ended the fight (0 = stops at once)
 
 # Event-triggered sound effects and voice lines from files (docs/SOUND.md). Off by default.
 # Cue names: session_started, energy_full, fight_started, fight_ended (or the per-reason

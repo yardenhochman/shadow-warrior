@@ -541,7 +541,7 @@ enum MusicCue {
 }
 
 /// The fight ends into COOLDOWN (`SessionEnded`, `FIGHT -> COOLDOWN`): the music fades out
-/// over the cooldown. FIGHT -> any other state stops it at once, and leaving COOLDOWN stops it
+/// over the first `music.cooldown_fade_sec` of the cooldown. FIGHT -> any other state stops it at once, and leaving COOLDOWN stops it
 /// for good.
 fn music_cue(event: &Event) -> MusicCue {
     match event {
@@ -561,7 +561,7 @@ fn fade_gain(elapsed: Duration, total: Duration) -> f32 {
 }
 
 impl MusicManager {
-    /// Play on `FightStarted`, fade out over COOLDOWN, stop when it ends (`music_cue`).
+    /// Play on `FightStarted`, fade out at the start of COOLDOWN, stop when it ends (`music_cue`).
     pub fn start_event_loop(self: Arc<Self>) {
         let mut rx = self.event_bus.subscribe_named("music");
         tokio::spawn(async move {
@@ -607,8 +607,8 @@ impl MusicManager {
         }
     }
 
-    /// Fade the music out over `sec` seconds on entering COOLDOWN (the arena's
-    /// `cooldown_duration_sec`); 0 keeps the old stop-at-once behaviour.
+    /// Fade the music out over `sec` seconds on entering COOLDOWN (`music.cooldown_fade_sec`, at most the
+    /// arena's `cooldown_duration_sec`); 0 stops it at once.
     pub fn with_cooldown_fade_sec(self, sec: f32) -> Self {
         self.cooldown_fade_sec.store(sec.max(0.0).to_bits(), std::sync::atomic::Ordering::SeqCst);
         self
@@ -1133,6 +1133,7 @@ mod tests {
             formats: vec![],
             shuffle: false,
             volume: 1.0,
+            ..Default::default()
         };
         let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
         *m.playlist.write().await = tracks.iter().map(PathBuf::from).collect();
@@ -1480,7 +1481,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.mp3"), b"x").unwrap();
         fs::write(dir.join("segments.json"), r#"{"a.mp3": {"start": 7, "end": null}}"#).unwrap();
-        let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: false, volume: 1.0 };
+        let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: false, volume: 1.0, ..Default::default() };
         let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
         m.load_playlist().await.unwrap();
         assert_eq!(m.segments.read().await["a.mp3"], seg(7.0, None));
@@ -1578,7 +1579,7 @@ mod tests {
             fs::write(dir.join(f), b"x").unwrap();
         }
         fs::write(dir.join("schedule.json"), TWO_DAYS).unwrap();
-        let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: true, volume: 1.0 };
+        let cfg = MusicConfig { playlist_dir: dir.clone(), formats: vec!["mp3".into()], shuffle: true, volume: 1.0, ..Default::default() };
         let m = MusicManager::new(cfg, Arc::new(crate::core::EventBus::new(16)));
         m.load_playlist().await.unwrap();
         let names = |v: &Vec<PathBuf>| { let mut n: Vec<String> = v.iter().map(|p| track_name(p)).collect(); n.sort(); n };
