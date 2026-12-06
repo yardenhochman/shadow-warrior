@@ -127,12 +127,14 @@ export const ITEMS = [
   { id: 'light.victory', group: 'flow', name: 'Victory finale', desc: 'The LED finale after a knock-out: the effect preset\'s own victory when "Preset idle, fight start and victory" is on, or the design sandbox\'s. With neither, the strip has no victory finale and this switch does nothing.', tags: ['lights', 'flow'], needs: 'moments' },
 
   { id: 'leds.moments', group: 'preset', name: 'Preset idle, fight start and victory', select: 'presetCtl', defaultOff: true, tags: ['lights', 'flow'], desc: 'Which effect preset the LEDs use (Random = the brain\'s rules; Always X keeps X, also when the FIGHT bar fills). Switch on to also show the preset\'s own idle look, fight start and victory finale (off: idle glow and cooldown fire as today). Sim and PC engine only: the brain has no idle, fight-start or victory effects.' },
-  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow red breathing of the LEDs while nobody is in the arena (suspended and idle). It rises from dark when the arena empties, then breathes between the lowest and highest level, never dark. Stop installation keeps the strip dark.', tags: ['lights', 'flow'],
+  { id: 'light.idle', group: 'base', name: 'Idle glow', desc: 'The slow breathing of the LEDs (green by default) while nobody is in the arena (suspended and idle). It rises from dark when the arena empties, then breathes between the lowest and highest level, never dark. Stop installation keeps the strip dark.', tags: ['lights', 'flow'],
     sliders: [
-      { key: 'standby_hue', name: 'Colour (hue)', help: 'Hue of the breath. Default 0 = red; 120 green, 240 blue.' },
-      { key: 'standby_period_sec', name: 'Breath length (s)', help: 'Seconds per breath. Default 6.6.' },
-      { key: 'standby_floor', name: 'Lowest level', help: 'Brightness at the bottom of the breath, 0-1. Default 0.35 (never dark).' },
-      { key: 'standby_peak', name: 'Highest level', help: 'Brightness at the top of the breath, 0-1. Default 0.8.' },
+      { key: 'standby_hue', name: 'Colour (hue)', help: 'Hue of the breath. Default 138 (green); 0 red, 120 green, 240 blue.' },
+      { key: 'standby_period_sec', name: 'Breath length (s)', help: 'Seconds per breath. Default 4.' },
+      { key: 'standby_floor', name: 'Lowest level', help: 'Brightness at the bottom of the breath, 0-1. Default 0.45 (never dark).' },
+      { key: 'standby_peak', name: 'Highest level', help: 'Brightness at the top of the breath, 0-1. Default 1.' },
+      { key: 'standby_ease_sec', name: 'Ease-in (s)', help: 'Seconds from dark up to the lowest level when the arena empties. Default 4.2.' },
+      { key: 'standby_snap', name: 'Whole levels', help: 'On (default): every LED shows the same level on the real strip, no crawling lines.' },
     ] },
   { id: 'light.cooldown', group: 'base', name: 'Cooldown light', desc: 'After a fight the strip starts full in warm yellow and slowly empties from the top over the cooldown, so it shows how much cooldown is left. The slider below is the yellow light\'s brightness (0 = the old slow fade in the colour of the scene the fight ran in).', tags: ['lights', 'flow'],
     sliders: [

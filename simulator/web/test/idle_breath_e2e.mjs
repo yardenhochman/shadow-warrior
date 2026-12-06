@@ -1,15 +1,17 @@
 // The STANDBY breath on the wire (Yarden 6.12: "the light in standby should be the breaths we talked about"; docs/GAME.md
-// "Red breath", brain-rs/docs/LEDS.md "Standby: the breathing look"). The engine page (?engine=1&picks=0) on its own bridge,
+// "Standby breath", brain-rs/docs/LEDS.md "Standby: the breathing look"). The engine page (?engine=1&picks=0) on its own bridge,
 // a short cooldown (COOLDOWN drains to dark), then IDLE: every UDP packet the bridge sends to a fake WLED is recorded.
 // Checks on the IDLE wire frames (the bytes the real strip gets before WLED's master brightness):
-//  - red only (no green, no blue);
+//  - one colour, Yarden's lab values (hue 138: green, a little blue, no red);
+//  - uniform: every LED of a packet the same bytes (snap: whole duty levels, so the bridge's dither draws no lines; needs the
+//    bridge started with --bus-bri 37, as the home strip);
 //  - it breathes: the strip mean peaks above a visible floor (PEAK_MIN wire bytes: at the home strip's bus brightness 37 the old
 //    breath peaked at ~33, ~5/255 duty, and read as black) and its troughs stay lit (never dark);
-//  - the period is the spec's (6.6 s breath; any value in 5..8.5 s passes);
+//  - the period is the spec's (4 s breath; any value in 3..5 s passes);
 //  - smooth: no packet-to-packet change of the strip mean above STEP_MAX bytes, from the end of COOLDOWN through the
 //    first breath (eases in from dark, never a black-to-bright jump);
 // then Stop installation: the strip goes dark (black packets) and stays dark while stopped, and Start brings the breath back.
-//   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.81
+//   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.81 --bus-bri 37
 //   LIVE_URL=http://127.0.0.1:<port>/ FAKE_WLED=127.0.0.81 PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium [IDLE_SEC=20] [OUT=dir] \
 //     node simulator/web/test/idle_breath_e2e.mjs
 // OUT=<dir> writes idle_frames.json (t, 180 x RGB per packet) for the time-strip PNG.
@@ -24,8 +26,12 @@ if (/:8091\//.test(BASE)) { console.log('refusing to drive the live :8091 bridge
 const FAKE = process.env.FAKE_WLED || '127.0.0.81';
 if (FAKE === '192.168.1.203') { console.log('refusing to stand in for the real strip'); process.exit(2); }
 const IDLE_SEC = Number(process.env.IDLE_SEC || 20);
-// STEP_MAX: the breath's steepest wire slope is ~2-3 bytes per frame (bridge gamma 2.2, dither); the old cut into IDLE was 10.
-const PEAK_MIN = 80, TROUGH_MIN = 8, STEP_MAX = 4, PERIOD = [5, 8.5];
+// Smoothness in duty levels: snapped, the breath moves in whole levels, one level = 256 / 38 = 6.7 wire bytes at bus 37 (the
+// strip cannot show less). At its steepest the 4 s breath climbs ~0.6 level per frame, so two packets g frame times apart may
+// differ by up to ceil(SLOPE * g) + 1 levels (rounding to whole levels adds one), plus one for send jitter: g is measured at
+// the fake WLED, and a packet sent late then one on time squeeze a longer render step into a short gap. A cut from the
+// cooldown's dark to the floor is 4-5 levels in one frame (over the 3 allowed), and the first-packets check catches it too.
+const PEAK_MIN = 80, TROUGH_MIN = 8, LEVEL = 256 / 38, SLOPE = 0.65, PERIOD = [3, 5], EASE_MS = 4200;
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const problems = [], results = [];
@@ -73,20 +79,23 @@ try {
   marks.end = performance.now();
 } finally { await browser.close(); udp.close(); }
 
-const mean = (d) => { let s = 0; for (let i = 0; i < 180; i++) s += d[i * 3]; return s / 180; };
+const mean = (d) => { let s = 0; for (let i = 0; i < 180; i++) s += d[i * 3 + 1]; return s / 180; }; // green, the breath's main channel
 const span = (a, b) => wire.filter((f) => f.t >= a && f.t < b);
 check(marks.idleState === 'IDLE', `still IDLE after ${IDLE_SEC} s (${marks.idleState})`);
 const idle = span(marks.idle, marks.stop);
 check(idle.length > IDLE_SEC * 25, `${idle.length} packets at the fake WLED in ${IDLE_SEC} s of IDLE`);
 const m = idle.map((f) => mean(f.d));
 const max = Math.max(...m), avg = m.reduce((a, b) => a + b, 0) / Math.max(1, m.length);
-const settled = idle.filter((f) => f.t > marks.idle + 3000).map((f) => mean(f.d)); // after the ease-in from the cooldown's dark
+const settled = idle.filter((f) => f.t > marks.idle + EASE_MS + 500).map((f) => mean(f.d)); // after the ease-in from the cooldown's dark
 const trough = Math.min(...settled);
-let gb = 0; for (const f of idle) for (let i = 0; i < 180; i++) gb = Math.max(gb, f.d[i * 3 + 1], f.d[i * 3 + 2]);
-let maxByte = 0; for (const f of idle) for (let i = 0; i < 180; i++) maxByte = Math.max(maxByte, f.d[i * 3]);
+let red = 0, blueOver = 0, mixed = 0;
+for (const f of idle) for (let i = 0; i < 180; i++) { red = Math.max(red, f.d[i * 3]); blueOver += f.d[i * 3 + 2] > f.d[i * 3 + 1]; }
+for (const f of idle) if (f.d.some((b, i) => b !== f.d[i % 3])) mixed++;
+let maxByte = 0; for (const f of idle) for (let i = 0; i < 180; i++) maxByte = Math.max(maxByte, f.d[i * 3 + 1]);
 console.log(`IDLE wire: strip mean max ${max.toFixed(1)}, mean ${avg.toFixed(1)}, trough ${trough.toFixed(1)}, max LED byte ${maxByte}` +
   ` (home bus 37: peak duty ~${(max * 38 / 256).toFixed(1)}/255)`);
-check(gb === 0, `red only: green / blue at most ${gb}`);
+check(red === 0 && blueOver === 0, `green (hue 138): red at most ${red}, blue over green on ${blueOver} LEDs`);
+check(mixed === 0, `uniform (snap): ${mixed} of ${idle.length} packets have LEDs that differ`);
 check(max >= PEAK_MIN, `the breath peaks above a visible floor: strip mean ${max.toFixed(1)} >= ${PEAK_MIN} wire bytes`);
 check(trough >= TROUGH_MIN && trough < 0.7 * max, `the troughs stay lit and read as a breath: ${trough.toFixed(1)} (>= ${TROUGH_MIN}, < 70 % of the peak)`);
 // period: the peaks of the strip mean (a 0.5 s running mean first: the bridge's dither moves single LEDs by one level)
@@ -100,20 +109,19 @@ for (let k = 1; k < sm.length - 1; k++) {
 }
 const gaps = peaks.slice(1).map((p, i) => (p - peaks[i]) / 1000);
 const period = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : null;
-check(period != null && period >= PERIOD[0] && period <= PERIOD[1], `period ${period?.toFixed(2)} s from ${peaks.length} peaks (spec 6.6 s; ${PERIOD.join('..')} passes)`);
+check(period != null && period >= PERIOD[0] && period <= PERIOD[1], `period ${period?.toFixed(2)} s from ${peaks.length} peaks (spec 4 s; ${PERIOD.join('..')} passes)`);
 // smoothness from the last cooldown second through the whole IDLE window
 const all = span(marks.cdEnd - 1000, marks.stop);
 // Per frame time (1/30 s): the change since the last packet at least a frame earlier, divided by the frames between them,
 // so a page stall on a busy PC (the next frame catches up with the clock) is not counted as a jump, while a cut is.
-let worst = 0, at = 0, stalls = 0, j = 0;
+let worst = 0, at = 0, stalls = 0, over = null;
 for (let k = 1; k < all.length; k++) {
   if (all[k].t - all[k - 1].t > 70) stalls++;
-  while (j + 1 < k && all[j + 1].t <= all[k].t - 1000 / 30) j++;
-  if (all[k].t - all[j].t < 1000 / 30) continue;
-  const d = Math.abs(mean(all[k].d) - mean(all[j].d)) / Math.max(1, (all[k].t - all[j].t) / (1000 / 30));
-  if (d > worst) { worst = d; at = (all[k].t - marks.idle) / 1000; }
+  const g = Math.max(1, (all[k].t - all[k - 1].t) / (1000 / 30)), lv = Math.round(Math.abs(mean(all[k].d) - mean(all[k - 1].d)) / LEVEL);
+  const allowed = Math.ceil(SLOPE * g) + 2;
+  if (lv / allowed > worst) { worst = lv / allowed; at = (all[k].t - marks.idle) / 1000; over = `${lv} levels in ${g.toFixed(1)} frame times (allowed ${allowed})`; }
 }
-check(worst <= STEP_MAX, `smooth: largest change of the strip mean ${worst.toFixed(2)} bytes per frame time (at ${at.toFixed(2)} s of IDLE; <= ${STEP_MAX}; ${stalls} page stalls over 70 ms)`);
+check(worst <= 1, `smooth: worst step ${over} at ${at.toFixed(2)} s of IDLE; ${stalls} page stalls over 70 ms`);
 const first = idle.slice(0, 3).map((f) => mean(f.d));
 check(first.every((v) => v < 0.5 * max), `eases in from the cooldown's dark, no jump to bright: first IDLE packets ${first.map((v) => v.toFixed(1)).join(', ')}`);
 // Stop installation: dark

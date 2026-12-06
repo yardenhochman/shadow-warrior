@@ -5,7 +5,7 @@ Two ways to drive a WLED strip, one per arena state (states and rules: [../../do
 | State | Mode | Who animates | Look |
 |-------|------|--------------|------|
 | Off | HTTP | - | strip off; when the cause is a fault, a **red** (error) or **yellow** (network error) light in the middle of every strip, rest dark (see below) |
-| Standby | **UDP realtime** (default since 2026-12-06) | the brain, 30 fps (`led::standby`) | the red breath: a raised cosine between `led.standby_floor` 0.35 and `led.standby_peak` 0.8, `led.standby_period_sec` 6.6 s, hue `led.standby_hue` 0 (red); rises from dark over 2.5 s when STANDBY begins; the HTTP side only sends `{"on": true, "bri": standby_brightness}`. The old built-in WLED overlay below can still be configured |
+| Standby | **UDP realtime** (default since 2026-12-06) | the brain, 30 fps (`led::standby`) | the breath: a raised cosine between `led.standby_floor` 0.45 and `led.standby_peak` 1, `led.standby_period_sec` 4 s, hue `led.standby_hue` 138 (green); rises from dark over `led.standby_ease_sec` 4.2 s when STANDBY begins; the HTTP side only sends `{"on": true, "bri": standby_brightness}`. The old built-in WLED overlay below can still be configured |
 | Shout | **UDP realtime** | the brain, 30 fps | energy bar (persistent) + shout meter (live, cyan) + shout glow (live) |
 | Fight | **UDP realtime** | the brain, 30 fps | punch pulses, shout effects, music-driven effects, optional energy bar |
 | Cooldown | **built-in WLED effect** (HTTP) | the controller | "Fire 2012", Lava palette |
@@ -33,10 +33,19 @@ gamma 2.2), ~5/255 duty at WLED bus brightness 37: it read as black. Now `wled.e
 brain streams `led::standby` (brain-rs/led/src/standby.rs), the same bytes the simulator draws through the wasm build
 (`StandbyRenderer`; `led/testdata/standby_golden.txt`, checked by the crate, the brain's `stage_port` test and
 `simulator/web/test/led_parity.mjs`). One colour on every LED, level `floor + (peak - floor) * (1 - cos)/2` per
-`standby_period_sec`, starting at the floor after a 2.5 s smoothstep from dark (a cooldown ends dark, OFF is dark: never a
-jump). Tunables `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak` (sliders under
-Controls > Idle glow). Home numbers (`simulator/web/test/idle_breath_e2e.mjs`): strip mean 17-110 wire bytes, ~16/255 duty at
-the peak. On entering STANDBY the brain also sends `{"on": true, "bri": standby_brightness}` (after OFF the strip is
+`standby_period_sec`, starting at the floor after a `standby_ease_sec` smoothstep from dark (a cooldown ends dark, OFF is dark:
+never a jump). Tunables `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak`,
+`led.standby_ease_sec`, `led.standby_snap` (sliders under Controls > Idle glow); they are the lab's STANDBY keys `hue`,
+`period`, `floor`, `peak`, `ease`, `snap` one to one. Defaults since 6.12 are Yarden's lab values (hue 138, period 4, floor
+0.45, peak 1, ease 4.2, snap on; the lab's `simulator/web/lab/effects/standby.js`).
+
+**Snap (`led.standby_snap`).** Through the PC bridge an in-between level is dithered per LED, which showed as lines crawling
+along the breath (Yarden 6.12). With snap on each channel byte moves to the byte whose duty is nearest a whole number of
+duty levels (searched 24 bytes each side, under half a level = 0; `led::standby::snap`, a port of the lab's
+`StripPipe.snap`), so the bridge's spatial dither (SPATIAL_SNAP 0.1) holds every LED on that level. The levels depend on the
+bridge's pipeline: the simulator engine takes `brightness`, `gamma` and the WLED `bus_bri` from the bridge status
+(`live.status.wled`, main.js `brainLeds.stripPipe`), and the home strip's 0.7 / 2.2 / 37 until the first status arrives.
+The brain streams to WLED itself, with no bridge and no dither, so it never snaps (`standby_style` sets `snap: None`). On entering STANDBY the brain also sends `{"on": true, "bri": standby_brightness}` (after OFF the strip is
 switched off; SHOUT / FIGHT run at that master brightness, as before). At the event the controller's ABL may flatten the
 peak of a full red strip at master 110: lower `standby_peak` or `standby_brightness` if the top looks flat. OFF (Stop
 installation, schedule closed) streams nothing and switches the strip off.

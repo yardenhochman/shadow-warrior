@@ -165,10 +165,12 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   shout_white_exp: 1               # SHOUT: exponent of that ramp (1 = linear, higher = later and steeper)
   fight_ambient: false             # FIGHT: draw the preset's own ambient look (fire, lava, rain...) between punches; off = dark between punches, only music/beat show (Yarden 5.12)
   strong_echoes: 3                 # FIGHT: echo flashes after a strong punch (0..6)
-  standby_hue: 0                   # STANDBY breath (docs/GAME.md "Red breath", Yarden 6.12): colour hue in degrees, 0 = red
-  standby_period_sec: 6.6          # STANDBY breath: seconds per breath
-  standby_floor: 0.35              # STANDBY breath: level 0..1 at the bottom (above 0 = never dark)
-  standby_peak: 0.8                # STANDBY breath: level 0..1 at the top (home strip: ~16/255 duty at WLED bus brightness 37)
+  standby_hue: 138                 # STANDBY breath (docs/GAME.md "Standby breath", Yarden's lab values 6.12): hue in degrees, 0 = red
+  standby_period_sec: 4            # STANDBY breath: seconds per breath (lab: period)
+  standby_floor: 0.45              # STANDBY breath: level 0..1 at the bottom (above 0 = never dark)
+  standby_peak: 1                  # STANDBY breath: level 0..1 at the top
+  standby_ease_sec: 4.2            # STANDBY breath: seconds from dark up to the floor when STANDBY begins (lab: ease)
+  standby_snap: true               # STANDBY breath: whole duty levels through the PC bridge's dither (sim engine only; lab: snap)
   cooldown_light: 1                # COOLDOWN: brightness (0..1) of the yellow light that starts full and drains from the top to empty at the end; 0 = the old ember fade
   punch_flash_ms: 130              # FIGHT: length of the impact flash every punch starts with, before the light rises (20..300)
   echo_zone: 100                   # FIGHT: % of the strip from LED 0 a strong punch's echo flashes cover (5..100)

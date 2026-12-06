@@ -840,12 +840,12 @@ fn dance_mode_pumps_low_in_fight_and_ducks_under_a_punch() {
 }
 
 
-/// STANDBY (Yarden 6.12: "the light in standby should be the breaths we talked about"): the realtime breath, red only, from
-/// dark into a raised cosine between `led.standby_floor` and `led.standby_peak` with `led.standby_period_sec`, never a jump,
+/// STANDBY (Yarden 6.12: "the light in standby should be the breaths we talked about"): the realtime breath in one colour
+/// (Yarden's lab values: hue 138, green), from dark into a raised cosine between `led.standby_floor` and `led.standby_peak` with `led.standby_period_sec`, never a jump,
 /// and byte for byte the led crate's frames (`led::standby`, which `led_parity.mjs` pins for the simulator's wasm).
 /// A bug this still misses: the real strip's look at the event (the controller's ABL and master brightness scale it).
 #[test]
-fn standby_is_the_red_breath_byte_for_byte_the_renderers() {
+fn standby_is_the_breath_byte_for_byte_the_renderers() {
     let led = led();
     let style = standby_style(&led);
     let mut scene = Scene::new(ArenaState::Standby, &led);
@@ -857,12 +857,12 @@ fn standby_is_the_red_breath_byte_for_byte_the_renderers() {
         t = style.wrap(t + DT); // the scene's clock: dt summed, whole breaths dropped
         shadow_warrior_led::standby::render(&style, N, t, &mut one);
         assert_eq!(rgb, one, "frame {k}: the brain draws the renderer's bytes");
-        assert!(rgb.chunks(3).all(|p| p[1] == 0 && p[2] == 0 && p[0] == rgb[0]), "frame {k}: one red on every LED");
-        levels.push(rgb[0] as f32 / 255.0);
+        assert!(rgb.chunks(3).all(|p| p == &rgb[0..3] && p[0] == 0 && p[2] <= p[1]), "frame {k}: one green on every LED");
+        levels.push(rgb[1] as f32 / 255.0);
     }
     assert!(levels[0] < 0.01, "starts from dark: {}", levels[0]);
-    assert!(levels.windows(2).all(|w| (w[1] - w[0]).abs() <= 3.0 / 255.0), "smooth: no step over 3/255");
-    let settled = &levels[(shadow_warrior_led::standby::EASE_IN_SEC / DT) as usize..];
+    assert!(levels.windows(2).all(|w| (w[1] - w[0]).abs() <= 4.0 / 255.0), "smooth: no step over 4/255");
+    let settled = &levels[(led.standby_ease_sec / DT) as usize..];
     let (lo, hi) = settled.iter().fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
     assert!((hi - led.standby_peak).abs() < 0.01 && (lo - led.standby_floor).abs() < 0.01, "breathes {lo}..{hi}");
     let mid = (lo + hi) / 2.0; // upward crossings of the middle level, one per breath

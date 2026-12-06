@@ -53,7 +53,7 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
   `fight_inactivity_warn_sec` (5 s) a heartbeat plays at 60 bpm, starting at half level and fading to silence at the
   timeout; a punch or shout stops it (brain: `services/heartbeat.rs`, synthesized, `sound.heartbeat` on).
 - **COOLDOWN to SHOUT** after the cooldown time (30 s). If the user has left, presence loss then takes it on to STANDBY. In the
-  simulator the same step is COOLDOWN to IDLE (the red breath and wind), then WARMING again as soon as someone is present:
+  simulator the same step is COOLDOWN to IDLE (the standby breath and wind), then WARMING again as soon as someone is present:
   a present player can shout to start the next round.
 - **Emergency: punches start the fight** (`arena.punch_starts_fight`, **off** by default; Yarden 5.12, Q4: "the mic shouldn't
   die, avoid it"). Only for a dead microphone at the event, switched on by hand on the station
@@ -345,7 +345,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 
 | Part | Control | Pick | Code | Default |
 |---|---|---|---|---|
-| Red breath | Idle glow (switch, strength; sliders colour, breath length, lowest and highest level) | `ctl/str.light.idle`, `cfg.standby_hue` / `standby_period_sec` / `standby_floor` / `standby_peak` | brain-rs `led::standby` (wasm `StandbyRenderer`, brainleds.js `standbyFrame`), main.js `lampK` | on, hue 0 (red), 6.6 s breath, 0.35..0.8, rises from dark over 2.5 s; the brain streams the same bytes (Yarden 6.12) |
+| Standby breath | Idle glow (switch, strength; sliders colour, breath length, lowest and highest level, ease-in, whole levels) | `ctl/str.light.idle`, `cfg.standby_hue` / `standby_period_sec` / `standby_floor` / `standby_peak` / `standby_ease_sec` / `standby_snap` | brain-rs `led::standby` (wasm `StandbyRenderer`, brainleds.js `standbyFrame`), main.js `lampK` | on, Yarden's lab values 6.12: hue 138 (green), 4 s breath, 0.45..1, rises from dark over 4.2 s, snapped to whole duty levels of the bridge (sim engine; the brain streams the same bytes unsnapped) |
 | Preset idle look instead | Preset idle, fight start and victory | `ctl.leds.moments` | brainleds.js `syncMoment` | **off** |
 | Wind and crickets | Night wind; mixer `wind` | `ctl.sound.wind`, `vol.wind` | ambience_live.js `update` | on |
 | Leaving without a presence sensor | Leave after no sign of life for | `cfg.leave_timeout_sec` | presence.js | 60 s |

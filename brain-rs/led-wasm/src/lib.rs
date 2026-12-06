@@ -344,7 +344,7 @@ pub struct StandbyRenderer {
 
 #[wasm_bindgen]
 impl StandbyRenderer {
-    /// `columns` strips of `leds` LEDs, the default look (red, 6.6 s, 0.35..0.8).
+    /// `columns` strips of `leds` LEDs, the default look (Yarden's 6.12 values: green, 4 s, 0.45..1, 4.2 s ease-in, no snap).
     #[wasm_bindgen(constructor)]
     pub fn new(columns: u32, leds: u32) -> StandbyRenderer {
         StandbyRenderer {
@@ -358,7 +358,24 @@ impl StandbyRenderer {
 
     /// `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak`.
     pub fn set_style(&mut self, hue: f32, period_sec: f32, floor: f32, peak: f32) {
-        self.style = shadow_warrior_led::standby::BreathStyle { hue, period_sec, floor, peak };
+        self.style = shadow_warrior_led::standby::BreathStyle { hue, period_sec, floor, peak, ..self.style };
+    }
+
+    /// `led.standby_ease_sec`: seconds from dark up to the floor when STANDBY begins.
+    pub fn set_ease(&mut self, ease_sec: f32) {
+        self.style.ease_sec = ease_sec;
+    }
+
+    /// `led.standby_snap`: move the colour to whole duty levels of the strip pipeline (the bridge's `brightness`, `gamma` and
+    /// WLED `bus_bri`, from its status) so every LED shows one level through the dither. `bus_bri` 0 = no snap.
+    pub fn set_snap(&mut self, brightness: f32, gamma: f32, bus_bri: u32) {
+        self.style.snap = (bus_bri > 0 && brightness.is_finite() && gamma.is_finite() && brightness > 0.0 && gamma > 0.0)
+            .then(|| shadow_warrior_led::standby::StripLevels { brightness, gamma, bus_bri: bus_bri.min(255) as u8 });
+    }
+
+    /// The ease-in actually used (the brain's clamp), for the caller's whole-breath wrap.
+    pub fn ease(&self) -> f32 {
+        self.style.ease()
     }
 
     /// Every column `elapsed_sec` after STANDBY began, each `leds * 3` RGB bytes from LED 0.

@@ -1316,6 +1316,9 @@ fn standby_style(led: &LedConfig) -> shadow_warrior_led::standby::BreathStyle {
         period_sec: led.standby_period_sec,
         floor: led.standby_floor,
         peak: led.standby_peak,
+        ease_sec: led.standby_ease_sec,
+        // no snap: the brain streams to WLED with no bridge dither (led.standby_snap is the simulator engine's)
+        snap: None,
     }
 }
 

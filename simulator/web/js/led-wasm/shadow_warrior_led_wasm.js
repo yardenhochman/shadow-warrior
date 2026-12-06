@@ -880,7 +880,15 @@ export class StandbyRenderer {
         wasm.__wbg_standbyrenderer_free(ptr, 0);
     }
     /**
-     * `columns` strips of `leds` LEDs, the default look (red, 6.6 s, 0.35..0.8).
+     * The ease-in actually used (the brain's clamp), for the caller's whole-breath wrap.
+     * @returns {number}
+     */
+    ease() {
+        const ret = wasm.standbyrenderer_ease(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * `columns` strips of `leds` LEDs, the default look (Yarden's 6.12 values: green, 4 s, 0.45..1, 4.2 s ease-in, no snap).
      * @param {number} columns
      * @param {number} leds
      */
@@ -900,6 +908,23 @@ export class StandbyRenderer {
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
+    }
+    /**
+     * `led.standby_ease_sec`: seconds from dark up to the floor when STANDBY begins.
+     * @param {number} ease_sec
+     */
+    set_ease(ease_sec) {
+        wasm.standbyrenderer_set_ease(this.__wbg_ptr, ease_sec);
+    }
+    /**
+     * `led.standby_snap`: move the colour to whole duty levels of the strip pipeline (the bridge's `brightness`, `gamma` and
+     * WLED `bus_bri`, from its status) so every LED shows one level through the dither. `bus_bri` 0 = no snap.
+     * @param {number} brightness
+     * @param {number} gamma
+     * @param {number} bus_bri
+     */
+    set_snap(brightness, gamma, bus_bri) {
+        wasm.standbyrenderer_set_snap(this.__wbg_ptr, brightness, gamma, bus_bri);
     }
     /**
      * `led.standby_hue`, `led.standby_period_sec`, `led.standby_floor`, `led.standby_peak`.

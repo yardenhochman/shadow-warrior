@@ -65,10 +65,11 @@ export const BRAIN_DEFAULTS = {
   'led.echo_fade_ms': 120,
   'led.out_release_ms': 60,
   'led.cooldown_light': 1,
-  'led.standby_hue': 0,
-  'led.standby_period_sec': 6.6,
-  'led.standby_floor': 0.35,
-  'led.standby_peak': 0.8,
+  'led.standby_hue': 138,
+  'led.standby_period_sec': 4,
+  'led.standby_floor': 0.45,
+  'led.standby_peak': 1,
+  'led.standby_ease_sec': 4.2,
   'led.meter_max_tier': 1,
   'led.meter_fill_sec': 20,
   'led.meter_drain_sec': 3,
@@ -108,8 +109,10 @@ export const presetLabel = (p) => (p === 'classic' ? 'Classic (no preset)' : was
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 
 const MODE = { [ArenaState.Warming]: 'shout', [ArenaState.Fight]: 'fight' };
-/** brain-rs led::standby::EASE_IN_SEC: the breath rises from dark to its floor over this long. */
-export const STANDBY_EASE_SEC = 2.5;
+/** The bridge's strip pipeline before its first status arrives: the home strip (lab pipeline.js defaults, bus 37). */
+const HOME_PIPE = { brightness: 0.7, gamma: 2.2, bus_bri: 37 };
+/** The finite numbers of a bridge status `wled` block ({bus_bri, brightness, gamma}); a missing one keeps the home value. */
+const pickPipe = (w) => Object.fromEntries(['brightness', 'gamma', 'bus_bri'].filter((k) => Number.isFinite(w?.[k])).map((k) => [k, w[k]]));
 const IDLE_STATES = new Set([ArenaState.Idle, ArenaState.Suspended]);
 
 export class BrainLeds {
@@ -275,9 +278,11 @@ export class BrainLeds {
   }
 
   /**
-   * STANDBY / OFF with nobody there: the red breath (brain-rs led::standby, led.standby_hue / _period_sec / _floor / _peak),
-   * `elapsedSec` since it began (dark at 0, eased up to the floor over STANDBY_EASE_SEC, then the breath). Fills `rig.cols`;
-   * the caller applies the light.idle gate. False when the wasm renderer is not there (main.js then draws the old JS look).
+   * STANDBY / OFF with nobody there: the breath (brain-rs led::standby, led.standby_hue / _period_sec / _floor / _peak /
+   * _ease_sec / _snap), `elapsedSec` since it began (dark at 0, eased up to the floor over standbyEase(), then the breath).
+   * With snap on, the colour sits on whole duty levels of the bridge's pipeline: `this.stripPipe()` gives the bridge status's
+   * `wled` ({bus_bri, brightness, gamma}); until it arrives, the home strip (bus 37). Fills `rig.cols`; the caller applies the
+   * light.idle gate. False when the wasm renderer is not there (main.js then draws the old JS look).
    */
   standbyFrame(rig, elapsedSec) {
     if (wasmError) return false;
@@ -285,12 +290,19 @@ export class BrainLeds {
     if (!this.sb || this.sb.n !== rig.n || this.sb.k !== k) { this.sb?.r.free(); this.sb = { r: new StandbyRenderer(k, rig.n), n: rig.n, k }; }
     const p = Math.max(1, live(this.cfg, 'led.standby_period_sec'));
     this.sb.r.set_style(live(this.cfg, 'led.standby_hue'), p, clamp(live(this.cfg, 'led.standby_floor'), 0, 1), clamp(live(this.cfg, 'led.standby_peak'), 0, 1));
+    this.sb.r.set_ease(live(this.cfg, 'led.standby_ease_sec'));
+    const pipe = (this.cfg?.standby_snap ?? 1) >= 1 ? { ...HOME_PIPE, ...pickPipe(this.stripPipe?.()) } : null;
+    this.sb.r.set_snap(pipe?.brightness ?? 0, pipe?.gamma ?? 0, pipe?.bus_bri ?? 0);
+    const E = this.sb.r.ease();
     let e = Math.max(0, elapsedSec);
-    if (e > STANDBY_EASE_SEC + 2 * p) e = STANDBY_EASE_SEC + p + ((e - STANDBY_EASE_SEC) % p); // whole breaths dropped (the brain's BreathStyle::wrap)
+    if (e > E + 2 * p) e = E + p + ((e - E) % p); // whole breaths dropped (the brain's BreathStyle::wrap)
     const frame = this.sb.r.render(e), n = rig.n;
     for (let c = 0; c < k; c++) { const a = rig.cols[c], off = c * n * 3; for (let j = 0; j < n * 3; j++) a[j] = frame[off + j] / 255; }
     return true;
   }
+
+  /** led.standby_ease_sec as the renderer clamps it: a STANDBY preview starts this far in, at the floor. */
+  standbyEase() { return clamp(Number.isFinite(live(this.cfg, 'led.standby_ease_sec')) ? live(this.cfg, 'led.standby_ease_sec') : 4.2, 0, 10); }
 
   lookNow() { return [clamp(live(this.cfg, 'led.shout_fill_boost'), 0, 2), clamp(live(this.cfg, 'led.shout_low_flame'), 0, 2)]; }
 

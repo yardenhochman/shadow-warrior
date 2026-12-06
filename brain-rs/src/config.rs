@@ -95,15 +95,22 @@ pub struct LedConfig {
     /// COOLDOWN: brightness 0..1 of the yellow light that starts full and drains from the top down to empty exactly when the
     /// cooldown ends (Yarden 5.12). 0 = off: the old ember fade in the fight's colour. Default 1.
     pub cooldown_light: f32,
-    /// STANDBY breath (docs/GAME.md "Red breath", Yarden 6.12): the whole strip breathes in one colour between a floor and a
-    /// peak, rendered by the brain (`wled.effects.standby.effect: realtime`, `led::standby`). Hue in degrees, 0 = red.
+    /// STANDBY breath (docs/GAME.md "Standby breath", Yarden 6.12): the whole strip breathes in one colour between a floor
+    /// and a peak, rendered by the brain (`wled.effects.standby.effect: realtime`, `led::standby`). Hue in degrees, 0 = red;
+    /// default 138 (green, Yarden's lab values 6.12). The lab's STANDBY keys map one to one: hue, period, floor, peak, ease, snap.
     pub standby_hue: f32,
-    /// STANDBY breath: one breath, seconds (default 6.6).
+    /// STANDBY breath: one breath, seconds (default 4).
     pub standby_period_sec: f32,
-    /// STANDBY breath: level 0..1 at the bottom of the breath (default 0.35; above 0 = never dark).
+    /// STANDBY breath: level 0..1 at the bottom of the breath (default 0.45; above 0 = never dark).
     pub standby_floor: f32,
-    /// STANDBY breath: level 0..1 at the top of the breath (default 0.8).
+    /// STANDBY breath: level 0..1 at the top of the breath (default 1).
     pub standby_peak: f32,
+    /// STANDBY breath: seconds from dark up to the floor when STANDBY begins (default 4.2).
+    pub standby_ease_sec: f32,
+    /// STANDBY breath: move the colour to whole duty levels of the strip pipeline each frame, so every LED shows the same
+    /// level through the PC bridge's dither (default true). Only the simulator engine applies it, with the bridge's status
+    /// (brightness, gamma, WLED bus brightness); the brain streams to WLED with no bridge and no dither, so it has no effect there.
+    pub standby_snap: bool,
     /// FIGHT timing mechanic: false (default) = the light segment that falls after each punch starts at the top (LED n-1)
     /// and falls to LED 0, the bottom the SHOUT bar fills from; true = the other way.
     pub timing_fall_from_led0: bool,
@@ -207,10 +214,12 @@ impl Default for LedConfig {
             echo_fade_ms: 120.0,
             out_release_ms: 60.0,
             cooldown_light: 1.0,
-            standby_hue: 0.0,
-            standby_period_sec: 6.6,
-            standby_floor: 0.35,
-            standby_peak: 0.8,
+            standby_hue: 138.0,
+            standby_period_sec: 4.0,
+            standby_floor: 0.45,
+            standby_peak: 1.0,
+            standby_ease_sec: 4.2,
+            standby_snap: true,
             timing_fall_from_led0: false,
             beat_layer: true,
             beat_latency: 0.0,

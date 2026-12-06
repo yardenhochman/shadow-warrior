@@ -21,18 +21,61 @@ pub struct BreathStyle {
     pub floor: f32,
     /// Level at the top of the breath.
     pub peak: f32,
+    /// Seconds the light takes to ease in from dark when STANDBY begins (`led.standby_ease_sec`).
+    pub ease_sec: f32,
+    /// Move the colour to whole duty levels of this strip pipeline each frame ([`snap`]), so every LED of the strip shows the
+    /// same level through the bridge's dither (Yarden 6.12: no lines crawling along the breath). `None` = the plain bytes.
+    pub snap: Option<StripLevels>,
 }
 
-/// Red, 6.6 s (the spec's breath: WLED Fade at speed 0, 6.55 s), from 0.35 to 0.8: at the home strip's bridge
-/// (brightness 0.7, gamma 2.2) and WLED bus brightness 37 the peak is ~16/255 duty, the trough ~2/255, a readable glow.
-impl Default for BreathStyle {
-    fn default() -> Self {
-        BreathStyle { hue: 0.0, period_sec: 6.6, floor: 0.35, peak: 0.8 }
+/// The strip pipeline a colour reaches the LEDs through (the PC bridge, `simulator/live/bridge.py` `Wled.dither`): screen
+/// byte -> duty `255 * brightness * (byte / 255) ^ gamma` -> WLED bus brightness, `256 / (bus_bri + 1)` duty per level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripLevels {
+    pub brightness: f32,
+    pub gamma: f32,
+    pub bus_bri: u8,
+}
+
+impl StripLevels {
+    /// The home strip through the PC bridge: brightness 0.7, gamma 2.2, WLED bus brightness 37 (the lab's defaults).
+    pub const HOME: StripLevels = StripLevels { brightness: 0.7, gamma: 2.2, bus_bri: 37 };
+
+    /// Duty levels of screen byte `b` (fractional).
+    fn level_of(&self, b: u8) -> f64 {
+        let duty = 255.0 * self.brightness as f64 * (b as f64 / 255.0).powf_d(self.gamma as f64);
+        duty / (256.0 / (self.bus_bri as f64 + 1.0))
     }
 }
 
-/// Seconds the light takes to ease in from dark when STANDBY begins.
-pub const EASE_IN_SEC: f32 = 2.5;
+/// One channel byte moved to the byte whose duty is closest to the nearest whole number of levels (searched within 24
+/// bytes on both sides); under half a level it is 0. A port of the lab's `StripPipe.snap` (`simulator/web/lab/pipeline.js`).
+pub fn snap(b: u8, pipe: &StripLevels) -> u8 {
+    let lv = pipe.level_of(b).round();
+    if lv <= 0.0 {
+        return 0;
+    }
+    let (mut best, mut best_e) = (b, f64::INFINITY);
+    for x in b.saturating_sub(24).max(1)..=b.saturating_add(24) {
+        let e = (pipe.level_of(x) - lv).abs();
+        if e < best_e {
+            best_e = e;
+            best = x;
+        }
+    }
+    best
+}
+
+/// Yarden's lab values (6.12): green (hue 138), a 4 s breath from 0.45 to 1, eased in over 4.2 s, no snap (the caller
+/// that knows the strip pipeline sets it).
+impl Default for BreathStyle {
+    fn default() -> Self {
+        BreathStyle { hue: 138.0, period_sec: 4.0, floor: 0.45, peak: 1.0, ease_sec: EASE_IN_SEC, snap: None }
+    }
+}
+
+/// Default seconds the light takes to ease in from dark when STANDBY begins.
+pub const EASE_IN_SEC: f32 = 4.2;
 /// Shortest breath accepted, seconds (a smaller period is clamped: no strobe from a typo).
 pub const MIN_PERIOD_SEC: f32 = 1.0;
 
@@ -42,32 +85,38 @@ impl BreathStyle {
         if self.period_sec.is_finite() { self.period_sec.max(MIN_PERIOD_SEC) } else { BreathStyle::default().period_sec }
     }
 
+    /// The ease-in actually used (0..10 s, not finite = the default).
+    pub fn ease(&self) -> f32 {
+        if self.ease_sec.is_finite() { self.ease_sec.clamp(0.0, 10.0) } else { EASE_IN_SEC }
+    }
+
     /// The colour at full level, display space.
     pub fn colour(&self) -> [f32; 3] {
         hsv(if self.hue.is_finite() { self.hue } else { 0.0 }, 1.0, 1.0)
     }
 
-    /// Level 0..1 at `elapsed_sec` since STANDBY began: dark at 0, eased up to the floor over [`EASE_IN_SEC`], then a
+    /// Level 0..1 at `elapsed_sec` since STANDBY began: dark at 0, eased up to the floor over the ease-in, then a
     /// raised cosine from the floor to the peak and back, one period per breath.
     pub fn level(&self, elapsed_sec: f32) -> f32 {
         let t = if elapsed_sec.is_finite() { elapsed_sec.max(0.0) } else { 0.0 };
         let c = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         let (lo, hi) = (c(self.floor).min(c(self.peak)), c(self.floor).max(c(self.peak)));
-        if t < EASE_IN_SEC {
+        let ease = self.ease();
+        if t < ease {
             // from dark up to the floor; the breath then starts at its bottom, where its slope is zero
-            let e = t / EASE_IN_SEC;
+            let e = t / ease;
             return lo * e * e * (3.0 - 2.0 * e);
         }
-        let wave = 0.5 - 0.5 * (core::f32::consts::TAU * (t - EASE_IN_SEC) / self.period()).cos_d();
+        let wave = 0.5 - 0.5 * (core::f32::consts::TAU * (t - ease) / self.period()).cos_d();
         lo + (hi - lo) * wave
     }
 
     /// `elapsed_sec` wrapped to the same frame (after the ease-in, whole periods are dropped), so a scene that runs for
     /// days keeps a precise f32 clock.
     pub fn wrap(&self, elapsed_sec: f32) -> f32 {
-        let p = self.period();
-        if elapsed_sec.is_finite() && elapsed_sec > EASE_IN_SEC + 2.0 * p {
-            EASE_IN_SEC + p + (elapsed_sec - EASE_IN_SEC).rem_euclid(p)
+        let (p, ease) = (self.period(), self.ease());
+        if elapsed_sec.is_finite() && elapsed_sec > ease + 2.0 * p {
+            ease + p + (elapsed_sec - ease).rem_euclid(p)
         } else {
             elapsed_sec
         }
@@ -78,11 +127,12 @@ impl BreathStyle {
 pub fn render(style: &BreathStyle, len: usize, elapsed_sec: f32, out: &mut Vec<u8>) {
     out.clear();
     let k = style.level(elapsed_sec);
-    let colour = style.colour();
+    let mut px = style.colour().map(|ch| (ch * k * 255.0).round().clamp(0.0, 255.0) as u8);
+    if let Some(pipe) = &style.snap {
+        px = px.map(|b| snap(b, pipe));
+    }
     for _ in 0..len {
-        for ch in colour {
-            out.push((ch * k * 255.0).round().clamp(0.0, 255.0) as u8);
-        }
+        out.extend_from_slice(&px);
     }
 }
 
@@ -141,17 +191,19 @@ mod tests {
     }
 
     #[test]
-    fn red_by_default_and_the_hue_moves_it() {
+    fn green_by_default_and_the_hue_moves_it() {
         let mut f = Vec::new();
-        render(&BreathStyle::default(), 3, EASE_IN_SEC + 3.3, &mut f);
+        render(&BreathStyle { hue: 0.0, ..Default::default() }, 3, EASE_IN_SEC + 2.0, &mut f);
         assert!(f[0] > 150 && f[1] == 0 && f[2] == 0, "{f:?}");
-        render(&BreathStyle { hue: 240.0, ..Default::default() }, 3, EASE_IN_SEC + 3.3, &mut f);
+        render(&BreathStyle::default(), 3, EASE_IN_SEC + 2.0, &mut f);
+        assert!(f[1] > 150 && f[0] == 0 && f[2] > 0 && f[2] < f[1], "hue 138: green with a little blue {f:?}");
+        render(&BreathStyle { hue: 240.0, ..Default::default() }, 3, EASE_IN_SEC + 2.0, &mut f);
         assert!(f[2] > 150 && f[0] == 0 && f[1] == 0, "{f:?}");
     }
 
     #[test]
     fn bad_values_stay_safe() {
-        let s = BreathStyle { hue: f32::NAN, period_sec: 0.0, floor: -1.0, peak: 7.0 };
+        let s = BreathStyle { hue: f32::NAN, period_sec: 0.0, floor: -1.0, peak: 7.0, ease_sec: f32::NAN, snap: None };
         for k in 0..500 {
             let v = s.level(k as f32 * 0.05);
             assert!((0.0..=1.0).contains(&v), "{v}");
@@ -182,5 +234,44 @@ mod tests {
         let want = include_str!("../testdata/standby_golden.txt").trim();
         let got = format!("{:08x}", golden_hash(&BreathStyle::default()));
         assert_eq!(got, want, "standby frames changed: update testdata/standby_golden.txt if this is intended");
+    }
+}
+
+#[cfg(test)]
+mod snap_tests {
+    use super::*;
+
+    /// Every byte snaps to one whose duty is within the bridge's SPATIAL_SNAP (0.1) of a whole level, so the bridge's
+    /// spatial dither puts that level on every LED; and the lab's numbers for a few bytes (pipeline.js `snap`, bus 37).
+    #[test]
+    fn snapped_bytes_sit_on_whole_levels() {
+        let p = StripLevels::HOME;
+        for b in 0..=255u8 {
+            let s = snap(b, &p);
+            let u = p.level_of(s);
+            assert!(s == 0 || (u - u.round()).abs() < 0.1, "{b} -> {s}: {u} levels");
+            assert!(s == 0 || (s as i32 - b as i32).abs() <= 24, "{b} -> {s}");
+        }
+        // checked against the lab (node: new StripPipe().snap([b / 255]) * 255)
+        for (b, want) in [(0u8, 0u8), (20, 0), (40, 0), (100, 95), (200, 203), (255, 253)] {
+            assert_eq!(snap(b, &p), want, "byte {b}");
+        }
+    }
+
+    /// With snap on, the breath moves in whole levels: every frame's bytes are snapped bytes, all LEDs equal.
+    #[test]
+    fn the_snapped_breath_is_uniform_and_still_breathes() {
+        let s = BreathStyle { snap: Some(StripLevels::HOME), ..Default::default() };
+        let mut f = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for k in 0..600 {
+            render(&s, 180, k as f32 / 30.0, &mut f);
+            assert!(f.chunks(3).all(|px| px == &f[0..3]), "frame {k}: one colour");
+            for &b in &f[0..3] {
+                assert_eq!(snap(b, &StripLevels::HOME), b, "frame {k}: snapped");
+            }
+            seen.insert(f[1]);
+        }
+        assert!(seen.len() > 8, "breathes through {} green levels", seen.len());
     }
 }

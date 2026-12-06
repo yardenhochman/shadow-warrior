@@ -9,7 +9,7 @@ import { ShoutDetector } from './shout_detector.js';
 import { FeatureSource } from './feature_source.js';
 import { FRAME_SECS } from './audio_frontend.js';
 import { LedRig, COLUMNS, EFFECT_LABELS } from './wled.js';
-import { BrainLeds, BRAIN_COLUMNS, STANDBY_EASE_SEC, PRESET_NAMES, presetLabel, momentName, brainLedError, PUNCH_FX, ACCENT_IDS } from './brainleds.js';
+import { BrainLeds, BRAIN_COLUMNS, PRESET_NAMES, presetLabel, momentName, brainLedError, PUNCH_FX, ACCENT_IDS } from './brainleds.js';
 import { rolePrefDefaults } from './punch_fx.js';
 import { initPunchFxGallery } from './punch_fx_ui.js';
 import { initPresetSelect } from './preset_select.js';
@@ -732,6 +732,8 @@ function updateBrainNowPlaying(st) {
 // Served by simulator/live/bridge.py with ?live=1: frames go to the real WLED strip and
 // real bag punches enter through punch(), the same path as a click on the arena.
 let live = null;
+// STANDBY snap: the bridge's strip pipeline (brightness, gamma, WLED bus brightness) from its status
+brainLeds.stripPipe = () => live?.status?.wled;
 /** The Serpentine switch applies to the 4-column layout only. */
 function showLayout() { const four = $('liveLayout').value === 'four'; $('liveSerp').disabled = !four; $('serpToggle').classList.toggle('unavail', !four); }
 // Brain mode: the newest frame from the bridge (brain UDP realtime or WLED's live view).
@@ -1372,7 +1374,7 @@ function frame(tms) {
         // COOLDOWN: the brain's slow fade in the fight's colour (a ▶ preview plays it over its few seconds)
         const cdP = shown === S.Cooldown && !bpv ? (pvl ? Math.min(1, (t - pvl.from) / pvl.sec) : cooldownProgress) : null;
         // STANDBY: the brain's red breath (led::standby; a ▶ preview starts at its floor)
-        const sbE = (shown === S.Idle || shown === S.Suspended) && !bpv ? (pvl ? STANDBY_EASE_SEC + t - pvl.from : standbySince == null ? 0 : t - standbySince) : null;
+        const sbE = (shown === S.Idle || shown === S.Suspended) && !bpv ? (pvl ? brainLeds.standbyEase() + t - pvl.from : standbySince == null ? 0 : t - standbySince) : null;
         if (sbE != null ? !brainLeds.standbyFrame(rig, sbE) : cdP == null || !brainLeds.cooldownFrame(rig, cdP, cdP * (pvl ? pvl.sec : coolTotal))) rig.renderBrainWled(shown, t, dt * 60);
       }
     }
