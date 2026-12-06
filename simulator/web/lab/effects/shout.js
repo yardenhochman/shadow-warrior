@@ -25,9 +25,7 @@ export const params = [
   { group: 'הבהוב', key: 'depthFast', label: 'עומק בבר מלא', min: 0, max: 1, step: 0.05, def: 0.7 },
   { group: 'חשמל', key: 'elecStyle', label: 'סגנון (0 כבוי, 1 ניצוצות, 2 קשתות, 3 ברק עולה)', min: 0, max: 3, step: 1, def: 1 },
   { group: 'חשמל', key: 'elecAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.5 },
-  { group: 'חשמל', key: 'elecMin', label: 'כמה בבת אחת כשמתחיל', min: 0, max: 30, step: 1, def: 0 },
-  { group: 'חשמל', key: 'elecMax', label: 'כמה בבת אחת בבר מלא', min: 0, max: 30, step: 1, def: 5 },
-  { group: 'חשמל', key: 'elecJitter', label: 'אקראיות בכמות (±)', min: 0, max: 10, step: 1, def: 2 },
+  { group: 'חשמל', key: 'elecRate', label: 'כמה בשנייה בבר מלא', min: 0.5, max: 60, step: 0.5, def: 15 },
   { group: 'חשמל', key: 'elecLife', label: 'משך כל קשת (שניות)', min: 0.1, max: 1.5, step: 0.05, def: 0.35 },
   { group: 'חשמל', key: 'elecCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 0 },
   { group: 'חשמל', key: 'elecBlue', label: 'גוון כחול', min: 0, max: 1, step: 0.05, def: 1 },
@@ -75,18 +73,16 @@ export function render(t, inp, out) {
   const ec = [lerp(1, 0.75, p.elecBlue), lerp(1, 0.85, p.elecBlue), 1];
   if (p.elecStyle > 0 && x >= p.elecAt && lit > 4) {
     const k = (x - p.elecAt) / Math.max(1e-3, 1 - p.elecAt);
-    // Keep a target number of sparks alive at once: elecMin at elecAt, elecMax at a full bar, re-rolled ± elecJitter.
-    s.eRoll = (s.eRoll ?? 0) - dt;
-    if (s.eRoll <= 0) { s.eRoll = 0.25 + Math.random() * 0.35; s.eJit = Math.round((Math.random() * 2 - 1) * p.elecJitter); }
-    const target = Math.max(0, Math.round(lerp(p.elecMin, p.elecMax, k)) + (s.eJit ?? 0));
-    let guard = 0;
-    while (s.arcs.length < target && guard++ < 40) {
-      const life = p.elecLife * (0.6 + 0.8 * Math.random()), age = s.arcs.length ? 0 : 0;
-      if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life, age });
-      else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life, age }); }
-      else s.arcs.push({ at: 0, len: 6, life: Math.max(0.2, life * 1.5), age, crawl: true });
+    const rate = p.elecRate * (0.25 + 0.75 * k);
+    s.eAcc = (s.eAcc ?? 0) + dt * rate;
+    while (s.eAcc >= 1) {
+      s.eAcc -= Math.random() * 1.2 + 0.4;       // irregular spacing
+      const life = p.elecLife * (0.7 + 0.6 * Math.random());
+      if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life, age: 0 });
+      else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life, age: 0 }); }
+      else s.arcs.push({ at: 0, len: 6, life: Math.max(0.2, life * 1.5), age: 0, crawl: true });
     }
-  } else { s.eRoll = 0; }
+  } else { s.eAcc = 0; }
   s.arcs = s.arcs.filter((a) => (a.age += dt) < a.life);
 
   for (let i = 0; i < n; i++) {
