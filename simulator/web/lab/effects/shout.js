@@ -31,6 +31,7 @@ export const params = [
   { group: 'הבהוב', key: 'depthSlow', label: 'עומק בהתחלה', min: 0, max: 1, step: 0.05, def: 0.25 },
   { group: 'הבהוב', key: 'flickOffMs', label: 'כמה זמן כבוי בכל הבהוב (מילישניות, 0 = שליש מכל מחזור)', min: 0, max: 400, step: 10, def: 0 },
   { group: 'הבהוב', key: 'flickTo', label: 'למה הוא מתחלף (0 כיבוי, 1 צבע אחד, 2 סבב צבעים לפי הסדר, 3 צבע אקראי מהסבב)', min: 0, max: 3, step: 1, def: 0 },
+  { group: 'הבהוב', key: 'flickOver', label: 'מעלים גם את הניצוצות והברקים (0 לא, רק המילוי; 1 כן, כל הפס)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'הבהוב', key: 'flickColor', type: 'color', label: 'הצבע (באפשרות 1)', def: '#ffffff' },
   { group: 'הבהוב', key: 'flickCols', label: 'צבעי הסבב (0 = צבעי טאב "מעבר צבעים", 1 = שלושה משלו)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'הבהוב', key: 'flickC1', type: 'color', label: 'סבב: צבע 1', def: '#ffffff' },
@@ -186,7 +187,8 @@ export function render(t, inp, out) {
     }
     let k = i + 1 === lit ? dipHead : dipBody;
     if (col && f && p.flickStyle === 3) k = f.depth * (Math.random() < 0.5 ? Math.random() : 0);
-    let r = col ? lerp(col[0], dipCol[0], k) : 0, g = col ? lerp(col[1], dipCol[1], k) : 0, b = col ? lerp(col[2], dipCol[2], k) : 0;
+    const kIn = p.flickOver ? 0 : k;   // flickOver: the dip is applied after the sparks/bolts, so it hides them too
+    let r = col ? lerp(col[0], dipCol[0], kIn) : 0, g = col ? lerp(col[1], dipCol[1], kIn) : 0, b = col ? lerp(col[2], dipCol[2], kIn) : 0;
     if (col) for (const a of s.arcs) {
       if (a.bolt) {
         const d = a.pos - i;                                   // LEDs behind the head (fractional, so it glides)
@@ -204,6 +206,7 @@ export function render(t, inp, out) {
         r = lerp(r, sc[0], e); g = lerp(g, sc[1], e); b = lerp(b, sc[2], e);
       }
     }
+    if (col && p.flickOver && k > 0) { r = lerp(r, dipCol[0], k); g = lerp(g, dipCol[1], k); b = lerp(b, dipCol[2], k); }
     out[i * 3] = r; out[i * 3 + 1] = g; out[i * 3 + 2] = b;
   }
   if (s.blastAge != null) {
