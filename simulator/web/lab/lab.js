@@ -279,7 +279,7 @@ function timeline(box, name, defs) {
   const get = () => paramsOf(name);
   const set = (k, v) => { const s = store.get(`swlab:p:${name}`) || {}; s[k] = v; store.set(`swlab:p:${name}`, s); };
   const wrap = document.createElement('div'); wrap.className = 'tl'; box.append(wrap);
-  const help = document.createElement('p'); help.className = 'muted'; help.textContent = 'גרור את הקצוות. ידית נצמדת לקצה של אפקט אחר כשהיא קרובה אליו. ● = שיא. הפס התחתון: מלאות הבר, הקו הלבן = המילוי עכשיו.';
+  const help = document.createElement('p'); help.className = 'muted'; help.textContent = 'קו לבן = התחלה וסוף (תופסים מלמעלה). עיגול ● = שיא (תופסים מלמטה). ידית נצמדת לקצה של אפקט אחר כשהיא קרובה. שורה כתומה = פועלת עכשיו. הפס התחתון: מלאות הבר.';
   wrap.append(help);
   const guide = document.createElement('div'); guide.className = 'tl-guide'; guide.hidden = true;
   const area = document.createElement('div'); area.className = 'tl-area'; wrap.append(area); area.append(guide);
