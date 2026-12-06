@@ -44,7 +44,7 @@ const topBlue = (mode, scale) => {
   if (scale != null) r.set_shout_meter_shout_scale(scale);
   r.energy(900, 1000);
   let f = null;
-  for (let i = 0; i < 6; i++) { r.shout_level(1); f = r.render(0.033); }
+  for (let i = 0; i < 6; i++) { r.shout_level(1, 0); f = r.render(0.033); }
   r.free();
   return f[10 * 3 + 2];
 };

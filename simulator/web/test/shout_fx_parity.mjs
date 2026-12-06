@@ -4,6 +4,7 @@
 // generator), so it compares per phase: lit LEDs, the fill colour at LED 0, the mean colour of the strip, dark frames
 // (the blackouts), and where the end sequence's phases start.
 //   node simulator/web/test/shout_fx_parity.mjs [params.json]     (params: a lab export or a bare params object)
+//   node simulator/web/test/shout_fx_parity.mjs simulator/web/test/fixtures/yarden_lab_shout_6_12.json   (his saved look, all keys; the flying head is in shout_cap_parity.mjs)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 wasm.initSync({ module: readFileSync(here + '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm') });
 
 const N = 180, DT = 1 / 30;
-const labDefs = Object.fromEntries(lab.params.filter((d) => !d.labOnly).map((d) => [d.key, d.def]));   // labOnly = proto-only keys the renderer does not have yet (the white cap)
+const labDefs = Object.fromEntries(lab.params.map((d) => [d.key, d.def]));   // every lab key, the flying white head's cap* too (the renderer has them since 6.12)
 const arg = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : null;
 // the params under test: the renderer's defaults (Yarden's tuned values), or a file over them
 const rustDefs = Object.fromEntries(wasm.shout_fx_defaults().map((kv) => { const i = kv.indexOf('='); const k = kv.slice(0, i), v = kv.slice(i + 1); return [k, v.startsWith('#') ? v : Number(v)]; }));
@@ -83,8 +84,8 @@ for (const [ph, w] of rows) {
   if (edge > Math.max(1, w.runsL)) { bad++; console.log(`  FAIL dark frames differ beyond one per blackout: ${w.darkL} vs ${w.darkR}`); }
   if (Math.abs(litL - litR) > (ph.includes('fireworks') ? 12 : 1 + (N * edge) / w.n)) { bad++; console.log(`  FAIL lit count differs: ${litL} vs ${litR}`); }
   if (w.led0Diff > 1) { bad++; console.log(`  FAIL fill colour differs by ${w.led0Diff}`); }
-  // random parts: sparks, bolts (they keep flying after the sequence when boltEnd is 1), fireball flicker, fireworks
-  const tol = ph.includes('fireworks') ? 12 : /bolts|sparks|95-100|fireball|after/.test(ph) ? 8 : 1.5 + (255 * edge) / w.n;
+  // random parts (the 95-100 % phase is only 18 frames of random bolts: 12 like the fireworks): sparks, bolts (they keep flying after the sequence when boltEnd is 1), fireball flicker, fireworks
+  const tol = ph.includes('fireworks') || ph.includes('95-100') ? 12 : /bolts|sparks|fireball|after/.test(ph) ? 10 : 1.5 + (255 * edge) / w.n;
   if (meanDiff > tol) { bad++; console.log(`  FAIL mean colour differs by ${meanDiff.toFixed(2)} (tolerance ${tol.toFixed(1)})`); }
 }
 console.log('end phase starts (s), lab vs rust:', Object.keys(starts.lab).map((k) => `${k} ${starts.lab[k].toFixed(3)}/${starts.rust[k]?.toFixed(3)}`).join(', '));

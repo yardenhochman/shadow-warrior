@@ -69,6 +69,11 @@ pub struct Inputs {
     /// Live shout loudness, 0..1, from the 30 Hz `ShoutLevel` events (fast: ~tens of ms),
     /// unlike `shout`, which is a decaying glow per detected shout.
     pub shout_level: f32,
+    /// The scoring's strong-shout multiplier of the current shout (1 = a normal shout, up to `shout_max_mult`; from the
+    /// `ShoutLevel` dB, `input::ShoutScoring`). Drives the SHOUT look's flying white head. 0 (unset) counts as 1.
+    pub shout_mult: f32,
+    /// `shout_strong_max_mult` of the scoring (0 = unset: 2).
+    pub shout_max_mult: f32,
     /// Recent punch activity, 0..1: a decaying average of punch power (drives the fire base).
     pub rage: f32,
     /// Punches since the previous frame. The compositor owner spawns one-shot layers for these;

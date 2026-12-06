@@ -34,7 +34,7 @@ fn run_script(script: &str, style: &SceneStyle, mode: Mode, preset: Option<Prese
             if let Some(v) = e.get("energy") {
                 inp.on_energy(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32);
             } else if e.get("shout_level").is_some() {
-                inp.on_shout_level(num("shout_level"));
+                inp.on_shout_level(num("shout_level"), 0.0);
             } else if e.get("shout").is_some() {
                 inp.on_shout(num("shout"));
             } else {
@@ -101,7 +101,7 @@ fn shout_top_blue(scene: &mut ArenaScene) -> u8 {
     scene.inputs().on_energy(90.0, 100.0);
     let mut rgb = Vec::new();
     for _ in 0..40 {
-        scene.inputs().on_shout_level(1.0);
+        scene.inputs().on_shout_level(1.0, 0.0);
         let inputs = scene.begin_frame(0.033);
         rgb = scene.render(0, &strip, &inputs, 0.033);
     }
@@ -133,7 +133,7 @@ fn shout_region(scene: &mut ArenaScene, energy: f32, level: f32, shout: f32, lo:
     let mut rgb = Vec::new();
     for _ in 0..40 {
         scene.inputs().on_energy(energy * 1000.0, 1000.0);
-        scene.inputs().on_shout_level(level);
+        scene.inputs().on_shout_level(level, 0.0);
         if shout > 0.0 {
             scene.inputs().on_shout(shout);
         }
@@ -202,7 +202,7 @@ fn a_loud_shout_in_shout_does_not_light_the_whole_strip() {
             let mut rgb = Vec::new();
             for f in 0..60 {
                 scene.inputs().on_energy(fill * 1000.0, 1000.0);
-                scene.inputs().on_shout_level(1.0);
+                scene.inputs().on_shout_level(1.0, 0.0);
                 if f % 6 == 0 {
                     scene.inputs().on_shout(1.0);
                 }

@@ -278,16 +278,42 @@ at a full bar the end sequence (`blinkN` whole-strip blackouts at most 3 a secon
 The arena starts FIGHT only after it (`LedConfig::shout_end_sec`, docs/GAME.md). `ShoutFxParams::fire_at` (wasm `shout_fire_sec`) is when its fireball starts (after the blackouts): the simulator times the fight-start sound's hit on it (simulator/web/README.md). Flash caps: whole-line flicker and colour
 jumps at most 3/s, head-only flicker at most 8/s (the lab proto itself does not cap the flicker rate).
 
-- **Params:** the lab's keys and units, no renaming. Defaults = Yarden's tuned values of 6.12 (`ShoutFxParams::default`).
+- **Params:** the lab's keys and units, no renaming. Defaults = Yarden's tuned values of 6.12 (`ShoutFxParams::default`): the
+  lab defaults with the keys he saved on top: `whiten` 0.42 (the fill whitens up to 42 % by the end of the range; full
+  white from 99.5 % as before), `flickStyle` 2 (only the head dips) with `rampAt` 0.85 (and `hzMid` 8, `headWhite` 1,
+  which equal the old defaults), and the flying white head below. The orphan `elec*` keys of his lab store belong to an
+  older iteration and are ignored. The fixture `simulator/web/test/fixtures/yarden_lab_shout_6_12.json` pins all 94
+  values, so a later default change cannot silently move his look.
   Live: brain `led.shout_fx` (an object of lab keys over the defaults: `shadow-warrior-brain config set led.shout_fx
   '<the export's params object>'`, read at the next SHOUT; unknown keys are logged), sim `cfg.shout_fx` (same object;
   `BrainLeds.pushShoutFx`). To make a lab export the new default instead, put its values into `shout_params!` in
   `shout_fx.rs` and run `just wasm`.
+- **The flying white head** (`capOn` 1, `capMaxLift` 0.1, `capBaseLift` 0.35, `capRiseMs` 80, `capFallMs` 350, `capCurve` 1,
+  `capGap` 0, `capTrailBri` 0.3, `capSnap` 1, `capAt` 0, `capEnd` 1; `ShoutFx::cap_step`, `cap_lift`): the head LED the
+  fill already has (same colour, size and flicker, no second line) floats above the fill top with how loud the shout is.
+  The drive is the scoring's multiplier, 1 = a normal shout up to `shout_strong_max_mult` (2) at 65 dB: the target lift
+  is 0 in silence, `capBaseLift` (35 %) at a normal shout and 100 % at the loudest, then smoothed (an exponential
+  approach, rise / fall = the time to cover 90 %). At 180 LEDs the head sits 0 LEDs above the fill in silence, 6 at a
+  normal shout, 18 at the loudest, never past the strip end; the gap stays dark (`capGap` 0; 1 = a dim trail of the
+  fill, `capTrailBri`; the `capSnap` strip-level snap needs the PC bridge pipeline, which the brain does not have, so it
+  is a no-op here). Off during the end sequence and outside `capAt`..`capEnd` of the bar. Everything is drawn first and
+  the head pixel is then copied up, so a flicker dip follows the lifted LED and its resting LED is plain fill. Silence
+  and `capOn` 0 draw exactly what the renderer drew before.
+  - *Input:* `Inputs::shout_mult` / `shout_max_mult`, set by `LiveInputs::on_shout_level(level, db_above_floor)` from the
+    `ShoutLevel` event's dB through `input::ShoutScoring` (`arena.shout_strong_ref_db` / `_full_db` / `_max_mult`; the one
+    formula behind `scoring::shout_modifier` too, so the lift and the points use the same number); a shout is
+    "sounding" while the level is above 0.05 or the multiplier above 1, and the multiplier returns to 1 when the
+    events stop (`SHOUT_LEVEL_HOLD`). Brain: `WledManager::with_shout_scoring`; wasm: `LedRenderer.shout_level(level, db)`
+    and `set_shout_scoring(ref, full, max)`; the simulator: `brainleds.js` passes the meter frame's
+    `db_above_floor` (0 with the meter gate off).
 - **Fallback:** `led.shout_lab_look: false` (sim tunable `shout_lab_look` 0) draws the older preset SHOUT look with the
   `led.shout_*` knobs below, and FIGHT starts at once. The older-look tests and `golden.txt` use it.
 - **Randomness:** a seeded xorshift per column (and one shared), not `Math.random`, so the brain and the simulator draw the
   same bytes; the lab and the renderer agree in phases, timing and colours, not in where each spark lands
-  (`node simulator/web/test/shout_fx_parity.mjs [export.json]` compares them per phase).
+  (`node simulator/web/test/shout_fx_parity.mjs [export.json]` compares them per phase; with the fixture above it checks his
+  values. `shout_cap_parity.mjs` compares the flying head frame by frame on parked bars (byte-equal at 30 fps through
+  silence, a normal shout, the loudest and back, the strip-end clamp, the end sequence, `capOn` 0, the dip timing) and
+  `shout_cap_e2e.mjs` drives it through the simulator page.)
 
 A small compositor renders into one RGB buffer per controller and the realtime loop sends it
 as UDP DRGB (port 21324). No dependency on a rendering crate; ideas come from

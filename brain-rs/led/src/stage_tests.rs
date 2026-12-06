@@ -440,7 +440,7 @@ fn the_low_flame_is_always_there_and_speech_only_nudges_it() {
         for _ in 0..40 {
             let f = frame(&mut sc, &l, |s| {
                 s.inputs().on_energy(0.0, 1000.0);
-                s.inputs().on_shout_level(level);
+                s.inputs().on_shout_level(level, 0.0);
                 if shout > 0.0 { s.inputs().on_shout(shout) }
             });
             m = mean(&f[..60]);

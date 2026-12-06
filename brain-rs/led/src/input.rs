@@ -15,6 +15,33 @@ const RAGE_PER_FULL_PUNCH: f32 = 0.35;
 /// Punches queued in one frame beyond this are dropped (a stalled loop must not flood).
 const MAX_PENDING_PUNCHES: usize = 16;
 
+/// The scoring numbers that turn a shout's dB into its multiplier (`ArenaConfig.shout_strong_*`): 1x up to `ref_db` above
+/// the noise floor, linear up to `max_mult` at `full_db`. The one formula behind the points (brain `scoring::shout_modifier`)
+/// and the flying white head of the SHOUT look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShoutScoring {
+    pub ref_db: f32,
+    pub full_db: f32,
+    pub max_mult: f32,
+}
+
+impl Default for ShoutScoring {
+    /// The arena defaults: 30 dB -> 1x, 65 dB -> 2x.
+    fn default() -> Self {
+        ShoutScoring { ref_db: 30.0, full_db: 65.0, max_mult: 2.0 }
+    }
+}
+
+impl ShoutScoring {
+    /// Multiplier 1..`max_mult` of a shout `db_above_floor` dB over the noise floor.
+    pub fn modifier(&self, db_above_floor: f32) -> f32 {
+        let span = (self.full_db - self.ref_db).max(0.01);
+        let t = ((db_above_floor - self.ref_db) / span).clamp(0.0, 1.0);
+        let t = if t.is_finite() { t } else { 0.0 };
+        1.0 + t * (self.max_mult.max(1.0) - 1.0)
+    }
+}
+
 /// Event-fed state behind [`Inputs`]. Not shared: the render loop owns one, drains the event
 /// bus into it with `on_*` and calls [`LiveInputs::frame`] once per frame.
 #[derive(Clone, Debug, Default)]
@@ -22,6 +49,9 @@ pub struct LiveInputs {
     energy: f32,
     shout: f32,
     shout_level: f32,
+    /// Multiplier of the last `ShoutLevel`'s dB (1 when none is current).
+    shout_mult: f32,
+    shout_scoring: ShoutScoring,
     /// Seconds since the last `ShoutLevel` event.
     shout_level_age: f32,
     rage: f32,
@@ -54,12 +84,19 @@ impl LiveInputs {
         }
     }
 
-    /// `ShoutLevel { level }` (0..1): the live meter level. Replaces the previous value (the
-    /// producer already smooths it) and is handed to the next frame as is: no extra buffering.
-    pub fn on_shout_level(&mut self, level: f32) {
+    /// The scoring numbers behind the shout multiplier (`arena.shout_strong_*`); the arena defaults until set.
+    pub fn set_shout_scoring(&mut self, s: ShoutScoring) {
+        self.shout_scoring = s;
+    }
+
+    /// `ShoutLevel { level, db_above_floor }` (level 0..1): the live meter level and its dB. Replaces the previous value (the
+    /// producer already smooths it) and is handed to the next frame as is: no extra buffering. The dB becomes the scoring's
+    /// shout multiplier (the same formula as the points), which lifts the SHOUT look's white head.
+    pub fn on_shout_level(&mut self, level: f32, db_above_floor: f32) {
         if level.is_finite() {
             self.shout_level = level.clamp(0.0, 1.0);
             self.shout_level_age = 0.0;
+            self.shout_mult = self.shout_scoring.modifier(db_above_floor);
         }
     }
 
@@ -140,6 +177,8 @@ impl LiveInputs {
             energy: self.energy,
             shout: self.shout,
             shout_level: self.shout_level,
+            shout_mult: self.shout_mult.max(1.0),
+            shout_max_mult: self.shout_scoring.max_mult.max(1.0),
             rage: self.rage,
             punches: std::mem::take(&mut self.pending),
             burst: self.burst,
@@ -154,6 +193,7 @@ impl LiveInputs {
         }
         self.shout_level_age += dt.max(0.0);
         if self.shout_level_age > SHOUT_LEVEL_HOLD {
+            self.shout_mult = 1.0; // no current event: not a shout any more (the level itself fades below)
             self.shout_level *= (-dt.max(0.0) / SHOUT_LEVEL_STALE_TAU).exp_d();
             if self.shout_level < 0.003 {
                 self.shout_level = 0.0;
@@ -230,13 +270,13 @@ mod tests {
     #[test]
     fn shout_level_passes_through_unbuffered_and_fades_when_events_stop() {
         let mut i = LiveInputs::default();
-        i.on_shout_level(0.7);
+        i.on_shout_level(0.7, 0.0);
         assert_eq!(i.frame(1.0 / 30.0).shout_level, 0.7, "next frame sees it, undelayed");
-        i.on_shout_level(0.2);
+        i.on_shout_level(0.2, 0.0);
         assert_eq!(i.frame(1.0 / 30.0).shout_level, 0.2, "drops at once, no input-side release");
         // 30 Hz events keep it alive indefinitely
         for _ in 0..90 {
-            i.on_shout_level(0.5);
+            i.on_shout_level(0.5, 0.0);
             assert_eq!(i.frame(1.0 / 30.0).shout_level, 0.5);
         }
         // events stop: held ~150 ms, then gone within a second
@@ -245,8 +285,8 @@ mod tests {
             last = i.frame(1.0 / 30.0).shout_level;
         }
         assert_eq!(last, 0.0);
-        i.on_shout_level(f32::NAN);
-        i.on_shout_level(4.0);
+        i.on_shout_level(f32::NAN, 0.0);
+        i.on_shout_level(4.0, 0.0);
         assert_eq!(i.frame(0.0).shout_level, 1.0, "clamped");
     }
 
@@ -269,5 +309,34 @@ mod tests {
         assert_eq!(i.frame(0.0).rage, 0.0, "rage decays away");
         i.on_punch(f32::NAN);
         assert!(i.frame(0.0).punches.is_empty());
+    }
+
+    #[test]
+    fn shout_scoring_maps_db_to_the_points_multiplier() {
+        let s = ShoutScoring::default();
+        for (db, m) in [(-5.0, 1.0), (0.0, 1.0), (30.0, 1.0), (47.5, 1.5), (65.0, 2.0), (90.0, 2.0)] {
+            assert!((s.modifier(db) - m).abs() < 1e-6, "{db} dB -> {}", s.modifier(db));
+        }
+        assert_eq!(s.modifier(f32::NAN), 1.0);
+        assert_eq!(ShoutScoring { max_mult: 3.0, ..s }.modifier(65.0), 3.0);
+        assert_eq!(ShoutScoring { max_mult: 0.5, ..s }.modifier(65.0), 1.0, "a max below 1 is no bonus");
+    }
+
+    #[test]
+    fn shout_level_db_gives_a_multiplier_that_ends_with_the_events() {
+        let mut i = LiveInputs::default();
+        assert_eq!((i.frame(0.033).shout_mult, i.frame(0.033).shout_max_mult), (1.0, 2.0));
+        i.on_shout_level(0.9, 65.0);
+        assert_eq!(i.frame(0.033).shout_mult, 2.0);
+        i.on_shout_level(0.5, 47.5);
+        assert_eq!(i.frame(0.033).shout_mult, 1.5);
+        i.set_shout_scoring(ShoutScoring { ref_db: 20.0, full_db: 40.0, max_mult: 4.0 });
+        i.on_shout_level(0.5, 30.0);
+        let f = i.frame(0.033);
+        assert_eq!((f.shout_mult, f.shout_max_mult), (2.5, 4.0));
+        for _ in 0..10 {
+            i.frame(0.033);
+        }
+        assert_eq!(i.frame(0.033).shout_mult, 1.0, "no current ShoutLevel: a normal shout, not a stuck loud one");
     }
 }

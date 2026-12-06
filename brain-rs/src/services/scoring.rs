@@ -15,10 +15,12 @@ use crate::config::ArenaConfig;
 /// noise floor (the detector's default margin), linear up to `shout_strong_max_mult` at
 /// `shout_strong_full_db` and above (defaults 30 dB -> 1x, 65 dB -> 2x).
 pub fn shout_modifier(cfg: &ArenaConfig, db_above_floor: f32) -> f32 {
-    let span = (cfg.shout_strong_full_db - cfg.shout_strong_ref_db).max(0.01);
-    let t = ((db_above_floor - cfg.shout_strong_ref_db) / span).clamp(0.0, 1.0);
-    let t = if t.is_finite() { t } else { 0.0 };
-    1.0 + t * (cfg.shout_strong_max_mult.max(1.0) - 1.0)
+    shout_scoring(cfg).modifier(db_above_floor)
+}
+
+/// The numbers behind [`shout_modifier`], shared with the LED renderer (the SHOUT look's flying white head uses the same multiplier).
+pub fn shout_scoring(cfg: &ArenaConfig) -> shadow_warrior_led::ShoutScoring {
+    shadow_warrior_led::ShoutScoring { ref_db: cfg.shout_strong_ref_db, full_db: cfg.shout_strong_full_db, max_mult: cfg.shout_strong_max_mult }
 }
 
 /// Points of one detected shout: points per shout-second x seconds x strong-shout modifier.
@@ -519,6 +521,21 @@ mod tests {
         assert_eq!(shout_modifier(&c, 65.0), 2.0);
         assert_eq!(shout_modifier(&c, 120.0), 2.0, "clamped");
         assert_eq!(shout_modifier(&c, f32::NAN), 1.0);
+    }
+
+    #[test]
+    fn the_leds_get_the_same_multiplier_as_the_points() {
+        let mut c = cfg();
+        c.shout_strong_max_mult = 3.0;
+        c.shout_strong_ref_db = 25.0;
+        for db in [-3.0, 25.0, 30.0, 47.5, 65.0, 80.0, f32::NAN] {
+            assert_eq!(shout_scoring(&c).modifier(db).to_bits(), shout_modifier(&c, db).to_bits(), "{db} dB");
+        }
+        let mut live = shadow_warrior_led::LiveInputs::default();
+        live.set_shout_scoring(shout_scoring(&c));
+        live.on_shout_level(0.8, 65.0);
+        let f = live.frame(0.03);
+        assert_eq!((f.shout_mult, f.shout_max_mult), (3.0, 3.0), "the renderer's inputs carry the arena's numbers");
     }
 
     #[test]

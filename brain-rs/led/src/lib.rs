@@ -43,6 +43,6 @@ mod stage_tests;
 
 pub use blend::Blend;
 pub use compositor::Compositor;
-pub use input::LiveInputs;
+pub use input::{LiveInputs, ShoutScoring};
 pub use layer::{FxLevels, Inputs, Punch, STRONG_PUNCH_POWER};
 pub use layout::ColumnLayout;

@@ -182,6 +182,7 @@ export class BrainLeds {
   renderer(leds, mode, preset) {
     const r = LedRenderer.with_look(this.columns, leds, mode, preset, this.labLook());
     this.pushShoutFx(r);
+    this.pushShoutScoring(r);
     if (this.signatures) r.set_heavy_signatures(true);
     this.meterScale = this.meterScaleNow();
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
@@ -197,6 +198,12 @@ export class BrainLeds {
     this.pushFx(r);
     if (this.fx.base !== DEFAULT_BASE) r.set_base_look(this.fx.base);
     return r;
+  }
+
+  /** The scoring numbers behind the shout multiplier (`arena.shout_strong_ref_db` / `_full_db` / `_max_mult`, the same ones that give the bar its points, scoring.js shoutModifier): the SHOUT look's flying white head reads it. */
+  pushShoutScoring(r) {
+    const c = this.cfg || {}, num = (v, d) => (Number.isFinite(v) ? v : d);
+    r.set_shout_scoring(num(c.shout_strong_ref_db, 30), num(c.shout_strong_full_db, 65), num(c.shout_strong_max_mult, 2));
   }
 
   /** `led.shout_lab_look` (tunable shout_lab_look, default 1): SHOUT draws the lab look (led::shout_fx); 0 = the older preset look. */
@@ -498,7 +505,10 @@ export class BrainLeds {
     else this.meter = Math.max(this.meter * Math.exp(-frames * FRAME_SECS / Math.max(live(this.cfg, 'audio.shout_meter_release_ms') / 1000, FRAME_SECS)), raw);
     if (this.meter < 0.005) this.meter = 0;
     if (this.gate.meter && this.meter > 0.05) this.mask.poke(performance.now() / 1000);
-    if (this.r && ++this.meterFrames % 2 === 0) this.r.shout_level(this.gate.meter ? clamp(this.meter * this.strength.meter, 0, 1) : 0);
+    if (this.r && ++this.meterFrames % 2 === 0) {
+      this.pushShoutScoring(this.r);   // tuned thresholds follow live
+      this.r.shout_level(this.gate.meter ? clamp(this.meter * this.strength.meter, 0, 1) : 0, this.gate.meter && Number.isFinite(f.db_above_floor) ? f.db_above_floor : 0);   // meter gate off = no voice for the LEDs, not even its dB
+    }
   }
 
   /**
@@ -682,7 +692,7 @@ export class BrainLeds {
       if (!pv.fired) { pv.fired = true; pv.r.punch_scored(40, false, false, fall); }
       else if (!pv.second && age >= fall) { pv.second = true; pv.r.punch_scored(50, false, true, fall); }
     }
-    else if (pv.kind === 'meter' && ++pv.frames % 2 === 0) pv.r.shout_level(clamp(Math.sin(Math.min(1, age / 2.4) * Math.PI) * s.meter, 0, 1));
+    else if (pv.kind === 'meter' && ++pv.frames % 2 === 0) pv.r.shout_level(clamp(Math.sin(Math.min(1, age / 2.4) * Math.PI) * s.meter, 0, 1), 0);
   }
 }
 

@@ -14,7 +14,7 @@ use crate::layout::append_strip;
 use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
 use crate::meter::{ActivityMeter, MeterStyle};
-use crate::shout_fx::{ShoutFx, ShoutFxParams, ShoutShared};
+use crate::shout_fx::{ShoutDrive, ShoutFx, ShoutFxParams, ShoutShared};
 use crate::{ColumnLayout, Compositor, FxLevels, Inputs, LiveInputs};
 
 /// The tunable look of the scenes: the brain's `led:` config section (`LedConfig`). The
@@ -510,7 +510,8 @@ impl ArenaScene {
                 if strip.len() != layout.leds {
                     *strip = ShoutFx::new(layout.leds, strip_seed(idx, j));
                 }
-                strip.render(params, preset, inputs.energy, dt, shared)
+                let drive = ShoutDrive { level: inputs.shout_level, mult: inputs.shout_mult.max(1.0), max_mult: inputs.shout_max_mult };
+                strip.render(params, preset, inputs.energy, dt, shared, drive)
             }
             Strips::Shout { comps, meter, look } => {
                 let look = *look;

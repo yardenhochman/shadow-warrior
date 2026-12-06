@@ -97,6 +97,9 @@ pub struct WledManager {
     beat: Option<BeatSource>,
     /// Seconds the COOLDOWN light takes to fade out (`arena.cooldown_duration_sec`, set by `with_cooldown_fade_sec`).
     cooldown_fade_sec: f32,
+    /// The scoring numbers behind the shout multiplier (`arena.shout_strong_*`, set by `with_shout_scoring`): the SHOUT look's
+    /// flying white head reads the multiplier from the `ShoutLevel` dB.
+    shout_scoring: shadow_warrior_led::ShoutScoring,
     /// The punch effects gallery's roles (`led.punch_base`, `led.punch_strong`, `led.punch_barfull`).
     roles: PunchRoles,
     /// Wakes the applier (see `spawn_applier`): the desired HTTP state, fault or a controller's
@@ -147,6 +150,7 @@ impl WledManager {
             stats: Arc::default(),
             beat: None,
             cooldown_fade_sec: 30.0,
+            shout_scoring: Default::default(),
             roles: PunchRoles::default(),
             apply_wake: Arc::new(Notify::new()),
         }
@@ -173,6 +177,12 @@ impl WledManager {
     /// The COOLDOWN light (`effects.cooldown.effect: realtime`) fades out over this many seconds: the arena's cooldown length.
     pub fn with_cooldown_fade_sec(mut self, sec: f32) -> Self {
         self.cooldown_fade_sec = sec.max(0.0);
+        self
+    }
+
+    /// The shout multiplier's scoring numbers (`arena.shout_strong_*`): the same ones that give the SHOUT bar its points.
+    pub fn with_shout_scoring(mut self, scoring: shadow_warrior_led::ShoutScoring) -> Self {
+        self.shout_scoring = scoring;
         self
     }
 
@@ -763,6 +773,7 @@ impl WledManager {
         let beat = beat_for(&self.led, state, self.beat.as_ref());
         let period = Duration::from_millis(1000 / fps as u64);
         let cooldown_fade_sec = self.cooldown_fade_sec;
+        let shout_scoring = self.shout_scoring;
         let roles = self.roles.clone();
         let loop_stats = self.loop_stats.clone();
         let stats = self.stats.clone();
@@ -777,6 +788,7 @@ impl WledManager {
             let mut scene = Scene::with_presets(state, &led, presets);
             scene.set_roles(roles);
             scene.set_cooldown_fade_sec(cooldown_fade_sec);
+            scene.set_shout_scoring(shout_scoring);
             scene.fight_start_burst();
             if let Some(source) = beat {
                 scene.set_beat(source, &led);
@@ -1431,6 +1443,13 @@ impl Scene {
         }
     }
 
+    /// The scoring numbers of the shout multiplier (live scenes only).
+    fn set_shout_scoring(&mut self, scoring: shadow_warrior_led::ShoutScoring) {
+        if let Scene::Live { scene, .. } = self {
+            scene.inputs().set_shout_scoring(scoring);
+        }
+    }
+
     /// COOLDOWN: how long the fade takes (no effect on other scenes).
     fn set_cooldown_fade_sec(&mut self, sec: f32) {
         if let Scene::Cooldown { fade_sec, .. } = self {
@@ -1527,7 +1546,7 @@ impl Scene {
                     inputs.on_energy(energy, max_energy)
                 }
                 Some(Event::ShoutDetected { intensity, .. }) => inputs.on_shout(intensity),
-                Some(Event::ShoutLevel { level, .. }) => inputs.on_shout_level(level),
+                Some(Event::ShoutLevel { level, db_above_floor }) => inputs.on_shout_level(level, db_above_floor),
                 // The arena scores the punch (services/scoring.rs); the pulse renders the awarded
                 // points as a share of the strongest punch, 0..100.
                 // Every punch gets the base effect (flash, rise, fall); a strong one then the next effect of the strong

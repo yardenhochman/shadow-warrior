@@ -7,7 +7,7 @@ fn run(fx: &mut ShoutFx, shared: &mut ShoutShared, p: &ShoutFxParams, energy: f3
     let steps = (secs / DT).round() as usize;
     for _ in 0..steps {
         shared.advance(p, energy, fx.len(), DT);
-        frames.push(fx.render(p, None, energy, DT, shared).to_vec());
+        frames.push(fx.render(p, None, energy, DT, shared, ShoutDrive::default()).to_vec());
     }
     frames
 }
@@ -15,8 +15,11 @@ fn run(fx: &mut ShoutFx, shared: &mut ShoutShared, p: &ShoutFxParams, energy: f3
 #[test]
 fn defaults_are_yardens_tuned_values() {
     let p = ShoutFxParams::default();
-    assert_eq!(ShoutFxParams::KEYS.len(), 83);
-    assert_eq!((p.bolt_sync, p.spark_sync, p.cyc_mode, p.flick_style, p.blink_n), (0.0, 0.0, 1.0, 0.0, 2.0));
+    assert_eq!(ShoutFxParams::KEYS.len(), 94, "every lab key, the flying white head's too");
+    assert_eq!((p.bolt_sync, p.spark_sync, p.cyc_mode, p.flick_style, p.blink_n), (0.0, 0.0, 1.0, 2.0, 2.0));
+    // his saved values (6.12): whitening 42 %, flicker only the head and accelerating from 85 %, the white head flies up to 10 %
+    assert_eq!((p.whiten, p.ramp_at, p.hz_mid, p.head_white), (0.42, 0.85, 8.0, 1.0));
+    assert_eq!((p.cap_on, p.cap_max_lift, p.cap_base_lift, p.cap_rise_ms, p.cap_fall_ms), (1.0, 0.1, 0.35, 80.0, 350.0));
     assert_eq!(p.cyc_c3, hex_rgb("#40ff14").unwrap());
     // blinks 2 / 2.7 Hz + fireball + mushroom + fireworks
     assert!((p.end_sec() - (2.0 / 2.7 + 0.45 + 1.0 + 2.5)).abs() < 1e-5, "{}", p.end_sec());
@@ -51,7 +54,7 @@ fn the_fill_is_solid_up_to_the_bar_with_a_head() {
     let f = run(&mut fx, &mut sh, &p, 0.5, 0.2).pop().unwrap();
     let lit = (0..180).filter(|i| f[i * 3..i * 3 + 3] != [0, 0, 0]).count();
     assert_eq!(lit, 90);
-    assert_eq!(&f[0..3], &[255, 213, 0], "fill colour #ffd500 at lo = hi = 1, no whitening");
+    assert_eq!(&f[0..3], &[255, 219, 38], "fill colour #ffd500 whitened 42 % * 0.5^1.5 at half the bar");
     assert_eq!(&f[89 * 3..90 * 3], &[255, 255, 255], "headWhite 1: white head");
 }
 
@@ -64,7 +67,7 @@ fn bolt_sync_columns_identical_spark_sync_0_columns_differ() {
     let mut any_bolt = false;
     for _ in 0..90 {
         sh.advance(&p, 0.9, 180, DT);
-        let frames: Vec<Vec<u8>> = cols.iter_mut().map(|fx| fx.render(&p, None, 0.9, DT, &sh).to_vec()).collect();
+        let frames: Vec<Vec<u8>> = cols.iter_mut().map(|fx| fx.render(&p, None, 0.9, DT, &sh, ShoutDrive::default()).to_vec()).collect();
         any_bolt |= !sh.bolts.is_empty();
         for f in &frames[1..] {
             assert_eq!(f, &frames[0]);
@@ -77,7 +80,7 @@ fn bolt_sync_columns_identical_spark_sync_0_columns_differ() {
     let mut differ = 0;
     for _ in 0..60 {
         sh.advance(&p, 0.5, 180, DT);
-        let frames: Vec<Vec<u8>> = cols.iter_mut().map(|fx| fx.render(&p, None, 0.5, DT, &sh).to_vec()).collect();
+        let frames: Vec<Vec<u8>> = cols.iter_mut().map(|fx| fx.render(&p, None, 0.5, DT, &sh, ShoutDrive::default()).to_vec()).collect();
         differ += frames[1..].iter().filter(|f| **f != frames[0]).count();
     }
     assert!(differ > 100, "per-column sparks differ: {differ} of 240");
@@ -87,8 +90,8 @@ fn bolt_sync_columns_identical_spark_sync_0_columns_differ() {
     let mut differ = 0;
     for _ in 0..90 {
         sh.advance(&p, 0.85, 180, DT);
-        let a = cols[0].render(&p, None, 0.85, DT, &sh).to_vec();
-        differ += (a != cols[1].render(&p, None, 0.85, DT, &sh)) as u32;
+        let a = cols[0].render(&p, None, 0.85, DT, &sh, ShoutDrive::default()).to_vec();
+        differ += (a != cols[1].render(&p, None, 0.85, DT, &sh, ShoutDrive::default())) as u32;
     }
     assert!(differ > 30, "unsynced bolts differ: {differ}");
 }
@@ -107,7 +110,7 @@ fn end_sequence_phases_timings_and_blackout_rate() {
         let (mut blackouts, mut was_dark, mut last_black) = (0, false, None::<f32>);
         let end = pc.end_sec();
         while t < end + 0.3 {
-            let f = fx.render(&pc, None, 1.0, DT, &sh).to_vec();
+            let f = fx.render(&pc, None, 1.0, DT, &sh, ShoutDrive::default()).to_vec();
             sh.advance(&pc, 1.0, 180, DT);
             t += DT;
             let age = fx.blast_age();
@@ -173,7 +176,7 @@ fn extreme_params_stay_in_range() {
         for i in 0..200 {
             let e = (i as f32 / 120.0).min(1.0);
             sh.advance(&pc, e, fx.len(), DT);
-            let f = fx.render_f32(&pc, None, e, DT, &sh);
+            let f = fx.render_f32(&pc, None, e, DT, &sh, ShoutDrive::default());
             assert!(f.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0 + 1e-5), "case {case} frame {i}");
         }
     }
@@ -191,5 +194,141 @@ fn head_flicker_and_strip_flicker_are_capped() {
         let dips = frames.windows(2).filter(|w| head(&w[1]) && !head(&w[0])).count();
         assert!(dips as f32 <= cap * 10.0 + 1.0, "style {style}: {dips} dips in 10 s");
         assert!(dips > 0);
+    }
+}
+
+/// A parked bar with every random or time-varying layer off, so frames are deterministic.
+fn quiet() -> ShoutFxParams {
+    ShoutFxParams { spark_on: 0.0, bolt_on: 0.0, cyc_mode: 0.0, flick_style: 0.0, ..ShoutFxParams::default() }.clamped()
+}
+
+fn drive(level: f32, mult: f32) -> ShoutDrive {
+    ShoutDrive { level, mult, max_mult: 2.0 }
+}
+
+/// The index of the white head (the last lit, or the lifted one): the only pure white LED below the strip end.
+fn head_at(f: &[u8]) -> Option<usize> {
+    (0..f.len() / 3).rev().find(|i| f[i * 3..i * 3 + 3] == [255, 255, 255])
+}
+
+fn settle(fx: &mut ShoutFx, sh: &ShoutShared, p: &ShoutFxParams, x: f32, d: ShoutDrive, secs: f32) -> Vec<u8> {
+    let mut last = Vec::new();
+    for _ in 0..(secs / DT) as usize {
+        last = fx.render(p, None, x, DT, sh, d).to_vec();
+    }
+    last
+}
+
+#[test]
+fn the_white_head_lifts_by_loudness_table() {
+    let p = quiet();
+    let sh = ShoutShared::new(1);
+    for (name, d, lift) in [
+        ("silence", drive(0.0, 1.0), 0usize),
+        ("a voice level alone is a normal shout", drive(0.8, 1.0), 6),   // round(0.1 * 180 * 0.35)
+        ("loudest", drive(0.9, 2.0), 18),
+        ("louder than the max clamps", drive(0.9, 5.0), 18),
+        ("infinity clamps", drive(0.9, f32::INFINITY), 18),
+        ("NaN multiplier counts as 1", drive(0.0, f32::NAN), 0),
+        ("NaN multiplier with a voice", drive(0.8, f32::NAN), 6),
+    ] {
+        let mut fx = ShoutFx::new(180, 1);
+        let f = settle(&mut fx, &sh, &p, 0.5, d, 2.0);
+        assert_eq!(head_at(&f), Some(89 + lift), "{name}");
+        if lift > 0 {
+            assert_eq!(&f[89 * 3..90 * 3], &f[88 * 3..89 * 3], "{name}: the resting LED is plain fill");
+            assert!((90..89 + lift).all(|i| f[i * 3..i * 3 + 3] == [0, 0, 0]), "{name}: the gap is dark");
+        }
+    }
+}
+
+#[test]
+fn silence_is_identical_to_cap_off_and_cap_off_to_the_old_renderer() {
+    let on = quiet();
+    let off = ShoutFxParams { cap_on: 0.0, ..on.clone() }.clamped();
+    let sh = ShoutShared::new(1);
+    let (mut a, mut b) = (ShoutFx::new(180, 1), ShoutFx::new(180, 1));
+    for x in [0.2, 0.5, 0.8, 0.95] {
+        let fa = settle(&mut a, &sh, &on, x, drive(0.0, 1.0), 0.5);
+        let fb = settle(&mut b, &sh, &off, x, drive(0.9, 2.0), 0.5);
+        assert_eq!(fa, fb, "x {x}");
+    }
+    assert_eq!(b.cap_loudness(), 0.0, "capOn 0 keeps no loudness");
+}
+
+#[test]
+fn the_lift_is_clamped_at_the_strip_end_and_hidden_in_the_end_sequence() {
+    let p = quiet();
+    let sh = ShoutShared::new(1);
+    let mut fx = ShoutFx::new(180, 1);
+    let f = settle(&mut fx, &sh, &p, 0.97, drive(0.9, 2.0), 2.0); // lit 175: 5 LEDs of room
+    assert_eq!(head_at(&f), Some(179));
+    // a full bar fires the end sequence: no lift, the blast frames are not the filled bar
+    let mut fx = ShoutFx::new(180, 1);
+    let f = fx.render(&p, None, 1.0, DT, &sh, drive(0.9, 2.0)).to_vec();
+    assert!(fx.blast_age().is_some());
+    let mut plain = ShoutFx::new(180, 1);
+    let g = plain.render(&p, None, 1.0, DT, &sh, drive(0.0, 1.0)).to_vec();
+    assert_eq!(f, g, "the end sequence ignores the shout");
+}
+
+#[test]
+fn smoothing_takes_the_rise_and_fall_times_to_cover_90_percent() {
+    let p = quiet();
+    let sh = ShoutShared::new(1);
+    let mut fx = ShoutFx::new(180, 1);
+    let mut t = 0.0f32;
+    while fx.cap_loudness() < 0.9 && t < 2.0 {
+        fx.render(&p, None, 0.5, 0.001, &sh, drive(0.9, 2.0));
+        t += 0.001;
+    }
+    assert!((t - 0.080).abs() < 0.004, "rise to 90 % took {t} s");
+    let mut t = 0.0f32;
+    while fx.cap_loudness() > 0.1 && t < 3.0 {
+        fx.render(&p, None, 0.5, 0.001, &sh, drive(0.0, 1.0));
+        t += 0.001;
+    }
+    // from 0.9 down to 0.1 is a ratio of 9, not 10: 350 ms * ln 9 / ln 10
+    assert!((t - 0.350 * 9f32.ln() / 10f32.ln()).abs() < 0.005, "fall to 10 % took {t} s");
+}
+
+#[test]
+fn the_dip_follows_the_lifted_head() {
+    let p = ShoutFxParams { flick_style: 2.0, flicker_at: 0.0, hz_slow: 8.0, hz_mid: 8.0, hz_fast: 8.0, depth_slow: 1.0, depth_fast: 1.0, ..quiet() }.clamped();
+    let sh = ShoutShared::new(1);
+    let mut fx = ShoutFx::new(180, 1);
+    let (mut dark, mut white) = (0, 0);
+    for _ in 0..120 {
+        let f = fx.render(&p, None, 0.5, DT, &sh, drive(0.9, 2.0)).to_vec();
+        if f[107 * 3..108 * 3] == [0, 0, 0] { dark += 1 } else if f[107 * 3..108 * 3] == [255, 255, 255] { white += 1 }
+        assert!(f[89 * 3..90 * 3] != [255, 255, 255] && f[89 * 3..90 * 3] != [0, 0, 0], "the resting LED is fill, never the head or a dip");
+    }
+    assert!(dark > 10 && white > 10, "the lifted LED dips: {dark} dark, {white} white");
+}
+
+#[test]
+fn cap_keys_are_clamped_and_listed() {
+    for k in ["capOn", "capMaxLift", "capBaseLift", "capRiseMs", "capFallMs", "capCurve", "capGap", "capTrailBri", "capSnap", "capAt", "capEnd"] {
+        assert!(ShoutFxParams::KEYS.contains(&k), "{k}");
+        assert!(ShoutFxParams::default().entries().iter().any(|(e, _)| *e == k), "{k}");
+    }
+    let mut p = ShoutFxParams::default();
+    for (k, v) in [("capMaxLift", 9.0), ("capRiseMs", -5.0), ("capFallMs", 99999.0), ("capCurve", 0.0), ("capOn", 0.4), ("capGap", 0.6)] {
+        assert!(p.set(k, ParamValue::Num(v)));
+    }
+    let c = p.clamped();
+    assert_eq!((c.cap_max_lift, c.cap_rise_ms, c.cap_fall_ms, c.cap_curve, c.cap_on, c.cap_gap), (0.5, 0.0, 2000.0, 0.3, 0.0, 1.0));
+    assert!(!p.set("capOn", ParamValue::Colour("#ffffff")));
+}
+
+#[test]
+fn the_trail_fills_the_gap_dimly_when_asked() {
+    let p = ShoutFxParams { cap_gap: 1.0, cap_trail_bri: 0.5, ..quiet() }.clamped();
+    let sh = ShoutShared::new(1);
+    let mut fx = ShoutFx::new(180, 1);
+    let f = settle(&mut fx, &sh, &p, 0.5, drive(0.9, 2.0), 2.0);
+    let (fill, trail) = (&f[0..3], &f[100 * 3..101 * 3]);
+    for j in 0..3 {
+        assert!((trail[j] as f32 - fill[j] as f32 * 0.5).abs() <= 1.0, "channel {j}: {trail:?} vs {fill:?}");
     }
 }

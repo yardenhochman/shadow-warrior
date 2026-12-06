@@ -387,6 +387,11 @@ By default the SHOUT (WARMING) and FIGHT columns are drawn by the brain's own LE
 brain's frame, byte for byte (`test/led_parity.mjs`). The build is committed, so the page still
 needs no build step. After a change under `brain-rs/led/` or `brain-rs/led-wasm/`, run `just wasm`
 in `brain-rs/` and commit `js/led-wasm/`; CI fails on a stale build.
+The SHOUT look is the lab's port: `test/shout_fx_parity.mjs test/fixtures/yarden_lab_shout_6_12.json` (per phase, his saved values),
+`test/shout_cap_parity.mjs` (the white head that flies with the shout's loudness, frame by frame against `lab/effects/shout.js`)
+and `test/shout_cap_e2e.mjs` (the page: 30 dB shout lifts it ~6 LEDs, 65 dB ~18; needs `python3 -m http.server`). `brainleds.js`
+passes each meter frame's `db_above_floor` (0 with the meter gate off) and the `shout_strong_*` numbers to the renderer
+(`shout_level(level, db)`, `set_shout_scoring`): the multiplier behind the lift is the one the bar's points use.
 
 - **Layout**: the brain's 5 columns of 180 LEDs (its tests and filmstrips; the arena has 4-5).
   `bag_distance` comes from that layout, so punches reach the middle column first.

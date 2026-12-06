@@ -135,7 +135,8 @@ async fn run() -> Result<()> {
     info!("Music manager initialized");
 
     let mut wled_manager = WledManager::new(config.wled.clone(), db_manager.clone(), event_bus.clone()).with_led_config(config.led.clone())
-        .with_cooldown_fade_sec(config.arena.cooldown_duration_sec as f32);
+        .with_cooldown_fade_sec(config.arena.cooldown_duration_sec as f32)
+        .with_shout_scoring(services::scoring::shout_scoring(&config.arena));
     // Beat layer (led.beat_layer, off by default): FIGHT lights pump with the music's beat,
     // reading the music manager's play position without locks (docs/MUSIC.md "Play position").
     if config.led.beat_layer {

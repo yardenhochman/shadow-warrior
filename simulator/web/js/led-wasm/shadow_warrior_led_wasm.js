@@ -354,6 +354,12 @@ export class LedRenderer {
         return v1;
     }
     /**
+     * The effects table back to its defaults (the heat ring on for power 75+, the other rows off).
+     */
+    reset_fight_table() {
+        wasm.ledrenderer_reset_fight_table(this.__wbg_ptr);
+    }
+    /**
      * The base punch's rise look (`base`, `base_fill`, `base_white`, `base_amber`); rebuilds the fight strips (an instant cut).
      * @param {string} id
      */
@@ -384,6 +390,19 @@ export class LedRenderer {
      */
     set_fight_fx(echoes, fall_from_led0, flash_ms) {
         wasm.ledrenderer_set_fight_fx(this.__wbg_ptr, echoes, fall_from_led0, flash_ms);
+    }
+    /**
+     * `led.fight_fx`: one key of the FIGHT effects table (`maxExtra`, `x_<effect>_<field>`). False = unknown key or not finite.
+     * @param {string} key
+     * @param {number} value
+     * @returns {boolean}
+     */
+    set_fight_table(key, value) {
+        const val2 = +value;
+        const ptr0 = passStringToWasm0(key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ledrenderer_set_fight_table(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
     }
     /**
      * How strongly each FIGHT stage effect shows, 0 = off .. 2 (Controls sliders): punch flash, strong-punch
@@ -429,6 +448,21 @@ export class LedRenderer {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * `led.punch_fx`: one punch look knob (`amp0`, `strong_amp`, `strong_white`, `festive_exp`, `echo_gap`, `echo_decay`,
+     * `rise_strong`, `rise_look`, `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap`). False = unknown key or not finite.
+     * A change rebuilds the fight strips (an instant cut).
+     * @param {string} key
+     * @param {number} value
+     * @returns {boolean}
+     */
+    set_punch_param(key, value) {
+        const val2 = +value;
+        const ptr0 = passStringToWasm0(key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ledrenderer_set_punch_param(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
     }
     /**
      * `led.shout_flicker` (0..1, 1), `led.shout_flicker_dir` (-1..1, 1 = slows as the bar fills) and `led.shout_electric`
@@ -478,6 +512,15 @@ export class LedRenderer {
      */
     set_shout_meter_shout_scale(scale) {
         wasm.ledrenderer_set_shout_meter_shout_scale(this.__wbg_ptr, scale);
+    }
+    /**
+     * The scoring numbers behind the shout multiplier: `arena.shout_strong_ref_db` / `_full_db` / `_max_mult`.
+     * @param {number} ref_db
+     * @param {number} full_db
+     * @param {number} max_mult
+     */
+    set_shout_scoring(ref_db, full_db, max_mult) {
+        wasm.ledrenderer_set_shout_scoring(this.__wbg_ptr, ref_db, full_db, max_mult);
     }
     /**
      * `ShoutDetected { intensity }`.
@@ -532,11 +575,13 @@ export class LedRenderer {
         return ret !== 0;
     }
     /**
-     * `ShoutLevel { level }` (0..1, ~30 Hz while audio flows).
+     * `ShoutLevel { level, db_above_floor }` (level 0..1, ~30 Hz while audio flows); the dB gives the scoring's shout
+     * multiplier that lifts the SHOUT look's white head.
      * @param {number} level
+     * @param {number} db_above_floor
      */
-    shout_level(level) {
-        wasm.ledrenderer_shout_level(this.__wbg_ptr, level);
+    shout_level(level, db_above_floor) {
+        wasm.ledrenderer_shout_level(this.__wbg_ptr, level, db_above_floor);
     }
     /**
      * Like `new`; `lab_look` false = SHOUT draws the older preset look (`led.shout_lab_look` false).

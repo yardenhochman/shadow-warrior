@@ -27,7 +27,8 @@ macro_rules! shout_params {
         pub struct ShoutFxParams { $(pub $nf: f32,)* $(pub $cf: [f32; 3],)* }
 
         impl Default for ShoutFxParams {
-            /// Yarden's tuned values from the lab (6.12).
+            /// Yarden's tuned values from the lab (6.12): his saved SHOUT settings on top of the lab's defaults (whiten 0.42, head-only
+            /// flicker, flicker ramp from 85 %, the flying white head).
             fn default() -> Self {
                 ShoutFxParams { $($nf: $nd,)* $($cf: hex_rgb($cd).expect("default colour"),)* }
             }
@@ -61,7 +62,7 @@ macro_rules! shout_params {
 shout_params! {
     nums {
         use_scene "useScene" 0.0,
-        whiten "whiten" 0.0,
+        whiten "whiten" 0.42,
         whiten_from "whitenFrom" 0.0,
         whiten_to "whitenTo" 1.0,
         whiten_curve "whitenCurve" 1.5,
@@ -70,9 +71,9 @@ shout_params! {
         lo "lo" 1.0,
         hi "hi" 1.0,
         head_white "headWhite" 1.0,
-        flick_style "flickStyle" 0.0,
+        flick_style "flickStyle" 2.0,
         flicker_at "flickerAt" 0.7,
-        ramp_at "rampAt" 0.9,
+        ramp_at "rampAt" 0.85,
         flicker_end "flickerEnd" 1.0,
         hz_slow "hzSlow" 1.0,
         hz_mid "hzMid" 8.0,
@@ -127,6 +128,17 @@ shout_params! {
         fw_parts "fwParts" 10.0,
         fw_speed "fwSpeed" 70.0,
         fw_gravity "fwGravity" 70.0,
+        cap_on "capOn" 1.0,
+        cap_max_lift "capMaxLift" 0.1,
+        cap_base_lift "capBaseLift" 0.35,
+        cap_rise_ms "capRiseMs" 80.0,
+        cap_fall_ms "capFallMs" 350.0,
+        cap_curve "capCurve" 1.0,
+        cap_gap "capGap" 0.0,
+        cap_trail_bri "capTrailBri" 0.3,
+        cap_snap "capSnap" 1.0,
+        cap_at "capAt" 0.0,
+        cap_end "capEnd" 1.0,
     }
     cols {
         fill_color "fillColor" "#ffd500",
@@ -223,11 +235,13 @@ impl ShoutFxParams {
             bolt_speed 10.0 400.0, bolt_tail 2.0 60.0, cyc_mode 0.0 3.0, cyc_count 2.0 3.0, cyc_at 0.0 1.0, cyc_end 0.0 1.0, cyc_mix 0.0 1.0,
             cyc_hz_min 0.0 6.0, cyc_hz 0.0 6.0, cyc_curve 0.3 4.0, cyc_wave 10.0 180.0, blast 0.0 10.0, blink_n 0.0 6.0, blink_hz 0.5 3.0,
             blink_off_ms 0.0 300.0, fire_sec 0.0 2.0, mush_sec 0.0 3.0, cap_len 1.0 180.0, stem_bri 0.0 1.0, fw_sec 0.0 6.0,
-            fw_bursts 0.0 40.0, fw_parts 0.0 30.0, fw_speed 0.0 200.0, fw_gravity 0.0 200.0);
+            fw_bursts 0.0 40.0, fw_parts 0.0 30.0, fw_speed 0.0 200.0, fw_gravity 0.0 200.0, cap_on 0.0 1.0, cap_max_lift 0.0 0.5,
+            cap_base_lift 0.0 1.0, cap_rise_ms 0.0 1000.0, cap_fall_ms 0.0 2000.0, cap_curve 0.3 4.0, cap_gap 0.0 1.0, cap_trail_bri 0.0 1.0,
+            cap_snap 0.0 1.0, cap_at 0.0 1.0, cap_end 0.0 1.0);
         for f in [&mut p.flick_style, &mut p.flick_to, &mut p.spark_on, &mut p.cyc_mode, &mut p.cyc_count, &mut p.blink_n, &mut p.fw_bursts, &mut p.fw_parts] {
             *f = f.round();
         }
-        for f in [&mut p.use_scene, &mut p.full_white, &mut p.flick_over, &mut p.flick_cols, &mut p.spark_sync, &mut p.bolt_sync, &mut p.bolt_on] {
+        for f in [&mut p.use_scene, &mut p.cap_on, &mut p.cap_gap, &mut p.cap_snap, &mut p.full_white, &mut p.flick_over, &mut p.flick_cols, &mut p.spark_sync, &mut p.bolt_sync, &mut p.bolt_on] {
             *f = if *f >= 0.5 { 1.0 } else { 0.0 };
         }
         p
@@ -485,6 +499,46 @@ pub fn end_phase(p: &ShoutFxParams, age: f32) -> Option<EndPhase> {
     None
 }
 
+/// What drives the flying white head each frame (shout.js `inp.level` / `inp.mult` / `inp.cfg.shout_strong_max_mult`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShoutDrive {
+    /// The live voice level 0..1 (`Inputs::shout_level`).
+    pub level: f32,
+    /// The shout multiplier of the game's scoring, 1 = a normal shout, up to `max_mult` (`Inputs::shout_mult`).
+    pub mult: f32,
+    /// `shout_strong_max_mult`; not finite or not above 0 = the game's 2.
+    pub max_mult: f32,
+}
+
+impl Default for ShoutDrive {
+    /// Silence.
+    fn default() -> Self {
+        ShoutDrive { level: 0.0, mult: 1.0, max_mult: 2.0 }
+    }
+}
+
+impl ShoutDrive {
+    /// A shout is sounding now: the voice level is up (above 0.05), or the multiplier is above 1 (shout.js `capSounding`).
+    pub fn sounding(&self) -> bool {
+        (self.level.is_finite() && self.level > 0.05) || (self.mult.is_finite() && self.mult > 1.0)
+    }
+
+    /// Loudness 0..1 = (mult - 1) / (max - 1); a missing or NaN multiplier counts as 1 (shout.js `capLoud`).
+    pub fn loud(&self) -> f32 {
+        let mx = if self.max_mult.is_finite() && self.max_mult > 0.0 { self.max_mult } else { 2.0 }.max(1.0);
+        let m = if self.mult.is_nan() { 1.0 } else { self.mult.min(mx) };
+        if mx > 1.0 { ((m - 1.0) / (mx - 1.0)).clamp(0.0, 1.0) } else { 0.0 }
+    }
+}
+
+/// How many LEDs the white head floats above its resting LED (lit - 1) at smoothed loudness `loud` (0..1), never past the
+/// strip end (shout.js `capLift`).
+pub fn cap_lift(p: &ShoutFxParams, n: usize, lit: usize, loud: f32) -> usize {
+    let room = n.saturating_sub(lit);
+    let want = (p.cap_max_lift * n as f32 * loud.clamp(0.0, 1.0)).round();
+    (want.max(0.0) as usize).min(room)
+}
+
 /// The SHOUT look of one strip: its own flicker, colour cycle, end sequence and (unsynced) sparks and bolts.
 pub struct ShoutFx {
     n: usize,
@@ -495,6 +549,8 @@ pub struct ShoutFx {
     sparks: Sparks,
     bolts: Bolts,
     blast_age: Option<f32>,
+    /// Smoothed loudness 0..1 behind the flying white head.
+    cap_l: f32,
     fired: bool,
     fw: Vec<Firework>,
     fw_done: u32,
@@ -514,6 +570,7 @@ impl ShoutFx {
             sparks: Sparks::default(),
             bolts: Bolts::default(),
             blast_age: None,
+            cap_l: 0.0,
             fired: false,
             fw: Vec::new(),
             fw_done: 0,
@@ -535,13 +592,18 @@ impl ShoutFx {
         self.blast_age
     }
 
+    /// The smoothed loudness 0..1 that lifts the white head (0 with `capOn` 0 or in silence).
+    pub fn cap_loudness(&self) -> f32 {
+        self.cap_l
+    }
+
     /// This strip's own bolts (with `boltSync` 0).
     pub fn bolts(&self) -> &Bolts {
         &self.bolts
     }
 
     /// One frame as RGB 0..1 (LED 0 first). `p` must be [`ShoutFxParams::clamped`]; `shared` holds the synced lists.
-    pub fn render_f32(&mut self, p: &ShoutFxParams, preset: Option<PresetId>, energy: f32, dt: f32, shared: &ShoutShared) -> &[f32] {
+    pub fn render_f32(&mut self, p: &ShoutFxParams, preset: Option<PresetId>, energy: f32, dt: f32, shared: &ShoutShared, drive: ShoutDrive) -> &[f32] {
         let n = self.n;
         let dt = dt.max(0.0);
         let x = if energy.is_finite() { energy.clamp(0.0, 1.0) } else { 0.0 };
@@ -576,6 +638,9 @@ impl ShoutFx {
         let body = c.map(|ch| v * (ch + (1.0 - ch) * w));
         let head = c.map(|ch| ch + (1.0 - ch) * hw);
         let lit = lit_of(x, n);
+
+        // the flying white head (capOn): the smoothed loudness of the shout drives how far the head LED floats above the fill
+        let lift = if self.cap_step(p, drive, dt, x, lit) { cap_lift(p, n, lit, self.cap_l) } else { 0 };
 
         // flicker: the phase integrates the rising rate, so speeding up never jumps
         let style = p.flick_style as u32;
@@ -643,16 +708,19 @@ impl ShoutFx {
         let bolts = if p.bolt_sync > 0.0 { &shared.bolts } else { &self.bolts };
 
         let (sc, bc) = (p.spark_color, p.bolt_color);
+        let cph = self.cph;
+        let rng = &mut self.rng;
         let out = &mut self.buf;
         if out.len() != n * 3 {
             out.resize(n * 3, 0.0);
         }
-        for i in 0..n {
-            let is_head = i + 1 == lit;
-            let mut col = if i + 1 < lit { Some(body) } else if is_head { Some(head) } else { None };
+        // one LED's colour; `body_only` draws the fill's colour without the white head (the resting LED of a lifted head)
+        let mut pix = |i: usize, body_only: bool| -> [f32; 3] {
+            let is_head = i + 1 == lit && !body_only;
+            let mut col = if i + 1 < lit || body_only { Some(body) } else if i + 1 == lit { Some(head) } else { None };
             if let (Some(_), Some(cols)) = (col, cyc_cols.as_ref()) {
                 if !all_white {
-                    let u = if p.cyc_mode as u32 == 2 { self.cph - i as f32 / p.cyc_wave } else { self.cph };
+                    let u = if p.cyc_mode as u32 == 2 { cph - i as f32 / p.cyc_wave } else { cph };
                     let cc = cyc_colour(cols, u, p.cyc_mode as u32 == 3);
                     let base = [lerp(c[0], cc[0], p.cyc_mix), lerp(c[1], cc[1], p.cyc_mix), lerp(c[2], cc[2], p.cyc_mix)];
                     let (ww, vv) = if is_head { (hw, 1.0) } else { (w, v) };
@@ -661,8 +729,8 @@ impl ShoutFx {
             }
             let mut k = if is_head { dip_head } else { dip_body };
             if col.is_some() && f.is_some() && style == 3 {
-                let a = self.rng.next();
-                k = depth * if a < 0.5 { self.rng.next() } else { 0.0 };
+                let a = rng.next();
+                k = depth * if a < 0.5 { rng.next() } else { 0.0 };
             }
             let k_in = if p.flick_over > 0.0 { 0.0 } else { k };
             let mut px = match col {
@@ -694,7 +762,26 @@ impl ShoutFx {
                     px = lerp3(px, dip_col, k);
                 }
             }
+            px
+        };
+        for i in 0..n {
+            let px = pix(i, false);
             out[i * 3..i * 3 + 3].copy_from_slice(&px);
+        }
+        if lift > 0 {
+            // draw everything first, then lift: the head keeps the pixel it was drawn with (flicker dip, sparks), its resting
+            // LED becomes plain fill, the gap is dark or a dim trail (no strip pipeline levels here, so no snap)
+            let h = lit - 1;
+            let b0 = h + lift;
+            let hp = [out[h * 3], out[h * 3 + 1], out[h * 3 + 2]];
+            out[h * 3..h * 3 + 3].copy_from_slice(&pix(h, true));
+            if p.cap_gap > 0.0 {
+                let tc = body.map(|ch| ch * p.cap_trail_bri);
+                for i in lit..b0 {
+                    out[i * 3..i * 3 + 3].copy_from_slice(&tc);
+                }
+            }
+            out[b0 * 3..b0 * 3 + 3].copy_from_slice(&hp);
         }
         if self.blast_age.is_some() {
             self.blast_frame(p, dt, blink_sec);
@@ -702,9 +789,28 @@ impl ShoutFx {
         &self.buf
     }
 
+    /// Advance the smoothed loudness behind the white head (an exponential approach: the rise / fall time is the time to cover
+    /// 90 % of the way); true when the lift applies this frame (shout.js `capStep`).
+    fn cap_step(&mut self, p: &ShoutFxParams, drive: ShoutDrive, dt: f32, x: f32, lit: usize) -> bool {
+        if p.cap_on <= 0.0 {
+            self.cap_l = 0.0;
+            return false;
+        }
+        let loud = drive.loud();
+        let target = if drive.sounding() {
+            p.cap_base_lift + (1.0 - p.cap_base_lift) * if loud > 0.0 { loud.powf_d(p.cap_curve) } else { 0.0 }
+        } else {
+            0.0
+        };
+        let cur = self.cap_l;
+        let ms = if target > cur { p.cap_rise_ms } else { p.cap_fall_ms };
+        self.cap_l = if ms > 0.0 { cur + (target - cur) * (1.0 - (-dt / ((ms / 1000.0) / core::f32::consts::LN_10)).exp_d()) } else { target };
+        lit > 0 && self.blast_age.is_none() && x >= p.cap_at && x <= p.cap_end
+    }
+
     /// One frame as RGB bytes (LED 0 first): [`Self::render_f32`] rounded like the lab's `toBytes`.
-    pub fn render(&mut self, p: &ShoutFxParams, preset: Option<PresetId>, energy: f32, dt: f32, shared: &ShoutShared) -> &[u8] {
-        self.render_f32(p, preset, energy, dt, shared);
+    pub fn render(&mut self, p: &ShoutFxParams, preset: Option<PresetId>, energy: f32, dt: f32, shared: &ShoutShared, drive: ShoutDrive) -> &[u8] {
+        self.render_f32(p, preset, energy, dt, shared, drive);
         self.bytes.resize(self.buf.len(), 0);
         for (b, v) in self.bytes.iter_mut().zip(&self.buf) {
             *b = (v.clamp(0.0, 1.0) * 255.0).round() as u8;

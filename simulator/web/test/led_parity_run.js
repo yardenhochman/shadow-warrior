@@ -19,7 +19,7 @@ export function runCase(wasm, script, mode, preset, times = null, timer = null, 
     for (; next < ev.length && ev[next].f === f; next++) {
       const e = ev[next];
       if (e.energy) r.energy(e.energy[0], e.energy[1]);
-      else if (e.shout_level != null) r.shout_level(e.shout_level);
+      else if (e.shout_level != null) r.shout_level(e.shout_level, 0);
       else if (e.shout != null) r.shout(e.shout);
       else r.punch(e.punch);
     }

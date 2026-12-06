@@ -5,6 +5,8 @@
 //! `shout`, `shout_level`, `punch`) and call `render(dt)` once per frame: the bytes are what the
 //! brain would send to the strips for the same inputs (tested against the brain's golden frames,
 //! `simulator/web/test/led_parity.mjs`). [`PresetPicker`] is the brain's preset rules.
+mod punch_look;
+
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 use shadow_warrior_led::arena::{ArenaScene, SceneStyle};
@@ -14,7 +16,7 @@ use shadow_warrior_led::presets::accent::Accent;
 use shadow_warrior_led::presets::{self, Mode, PresetId};
 use shadow_warrior_led::meter::{self, MeterStyle};
 use shadow_warrior_led::shout_fx::{ParamValue, ShoutFxParams};
-use shadow_warrior_led::{ColumnLayout, FxLevels};
+use shadow_warrior_led::{ColumnLayout, FxLevels, ShoutScoring};
 use wasm_bindgen::prelude::*;
 
 fn mode(name: &str) -> Result<Mode, JsError> {
@@ -162,9 +164,15 @@ impl LedRenderer {
         self.scene.inputs().on_shout(intensity);
     }
 
-    /// `ShoutLevel { level }` (0..1, ~30 Hz while audio flows).
-    pub fn shout_level(&mut self, level: f32) {
-        self.scene.inputs().on_shout_level(level);
+    /// `ShoutLevel { level, db_above_floor }` (level 0..1, ~30 Hz while audio flows); the dB gives the scoring's shout
+    /// multiplier that lifts the SHOUT look's white head.
+    pub fn shout_level(&mut self, level: f32, db_above_floor: f32) {
+        self.scene.inputs().on_shout_level(level, db_above_floor);
+    }
+
+    /// The scoring numbers behind the shout multiplier: `arena.shout_strong_ref_db` / `_full_db` / `_max_mult`.
+    pub fn set_shout_scoring(&mut self, ref_db: f32, full_db: f32, max_mult: f32) {
+        self.scene.inputs().set_shout_scoring(ShoutScoring { ref_db, full_db, max_mult });
     }
 
     /// `PunchScored { intensity }` (0..100). Punch ids and the punch "rage" are derived from
