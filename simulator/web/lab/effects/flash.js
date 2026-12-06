@@ -5,9 +5,12 @@ import { clamp, mix3, fill } from '../fxlib.js';
 
 export const meta = { title: 'הבזק מכה', note: 'Port of the fight_fx.rs impact flash (no echoes).' };
 export const params = [
-  { key: 'ms', label: 'Flash (ms)', min: 20, max: 300, step: 5, def: 130 },
-  { key: 'amp', label: 'Amp at k=0', min: 0, max: 1, step: 0.01, def: 0.85 },
-  { key: 'strongWhite', label: 'Strong → white', min: 0, max: 1, step: 0.05, def: 0.85 },
+  { key: 'ms', label: 'אורך ההבזק במילי-שניות (ms)', min: 20, max: 300, step: 5, def: 130,
+    help: 'כמה זמן כל הפס מראה צבע אחד ושום דבר אחר ברגע המכה (punch_flash_ms במשחק: 130).' },
+  { key: 'amp', label: 'בהירות במכה חלשה (amp)', min: 0, max: 1, step: 0.01, def: 0.85,
+    help: 'בהירות ההבזק במכה הכי חלשה; במכה חזקה מאוד היא עולה ל-1.' },
+  { key: 'strongWhite', label: 'כמה לבן בהבזק מכה חזקה (strongWhite)', min: 0, max: 1, step: 0.05, def: 0.85,
+    help: 'במכה חזקה ההבזק הוא הצבע החזק מוסט ללבן: 0 = הצבע החזק עצמו, 1 = לבן מלא. 0.85 = כמעט לבן.' },
 ];
 const FLASH = [1, 0.92, 0.78], STRONG = [1, 0.15, 0.85];
 

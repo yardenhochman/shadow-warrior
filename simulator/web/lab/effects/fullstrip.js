@@ -6,14 +6,20 @@
 // so its shape can be tuned on its own (the "current" side is the real meter + dance).
 import { clamp, smooth, riseColour, put } from '../fxlib.js';
 
-export const meta = { title: 'מילוי פס מלא', note: 'Sketch of meter.rs Full strip (not a byte port).' };
+export const meta = { title: 'מילוי פס מלא', strips: 5, fold: 'max', note: 'סקיצה של meter.rs "Full strip", לא פורט בייט-בייט. כל העמודות זהות כאן; במשחק הריקוד האמיתי נבדל בין העמודות (תבניות לפי העמודה).' };
 export const params = [
-  { key: 'fullSec', label: 'fullstrip_sec', min: 0.5, max: 10, step: 0.1, def: 3 },
-  { key: 'drainSec', label: 'fullstrip_drain_sec', min: 1.5, max: 10, step: 0.1, def: 4 },
-  { key: 'minLit', label: 'fullstrip_min_lit', min: 0, max: 1, step: 0.05, def: 0.6 },
-  { key: 'low', label: 'Dance height when idle', min: 0, max: 0.6, step: 0.01, def: 0.25 },
-  { key: 'level', label: 'Brightness', min: 0.1, max: 1, step: 0.01, def: 0.6 },
-  { key: 'decay', label: 'Beat decay (s)', min: 0.05, max: 1, step: 0.01, def: 0.3 },
+  { key: 'fullSec', label: 'שניות עד פס מלא (fullstrip_sec)', min: 0.5, max: 10, step: 0.1, def: 3,
+    help: 'כמה שניות של מכות רצופות (מכה כל ~שנייה, עוצמה 30 ומעלה) עד שהריקוד ממלא את כל הפס. נמוך = מתמלא מהר.' },
+  { key: 'drainSec', label: 'שניות להתרוקנות (fullstrip_drain_sec)', min: 1.5, max: 10, step: 0.1, def: 4,
+    help: 'כמה שניות אחרי המכה האחרונה עד שהפס חוזר לחלק התחתון. הוא מחזיק 1.25 שניות ואז יורד בהדרגה.' },
+  { key: 'minLit', label: 'בהירות בין ביטים בפס מלא (fullstrip_min_lit)', min: 0, max: 1, step: 0.05, def: 0.6,
+    help: 'בפס מלא: כמה אור נשאר בין ביטים. 0 = חשוך בין ביטים (פעימה מלאה); 1 = בלי פעימה בכלל.' },
+  { key: 'low', label: 'גובה הריקוד במנוחה (low)', min: 0, max: 0.6, step: 0.01, def: 0.25,
+    help: 'איזה חלק מהפס דולק כשאף אחד לא מכה (0.25 = רבע מהפס מלמטה). הפס גדל מכאן עד מלא.' },
+  { key: 'level', label: 'בהירות כללית (level)', min: 0.1, max: 1, step: 0.01, def: 0.6,
+    help: 'הבהירות המקסימלית של המילוי (בפעימה של ביט), בצבע הסצנה.' },
+  { key: 'decay', label: 'דעיכת הפעימה בשניות (decay)', min: 0.05, max: 1, step: 0.01, def: 0.3,
+    help: 'כמה מהר האור יורד אחרי כל ביט: נמוך = פעימה חדה וקצרה, גבוה = נשימה רכה.' },
 ];
 
 /** 0..1 eased background level now (kept in state). */

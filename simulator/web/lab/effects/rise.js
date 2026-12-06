@@ -9,34 +9,44 @@
 // (2) the rise drains in ~16-LED blocks, one per column, the lower ones under the lit floor: here one column, one height, drained
 //     from the top; (3) echo fragments above the peak: none here; (4) a black / very short frame between the flash and the rise:
 //     here the rise starts already `startAt` of its climb up, on the frame right after the flash.
-import { clamp, mix3, riseColour, riseUpSec, riseHeight, put } from '../fxlib.js';
+import { clamp, mix3, riseColour, riseUpSec, riseHeight, bagDistance, put } from '../fxlib.js';
 
-export const meta = { title: 'עלייה וירידה', note: 'Current motion, drawn as one continuous solid run (snapped to duty levels).' };
+export const meta = { title: 'עלייה וירידה', strips: 5, fold: 'max', note: 'Current motion, drawn as one continuous solid run (snapped to duty levels).' };
 export const params = [
-  { key: 'level', label: 'Brightness', min: 0.2, max: 1, step: 0.01, def: 0.85 },
-  { key: 'byPower', label: 'Brightness by power', min: 0, max: 1, step: 0.05, def: 0.15 },
-  { key: 'flashMs', label: 'Starts after (ms)', min: 0, max: 300, step: 5, def: 130 },
-  { key: 'speed', label: 'Speed ×', min: 0.3, max: 3, step: 0.05, def: 1 },
-  { key: 'height', label: 'Height ×', min: 0.3, max: 1.2, step: 0.05, def: 1 },
-  { key: 'startAt', label: 'Climb done at first frame', min: 0, max: 0.8, step: 0.05, def: 0.3 },
-  { key: 'segment', label: 'Timing segment (0/1)', min: 0, max: 1, step: 1, def: 1 },
-  { key: 'segLevel', label: 'Segment brightness', min: 0.2, max: 1, step: 0.05, def: 0.8 },
-  { key: 'segLen', label: 'Segment length (LEDs)', min: 2, max: 30, step: 1, def: 9 },
-  { key: 'snap', label: 'Snap to duty levels (1 = on)', min: 0, max: 1, step: 1, def: 1 },
+  { key: 'level', label: 'בהירות העלייה (level)', min: 0.2, max: 1, step: 0.01, def: 0.85,
+    help: 'הבהירות של עמוד האור העולה (כפול הצבע של הסצנה). 1 = מלא.' },
+  { key: 'byPower', label: 'כמה העוצמה מגבירה בהירות (byPower)', min: 0, max: 1, step: 0.05, def: 0.15,
+    help: '0 = כל המכות באותה בהירות; 1 = מכה חלשה עמומה מאוד ומכה חזקה בהירה (הבהירות נמדדת לפי עוצמת המכה).' },
+  { key: 'flashMs', label: 'העלייה מתחילה אחרי ההבזק (flashMs)', min: 0, max: 300, step: 5, def: 130,
+    help: 'כמה מילי-שניות אחרי רגע המכה העלייה מתחילה (ההבזק הלבן מתנגן קודם). 130 = אורך ההבזק במשחק.' },
+  { key: 'speed', label: 'מהירות ×', min: 0.3, max: 3, step: 0.05, def: 1,
+    help: 'מכפיל את מהירות העלייה והירידה. 2 = פי שניים מהר; 0.5 = לאט. הזמן הבסיסי: 0.30 עד 0.14 שניות לפי עוצמה.' },
+  { key: 'height', label: 'גובה ×', min: 0.3, max: 1.2, step: 0.05, def: 1,
+    help: 'מכפיל את הגובה שהעמוד מגיע אליו. בסיס: 15% מהפס במכה חלשה עד 95% במכה חזקה מאוד.' },
+  { key: 'startAt', label: 'כמה מהעלייה כבר בפריים הראשון (startAt)', min: 0, max: 0.8, step: 0.05, def: 0.3,
+    help: 'מונע פריים שחור בין ההבזק לעלייה: העלייה מתחילה כשכבר חלק ממנה (0.3 = 30%) הושלם. 0 = מתחילה מהרצפה.' },
+  { key: 'segment', label: 'פס תזמון (segment)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
+    help: 'הפס הכחלחל שיורד מהראש ל-LED 0 אחרי המכה; מכה שנוחתת כשהוא למטה מקבלת בונוס תזמון.' },
+  { key: 'segLevel', label: 'בהירות פס התזמון (segLevel)', min: 0.2, max: 1, step: 0.05, def: 0.8, when: (p) => p.segment >= 1,
+    help: 'כמה בהיר הפס הכחלחל היורד.' },
+  { key: 'segLen', label: 'אורך פס התזמון, ב-LED (segLen)', min: 2, max: 30, step: 1, def: 9, when: (p) => p.segment >= 1,
+    help: 'כמה נוריות ארוך הפס. בפריימים מהירים הוא מתארך לכסות את מה שעבר מפריים לפריים.' },
+  { key: 'snap', label: 'צמצום לרמות הפס (snap)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
+    help: 'דולק = הצבע מוזז לרמות האור האמיתיות של הפס, כדי שהקו יראה רציף ולא מנוקד אחרי הדיתרינג. כבוי = הצבע המדויק (עלול להישבר לכתמים).' },
 ];
 const STRONG = [1, 0.15, 0.85];
 
 /** Lit height (LEDs, float) of the current rise at t, keeping the interrupted-rise state in `s`. */
 export function head(t, inp) {
   const p = inp.p, s = inp.state, n = inp.n;
-  const seen = s.seen ?? -1;
+  const seen = s.seen ?? -1, stagger = bagDistance(inp.col ?? 0, inp.cols ?? 1) * 0.08; // fight_fx.rs: a column's punch starts bag_distance x 80 ms late, inner columns first
   for (const pu of inp.punches) {
     if (pu.id <= seen) continue;
     s.seen = pu.id;
-    const k = clamp(pu.intensity / 100, 0, 1);
-    const lit = s.rise && pu.t >= s.rise.t0 ? riseHead(s.rise, pu.t, p) : 0;
-    const t0 = pu.t + p.flashMs / 1000;
-    s.seg = { t0: pu.t, fall: inp.cfg?.timing_fall_sec ?? 1, k };
+    const k = clamp(pu.intensity / 100, 0, 1), tp = pu.t + stagger;
+    const lit = s.rise && tp >= s.rise.t0 ? riseHead(s.rise, tp, p) : 0;
+    const t0 = tp + p.flashMs / 1000;
+    s.seg = { t0: tp, fall: inp.cfg?.timing_fall_sec ?? 1, k };
     s.rise = { t0, k, h0: lit, hmax: Math.max(Math.min(1, riseHeight(k) * p.height) * (n - 1), lit), strong: pu.strong, festive: pu.festive };
   }
   if (!s.rise || t < s.rise.t0) return 0;

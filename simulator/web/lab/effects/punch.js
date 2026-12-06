@@ -4,10 +4,12 @@
 // It composes the OTHER proto files, so a change in rise.js / flash.js / fight.js shows here too.
 import { clamp, riseUpSec } from '../fxlib.js';
 
-export const meta = { title: 'מכה (הכל ביחד)', note: 'Composes fight + rise + flash protos.' };
+export const meta = { title: 'מכה (הכל ביחד)', strips: 5, fold: 'max', note: 'הריקוד + העלייה + ההבזק ביחד, בכל 5 העמודות (העלייה מתחילה עד 80ms מאוחר יותר בעמודות החיצוניות; ההבזק זהה בכולן).' };
 export const params = [
-  { key: 'duck', label: 'Dance duck during punch', min: 0, max: 1, step: 0.05, def: 0.1 },
-  { key: 'dance', label: 'Dance under it (0/1)', min: 0, max: 1, step: 1, def: 1 },
+  { key: 'duck', label: 'עמעום הריקוד בזמן מכה (duck)', min: 0, max: 1, step: 0.05, def: 0.1, when: (p) => p.dance >= 1,
+    help: 'כמה מהריקוד נשאר בזמן שההבזק והעלייה מתנגנים: 0.1 = 10% (כמעט כבוי), 1 = בלי עמעום. אחרי העלייה הריקוד חוזר תוך רבע שנייה.' },
+  { key: 'dance', label: 'ריקוד מתחת למכה (dance)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
+    help: 'דולק = הריקוד של לשונית FIGHT מתחת למכה; כבוי = רק ההבזק והעלייה, על רקע חשוך.' },
 ];
 
 export function render(t, inp, out) {

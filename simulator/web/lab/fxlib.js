@@ -20,7 +20,9 @@ export const SCENES = {
   classic: { label: 'Classic', shout: [1, 0.22, 0], accent: null },
 };
 /** The FIGHT rise / base colour of a scene (classic: the amber [1, .55, .08]). */
-export const riseColour = (scene) => { const a = SCENES[scene]?.accent; return a == null ? [1, 0.55, 0.08] : hsv(a, 0.85, 1); };
+export const riseColour = (scene) => { const sc = SCENES[scene]; if (sc?.rise) return sc.rise; /* the lab's colour override */ const a = sc?.accent; return a == null ? [1, 0.55, 0.08] : hsv(a, 0.85, 1); };
+/** 0 = the column nearest the bag, 1 = the furthest (brain-rs/led layout.rs ColumnLayout: |c - (N-1)/2| / ((N-1)/2); 5 columns: 1, .5, 0, .5, 1). */
+export const bagDistance = (col, cols) => { const half = (Math.max(1, cols) - 1) / 2; return half > 0 ? Math.min(1, Math.abs(col - half) / half) : 0; };
 
 /** Set LED i of `out` (Float32Array RGB) to colour c (adds when `add`). */
 export function put(out, i, c, k = 1, add = false) {
