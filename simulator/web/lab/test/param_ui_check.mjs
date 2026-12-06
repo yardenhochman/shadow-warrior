@@ -3,7 +3,7 @@
 import { uiOf, namesOf, HEADINGS, toShown, fromShown } from '../paramui.js';
 const base = new URL('../effects/', import.meta.url).href;
 const bad = [], seen = { sw: 0, seg: 0, sel: 0, dual: 0, step: 0, col: 0, slider: 0 };
-for (const f of ['standby', 'shout', 'fight', 'dance', 'punch', 'rise', 'flash', 'fullstrip', 'cooldown', 'ko']) {
+for (const f of ['standby', 'shout', 'fight', 'dance', 'punch', 'rise', 'ring', 'flash', 'fullstrip', 'cooldown', 'ko']) {
   const m = await import(base + f + '.js'), by = Object.fromEntries(m.params.map((d) => [d.key, d]));
   for (const d of m.params) {
     const ui = uiOf(f, d), id = `${f}.${d.key}`;

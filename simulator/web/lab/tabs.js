@@ -22,14 +22,14 @@ export const resolveStage = (id) => STAGES.find((s) => s.id === id) || STAGES.fi
 
 /** The proto files each tab loads (the first one is the tab's own render). */
 export const DEPS = {
-  punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'],
-  dance: ['dance', 'fight', 'punch', 'rise', 'flash', 'fullstrip'],
-  fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'],
+  punch: ['punch', 'fight', 'rise', 'ring', 'flash', 'tierfx'],
+  dance: ['dance', 'fight', 'punch', 'rise', 'ring', 'flash', 'fullstrip'],
+  fight: ['fight', 'tierfx', 'punch', 'rise', 'ring', 'flash'],
 };
 /** Params a tab forces while it renders ({ file: { key: value } }), over the stored ones: the tab's own view of the shared effect files. */
 export const STAGE_OVERRIDES = {
   punch: { punch: { dance: 0 } },                                          // the punch on a dark strip: no dance layer
-  dance: { punch: { dance: 1, flash: 0, rise: 0, tier: 0 } },              // the dance ducked under the punch, the punch itself not drawn
+  dance: { punch: { dance: 1, flash: 0, rise: 0, ring: 0, tier: 0 } },              // the dance ducked under the punch, the punch itself not drawn
   fight: { fight: { showPunch: 1 }, punch: { dance: 1 } },                 // as in the game: dance + punch + effects
 };
 
@@ -40,7 +40,7 @@ export const SECTIONS = {
   punch: [
     { name: 'המכה והאפקטים', items: [{ custom: 'punchLayers' }, { custom: 'fxTable' }] },
     { name: 'הרכבה', note: 'אילו שכבות מנגנות ועבור אילו עוצמות, כשהן מורכבות יחד. כל שכבה עצמה מוגדרת בשורה שלה למעלה.',
-      items: [{ fx: 'punch', keys: ['flash', 'flashFrom', 'flashTo', 'rise', 'riseFrom', 'riseTo', 'tier'] }, { fx: 'fight', keys: ['accents'] }] },
+      items: [{ fx: 'punch', keys: ['flash', 'flashFrom', 'flashTo', 'rise', 'riseFrom', 'riseTo', 'ring', 'tier'] }, { fx: 'fight', keys: ['accents'] }] },
   ],
   dance: [
     { name: 'סגנון הריקוד', items: [{ fx: 'fight', groups: [G_DANCE], skip: ['showPunch', 'accents'] }, { fx: 'dance' }] },
@@ -49,7 +49,7 @@ export const SECTIONS = {
   ],
   fight: [],
 };
-export const FILES_OF = { punch: ['flash', 'rise', 'fight', 'punch'], dance: ['fight', 'dance', 'fullstrip', 'punch'], fight: [] };
+export const FILES_OF = { punch: ['flash', 'rise', 'ring', 'fight', 'punch'], dance: ['fight', 'dance', 'fullstrip', 'punch'], fight: [] };
 
 /** The defs an item selects from a file's param list. */
 export const itemDefs = (item, params) => params.filter((d) => !d.table && (!item.keys || item.keys.includes(d.key)) && (!item.groups || item.groups.includes(d.group)) && !(item.skip || []).includes(d.key) && !(item.skipGroups || []).includes(d.group));

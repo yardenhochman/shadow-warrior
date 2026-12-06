@@ -17,6 +17,7 @@ export const LAYERS = [
   { id: 'echoes', name: 'הדהודים (מכה חזקה)', fx: 'flash', group: 'הדהודים (מכה חזקה)', on: 'echoOn', help: 'כמה הבזקים דועכים אחרי המכה החזקה, בצבע החזק.' },
   { id: 'festive', name: 'הדהודים חגיגיים (מכה בינונית)', fx: 'flash', group: 'הדהודים חגיגיים (מכה בינונית)', on: 'festiveOn', help: 'מכה בינונית מקבלת הדהודים בצבע שנע לצבע החזק.' },
   { id: 'rise', name: 'עמוד העלייה', fx: 'rise', group: 'עמוד העלייה', plus: ['baseOwn', 'baseColor'], on: 'riseOn', help: 'עמוד האור שעולה מ-LED 0 ויורד: המראה, הגובה והמהירות, באילו עוצמות, וצבע העמוד (צבע הסצנה או צבע משלך).' },
+  { id: 'ring', name: 'טבעת לבנה', fx: 'ring', group: 'טבעת לבנה', on: 'ringOn', help: 'חלופה לעמוד: טבעת לבנה קצרה שעולה ויורדת באותו גובה ובאותם זמנים של העמוד, ומתווספת מעל הריקוד במקום למלא אותו. מדליקים בבורר "צורת העלייה" שלמעלה או במתג של הכרטיס.' },
   { id: 'strongcol', name: 'הצבע החזק (מג׳נטה)', fx: 'rise', keys: STRONG_KEYS, mirror: 'flash', on: 'strongOn',
     note: 'זה הוורוד/סגול שרואים אחרי מכה חזקה (עמוד העלייה, ההבזק והדהודיו).',
     help: 'שורה אחת שכותבת גם להגדרות העלייה וגם להגדרות ההבזק (לכל אחת מהן יש עותק משלה של הערכים האלה), כך שהכול נשאר מסונכרן.' },
@@ -29,13 +30,24 @@ export const layerDefs = (layer, modOf) => { const ps = modOf(layer.fx)?.params 
 /** The files a change of this row's param is written to. */
 export const layerWrites = (layer, key) => (layer.mirror && layer.keys?.includes(key) ? [layer.fx, layer.mirror] : [layer.fx]);
 
+/** The "צורת העלייה" control (עמוד / טבעת / שניהם): ONE choice written to two params, so the column and the ring switch together. Not a param of its own. */
+export const SHAPES = [
+  { id: 'col', name: 'עמוד', col: 1, ring: 0 },
+  { id: 'ring', name: 'טבעת', col: 0, ring: 1 },
+  { id: 'both', name: 'שניהם', col: 1, ring: 1 },
+];
+/** Which shape the stored values stand for (null when both are off). P = { rise, ring } (paramsOf of each). */
+export const shapeOf = (P) => SHAPES.find((x) => x.col === (P.rise.colOn > 0 ? 1 : 0) && x.ring === (P.ring.ringOn > 0 ? 1 : 0)) || null;
+/** The writes a shape means: [file, key, value]. */
+export const shapeWrites = (sh) => [['rise', 'colOn', sh.col], ['ring', 'ringOn', sh.ring]];
+
 const LRI = '⁦', PDI = '⁩';
 const iso = (s) => `${LRI}${s}${PDI}`;
 const range = (a, b, lo, hi) => (a <= lo && b >= hi ? 'כל עוצמה' : `עוצמה ${iso(`${a}–${b >= hi ? 100 : b}`)}`);
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 const rgbHex = (c) => `#${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')}`;
 
-/** The collapsed row's one line: { text, chips: [hex...] }. P = { flash, rise } (paramsOf of each), sceneHex = the scene's rise colour. */
+/** The collapsed row's one line: { text, chips: [hex...] }. P = { flash, rise, ring } (paramsOf of each), sceneHex = the scene's rise colour. */
 export function summaryOf(layer, P, sceneHex) {
   const f = P.flash, r = P.rise;
   switch (layer.id) {
@@ -44,6 +56,7 @@ export function summaryOf(layer, P, sceneHex) {
     case 'echoes': return { text: `${iso(f.echoes)} הדהודים · מעוצמה ${iso(f.strongFrom)}`, chips: [f.strongColor] };
     case 'festive': return { text: `עוצמה ${iso(`${f.festiveFrom}–${f.strongFrom}`)} · עקומה ${iso(f.festiveExp)}`, chips: [sceneHex, f.strongColor] };
     case 'rise': return { text: `${range(r.fromPower, r.toPower, 0, 100)} · גובה ×${iso(r.height)} · מהירות ×${iso(r.speed)}`, chips: [r.baseOwn >= 1 ? r.baseColor : sceneHex] };
+    case 'ring': { const g = P.ring; return { text: `${range(g.fromPower, g.toPower, 0, 100)} · עובי ${iso(g.thick)} · זנב ${iso(g.trail)}`, chips: [g.tint > 0 ? sceneHex : g.color] }; }
     case 'strongcol': {
       const same = STRONG_KEYS.every((k) => f[k] === r[k]);
       return { text: `הוורוד/סגול אחרי מכה חזקה · מעוצמה ${iso(r.strongFrom)} · חגיגי מ-${iso(r.festiveFrom)}${same ? '' : ' · ההבזק והעלייה שונים'}`, chips: same ? [r.strongColor] : [r.strongColor, f.strongColor] };
@@ -61,6 +74,7 @@ export const layerTimelineRows = () => [
   { label: 'הדהודים (מכה חזקה)', of: 'flash', from: 'strongFrom', on: 'echoOn', color: '#ff26d9' },
   { label: 'הדהודים חגיגיים', of: 'flash', from: 'festiveFrom', to: 'strongFrom', on: 'festiveOn', color: '#ff9a5a' },
   { label: 'עמוד העלייה', of: 'rise', from: 'fromPower', to: 'toPower', peak: 'peakPower', on: 'riseOn', color: '#ff8a3d' },
+  { label: 'טבעת לבנה', of: 'ring', from: 'fromPower', to: 'toPower', on: 'ringOn', color: '#ffffff' },
   { label: 'הצבע החזק (עלייה)', of: 'rise', from: 'strongFrom', on: 'strongOn', color: '#ff26d9' },
   { label: 'ניצוצות', of: 'rise', from: 'sparkFrom', to: 'strongFrom', on: 'sparkOn', color: '#ffe9a0' },
   { label: 'פס תזמון נופל', of: 'rise', from: 'segFrom', to: 'segTo', on: 'segment', color: '#8cd9ff' },

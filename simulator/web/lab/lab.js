@@ -11,7 +11,7 @@ import { scorePunch, energyCurveGain, shoutFillSecs } from '../js/scoring.js';
 import { createStore } from './store.js';
 import { FightState, rustMeterCfgOf, fxRowsOf, maxExtraOf, colsOf, COL_MODES } from './fightfx.js';
 import { EFFECTS } from './tierset.js';
-import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS } from './punchlayers.js';
+import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS, SHAPES, shapeOf, shapeWrites } from './punchlayers.js';
 import { card, row, itemOf, filterCards } from './paramctl.js';
 import { STAGES, DEPS, STAGE_OVERRIDES, SECTIONS, FILES_OF, itemDefs, resolveStage } from './tabs.js';
 
@@ -460,10 +460,11 @@ function punchLayers(box) {
   mk('h5', 'subhead span', box).textContent = 'המכה עצמה';
   mk('p', 'hint span', box).textContent = 'כל שכבה של המכה בכרטיס: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. מדליקים ומכבים בכפתור שבראש הכרטיס, פותחים לכוונון. הערכים נשמרים כמו תמיד (הבזק והדהוד, עמוד עלייה). המכה מצוירת על פס חשוך, בלי הריקוד.';
   const modOf = (fx) => protos[fx]?.mod;
-  const P = () => ({ flash: paramsOf('flash'), rise: paramsOf('rise') });
+  const P = () => ({ flash: paramsOf('flash'), rise: paramsOf('rise'), ring: paramsOf('ring') });
   const sceneHex = () => toHex(riseColour(scene));
   for (const L of LAYERS) {
     const defs = layerDefs(L, modOf); if (!defs.length) continue;
+    if (L.id === 'rise') shapeControl(box);
     const acc = { get: (fx) => paramsOf(fx), put: (fx, k, v) => { for (const w of layerWrites(L, k)) putParam(w, k, v); }, say: (m) => say(m) };   // the strong colour is written to both files
     let mism = null, mismTxt = null;
     const c = card({
@@ -477,13 +478,23 @@ function punchLayers(box) {
           buttons(mism, [['יישר את ההבזק לערכי העלייה', () => { const r = paramsOf('rise'); for (const k of STRONG_KEYS) putParam('flash', k, r[k]); buildParams(); }, `plsync-${L.id}`]]);
         }
       },
-      extraBottom: (body) => { const tr = buttons(body, [['▶ נסה (מכה בעוצמה שנבחרה)', fireNow, `pltry-${L.id}`]]); tr.classList.add('fxtry'); },
+      extraBottom: (body) => { const tr = buttons(body, [['▶ נסה (מכה בעוצמה שנבחרה)', L.id === 'ring' ? () => { if (!(paramsOf('ring').ringOn > 0)) say('הטבעת כבויה: מדליקים אותה בבורר "צורת העלייה" או במתג של הכרטיס'); fireNow(); } : fireNow, `pltry-${L.id}`]]); tr.classList.add('fxtry'); },
     });
     if (L.mirror) layerHooks.push(() => { const pv = P(), diff = STRONG_KEYS.filter((k) => pv.flash[k] !== pv.rise[k]); mism.hidden = !diff.length; mismTxt.textContent = `בהגדרות ההבזק הערכים שונים (${diff.join(', ')}). השורה הזאת מראה את ערכי העלייה.`; });
     box.append(c.el); allCards.push(c);
   }
   layerHooks.forEach((f) => f());
 }
+/** "צורת העלייה": עמוד / טבעת / שניהם, one tap switches the rise column and the white ring together (A/B). Sits above the rise layers (מכה tab) and in the FIGHT view. */
+function shapeControl(box) {
+  const w = mk('div', 'pcard plain span shapebox', box, 'shapeBox');
+  mk('h5', 'subhead', w).textContent = 'צורת העלייה';
+  mk('p', 'hint', w).textContent = 'מה עולה אחרי מכה: עמוד אור, טבעת לבנה שעוצרת את העין בלי למלא, או שניהם יחד. מחליף את שתי השכבות בלחיצה אחת כדי להשוות. ברירת המחדל: עמוד.';
+  const seg = mk('div', 'segc', w, 'shapeSeg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'צורת העלייה');
+  const bs = SHAPES.map((sh) => { const b = mk('button', 'segb', seg, `shape-${sh.id}`); b.type = 'button'; b.textContent = sh.name; b.setAttribute('role', 'radio'); b.onclick = () => { for (const [fx, k, v] of shapeWrites(sh)) putParam(fx, k, v); say(`צורת העלייה: ${sh.name}`); cardsChanged(); }; return [sh, b]; });
+  layerHooks.push(() => { const cur = shapeOf(P_shape()); for (const [sh, b] of bs) { b.classList.toggle('on', sh === cur); b.setAttribute('aria-checked', String(sh === cur)); } });
+}
+const P_shape = () => ({ rise: paramsOf('rise'), ring: paramsOf('ring') });
 /** The effects table (in the מכה tab's params): a card per effect; opens to its gates, brightness and colours. */
 function fxTable(box) {
   const defs = protos.fight.mod.params, by = Object.fromEntries(defs.map((d) => [d.key, d])), get = () => paramsOf('fight');
@@ -832,6 +843,7 @@ function buildParams() {
     const p = document.createElement('p'); p.className = 'hint viewnote';
     p.textContent = 'כאן רק רואים: הריקוד, המכה והאפקטים מורכבים כמו במשחק, עם כל מה שכוונן. לכוונון של המכה, הצבע החזק והאפקטים: לשונית "מכה". לכוונון של סגנון הריקוד, הגדילה והעמעום: לשונית "ריקוד".';
     box.append(p); bar.hidden = true;
+    const sg = grid(); shapeControl(sg); layerHooks.forEach((f) => f());
   } else if (sections) {
     for (const sec of sections) {
       if (pick !== 'הכול' && sec.name !== pick) continue;

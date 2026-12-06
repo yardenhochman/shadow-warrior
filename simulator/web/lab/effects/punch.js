@@ -36,6 +36,7 @@ export const params = [
   { group: G_L, key: 'rise', label: 'עלייה, ניצוצות ופס תזמון (rise)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'שורות "עמוד העלייה", "ניצוצות" ו"פס תזמון" בלשונית "מכה".' },
   { group: G_L, key: 'riseFrom', label: 'העלייה מעוצמה', min: 0, max: 100, step: 1, def: 0 },
   { group: G_L, key: 'riseTo', label: 'העלייה עד עוצמה (100 = בלי גבול)', min: 0, max: 100, step: 1, def: 100 },
+  { group: G_L, key: 'ring', label: 'טבעת לבנה (ring)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'השורה "טבעת לבנה" בלשונית "מכה". היא עצמה כבויה עד שמדליקים אותה (בבורר "צורת העלייה").' },
   { group: G_L, key: 'tier', label: 'אפקטי הטבלה (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'האפקטים הנוספים שהודלקו בטבלה, בלשונית "מכה" (שם מגדירים מתי כל אחד נכנס).' },
   { group: G_D, key: 'duck', label: 'עמעום הריקוד בזמן מכה (duck)', min: 0, max: 1, step: 0.05, def: 0.1, when: (p) => p.dance >= 1,
     help: 'כמה מהריקוד נשאר בזמן שההבזק והעלייה מתנגנים: 0.1 = 10% (כמעט כבוי), 1 = בלי עמעום. במשחק: 0.1.' },
@@ -57,7 +58,7 @@ export function render(t, inp, out) {
   const p = inp.p, last = inp.punches[inp.punches.length - 1], fl = inp.paramsOf?.('flash') ?? {}, rp = inp.paramsOf?.('rise') ?? {};
   const doFlash = p.flash >= 1 && inRange(last, p.flashFrom, p.flashTo), doRise = p.rise >= 1 && inRange(last, p.riseFrom, p.riseTo);
   const fc = doFlash ? inp.sub('flash', t, out, { probe: true }) : null;
-  if (fc) { for (let i = 0; i < inp.n; i++) { out[i * 3] = fc[0]; out[i * 3 + 1] = fc[1]; out[i * 3 + 2] = fc[2]; } inp.sub('rise', t, null); inp.sub('fight', t, null); return; }
+  if (fc) { for (let i = 0; i < inp.n; i++) { out[i * 3] = fc[0]; out[i * 3 + 1] = fc[1]; out[i * 3 + 2] = fc[2]; } inp.sub('rise', t, null); inp.sub('ring', t, null); inp.sub('fight', t, null); return; }
   if (p.dance >= 1) {
     let duck = duckAt(t, last, p, fl);
     const tmp = new Float32Array(out.length);
@@ -71,6 +72,11 @@ export function render(t, inp, out) {
   if (doRise) {
     if (rp.look >= 1) for (let i = 0; i < out.length; i++) out[i] += r[i];   // the game's column is added to the frame
     else for (let i = 0; i < inp.n; i++) if (r[i * 3] + r[i * 3 + 1] + r[i * 3 + 2] > 0) { out[i * 3] = r[i * 3]; out[i * 3 + 1] = r[i * 3 + 1]; out[i * 3 + 2] = r[i * 3 + 2]; }   // the lab's solid run
+  }
+  if (p.ring >= 1) {   // the white ring (ring.js): added over the dance AND the rise column, only where it lights (off: no pixel is touched)
+    const g = new Float32Array(out.length);
+    inp.sub('ring', t, g);
+    for (let i = 0; i < out.length; i++) if (g[i] > 0) out[i] = Math.min(1, out[i] + g[i]);
   }
   if (inp.opts?.accents === 0 || p.tier < 1) return; // called from the FIGHT tab with its tier effects switched off, or off here
   const x = new Float32Array(out.length); // the table's effects, added over everything (accent layer, Blend::Add)

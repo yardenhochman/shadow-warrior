@@ -8,6 +8,7 @@
 import * as FIGHT from '../effects/fight.js';
 import * as PUNCH from '../effects/punch.js';
 import * as RISE from '../effects/rise.js';
+import * as RING from '../effects/ring.js';
 import * as FLASH from '../effects/flash.js';
 import * as TIERFX from '../effects/tierfx.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, layerTimelineRows, STRONG_KEYS } from '../punchlayers.js';
@@ -18,24 +19,26 @@ import { defaults } from '../../js/config.js';
 
 let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
-const MODS = { fight: FIGHT, punch: PUNCH, rise: RISE, flash: FLASH, tierfx: TIERFX }, modOf = (fx) => MODS[fx];
+const MODS = { fight: FIGHT, punch: PUNCH, rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX }, modOf = (fx) => MODS[fx];
 const cfg = defaults(), N = 180, DT = 1 / 30, COLS = 5;
 
 // ---------------------------------------------------------------- 1. the rows
 {
-  check(LAYERS.length === 8 && LAYERS.every((L) => L.name && L.help && /[֐-׿]/.test(L.name)), '8 layer rows, each with a Hebrew name and help');
+  check(LAYERS.length === 9 && LAYERS.every((L) => L.name && L.help && /[֐-׿]/.test(L.name)), '9 layer rows, each with a Hebrew name and help');
   check(LAYERS.every((L) => layerDefs(L, modOf).length > 0 && layerDefs(L, modOf).some((d) => d.key === L.on)), 'every row finds its params and its on/off switch in the flash / rise file');
-  const reach = { flash: new Set(), rise: new Set() };
+  const reach = { flash: new Set(), rise: new Set(), ring: new Set() };
+  reach.rise.add('colOn');   // the column's visibility is the "צורת העלייה" control (shapeWrites), not a row's param
   for (const L of LAYERS) for (const d of layerDefs(L, modOf)) { reach[L.fx].add(d.key); if (L.mirror && L.keys.includes(d.key)) reach[L.mirror].add(d.key); }
   const left = (fx) => MODS[fx].params.map((d) => d.key).filter((k) => !reach[fx].has(k));
   check(left('flash').length === 0, `every flash.js param is reachable from a row (left out: ${left('flash').join(', ') || 'none'})`);
+  check(left('ring').length === 0, `every ring.js param is reachable from the ring row (left out: ${left('ring').join(', ') || 'none'})`);
   check(left('rise').length === 0, `every rise.js param is reachable from a row, the base colour and its own-colour switch included (left out: ${left('rise').join(', ') || 'none'})`);
   const strong = LAYERS.find((L) => L.id === 'strongcol');
   check(STRONG_KEYS.every((k) => layerWrites(strong, k).join() === 'rise,flash' && FLASH.params.some((d) => d.key === k) && RISE.params.some((d) => d.key === k)), 'the strong colour row writes the rise AND the flash value of each of its 5 params');
   check(LAYERS.filter((L) => L !== strong).every((L) => layerDefs(L, modOf).every((d) => layerWrites(L, d.key).join() === L.fx)), 'every other row writes only its own file');
   check(layerDefs(strong, modOf).map((d) => d.key).join() === STRONG_KEYS.join(), 'the strong colour row shows on/off, colour, strong-from, festive-from and curve');
   check(layerDefs(strong, modOf).find((d) => d.key === 'strongColor').type === 'color' && strong.note.includes('וורוד'), 'the strong colour is a colour picker and the row carries the pink/purple note');
-  const P = { flash: Object.fromEntries(FLASH.params.map((d) => [d.key, d.def])), rise: Object.fromEntries(RISE.params.map((d) => [d.key, d.def])) };
+  const P = { flash: Object.fromEntries(FLASH.params.map((d) => [d.key, d.def])), rise: Object.fromEntries(RISE.params.map((d) => [d.key, d.def])), ring: Object.fromEntries(RING.params.map((d) => [d.key, d.def])) };
   const S = LAYERS.map((L) => summaryOf(L, P, '#ff4d14'));
   check(S.every((s) => s.text && s.chips.length && s.chips.every((c) => /^#[0-9a-f]{6}$/i.test(c))), 'every summary line has text and valid colour swatches at the defaults');
   check(summaryOf(strong, P, '#ff4d14').chips.join() === '#ff26d9' && summaryOf(strong, { ...P, flash: { ...P.flash, strongColor: '#00ff00' } }, '#ff4d14').chips.length === 2, 'the strong colour summary shows the magenta, and flags a flash value that drifted apart');
@@ -43,7 +46,7 @@ const cfg = defaults(), N = 180, DT = 1 / 30, COLS = 5;
   const rows = layerTimelineRows();
   check(rows.every((r) => MODS[r.of].params.some((d) => d.key === r.from) && (!r.to || MODS[r.of].params.some((d) => d.key === r.to)) && (!r.peak || MODS[r.of].params.some((d) => d.key === r.peak)) && MODS[r.of].params.some((d) => d.key === r.on)), 'every timing row points at real flash / rise params');
   const ax = FIGHT.meta.axes.find((a) => a.id === 'p').rows, labels = ax.map((r) => r.label);
-  check(rows.every((r) => labels.includes(r.label)) && rows.length === 8 && ax.length === 8 + 9, `the FIGHT timing tab lists the 8 layers and the 9 effects on the punch-power axis (${ax.length} rows)`);
+  check(rows.every((r) => labels.includes(r.label)) && rows.length === 9 && ax.length === 9 + 9, `the FIGHT timing tab lists the 9 layers and the 9 effects on the punch-power axis (${ax.length} rows)`);
   check(FIGHT.meta.axes.find((a) => a.id === 'f').rows.every((r) => r.of === 'fight'), 'the dance-fill axis lists only the effect rows');
 }
 

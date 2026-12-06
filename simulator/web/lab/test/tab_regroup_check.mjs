@@ -16,6 +16,7 @@ import * as PUNCH from '../effects/punch.js';
 import * as RISE from '../effects/rise.js';
 import * as FLASH from '../effects/flash.js';
 import * as TIERFX from '../effects/tierfx.js';
+import * as RING from '../effects/ring.js';
 import * as DANCE from '../effects/dance.js';
 import * as FULL from '../effects/fullstrip.js';
 import * as FX from '../fightfx.js';
@@ -39,7 +40,7 @@ try {
   const b = join(dir, 'simulator/web/lab');
   O = { fx: await import(join(b, 'fightfx.js')), mods: Object.fromEntries(await Promise.all(['fight', 'punch', 'rise', 'flash', 'tierfx', 'fullstrip', 'ko'].map(async (n) => [n, await import(join(b, `effects/${n}.js`))]))) };
 } catch (e) { check(false, `could not load the old version ${OLD} from git: ${e.message}`); }
-const NEWM = { fight: FIGHT, punch: PUNCH, rise: RISE, flash: FLASH, tierfx: TIERFX, fullstrip: FULL, dance: DANCE };
+const NEWM = { fight: FIGHT, punch: PUNCH, rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX, fullstrip: FULL, dance: DANCE };
 
 // ---------------------------------------------------------------- the lab's harness (lab.js frame / makeSub / paramsOf), the same for both trees
 const DT = 1 / 30, N = 180, COLS = 5, cfg = defaults();
@@ -111,7 +112,7 @@ if (O) {
 {
   const reach = (stage) => { const R = {}, add = (fx, k) => (R[fx] ??= new Set()).add(k); const mods = (fx) => NEWM[fx];
     for (const sec of SECTIONS[stage]) for (const it of sec.items) {
-      if (it.custom === 'punchLayers') for (const L of LAYERS) for (const d of layerDefs(L, mods)) { add(L.fx, d.key); if (L.mirror && L.keys?.includes(d.key)) add(L.mirror, d.key); }
+      if (it.custom === 'punchLayers') { add('rise', 'colOn'); /* the shape control */ } if (it.custom === 'punchLayers') for (const L of LAYERS) for (const d of layerDefs(L, mods)) { add(L.fx, d.key); if (L.mirror && L.keys?.includes(d.key)) add(L.mirror, d.key); }
       else if (it.custom === 'fxTable') for (const d of FIGHT.params.filter((q) => q.table)) add('fight', d.key);
       else for (const d of itemDefs(it, NEWM[it.fx].params)) add(it.fx, d.key);
     }

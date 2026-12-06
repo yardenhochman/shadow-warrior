@@ -8,6 +8,7 @@
 // test/rise_check.mjs compares look 1, the sparks and the segment with the wasm build frame by frame.
 import { clamp, mix3, riseColour, riseUpSec, riseHeight, bagDistance, put } from '../fxlib.js';
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
+const G_SHAPE = 'צורת העלייה (עמוד / טבעת)';
 const G_RISE = 'עמוד העלייה', G_COL = 'צבעים', G_SPARK = 'ניצוצות בראש העלייה', G_SEG = 'פס תזמון נופל';
 const STRONG_HEX = '#ff26d9', SEG_HEX = '#8cd9ff', EXACT_STRONG = [1, 0.15, 0.85], EXACT_SEG = [0.55, 0.85, 1];
 const COL_BODY = 0.5, COL_EDGE = 1.5, RISE_IN = 0.05;   // fight_fx.rs consts of the column
@@ -24,6 +25,8 @@ export const meta = { title: 'עמוד עלייה וירידה, ניצוצות �
     { label: 'פס תזמון', from: 'segFrom', to: 'segTo', on: 'segment', color: '#8cd9ff' },
   ] };
 export const params = [
+  // colOn: whether the column is DRAWN (the "צורת העלייה" control above the punch layers writes it together with the ring's ringOn); the rise state, the sparks and the timing segment run either way.
+  { group: G_SHAPE, key: 'colOn', label: 'להציג את העמוד (0 מוסתר, 1 מוצג)', min: 0, max: 1, step: 1, def: 1, help: 'מוסתר = העמוד לא מצויר, אבל העלייה עצמה (גובה, תזמון, ניצוצות, פס תזמון) ממשיכה, ואפשר להציג במקומו את הטבעת הלבנה. נקבע בבורר "צורת העלייה".' },
   { group: G_RISE, key: 'riseOn', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 1 },
   { group: G_RISE, key: 'look', label: 'מראה העמוד', min: 0, max: 1, step: 1, def: 0, names: ['מעבדה: קו אחיד', 'משחק: כמו המנוע'],
     help: 'מעבדה = קו אחד אחיד בצבע אחד על רמות האור של הפס (כך הוא לא נשבר על הפס האמיתי). משחק = העמוד כפי שהמנוע מצייר אותו היום (דרגה בהירות, ראש רך, דעיכה). במצב משחק הפרמטרים של הבהירות והקו האחיד למטה לא פועלים.' },
@@ -97,7 +100,7 @@ export function head(t, inp) {
     const lit = s.rise && tp >= s.rise.t0 ? riseHead(s.rise, tp, p) : 0;
     const t0 = tp + p.flashMs / 1000, hmax = Math.max(Math.min(1, riseHeight(k) * p.height) * (n - 1), lit);
     s.seg = p.segment > 0 && power >= p.segFrom && power <= p.segTo ? { t0: tp, fall: p.fall, k } : null;
-    s.rise = { t0, k, h0: lit, hmax, strong: cl.strong, festive: cl.festive };
+    s.rise = { t0, k, h0: lit, hmax, strong: cl.strong, festive: cl.festive, up: p.upSec || 0, down: p.downSec || 0 };   // up / down: the ring's own rise / fall seconds (0 = the column's)
     s.spark = null;   // a new punch drops the sparks that had not started (fight_fx.rs)
     if (p.sparkOn > 0) {
       const d = cl.strong ? { count: p.sparkCount, spread: p.sparkSpread, b: 1 } : festiveSparks(p, cl.festive);
@@ -108,10 +111,15 @@ export function head(t, inp) {
   return riseHead(s.rise, t, p);
 }
 
+/** Seconds up and down of a rise (the column's: riseUpSec / speed, both ways; the ring may set its own) and where `t` falls in it. */
+export function riseTimes(r, t, p) {
+  const tu = r.up > 0 ? r.up : riseUpSec(r.k) / p.speed, td = r.down > 0 ? r.down : tu, a = t - r.t0 + (r.h0 > 0 || p.look >= 1 ? 0 : p.startAt * tu);
+  return { tu, td, a, up: a < tu, end: a >= tu + td };
+}
 function riseHead(r, t, p) {
-  const tu = riseUpSec(r.k) / p.speed, a = t - r.t0 + (r.h0 > 0 || p.look >= 1 ? 0 : p.startAt * tu);
+  const { tu, td, a } = riseTimes(r, t, p);
   if (a < tu) { const u = Math.max(0, a / tu); return r.h0 + (r.hmax - r.h0) * (1 - (1 - u) * (1 - u)); }
-  const v = Math.min(1, (a - tu) / tu);
+  const v = Math.min(1, (a - tu) / td);
   return r.hmax * (1 - v * v * (3 - 2 * v));
 }
 
@@ -126,7 +134,7 @@ export function render(t, inp, out) {
   if (p.segment > 0) segment(t, inp, seg);
   if (p.look >= 1) for (let i = 0; i < out.length; i++) out[i] += seg[i];   // the game adds it to the column
   else for (let i = 0; i < out.length; i++) if (seg[i] > 0) out[i] = seg[i];   // the lab's solid run draws the column over it
-  if (r && s.rise && p.riseOn > 0) column(t, inp, out, h);
+  if (r && s.rise && p.riseOn > 0 && p.colOn > 0) column(t, inp, out, h);
   if (s.spark) sparks(t, inp, out);
 }
 

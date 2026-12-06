@@ -36,6 +36,18 @@ drain after the grace). The punch stages have the 30/55/80/95 buttons, a punch e
   (own static server, no bridge; phone 400x850 at DPR 2 and desktop 1300x800: strips pinned and visible when scrolled to the bottom, header buttons visible
   and working, header <= 25 % of the height, no horizontal overflow, no page errors, anchors not under the header).
 
+## The white ring (Yarden 6.12) and the "צורת העלייה" control
+
+`effects/ring.js`: after a punch a short white band (not a filled column) climbs and falls, ADDED over whatever is underneath (the dance stays visible). It is
+the rise column's own head: `ring.js` calls `rise.js head()` on the rise params, so the same punch power gives the same height (`riseHeight`), easing,
+seconds, interrupted-rise continuation and per-column stagger; only the ring's range (`fromPower`/`toPower`), height factor and optional own `upMs`/`downMs`
+(0 = the column's) differ. Looks borrowed from SHOUT's rising flashes: white core, soft edges, a trail behind (below while rising, above while falling).
+Params (group "טבעת לבנה", row "טבעת לבנה" in the מכה tab): `ringOn` 0, `fromPower` 0, `toPower` 100, `thick` 3 LEDs, `soft` 0.5, `level` 1, `trail` 8 LEDs (0 = none),
+`trailLevel` 0.5, `color` #ffffff, `tint` 0 (toward the scene colour), `height` 1, `upMs` 0, `downMs` 0, `thickByPower` 0.5, `brightByPower` 0.3.
+`punch.js` adds it after the rise column (`ring` composition switch, default on, the ring itself defaults off: with it off frames are bit-identical to before).
+**צורת העלייה: עמוד / טבעת / שניהם** (above the rise row, and in FIGHT יחד): one control that writes `rise.colOn` (the column is drawn; the rise state, sparks and
+timing segment run either way) and `ring.ringOn` together. Default עמוד. Tests: `test/ring_check.mjs` (node), `test/ring_e2e.mjs [shots-dir]` (headless, phone + desktop).
+
 ## Take over the strip
 
 **השתלט על הפס** sends the chosen side (A or B) to the real strip through the bridge, with the same gamma and dither as the game.

@@ -44,10 +44,15 @@ export const UI = {
   },
   dance: { growth: 'L seg' },
   punch: {
-    dance: 'W sw', flash: 'W sw', flashFrom: 'W pow dual=flashTo', flashTo: 'W pow dual=flashFrom', rise: 'W sw', riseFrom: 'W pow dual=riseTo', riseTo: 'W pow dual=riseFrom', tier: 'W sw',
+    dance: 'W sw', flash: 'W sw', flashFrom: 'W pow dual=flashTo', flashTo: 'W pow dual=flashFrom', rise: 'W sw', ring: 'W sw', riseFrom: 'W pow dual=riseTo', riseTo: 'W pow dual=riseFrom', tier: 'W sw',
     duck: 'L %', duckPad: 'T s', duckRecover: 'T s', duckFrom: 'W pow dual=duckTo', duckTo: 'W pow dual=duckFrom',
   },
+  ring: {
+    ringOn: 'W sw !', fromPower: 'W pow dual=toPower', toPower: 'W pow dual=fromPower', thick: 'L led', soft: 'L %', level: 'L %', trail: 'L led', trailLevel: 'L %',
+    color: 'C col', tint: 'C %', height: 'L x', upMs: 'T ms', downMs: 'T ms', thickByPower: 'L x', brightByPower: 'L %',
+  },
   rise: {
+    colOn: 'W sw',
     riseOn: 'W sw !', look: 'L seg', level: 'L %', byPower: 'L %', flashMs: 'T ms', speed: 'T x', height: 'L x', startAt: 'L %', snap: 'L sw',
     fromPower: 'W pow dual=toPower', peakPower: 'L pow', toPower: 'W pow dual=fromPower',
     baseOwn: 'C seg', baseColor: 'C col', strongOn: 'W sw !', strongColor: 'C col', strongFrom: 'W pow dual=festiveFrom', festiveFrom: 'W pow dual=strongFrom', festiveExp: 'C curve',

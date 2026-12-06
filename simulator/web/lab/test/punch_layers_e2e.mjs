@@ -58,16 +58,16 @@ for (const v of VIEWS) {
   await sleep(500);
   const shot = (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${tag}-${n}.png`) });
 
-  // the section: above the effects table, 8 collapsed rows
+  // the section: above the effects table, 9 collapsed rows
   const sec = await page.evaluate(() => {
     const s = document.getElementById('pl-impact'), t = document.getElementById('fx-heat'), rows = [...document.querySelectorAll('.plrow')];
     return { above: !!(s.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING), n: rows.length, open: rows.filter((r) => r.classList.contains('open')).length, names: rows.map((r) => r.querySelector('.cname').textContent),
       sums: rows.map((r) => r.querySelector('.csum').textContent), chips: rows.map((r) => r.querySelectorAll('.csum .chip').length), toggles: rows.map((r) => r.querySelector('.hdrsw').getAttribute('aria-checked')) };
   });
-  check(sec.above && sec.n === 8 && sec.open === 0, `${tag}: "המכה עצמה" has 8 collapsed rows above the effects table`);
-  check(sec.names.join('|') === 'הבזק פגיעה|הבזק מכה חזקה|הדהודים (מכה חזקה)|הדהודים חגיגיים (מכה בינונית)|עמוד העלייה|הצבע החזק (מג׳נטה)|ניצוצות בראש העלייה|פס תזמון נופל', `${tag}: row names ${sec.names.join(' | ')}`);
-  check(sec.sums.every((s) => s.length > 3) && sec.chips.every((n) => n >= 1) && sec.toggles.every((t) => t === 'true'), `${tag}: every row shows a summary line, a swatch and an on toggle`);
-  check(sec.sums[5].includes('הוורוד/סגול'), `${tag}: the strong colour row says it is the pink/purple (collapsed: "${sec.sums[5]}")`);
+  check(sec.above && sec.n === 9 && sec.open === 0, `${tag}: "המכה עצמה" has 9 collapsed rows above the effects table`);
+  check(sec.names.join('|') === 'הבזק פגיעה|הבזק מכה חזקה|הדהודים (מכה חזקה)|הדהודים חגיגיים (מכה בינונית)|עמוד העלייה|טבעת לבנה|הצבע החזק (מג׳נטה)|ניצוצות בראש העלייה|פס תזמון נופל', `${tag}: row names ${sec.names.join(' | ')}`);
+  check(sec.sums.every((s) => s.length > 3) && sec.chips.every((n) => n >= 1) && sec.toggles.every((t, i) => t === (sec.names[i] === 'טבעת לבנה' ? 'false' : 'true')), `${tag}: every row shows a summary line, a swatch and an on toggle (the ring row is off by default, the rest on)`);
+  check(sec.sums[6].includes('הוורוד/סגול'), `${tag}: the strong colour row says it is the pink/purple (collapsed: "${sec.sums[6]}")`);
   await page.evaluate(() => document.getElementById('pl-impact').scrollIntoView({ block: 'start' }));
   await sleep(300); await shot('section-collapsed');
 
