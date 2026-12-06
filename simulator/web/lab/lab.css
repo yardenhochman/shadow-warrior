@@ -37,6 +37,7 @@ figure.live canvas { outline: 2px solid var(--acc); outline-offset: 2px; }
 .params { margin-top: 16px; padding: 12px; background: var(--card); border-radius: 12px; border: 1px solid var(--line); }
 .params h3 { margin: 0 0 6px; font-size: 15px; }
 .msg { min-height: 1.4em; color: var(--acc); }
+.msg.warn { color: #ff9f43; margin: 0; padding: 4px 16px; }
 select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 @media (max-width: 520px) { .strips { grid-template-columns: auto auto 1fr; gap: 8px; } canvas { width: 34px; height: 58vh; } }
 .strips > * { min-width: 0; }

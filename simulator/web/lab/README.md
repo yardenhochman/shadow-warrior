@@ -68,7 +68,17 @@ Song player (stages with a song): play/pause, a seek slider that is also the sta
 from the start point and a speaker-delay slider. Once used, the beat time the effects get is `audio.currentTime` minus the delay,
 read every frame (no separate timer); the mp3 is `/music/<file>` from the bridge (needs HTTP Range for seeking). Scenes: the panel
 under the strips lists a scene's colours, palette and speeds; its shout / rise colours can be overridden for the B side (kept in
-localStorage, `swlab:sceneov`; A is the Rust preset and does not change).
+the settings store, `swlab:sceneov`; A is the Rust preset and does not change).
+
+Settings are shared between devices (Yarden 6.12): every `swlab:*` value (per-effect params `swlab:p:<effect>`, inputs, stage, scene, song,
+view, game, scene overrides, player) is kept by the bridge in `~/.local/state/sw-bridge/lab-state.json` (`/lab/state`, `simulator/live/lab_state.py`),
+so the phone and the PC show the same ones. `store.js` loads them before the UI is built, writes a change to the bridge ~300 ms after the last edit of
+that key (and to localStorage, which is only this browser's cache), and polls `?since=<version>` every 2 s: a param, input, game, player or scene
+override changed on the other device is applied live (panels rebuilt, the running sim is not reset; never while a finger is down); stage, scene, song,
+side and view are shared too but only take effect when a page opens. First run: an empty server is seeded from the first browser that opens the lab.
+Server unreachable: the lab runs from localStorage, an orange line under the header says so, and edits made meanwhile are sent when it is back (they win
+over the server's older value). Two devices editing different params of the same effect within 2 s: the later write wins that effect's whole param set.
+Test: `node simulator/web/lab/test/store_e2e.mjs [shots-dir]` (own bridge, two browser contexts; `uv run simulator/live/test_lab_state.py` for the server).
 
 Saving the file applies it within a second (polled, re-imported), with no wasm build or service restart. A new stage needs a row in `STAGES` (`lab.js`)
 and, for its current side, a case in `current.js`.

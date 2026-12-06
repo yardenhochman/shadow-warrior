@@ -8,6 +8,7 @@ import { SCENES, hsv, riseColour } from './fxlib.js';
 import { BEAT_MODES, CFG_INFO, CFG_BY_STAGE, SCENE_INFO, SHARED_COLOURS } from './info.js';
 import { defaults } from '../js/config.js';
 import { scorePunch, energyCurveGain } from '../js/scoring.js';
+import { createStore } from './store.js';
 import { ActivityMeter, meterStyleOf, meterConstsOf, meterCfgOf, mixPalette, TIER_NAMES, PALETTE_NAMES } from './meter.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,8 +27,10 @@ const STAGES = [
 ];
 // proto files each stage needs (punch composes three others)
 const DEPS = { punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx'] };
-const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* not kept */ } } };
+// Settings (swlab:* keys) live on the PC (the bridge's /lab/state) so the phone and the PC agree; this browser's localStorage is the cache (store.js).
+const store = createStore({ who: /Mobi|Android/.test(navigator.userAgent) ? 'phone' : 'pc' });
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };
+const storeInit = await store.init();   // before anything reads a setting
 
 // ---------------------------------------------------------------- config: the engine's live tunables, else picks.json over the defaults
 let cfg = defaults(), ctl = null;
@@ -732,5 +735,33 @@ loadSong();
 applySceneOverrides(); buildTabs(); markSide(); connect();
 for (const id of ['asStrip', 'bagIn']) { const v = store.get(`swlab:${id}`); if (typeof v === 'boolean') $(id).checked = v; $(id).addEventListener('change', () => store.set(`swlab:${id}`, $(id).checked)); }
 await selectStage(location.hash.slice(1) || store.get('swlab:stage') || '');
-say(`tunables: ${src}${current.error ? ` · wasm failed: ${current.error}` : ''}`);
+say(`tunables: ${src}${current.error ? ` · wasm failed: ${current.error}` : ''}${storeInit.seeded ? ` · הגדרות הדפדפן הזה הועלו לשרת (${storeInit.seeded})` : ''}${storeInit.note ? ` · ${storeInit.note}` : ''}`);
+
+// ---------------------------------------------------------------- the other device changed a setting (store.js polls the bridge every 2 s)
+// Content settings are applied live (the sim reads params every frame, so only the panels are rebuilt, the running sim is not reset);
+// navigation ones (stage, scene, song, side, view, param tab, open boxes) are shared too but only take effect the next time a page opens.
+let touching = false;
+document.addEventListener('pointerdown', () => { touching = true; }, true);
+document.addEventListener('pointerup', () => { touching = false; }, true);
+document.addEventListener('pointercancel', () => { touching = false; }, true);
+function applyRemote(keys) {
+  if (touching) { setTimeout(() => applyRemote(keys), 400); return; }   // never rebuild a panel under a finger
+  const fx = new Set(DEPS[stage.id] || [stage.id]);
+  let params = false, inputs = false;
+  for (const k of keys) {
+    const m = /^swlab:p:(.+)$/.exec(k);
+    if (m && fx.has(m[1])) params = true;
+    else if (k === `swlab:in:${stage.id}`) { restoreInputs(); sim.auto = !!ins().auto; inputs = true; }
+    else if (k === 'swlab:game' || k === 'swlab:songplay') inputs = true;
+    else if (k === 'swlab:sceneov') { applySceneOverrides(); for (const s of Object.keys(states)) if (s.startsWith('fight')) states[s] = {}; inputs = true; }
+  }
+  if (params) buildParams();
+  if (inputs) buildInputs();
+  if (params || inputs) say(`הגדרות עודכנו ממכשיר אחר (${keys.length})`);
+}
+store.onRemote = applyRemote;
+const syncNote = (note) => { $('syncMsg').textContent = note; $('syncMsg').hidden = !note; };   // stays up while the settings are local only (the main line is overwritten often)
+store.onStatus = (note) => { syncNote(note); say(note || 'שרת ההגדרות חזר: ההגדרות משותפות שוב'); };
+syncNote(storeInit.note);
+
 requestAnimationFrame(loop);
