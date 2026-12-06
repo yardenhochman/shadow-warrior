@@ -231,27 +231,38 @@ function select(parent, label, options, value, onChange) {
   s.value = value; s.onchange = () => onChange(s.value); l.append(s); parent.append(l);
 }
 
+// What Yarden set per stage (bar fill, meter, auto punch, cooldown progress) survives a page refresh.
+const insKey = () => `swlab:in:${stage.id}`, ins = () => store.get(insKey()) || {};
+const saveIn = (k, v) => { const o = ins(); o[k] = v; store.set(insKey(), o); };
+function restoreInputs() {
+  const o = ins();
+  if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; }
+  if (Number.isFinite(o.autoPower)) sim.autoPower = o.autoPower;
+  if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
+  if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = -o.progress * d; }
+}
 function buildInputs() {
-  const box = $('inputs'); box.textContent = '';
+  const box = $('inputs'); box.textContent = ''; const o = ins();
   if (stage.scene) select(box, 'סצנה', Object.entries(SCENES).map(([k, v]) => [k, v.label]), scene, (v) => { scene = v; store.set('swlab:scene', v); resetSim(); });
   if (stage.song) select(box, 'שיר (גריד ביט)', [['', '— ללא —'], ...Object.keys(grids).map((f) => [f, f.replace(/\.mp3$/, '')])], songFile || '', (v) => { songFile = v || null; store.set('swlab:song', songFile); sim.beatT0 = sim.t; });
   if (stage.kind === 'standby') buttons(box, [['התחל נשימה מחדש', () => { sim.elapsed0 = sim.t; }]]);
   if (stage.kind === 'shout') {
-    slider(box, { label: 'מילוי הבר', min: 0, max: 1, step: 0.01, def: 0, value: 0 }, (v) => { sim.manual = true; sim.energy = v; sim.fullAt = null; }, 'in-energy');
-    slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: 0 }, (v) => { sim.level = v; });
+    slider(box, { label: 'מילוי הבר', min: 0, max: 1, step: 0.01, def: 0, value: o.energy ?? 0 }, (v) => { sim.manual = true; sim.energy = v; sim.fullAt = null; saveIn('energy', v); }, 'in-energy');
+    slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: o.level ?? 0 }, (v) => { sim.level = v; saveIn('level', v); });
     buttons(box, [
-      ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; }],
+      ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],
     ]);
   }
   if (stage.kind === 'punch' || stage.kind === 'ko') {
     buttons(box, [[' 30', () => punch(30)], [' 55', () => punch(55)], [' 80', () => punch(80)], [' 95', () => punch(95)]]);
-    const auto = buttons(box, [['מכה כל שנייה: כבוי', () => { sim.auto = !sim.auto; auto.firstChild.textContent = `מכה כל שנייה: ${sim.auto ? 'פועל' : 'כבוי'}`; auto.firstChild.classList.toggle('on', sim.auto); sim.nextAuto = sim.t; }]]);
-    select(box, 'עוצמה אוטומטית', [['30', '30'], ['55', '55'], ['80', '80'], ['95', '95']], String(sim.autoPower), (v) => { sim.autoPower = Number(v); });
+    const auto = buttons(box, [[`מכה כל שנייה: ${sim.auto ? 'פועל' : 'כבוי'}`, () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); auto.firstChild.textContent = `מכה כל שנייה: ${sim.auto ? 'פועל' : 'כבוי'}`; auto.firstChild.classList.toggle('on', sim.auto); sim.nextAuto = sim.t; }]]);
+    select(box, 'עוצמה אוטומטית', [['30', '30'], ['55', '55'], ['80', '80'], ['95', '95']], String(sim.autoPower), (v) => { sim.autoPower = Number(v); saveIn('autoPower', sim.autoPower); });
+    auto.firstChild.classList.toggle('on', sim.auto);
   }
   if (stage.kind === 'ko') buttons(box, [['K.O.!', () => punch(95)]]);
   if (stage.kind === 'cooldown') {
     buttons(box, [['התחל מחדש', () => { sim.coolT0 = sim.t; sim.elapsed0 = sim.t; }], ['×1', () => { rebase(1); }], ['×5', () => { rebase(5); }]]);
-    slider(box, { label: 'התקדמות', min: 0, max: 1, step: 0.01, def: 0, value: 0 }, (v) => { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = sim.t - (v * d) / sim.coolSpeed; });
+    slider(box, { label: 'התקדמות', min: 0, max: 1, step: 0.01, def: 0, value: o.progress ?? 0 }, (v) => { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = sim.t - (v * d) / sim.coolSpeed; saveIn('progress', v); });
   }
 }
 function rebase(sp) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30), p = Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / d); sim.coolSpeed = sp; sim.coolT0 = sim.t - (p * d) / sp; }
@@ -297,7 +308,8 @@ async function selectStage(id) {
   if (location.hash.slice(1) !== stage.id) history.replaceState(null, '', `#${stage.id}`);
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.id === stage.id);
   try { for (const n of DEPS[stage.id] || [stage.id]) await loadProto(n); } catch (e) { say(`effects/${stage.id}.js: ${e.message}`); }
-  resetSim(); buildInputs(); buildParams();
+  store.set('swlab:stage', stage.id);
+  resetSim(); restoreInputs(); buildInputs(); buildParams();
 }
 
 // ---------------------------------------------------------------- the rig's other columns (meta.strips > 1)
@@ -349,6 +361,7 @@ const src = await loadCfg();
 try { const r = await fetch('/music/beats.json', { cache: 'no-store' }); if (r.ok) grids = await r.json(); } catch { /* no grids */ }
 if (!songFile || !grids[songFile]) songFile = Object.keys(grids)[0] || null;
 buildTabs(); markSide(); connect();
-await selectStage(location.hash.slice(1));
+for (const id of ['asStrip', 'bagIn']) { const v = store.get(`swlab:${id}`); if (typeof v === 'boolean') $(id).checked = v; $(id).addEventListener('change', () => store.set(`swlab:${id}`, $(id).checked)); }
+await selectStage(location.hash.slice(1) || store.get('swlab:stage') || '');
 say(`tunables: ${src}${current.error ? ` · wasm failed: ${current.error}` : ''}`);
 requestAnimationFrame(loop);
