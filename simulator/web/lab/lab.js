@@ -83,22 +83,22 @@ function setBus(w) {
 // ---------------------------------------------------------------- simulation inputs
 let stage = STAGES[0], side = store.get('swlab:side') || 'proto', scene = store.get('swlab:scene') || 'inferno';
 let current = null, sim = null, grids = {}, songFile = store.get('swlab:song') || null;
-/** The manual drivers (default manual, kept in the stage's inputs): the dance fill and the K.O. progress, each parked by hand or from the punches. */
-const fightPark = () => ({ fillOn: sim.meterManual, fill: sim.meterFill, koOn: sim.koManual, ko: sim.koLevel });
+/** The manual driver (default manual, kept in the stage's inputs): the dance fill, parked by hand or from the punches. */
+const fightPark = () => ({ fillOn: sim.meterManual, fill: sim.meterFill });
 /** What the FIGHT state reads from the FIGHT tab's params every frame: follower style, constants, the effects table. */
 function fightSet(fp) {
-  sim.fight.setStyle({ fullSec: fp.fullSec, fullDrainSec: fp.fullDrainSec, fullMinLit: fp.fullMinLit }, { fullPower: fp.fullPower, fullHoldSec: fp.fullHoldSec, koBar: fp.koBar, koDecay: fp.koDecay }, { rows: fxRowsOf(fp), maxExtra: maxExtraOf(fp), park: fightPark() });
+  sim.fight.setStyle({ fullSec: fp.fullSec, fullDrainSec: fp.fullDrainSec, fullMinLit: fp.fullMinLit }, { fullPower: fp.fullPower, fullHoldSec: fp.fullHoldSec }, { rows: fxRowsOf(fp), maxExtra: maxExtraOf(fp), park: fightPark() });
 }
 function resetSim() {
   current?.free();
   const fp = stage.meter ? paramsOf('fight') : null;
   current = new Current(stage.id, fp ? { ...cfg, ...rustMeterCfgOf(fp) } : cfg, ctl, stage.scene ? scene : null);
   for (const k of Object.keys(states)) states[k] = {};
-  // fight: the FIGHT state (fightfx.js: the full-strip follower, the K.O. progress, the effects table) on the FIGHT / whole-punch tabs, fed by every punch;
+  // fight: the FIGHT state (fightfx.js: the full-strip follower, the effects table) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: the effects the table fires on a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
   sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, mult: 1, multHold: false, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: stage.id === 'ko' ? 95 : 80, bgManual: stage.bg ? 0.5 : null,
-    fight: null, meterManual: true, meterFill: 0, koManual: true, koLevel: 0, accents: [], accId: 0 };
-  // fill and K.O. progress are parked by hand (the sliders under their bars, default) or fed by the punches; restoreInputs puts Yarden's choice back
+    fight: null, meterManual: true, meterFill: 0, accents: [], accId: 0 };
+  // the fill is parked by hand (the slider under its bar, default) or fed by the punches; restoreInputs puts Yarden's choice back
   if (fp) { sim.fight = new FightState(); fightSet(fp); }
 }
 function punch(power) {
@@ -107,9 +107,9 @@ function punch(power) {
   sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive, burst: stage.kind === 'ko' });
   if (sim.punches.length > 16) sim.punches.shift();
   // the FIGHT state: the table's gates see the raw power (0..100); the follower the scored intensity (the game: arena.rs begin_frame reads the pending
-  // punches), the K.O. bar the scored points
+  // punches)
   if (sim.fight) {
-    for (const a of sim.fight.punch(power, { intensity: sc.intensity, points: sc.points, scene })) sim.accents.push({ id: ++sim.accId, t: sim.t, power, ...a });
+    for (const a of sim.fight.punch(power, { intensity: sc.intensity, scene })) sim.accents.push({ id: ++sim.accId, t: sim.t, power, ...a });
     if (sim.accents.length > 16) sim.accents.shift();
   }
 }
@@ -302,7 +302,7 @@ function restoreInputs() {
   const o = ins();
   if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; if (o.mult > 1) { sim.mult = o.mult; sim.multHold = true; } }
   if (Number.isFinite(o.autoPower)) sim.autoPower = o.autoPower;
-  if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterFill)) sim.meterFill = o.meterFill; sim.koManual = o.koManual !== false; if (Number.isFinite(o.koLevel)) sim.koLevel = o.koLevel; }   // default: both parked by hand (stale keys of the removed theme meter are ignored)
+  if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterFill)) sim.meterFill = o.meterFill; }   // default: parked by hand (stale keys of earlier versions are ignored)
   if (Number.isFinite(o.autoRate)) sim.autoRate = o.autoRate;
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
   if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) sim.cool.p = o.progress;
@@ -389,12 +389,12 @@ function punchInputs(box) {
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
-  if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מילוי הריקוד ואת פס ה-K.O. ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
+  if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מילוי הריקוד ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
   const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
   mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
   const auto = buttons(wrap, [['', () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); }]]);
   // the auto-punch (Yarden 6.12: test the FIGHT meter without hammering the buttons): N punches a second at power P, start / stop
-  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (המכה האוטומטית פועלת כמו כל מכה: היא מזינה את מילוי הריקוד ואת פס ה-K.O. ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
+  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (המכה האוטומטית פועלת כמו כל מכה: היא מזינה את מילוי הריקוד ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
   // the auto-punch's power is a detail (85 by default, as the game's heavies): out of the primary view
   const adv = document.createElement('details'); adv.className = 'shared'; const asum = document.createElement('summary'); asum.textContent = 'מתקדם: עוצמת המכה האוטומטית'; adv.append(asum); wrap.append(adv);
   slider(adv, { label: 'עוצמת המכה האוטומטית', min: 0, max: 100, step: 1, def: stage.meter ? 85 : 55, value: sim.autoPower, help: 'עוצמה 0–100, כמו כפתורי המכה. הכפתורים למעלה ממשיכים לתת מכה בודדת.' }, (v) => { sim.autoPower = v; saveIn('autoPower', v); paint(); }, 'in-autoPower');
@@ -409,8 +409,8 @@ function punchInputs(box) {
 }
 
 // ---------------------------------------------------------------- the FIGHT drivers, status and effects table (Yarden 6.12)
-// Two inputs, each parked by hand (the default; the slider or a drag on its bar) or fed by the punches as in the game: the DANCE FILL (the full-strip
-// follower: rises with strong punches, drains ~4 s after them) and the K.O. PROGRESS (how full the FIGHT points bar is). A status panel shows both and
+// One input, parked by hand (the default; the slider or a drag on its bar) or fed by the punches as in the game: the DANCE FILL (the full-strip
+// follower: rises with strong punches, drains ~4 s after them). A status panel shows it and
 // which effect rows the next punch would fire at the selected power; the table below (fxTable, in the params) holds each effect's gates.
 let fightEls = null, fxRows = [];
 const fxOpen = new Set();   // effect rows left open across a rebuild
@@ -432,15 +432,11 @@ function fightBox(box) {
   const w = mk('div', 'mbox', null, 'fightBox');
   mk('h5', 'subhead', w).textContent = 'מה מפעיל את האפקטים';
   const hint = mk('p', 'hint', w);
-  hint.textContent = 'שני מדדים קובעים איפה כל אפקט נכנס, ושניהם ידניים כברירת מחדל: מילוי הריקוד, והתקדמות ה-K.O. (כמה פס הנקודות מלא). אפשר לחנות כל אחד על ערך עם הסליידר או בגרירה על הפס, או לעבור ל"מהמכות" ולראות אותם זזים כמו במשחק.';
+  hint.textContent = 'מילוי הריקוד קובע, יחד עם עוצמת המכה, איפה כל אפקט נכנס, והוא ידני כברירת מחדל. אפשר לחנות אותו על ערך עם הסליידר או בגרירה על הפס, או לעבור ל"מהמכות" ולראות אותו זז כמו במשחק.';
   const fill = driverBox(w, { id: 'fill', manualLabel: 'מילוי ידני', autoLabel: 'מהמכות (כמו במשחק)', label: 'מילוי הריקוד (ידני)',
     help: 'כמה מהפס הריקוד ממלא (0..1). במשחק הוא עולה ממכות חזקות ויורד אחרי כ-4 שניות בלי מכות; ב"מילוי ידני" הוא נשאר בדיוק במקום שבחרת. זה גם הערך שטווח "מילוי הריקוד" של כל אפקט בודק ברגע המכה.',
     cap: 'מילוי הריקוד (גוררים עליו)', manual: () => sim.meterManual, val: () => sim.meterFill, live: () => sim.fight.full,
     set: (m, v) => { sim.meterManual = m; sim.meterFill = v; saveIn('meterManual', m); saveIn('meterFill', v); } });
-  const ko = driverBox(w, { id: 'ko', manualLabel: 'K.O. ידני', autoLabel: 'מהמכות (נקודות)', label: 'התקדמות ל-K.O. (ידנית)',
-    help: 'כמה פס הנקודות של FIGHT מלא (0..1). ב"מהמכות" כל מכה מוסיפה נקודות לפי עוצמתה (מכה עד 20 = 33 נקודות, עד פי 5 בעוצמה 100) חלקי "גודל פס הנקודות" שבלשונית "התקדמות K.O."; פס מלא מחזיק שנייה וחצי ומתחיל מאפס. ב"K.O. ידני" הוא נשאר במקום שבחרת.',
-    cap: 'התקדמות K.O. (גוררים עליו)', manual: () => sim.koManual, val: () => sim.koLevel, live: () => sim.fight.ko,
-    set: (m, v) => { sim.koManual = m; sim.koLevel = v; saveIn('koManual', m); saveIn('koLevel', v); } });
   const stat = mk('div', 'mtier', w, 'fxStatus');
   const next = mk('div', 'fxnext', w, 'fxNext');
   let powSl = null;
@@ -452,13 +448,13 @@ function fightBox(box) {
   mk('p', 'hint', w).textContent = 'צד A (Rust) לא השתנה: הוא ממשיך להראות את המשחק של היום, עם המד וערכת הצבעים שלו. רק צד B עבר לאפקטים הנפרדים והצבעים של הסצנה.';
   buttons(w, [['איפוס המדדים והמכות', () => { const was = sim.auto; resetSim(); restoreInputs(); sim.auto = was; sim.nextAuto = sim.t; }, 'mReset']]);
   box.append(w);
-  fightEls = { w, fill, ko, stat, next, rust, powSl };
+  fightEls = { w, fill, stat, next, rust, powSl };
 }
 const names = (idx) => idx.map((i) => EFFECTS[i].name);
 function fightUI() {
   const e = fightEls, f = sim?.fight;
   if (!e || !f || !e.w.isConnected) return;
-  for (const dr of [e.fill, e.ko]) {
+  for (const dr of [e.fill]) {
     const d = dr.d, man = d.manual(), live = d.live();
     [...dr.modes.children].forEach((b, i) => b.classList.toggle('on', i === 0 ? man : !man));
     dr.sl.parentElement.classList.toggle('dim', !man); dr.bar.classList.toggle('drag', man);
@@ -467,7 +463,7 @@ function fightUI() {
   }
   if (e.powSl && document.activeElement !== e.powSl) { e.powSl.value = sim.drivePower; e.powSl.parentElement.querySelector('output').textContent = String(sim.drivePower); }
   const fires = f.plan(sim.drivePower, false), on = f.rows.filter((r) => r.on).length;
-  e.stat.replaceChildren(...[`מילוי הריקוד \u2066${f.full.toFixed(2)}\u2069`, `התקדמות K.O. \u2066${f.ko.toFixed(2)}\u2069${f.koHold > 0 ? ' (מלא!)' : ''}`, `אפקטים דולקים \u2066${on}/${f.rows.length}\u2069`].map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+  e.stat.replaceChildren(...[`מילוי הריקוד \u2066${f.full.toFixed(2)}\u2069`, `אפקטים דולקים \u2066${on}/${f.rows.length}\u2069`].map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
   e.next.textContent = `מכה בעוצמה \u2066${sim.drivePower}\u2069 עכשיו תפעיל: ${fires.length ? names(fires).join(' · ') : on ? 'אף אפקט (מחוץ לטווחים, או שזה לא התור שלהם)' : 'אף אפקט (כולם כבויים)'}`;
   for (const r of fxRows) { r.el.classList.toggle('fires', fires.includes(r.i)); }
   const r = current?.meterStatus();
@@ -477,7 +473,7 @@ function fightUI() {
 function fxTable(box) {
   const defs = protos.fight.mod.params, by = Object.fromEntries(defs.map((d) => [d.key, d])), get = () => paramsOf('fight');
   const wrap = mk('div', 'fxtable', box, 'fxTable'); fxRows = [];
-  mk('p', 'hint', wrap).textContent = 'שורה לכל אפקט, הכול כבוי בהתחלה: מדליקים אחד אחד וקובעים איפה הוא נכנס. מכה מפעילה כל שורה דולקת שעוצמתה, מילוי הריקוד והתקדמות ה-K.O. שלה בתוך הטווחים (הגבולות כלולים), וכל N-ית כפי שנקבע בשורה. אין סבב נסתר אחר.';
+  mk('p', 'hint', wrap).textContent = 'שורה לכל אפקט, הכול כבוי בהתחלה: מדליקים אחד אחד וקובעים איפה הוא נכנס. מכה מפעילה כל שורה דולקת שעוצמתה ומילוי הריקוד שלה בתוך הטווחים (הגבולות כלולים), וכל N-ית כפי שנקבע בשורה. אין סבב נסתר אחר.';
   const mx = by.maxExtra; slider(wrap, { ...mx, value: get().maxExtra }, (v) => setFx('maxExtra', v), 'in-maxExtra');
   const short = (d, e) => d.label.slice(e.name.length + 2);
   EFFECTS.forEach((e, i) => {
@@ -489,7 +485,7 @@ function fxTable(box) {
     const paint = () => {
       const p = get(), range = (a, b, lo, hi, fmt) => (p[k(a)] <= lo && p[k(b)] >= hi ? null : `\u2066${fmt(p[k(a)])}–${fmt(p[k(b)])}\u2069`);
       const pc = (v) => `${Math.round(v * 100)}%`;
-      const parts = [range('pFrom', 'pTo', 0, 100, String) && `עוצמה ${range('pFrom', 'pTo', 0, 100, String)}`, range('fFrom', 'fTo', 0, 1, pc) && `מילוי ${range('fFrom', 'fTo', 0, 1, pc)}`, range('kFrom', 'kTo', 0, 1, pc) && `K.O. ${range('kFrom', 'kTo', 0, 1, pc)}`,
+      const parts = [range('pFrom', 'pTo', 0, 100, String) && `עוצמה ${range('pFrom', 'pTo', 0, 100, String)}`, range('fFrom', 'fTo', 0, 1, pc) && `מילוי ${range('fFrom', 'fTo', 0, 1, pc)}`,
         p[k('every')] > 1 && `כל \u2066${p[k('every')]}\u2069`, p[k('gain')] !== 1 && `בהירות \u2066${p[k('gain')]}\u2069`, COL_MODES[p[k('colMode')]]].filter(Boolean);
       sum.textContent = parts.join(' · ');
       const on = p[k('on')] > 0; tog.textContent = on ? 'דולק' : 'כבוי'; tog.classList.toggle('on', on); tog.setAttribute('aria-pressed', String(on)); det.classList.toggle('isoff', !on);
@@ -509,7 +505,7 @@ function fxTable(box) {
         }, `fxs-${e.key}-${key}`);
       }
     };
-    pair('pFrom', 'pTo'); pair('fFrom', 'fTo'); pair('kFrom', 'kTo');
+    pair('pFrom', 'pTo'); pair('fFrom', 'fTo');
     for (const f of ['every', 'gain', 'colMode']) { const d = by[k(f)]; sis[f] = slider(body, { ...d, label: short(d, e), value: get()[d.key] }, (v) => { setFx(d.key, v); paint(); }, `fxs-${e.key}-${f}`); }
     const chips = mk('div', 'fxchips', body); chips.title = 'הצבעים כרגע';
     const cd = mk('details', 'fxcols', body, `fxc-${e.key}`); mk('summary', null, cd).textContent = 'בחירת צבעים ידנית (בורר צבעים)';
@@ -709,7 +705,7 @@ let tlCursor = null;
 // meta.axis (Yarden 6.12: the timing tab of every stage): { max, ticks, fmt, at(sim, inp), help }. The default is the SHOUT bar fill, 0..1 in %.
 // Punch effects use power 0..100, the K.O. / flash use seconds since the punch, COOLDOWN seconds since it began. Param values are in axis units.
 const AXIS0 = { max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'מלאות הבר', at: (s) => s.energy };
-/** meta.axes (FIGHT / whole punch: effect rows on power, dance fill or K.O. progress): the one picked in the timing tab (kept per effect). */
+/** meta.axes (FIGHT / whole punch: effect rows on power or dance fill): the one picked in the timing tab (kept per effect). */
 const curAxis = (name) => { const ax = protos[name]?.mod.meta?.axes; if (!ax) return null; const id = store.get(`swlab:ax:${name}`); return ax.find((a) => a.id === id) || ax[0]; };
 const axisOf = (name) => {   // meta.axis: an object (above), or the older form: a string label (+ meta.axisValue(sim)) on the 0..1 axis
   const m = protos[name]?.mod.meta, a = curAxis(name) || m?.axis;
