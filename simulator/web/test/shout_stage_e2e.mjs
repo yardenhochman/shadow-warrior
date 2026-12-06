@@ -50,7 +50,10 @@ try {
 
   // ---- Arena screen: no energy gauge, a shout loudness slider with its fill rate
   check(await page.evaluate(() => !document.getElementById('energyBar') && !document.getElementById('energyVal')), 'the standalone energy gauge is gone from the Arena screen');
-  check(await page.isVisible('#shoutLoud'), 'the Arena screen has the shout loudness slider');
+  // the panel is one view with sections (5567424): the slider lives in the 'shout' section, so open it first (the stale
+  // version of this check looked at the default section and found the slider hidden)
+  await page.evaluate(() => window.sim.section('shout')); await settle();
+  check(await page.isVisible('#shoutLoud'), 'the Arena screen has the shout loudness slider (Shout section)');
   const rate = async () => page.textContent('#shoutLoudRate');
   await page.evaluate(() => { const e = document.getElementById('shoutLoud'); e.value = 30; e.dispatchEvent(new Event('input')); });
   const r30 = await rate(); check(/x1\.00: 100 pts\/s, bar full in 10\.0 s/.test(r30), `30 dB reads "${r30}"`);

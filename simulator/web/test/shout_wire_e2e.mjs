@@ -9,6 +9,7 @@
 // never the max over the columns; the FIGHT strip is still the max over the columns (a punch on any column shows).
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.77
 //   LIVE_URL=http://127.0.0.1:<port>/ PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/shout_wire_e2e.mjs
+// FIGHT runs with the output envelope off (out_release_ms 0), see the comment in the page script.
 // A bug this still misses: whether the SHOUT look itself reads on the real LEDs (bus brightness 37, how deep a dip is
 // against the held-shout layers); that is a look question, measured on frames, not a parity one.
 import { createRequire } from 'module';
@@ -54,7 +55,11 @@ try {
     const cmd = (m) => window.sim.engine.onMessage({ type: 'cmd', ...m });
     const { allOn } = await import('./js/controls.js');
     cmd({ cmd: 'controls', state: allOn() });
-    cmd({ cmd: 'tunables', values: { synth_shout_db: 69 } });
+    // out_release_ms 0 (diagnosis 7.12 of the old "FIGHT keeps the max: 0 of 44"): since 8d3217e/29a035a the FIGHT frame on the wire
+    // goes through the 60 ms output envelope (smooth.rs, Yarden 6.12), so it is no longer byte-equal to a render. The envelope
+    // is switched off here to compare the layout (max over the columns) on its own; the envelope has its own checks
+    // (punch_flash_e2e, punch_frames_e2e).
+    cmd({ cmd: 'tunables', values: { synth_shout_db: 69, out_release_ms: 0, out_floor: 0 } });
     cmd({ cmd: 'preset', pin: 'ice_ghost' });
     cmd({ cmd: 'sensor', on: true });
   });
@@ -65,6 +70,9 @@ try {
   for (let i = 0; i < 300; i++) { if (await page.evaluate(() => window.sim.state) === 'FIGHT') break; await sleep(100); }
   await sleep(1500);
   await page.evaluate(() => clearInterval(window.__hold));
+  // punches in FIGHT: a punch lights one column more than the others, so max-over-columns and column 0 differ there
+  for (let i = 0; i < 5; i++) { await page.evaluate((p) => window.sim.engine.onMessage({ type: 'cmd', cmd: 'punch', power: p }), 60 + i * 8); await sleep(350); }
+  await sleep(500);
   ({ wire, renders } = await page.evaluate(() => ({ wire: window.__wire, renders: window.__renders })));
 } finally { await browser.close(); }
 
@@ -81,6 +89,8 @@ const differ = renders.filter((x) => x.s === 'WARMING' && key(x.c0) !== key(x.mx
 check(differ > 20, `the columns differ in SHOUT (${differ} renders), so this check can tell column 0 from the max`);
 const fw = wire.filter((f) => f.s === 'FIGHT' && lit(f.d)).slice(3), fmx = sets('FIGHT', 'mx');
 const fIsMax = fw.filter((f) => fmx.has(key(f.d))).length;
+const fdiffer = renders.filter((x) => x.s === 'FIGHT' && key(x.c0) !== key(x.mx)).length;
+check(fdiffer > 5, `the columns differ in FIGHT (${fdiffer} renders), so this check can tell column 0 from the max`);
 check(fw.length > 10 && fIsMax >= fw.length - 2, `FIGHT keeps the max over the columns: ${fIsMax} of ${fw.length} frames`);
 console.log(results.join('\n'));
 if (problems.length) { console.log(`\n${problems.length} problem(s)`); process.exit(1); }
