@@ -26,7 +26,7 @@ const STAGES = [
   { id: 'ko', label: 'פיצוץ K.O.', kind: 'ko', scene: true, song: true, drive: true },
 ];
 // proto files each stage needs (punch composes three others)
-const DEPS = { ko: ['ko', 'flash', 'rise'], punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
+const DEPS = { ko: ['ko', 'flash', 'rise'], fullstrip: ['fullstrip', 'fight'], punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
 // Settings (swlab:* keys) live on the PC (the bridge's /lab/state) so the phone and the PC agree; this browser's localStorage is the cache (store.js).
 const store = createStore({ who: /Mobi|Android/.test(navigator.userAgent) ? 'phone' : 'pc' });
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };
@@ -140,7 +140,7 @@ function inputsNow(dt) {
   const inp = {
     n: N, dt, t: sim.t, elapsed: stage.kind === 'cooldown' ? sim.cool.el : sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, shouts: sim.shouts, punches: sim.punches,
     beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: sim.cool.p, bgManual: sim.bgManual,
-    scene, pipe: snapPipe, cfg, meter: sim.meter, accents: sim.accents,
+    scene, pipe: snapPipe, cfg, meter: sim.meter, accents: sim.accents, paramsOf,
   };
   inp.sub = makeSub(inp, 0);
   return inp;
