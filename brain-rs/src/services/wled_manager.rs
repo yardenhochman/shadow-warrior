@@ -787,8 +787,9 @@ impl WledManager {
                 std::collections::HashMap::new();
             let mut first = true;
             // led.out_release_ms: one output envelope per controller (instant attack, exponential release), on the bytes
-            // that go to WLED, as the simulator's live.js does on the frame it sends the bridge
-            let release_ms = led.out_release_ms.clamp(0.0, 300.0);
+            // that go to WLED, as the simulator's live.js does on the frame it sends the bridge. FIGHT only: SHOUT's
+            // white/yellow/red flicker and the WARMING fill go out as drawn
+            let release_ms = if state == ArenaState::Fight { led.out_release_ms.clamp(0.0, 300.0) } else { 0.0 };
             let mut smoothers: Vec<shadow_warrior_led::smooth::OutputSmoother> = Vec::new();
 
             loop {

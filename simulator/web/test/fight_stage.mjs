@@ -16,6 +16,8 @@ import { ArenaManager } from '../js/arena_manager.js';
 const here = dirname(fileURLToPath(import.meta.url));
 wasm.initSync({ module: readFileSync(join(here, '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm')) });
 const N = 180, DT = 1 / 60;
+/** Frames the default 130 ms impact flash covers at 60 fps (0-7); the rise starts on the next one. */
+const FLASH = 8;
 const PRESETS = wasm.preset_names();
 let passed = 0;
 const t = (name, misses, fn) => { fn(); passed++; console.log(`ok  ${name}\n      misses: ${misses}`); };
@@ -75,7 +77,7 @@ t('punch: a flash first, then the light climbs from the bottom and falls back (e
     const fr = punchFrames(preset, power, false, 70);
     assert.ok(lowMean(fr[0]) > 0.5, `${preset} ${power}: first frame is a flash (${lowMean(fr[0])})`);
     assert.ok(wholeStrip(fr[0]), `${preset} ${power}: the flash is one colour on the whole strip`);
-    const tops = fr.slice(6).map((f) => topRun(f));
+    const tops = fr.slice(FLASH).map((f) => topRun(f));
     const hi = Math.max(...tops), pk = tops.indexOf(hi);
     assert.ok(tops[0] < hi - 3 && pk >= 2, `${preset} ${power}: climbs first ${tops.slice(0, 12)}`);
     for (let i = 1; i < pk; i++) assert.ok(tops[i] >= tops[i - 1] - 1, `${preset} ${power}: only up before the peak`);
@@ -84,8 +86,8 @@ t('punch: a flash first, then the light climbs from the bottom and falls back (e
   }
 });
 t('punch: a weak jab peaks lower and later than a strong one', 'the power curve being unpleasant in between (two points only)', () => {
-  // slice(7): after the 80 ms flash (frames 0-6 at 60 fps)
-  const peak = (power) => { const tops = punchFrames('classic', power, false, 60).slice(7).map((f) => topRun(f)); const hi = Math.max(...tops); return [tops.indexOf(hi), hi]; };
+  // after the 130 ms flash (frames 0..FLASH at 60 fps)
+  const peak = (power) => { const tops = punchFrames('classic', power, false, 60).slice(FLASH + 1).map((f) => topRun(f)); const hi = Math.max(...tops); return [tops.indexOf(hi), hi]; };
   const [wf, wh] = peak(25), [sf, sh] = peak(95);
   assert.ok(wh + 30 < sh && wf > sf, `weak ${wf}@${wh} vs strong ${sf}@${sh}`);
 });
@@ -95,10 +97,11 @@ t('punch accents: strong punches (colour, echoes, dissolve) and bar-full only; n
   assert.ok(sparks(90, true) >= 3, 'strong: the dissolve');
   // a flash (impact or echo) takes over the whole strip in one colour: count those runs (the rise, a column from LED 0, also
   // lifts the lower part, so lower-part peaks do not count flashes)
-  const flashes = (strong) => { let n = 0, was = false; for (const f of punchFrames('classic', strong ? 95 : 40, strong, 100)) { const on = wholeStrip(f) && mean(f) > 0.05; n += on && !was; was = on; } return n; };
+  // block echoes (led.echo_fade_ms 0): the default fading echoes are a layer over the rise, not whole-strip frames
+  const flashes = (strong) => { let n = 0, was = false; for (const f of punchFrames('classic', strong ? 95 : 40, strong, 100, (rr) => rr.set_echo_style(1, 0))) { const on = wholeStrip(f) && mean(f) > 0.05; n += on && !was; was = on; } return n; };
   assert.equal(flashes(false), 1); const e = flashes(true); assert.ok(e >= 3 && e <= 5, `strong flash + echoes: ${e}`);
   const fr = punchFrames('classic', 30, false, 40, (rr) => rr.burst(1)).map(mean);
-  const first = 6 + fr.slice(6).findIndex((m) => m > 0.5); assert.ok(first >= 6, // frames 0-5: the 80 ms flash, the whole strip
+  const first = FLASH + fr.slice(FLASH).findIndex((m) => m > 0.5); assert.ok(first >= FLASH, // frames 0..FLASH-1: the 130 ms flash, the whole strip
      `bar-full explosion after the rise started: frame ${first}`);
 });
 t('festive ramp (Yarden 5.12): power 30 plain, 55 one echo and a few sparks, 70 two echoes and more, 80+ the strong look exactly as before', 'a ramp whose counts are right but whose colour blend reads ugly on the real strip (counts and hue distance only, no camera)', () => {
@@ -108,6 +111,7 @@ t('festive ramp (Yarden 5.12): power 30 plain, 55 one echo and a few sparks, 70 
   const sim = (preset, power, frames = 60) => {
     const sc = scorePunch(c, power, 1);
     const r = fight(preset, [1, 1, 0, 1, 0]); run(r, 20);
+    r.set_echo_style(1, 0); // block echoes, so each echo is a whole-strip frame to count (the default fades as a layer)
     return run(r, frames, (k, rr) => {
       if (k) return;
       if (!sc.strong && sc.festive > 0) rr.punch_festive(sc.intensity, sc.festive, false, 1); else rr.punch_scored(sc.intensity, false, false, 1);

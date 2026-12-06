@@ -111,7 +111,7 @@ export class LiveLink {
     this.column = null;
     this.count = 180; this.buf = new Uint8Array(this.count * 3);
     this.lastSent = 0; this.minInterval = 1000 / 35; this.sent = 0;
-    this.smoothRelease = 0; this.smoothFloor = 0; this.smoother = null; this.smoothT = null;
+    this.smoothRelease = 0; this.smoothFloor = 0; this.smoother = null; this.smoothT = null; this.smoothHere = true;
     this.connect();
     // The tab in use drives the strip: a hidden tab renders no frames, so the newest-tab rule alone
     // left the strip frozen while Yarden punched in an older tab (4.12).
@@ -179,7 +179,8 @@ export class LiveLink {
     stripFrame(rig, this.count, this.serpentine, this.buf, this.layout, this.column);
     if (this.heldN) { for (let i = 0; i < this.buf.length; i++) if (this.held[i] > this.buf[i]) this.buf[i] = this.held[i]; this.held.fill(0); this.heldN = 0; }
     // led.out_release_ms (Yarden 6.12: 60 ms) and the sim's out_floor: the led crate's per-LED output envelope on the frame that goes to the
-    // strip, the same smooth.rs the brain runs on its WLED frames (the page keeps drawing its raw frame)
+    // strip, the same smooth.rs the brain runs on its WLED frames (the page keeps drawing its raw frame); FIGHT only (`smoothHere`,
+    // set by main.js), as the brain: SHOUT's flicker and the WARMING fill go out as drawn
     if (this.smoothOn()) {
       try {
         if (!this.smoother) this.smoother = new OutputSmoother(this.smoothRelease, this.smoothFloor);
@@ -188,12 +189,12 @@ export class LiveLink {
         this.smoothT = tms;
         this.buf.set(this.smoother.apply(this.buf, dt));
       } catch (e) { console.error('live: output smoothing failed, sending raw frames from now on', e); this.smoothRelease = 0; this.smoothFloor = 0; this.log?.(`Output smoothing off: ${e?.message || e}`, 'ignored'); }
-    } else this.smoothT = null;
+    } else { this.smoothT = null; this.smoother = null; }
     this.ws.send(this.buf);
     this.sent++;
   }
 
   /** `out_release_ms` / `out_floor` (tunables): the strip output envelope; 0 and 0 = off. */
   setSmoothing(releaseMs, floor) { this.smoothRelease = Math.max(0, Number(releaseMs) || 0); this.smoothFloor = Math.max(0, Math.round(Number(floor) || 0)); }
-  smoothOn() { return this.smoothRelease > 0 || this.smoothFloor > 0; }
+  smoothOn() { return this.smoothHere && (this.smoothRelease > 0 || this.smoothFloor > 0); }
 }

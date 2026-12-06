@@ -88,9 +88,9 @@ pub struct LedConfig {
     /// FIGHT: ms an echo flash fades out after its hold instead of cutting (0..300, default 120; 0 with `echo_zone` 100 = the
     /// old whole-strip blocks that take the frame over).
     pub echo_fade_ms: f32,
-    /// Every realtime frame on its way to WLED: ms each LED takes to fade out (instant attack, exponential release; 0..300,
+    /// Every FIGHT frame on its way to WLED (SHOUT and WARMING go out as drawn): ms each LED takes to fade out (instant attack, exponential release; 0..300,
     /// default 60, Yarden 6.12). A light the next frame drops fades instead of cutting; the flash and every rise land on their
-    /// own frame. The simulator applies the same `smooth::OutputSmoother` to the frame it sends the bridge.
+    /// own frame, and the flash and the frame after it pass through unchanged. The simulator applies the same `smooth::OutputSmoother` to the frame it sends the bridge.
     pub out_release_ms: f32,
     /// COOLDOWN: brightness 0..1 of the yellow light that starts full and drains from the top down to empty exactly when the
     /// cooldown ends (Yarden 5.12). 0 = off: the old ember fade in the fight's colour. Default 1.

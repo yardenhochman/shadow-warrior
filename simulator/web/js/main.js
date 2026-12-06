@@ -1389,6 +1389,7 @@ function frame(tms) {
     drawStrips();
     // SHOUT from the brain renderer: the strip is its column 0, as the brain drives a home strip (live.js LiveLink.column)
     if (live) live.column = !BRAIN && !R && !pvl && !bpv && !sandbox() && brainLeds.mode === 'shout' ? 0 : null;
+    if (live) live.smoothHere = st === S.Fight; // the output envelope (out_release_ms) runs in FIGHT only, as in the brain
     if (!BRAIN && !R) live?.frame(rig, tms);
     if (tms - lastPanel > 66) { lastPanel = tms; updatePanels(info); }
   } catch (err) {

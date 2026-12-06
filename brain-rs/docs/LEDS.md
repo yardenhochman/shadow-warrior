@@ -533,28 +533,32 @@ per-frame changes and the bridge's temporal dither read as blinking. Four parts,
 fake WLED, punches every 0.45-1 s over music, 20 s windows; blinks and shimmer per LED per second, flickRMS the frame-to-frame
 level change):
 
-- **Flash 130 ms** (`led.punch_flash_ms`, was 80): one longer flash instead of a flash plus bright echoes. On the wire it
-  lasts 134 or 167 ms (the sim's 60 Hz frames fold into about 30 sends; the same split with `out_release_ms` 0).
+- **Flash 130 ms** (`led.punch_flash_ms`, was 80): one longer flash instead of a flash plus bright echoes. On the wire the
+  one-colour run from each hit is 134 ms (median; 10-90 % 101-168: the sim's 60 Hz frames fold into about 30 sends).
 - **Echoes** (`led.echo_zone` %, 100; `led.echo_fade_ms`, 120): a strong punch's echoes cover that share of the strip from
   LED 0 and fade over `echo_fade_ms` as a layer instead of flashing the whole strip on and off (0 = the old block echoes,
   which are takeover frames). `layers/fight_fx.rs` `echo_zone_share` / `echo_fade_sec`.
-- **Output smoothing** (`led.out_release_ms`, 60; `smooth.rs` `OutputSmoother`): per LED and channel the output rises at
-  once and falls with a 60 ms release (a duty time constant of about 27 ms on the strip). Brain: wled_manager's realtime loop,
-  one per controller after `Scene::render`; sim: live.js on the frame it sends. The flash keeps its length (the release adds
-  one tail frame at about level 8 of 26). SHOUT's white/yellow/red flicker still reads: at 6-10 changes a second the release
-  keeps 94-96 % of the green swing and 86-91 % of the blue; a white/red toggle at 6-10 Hz keeps 78-85 % (at 120 ms only
-  54-64 %, why the default is 60). The meter's `BackgroundEnvelope` runs before it on the dance only.
+- **Output smoothing** (`led.out_release_ms`, 60; `smooth.rs` `OutputSmoother`), FIGHT only: per LED and channel the
+  output rises at once and falls with a 60 ms release (a duty time constant of about 27 ms on the strip). Brain:
+  wled_manager's realtime loop, one per controller after `Scene::render`, release 0 outside FIGHT; sim: live.js on the frame
+  it sends (`smoothHere`, set by main.js in FIGHT). A one-colour lit frame (the takeover flash) and the frame after it pass
+  through and reset the envelope: with the full-strip background a beat channel brighter than the flash colour otherwise
+  stayed in the flash's first frame, and the release left a dim one-colour tail after it (punch_flash_e2e caught both).
+  SHOUT and WARMING go out as drawn (shout_wire_e2e checks them byte for byte), so the white/yellow/red flicker is untouched;
+  measured through the envelope before that choice, a white/red toggle at 6-10 Hz kept 78-85 % of its swing at 60 ms and
+  54-64 % at 120 ms. The meter's `BackgroundEnvelope` runs before it on the dance only.
 - **Spatial dither** (bridge.py `--dither spatial`, the default since 6.12): a level between two strip steps is spread over
   neighbouring LEDs that hold still, instead of each LED toggling between the steps every frame (temporal, the old default:
-  4.5-8.8 toggles per LED per second; spatial: 0). The bridge logs "WLED <host>: spatial dither, ..." at start.
+  14-17 toggles per LED per second over the full-strip dance; spatial: 0). The bridge logs "WLED <host>: spatial dither, ..." at start.
 
-Before/after on the wire (drums 3 = dance, drums 2; heavy = power 90+ every 0.45 s):
+Before/after on the wire, origin/main c969bb2 (full-strip background, column rise) -> this change (drums 3 = dance,
+drums 2; mixed = 28 punches of power 23-100 over 30 s, heavy = power 90+ every 0.45 s; flash = median per hit):
 
 | scenario | blinks | shimmer | pulses | flickRMS | dither toggles | flash ms |
 |---|---|---|---|---|---|---|
-| mixed, drums 3 | 6.07 -> 5.08 | 9.19 -> 6.81 | 4.00 -> 3.33 | 0.192 -> 0.144 | 4.52 -> 0.01 | 100 -> 140 |
-| mixed, drums 2 | 7.58 -> 5.81 | 10.20 -> 7.94 | 4.82 -> 3.79 | 0.191 -> 0.132 | 6.67 -> 0 | 101 -> 161 |
-| heavy, drums 3 | 7.86 -> 5.05 | 11.07 -> 8.01 | 6.00 -> 3.13 | 0.216 -> 0.114 | 8.75 -> 0 | 102 -> 161 |
+| mixed, drums 3 | 6.17 -> 4.17 | 12.53 -> 6.30 | 4.87 -> 3.13 | 0.164 -> 0.123 | 15.3 -> 0 | 100 -> 134 |
+| mixed, drums 2 | 6.37 -> 4.25 | 9.30 -> 7.06 | 5.49 -> 3.54 | 0.148 -> 0.092 | 16.5 -> 0 | 100 -> 134 |
+| heavy, drums 3 | 8.32 -> 3.61 | 10.44 -> 4.85 | 8.51 -> 3.08 | 0.205 -> 0.117 | 14.0 -> 0 | 101 -> 135 |
 
 Simulator-only tunables from the same work (defaults change nothing): `sim.out_floor` (dim floor before the send) and
 `sim.hat_sparkle`.

@@ -176,9 +176,10 @@ One energy bar, **1000 points**.
   not-yet-started accents stop, the new punch shows its own flash, and the new rise **starts from the height already lit** so a fast
   combo reads as one motion. The presets' own random per-punch effects are retired (they stay in the code for the effect gallery).
 - **Calm on the real strip (Yarden 5.12 "the lights flicker a bit too much; in the simulator it looks good", 6.12 picks):**
-  besides the 130 ms flash and the fading echoes, every frame on its way to WLED goes through an output envelope,
+  besides the 130 ms flash and the fading echoes, every FIGHT frame on its way to WLED goes through an output envelope,
   `led.out_release_ms` (60 ms, Yarden's pick): an LED that the next frame dims fades out exponentially instead of cutting,
-  while a rise, a flash or a kick lands on its own frame (instant attack). The brain applies it to the bytes it sends WLED,
+  while a rise, a flash or a kick lands on its own frame (instant attack); the flash and the frame after it go out exactly as
+  drawn (no background light held into the flash, no dim tail after it), and SHOUT and WARMING are not smoothed. The brain applies it to the bytes it sends WLED,
   the simulator to the frame it sends the bridge (the page keeps drawing the raw frame); 0 = off. The PC bridge dithers dim
   colours spatially (fixed per-LED thresholds: a steady colour shows the same levels on every frame, no 30-60 Hz shimmer;
   `bridge.py --dither temporal` for the old sigma-delta). Sim-only extras that change nothing at their defaults: `out_floor`

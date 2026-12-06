@@ -60,6 +60,9 @@ async function punching(power, every, ms) {
 // ---- (a)-(c) highest tier 3
 // the FIGHT bar's explosion (every few strong punches) has an orange afterglow that would muddy the colour readings: off here
 await page.evaluate(() => { window.sim.brainLeds.gate.barfull = false; });
+// block echoes (led.echo_fade_ms 0): the default fading echoes (6.12) are added over the whole strip, and power 90 every 0.5 s
+// keeps the strip washed in them, so no saturated rise pixel is left to read the palette from (tier 2 read pink, storm none)
+await page.evaluate(() => { const el = window.sim.tunEls?.echo_fade_ms; if (el) el.set(0); else { window.sim.cfg.echo_fade_ms = 0; window.sim.brainLeds.updateFx(); } });
 check((await setTier(3)) === 3, 'the highest-tier slider sets 3');
 await page.evaluate(() => window.sim.jump('FIGHT')); await sleep(2500);
 const st = await page.evaluate(() => window.sim.brainLeds.status());
