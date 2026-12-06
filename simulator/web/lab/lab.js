@@ -26,7 +26,7 @@ const STAGES = [
   { id: 'ko', label: 'פיצוץ K.O.', kind: 'ko', scene: true, song: true, drive: true },
 ];
 // proto files each stage needs (punch composes three others)
-const DEPS = { punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
+const DEPS = { ko: ['ko', 'flash', 'rise'], punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
 // Settings (swlab:* keys) live on the PC (the bridge's /lab/state) so the phone and the PC agree; this browser's localStorage is the cache (store.js).
 const store = createStore({ who: /Mobi|Android/.test(navigator.userAgent) ? 'phone' : 'pc' });
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };

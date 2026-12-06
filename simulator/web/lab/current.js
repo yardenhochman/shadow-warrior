@@ -2,7 +2,7 @@
 // brain-rs/led wasm build, js/beatlayer.js) with the engine's live tunables, then cut to one strip the way the engine does
 // (live.js stripFrame: SHOUT = column 0, FIGHT = brightest of the five columns, then the out_release_ms envelope in FIGHT only).
 // What differs from the engine: the inputs are the lab's (sliders, punch buttons, a beat grid without audio), the Controls
-// strengths are 1, and K.O. has no dedicated light (the knock-out punch at 95 over the fight).
+// strengths are 1, and the K.O. tab's punch fills the FIGHT bar, so the game's bar-full explosion (Rust) plays after its rise.
 import { BrainLeds, brainLedError } from '../js/brainleds.js';
 import { ArenaState } from '../js/state_machine.js';
 import { scorePunch } from '../js/scoring.js';
@@ -59,7 +59,7 @@ export class Current {
     } else {
       if (inp.beat?.grid && !bl.beatGrids.lab) { bl.beatGrids = { lab: inp.beat.grid }; bl.beatFile = undefined; }
       bl.music = () => (inp.beat?.grid ? { file: 'lab', t: inp.beat.t } : null);
-      for (const p of inp.punches) if (p.id > this.seen) { this.seen = p.id; bl.punch(p.power, scorePunch(cfg, p.power, 1)); }
+      for (const p of inp.punches) if (p.id > this.seen) { this.seen = p.id; bl.punch(p.power, scorePunch(cfg, p.power, 1)); if (p.burst) bl.fightBarFull(1); } // the K.O. tab's punch fills the bar: the game's bar-full explosion
       bl.render(dt, rig, 0, 1);
       column = null; smooth = true;
     }
