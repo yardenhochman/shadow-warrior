@@ -7,7 +7,7 @@ import { Current } from './current.js';
 import { SCENES, hsv, riseColour } from './fxlib.js';
 import { BEAT_MODES, CFG_INFO, CFG_BY_STAGE, SCENE_INFO, SHARED_COLOURS } from './info.js';
 import { defaults } from '../js/config.js';
-import { scorePunch, energyCurveGain } from '../js/scoring.js';
+import { scorePunch, energyCurveGain, shoutFillSecs } from '../js/scoring.js';
 import { createStore } from './store.js';
 import { ActivityMeter, meterStyleOf, meterConstsOf, meterCfgOf, mixPalette, TIER_NAMES, PALETTE_NAMES } from './meter.js';
 
@@ -116,13 +116,13 @@ function stepModel(dt) {
     if (sim.fullAt != null) { if (sim.t - sim.fullAt > endSec) { sim.fullAt = null; sim.energy = 0; sim.shoutUntil = -1; } } // in the game FIGHT starts here
     else if (shouting) {
       sim.quiet = 0;
-      sim.energy = Math.min(1, sim.energy + (cfg.shout_points_per_sec ?? 100) * sim.mult * energyCurveGain(gcfg, sim.energy) * dt / (cfg.energy_bar_size ?? 1000));
+      sim.energy = Math.min(1, sim.energy + (cfg.shout_points_per_sec ?? 100) * sim.mult * energyCurveGain(gcfg, sim.energy) * dt / (cfg.shout_bar_size ?? 1000));
       sim.level = 0.55 + 0.25 * Math.sin(sim.t * 9) ** 2;
       if (!sim.lastDet || sim.t - sim.lastDet > 0.3) { sim.lastDet = sim.t; sim.shouts.push({ id: ++sim.id, intensity: 0.7 + 0.3 * (sim.mult - 1) }); if (sim.shouts.length > 8) sim.shouts.shift(); }
       if (sim.energy >= 0.999) { sim.energy = 1; sim.fullAt = sim.t; }
     } else {
       sim.quiet += dt; sim.level = Math.max(0, sim.level - dt * 4);
-      if (sim.quiet > (cfg.shout_drain_grace_sec ?? 0.7)) sim.energy = Math.max(0, sim.energy - (cfg.energy_decay_per_sec ?? 200) * dt / (cfg.energy_bar_size ?? 1000));
+      if (sim.quiet > (cfg.shout_drain_grace_sec ?? 0.7)) sim.energy = Math.max(0, sim.energy - (cfg.energy_decay_per_sec ?? 200) * dt / (cfg.shout_bar_size ?? 1000));
     }
     const el = $('in-energy'); if (el && document.activeElement !== el) { el.value = sim.energy; el.parentElement.querySelector('output').textContent = sim.energy.toFixed(2); }
   }
@@ -545,8 +545,16 @@ function buildInputs() {
   if (stage.kind === 'shout') {
     slider(box, { label: 'מילוי הבר', min: 0, max: 1, step: 0.01, def: 0, value: o.energy ?? 0 }, (v) => { sim.manual = true; sim.energy = v; sim.fullAt = null; saveIn('energy', v); }, 'in-energy');
     const g = gameOf();
-    slider(box, { label: 'משחקיות: הקטע העליון של הבר מתחיל ב- (energy_top_from)', min: 0.5, max: 1, step: 0.01, def: 0.9, value: g.energy_top_from }, (v) => saveGame('energy_top_from', v));
-    slider(box, { label: 'משחקיות: כמה פעמים יותר צעקה בקטע העליון (energy_top_cost, 1 = כמו השאר)', min: 1, max: 10, step: 0.1, def: 3, value: g.energy_top_cost }, (v) => saveGame('energy_top_cost', v));
+    // SHOUT difficulty readout: the game's closed form (js/scoring.js shoutFillSecs = brain scoring.rs shout_fill_secs, the
+    // dashboard's "SHOUT difficulty"), at the engine's cfg with this phone's top-segment knobs
+    const diff = document.createElement('div'); diff.className = 'muted'; diff.id = 'shout-difficulty';
+    const showDiff = () => {
+      const c = { ...cfg, ...gameOf() }, f = (m) => { const v = shoutFillSecs(c, m); return v == null ? '—' : v.toFixed(1); };
+      diff.textContent = `קושי: ≈ ${f(1)} ש׳ של צעקה רגילה רצופה עד בר מלא (${f(Math.max(c.shout_strong_max_mult ?? 2, 1))} ש׳ בצעקה הכי חזקה)`;
+    };
+    slider(box, { label: 'משחקיות: הקטע העליון של הבר מתחיל ב- (energy_top_from)', min: 0.5, max: 1, step: 0.01, def: 0.9, value: g.energy_top_from }, (v) => { saveGame('energy_top_from', v); showDiff(); });
+    slider(box, { label: 'משחקיות: כמה פעמים יותר צעקה בקטע העליון (energy_top_cost, 1 = כמו השאר)', min: 1, max: 10, step: 0.1, def: 3, value: g.energy_top_cost }, (v) => { saveGame('energy_top_cost', v); showDiff(); });
+    box.append(diff); showDiff();
     slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: o.level ?? 0 }, (v) => { sim.level = v; saveIn('level', v); });
     buttons(box, [
       ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],
