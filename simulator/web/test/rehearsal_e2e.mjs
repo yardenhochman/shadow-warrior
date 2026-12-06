@@ -1,19 +1,20 @@
 // A-to-Z rehearsal of the whole game flow on the PC engine (Yarden 5.12, before the 9.12 event): what he will do at home
 // with the phone panel, run headless against a TEST bridge, with a per-stage pass/fail table at the end.
-//   1 empty arena: red breath on the strip, wind audible, no music
-//   2 presence (the phone's sensor switch): WARMING, the shout-stage look (low flame), the wind goes
+//   1 empty arena: the STANDBY breath on the strip (green, hue 138), wind audible, no music
+//   2 presence (the phone's sensor switch): WARMING, the SHOUT look (the lab look: dark above an empty bar), the wind goes
 //   3 talk (25 dB): the bar moves, but only up to the talk cap (15 %)
-//   4 shout (45 dB): the bar fills bottom-up and whitens near the top; full bar -> FIGHT
+//   4 shout (45 dB): the bar fills bottom-up, yellow turning green near the top; a full bar plays the end sequence
+//     (blackouts, fireball, mushroom, fireworks), then FIGHT
 //   5 fight start: explosion on the strip, opening sound, an arena track plays (not the jukebox)
 //   6 punches 30 / 55 / 70 / 90: each rises higher; accents after the strong punch only; festive echoes in between
 //   7 beat dance: low between punches, higher right after a burst
 //   8 inactivity: the heartbeat in the last 5 s, FIGHT ends 12 s after the last punch (game over: defeat stinger)
 //   9 cooldown: music silent and stopped by 6 s, wind back by its end, the strip fades, 30 s
 //  10 after the cooldown (player still there): WARMING again with the shout look (spec: COOLDOWN -> IDLE -> WARMING)
-//  11 round 2: the state is clean (new fill hue, counters 0, no music / jukebox / pin), fill again, a K.O. (victory
+//  11 round 2: the state is clean (empty bar, counters 0, no music / jukebox / pin), fill again, a K.O. (victory
 //     fanfare), then inactivity: the music fades over 4 s instead of the defeat stop
 //  12 round 3, time-up path: fight length 10 s via the phone's tunable, punching on, ends at 10 s (TimeElapsed)
-//  13 the player leaves: back to the red breath and the wind
+//  13 the player leaves: back to the STANDBY breath and the wind
 // Everything the script does goes through the bridge's /live/ws as the phone's commands ({type: 'cmd', ...}); the engine page
 // is opened here (?engine=1&picks=0, as sw-sim-engine with SW_ENGINE_PICKS=0) so its audio buses and LED frames can be measured.
 // Run (starts its own test bridge on a free port unless LIVE_URL is given; never :8091):
@@ -176,10 +177,11 @@ async function emptyArena(label) {
   const t1 = await now(), log = await logSince(t1 - 5000, t1), fr = await frameStats(t1 - 5000, t1);
   const st = log.at(-1)?.st;
   check(['IDLE', 'SUSPENDED'].includes(st), `${label}: the arena is empty (state ${st})`);
-  const R = fr.reduce((a, f) => a + f.R, 0), GB = fr.reduce((a, f) => a + f.G + f.B, 0), means = fr.map((f) => f.mean);
-  check(fr.length > 20 && R > 0 && GB < 0.05 * R, `${label}: the strip is red (green+blue ${(100 * GB / Math.max(1, R)).toFixed(1)} % of red, ${fr.length} frames)`);
+  // the STANDBY breath (Yarden 6.12): green (hue 138: green, a little blue, no red), the whole strip one colour, 0.45 .. 1 over 4 s
+  const R = fr.reduce((a, f) => a + f.R, 0), G = fr.reduce((a, f) => a + f.G, 0), B = fr.reduce((a, f) => a + f.B, 0), means = fr.map((f) => f.mean);
+  check(fr.length > 20 && G > 0 && R < 0.05 * G && B < 0.6 * G && fr.every((f) => f.uni), `${label}: the strip is the green STANDBY breath, one colour (red ${(100 * R / Math.max(1, G)).toFixed(1)} %, blue ${(100 * B / Math.max(1, G)).toFixed(0)} % of green, ${fr.filter((f) => !f.uni).length} of ${fr.length} frames not uniform)`);
   const lo = Math.min(...means), hi = Math.max(...means);
-  check(hi > 0.02 && hi > 1.3 * lo, `${label}: the red breathes (mean brightness ${lo.toFixed(3)} .. ${hi.toFixed(3)} over 5 s)`);
+  check(hi > 0.02 && hi > 1.3 * lo, `${label}: the green breathes (mean brightness ${lo.toFixed(3)} .. ${hi.toFixed(3)} over 5 s)`);
   check(log.length && log.at(-1).ctx === 'running', `${label}: the engine's AudioContext runs (${log.at(-1)?.ctx})`);
   check(mn(log.slice(-10), 'wind') > AUDIBLE, `${label}: wind and crickets audible (RMS min ${f4(mn(log.slice(-10), 'wind'))}, last second)`);
   check(mx(log, 'music') < SILENT && !log.at(-1)?.playing, `${label}: no music (RMS max ${f4(mx(log, 'music'))})`);
@@ -193,16 +195,16 @@ async function shoutStage(round, { talk = true } = {}) {
   check(dt != null, `round ${round}: someone there -> WARMING (${st0} -> WARMING in ${dt?.toFixed(1) ?? '-'} s)`);
   const tW = await now();
   const fillHue = await page.evaluate(() => window.sim.brainLeds.r?.shout_fill_hue?.() ?? null);
+  const endSec = await page.evaluate(() => window.sim.brainLeds.shoutEndSec());
   await sleep(2500);
   const t1 = await now(), fr = await frameStats(t1 - 1500, t1), log = await logSince(tW, t1);
-  const red = fr.reduce((a, f) => a + f.R, 0), gb = fr.reduce((a, f) => a + f.G + f.B, 0);
   const hiF = fr.reduce((a, f) => (f.top > (a?.top ?? -1) ? f : a), null);
-  // the empty bar: the low flame at the bottom, the strip above it dark (the storm preset's SHOUT look adds brief lightning flickers higher up)
+  // the empty bar in the SHOUT look (the lab look, every preset): the strip above 35 % dark (a spark or the head may light a few LEDs)
   const preset = await page.evaluate(() => window.sim.brainLeds.status().preset);
-  // the storm preset's own SHOUT look draws rain over the whole strip with an empty bar (5.12: flagged to Yarden, not changed here)
-  (preset === 'storm' ? (ok, what) => note(`${what} [storm: its rain look, reported, not failed]`) : check)(fr.length > 20 && p90(fr.map((f) => f.above)) < 0.08 && fr.some((f) => f.lit > 0), `round ${round}: the shout-stage look (${preset}): low flame at the bottom, the strip above 35 % dark (p90 ${(100 * p90(fr.map((f) => f.above))).toFixed(0)} % of LEDs lit there; highest lit LED ${(100 * (hiF?.top ?? 0)).toFixed(0)} %)`);
+  check(fr.length > 20 && p90(fr.map((f) => f.above)) < 0.08, `round ${round}: the SHOUT look (${preset}) at an empty bar: the strip above 35 % dark (p90 ${(100 * p90(fr.map((f) => f.above))).toFixed(0)} % of LEDs lit there; highest lit LED ${(100 * (hiF?.top ?? 0)).toFixed(0)} %)`);
   if (VERBOSE || (hiF && hiF.top >= 0.35)) console.log(`   highest WARMING frame (LED 0 left, 5 LEDs per char): |${hiF?.art}| bar ${((hiF?.e ?? 0) * 100).toFixed(0)} %`);
-  check(gb > 0.15 * red, `round ${round}: not the red breath any more (green+blue ${(100 * gb / Math.max(1, red)).toFixed(0)} % of red)`);
+  const breath = fr.filter((f) => f.uni && f.lit > 0.9).length;
+  check(breath === 0, `round ${round}: the STANDBY breath is gone in WARMING (${breath} of ${fr.length} frames a lit uniform strip)`);
   check(mx(log.slice(-10), 'music') < SILENT && !log.at(-1).playing && !log.at(-1).jukebox, `round ${round}: no music in WARMING (RMS ${f4(mx(log.slice(-10), 'music'))}, jukebox ${log.at(-1).jukebox})`);
   note(`round ${round}: wind in WARMING`, `RMS ${f4(mx(log.slice(-5), 'wind'))}; the ambience fades it out from WARMING on (ambience_live.js)`);
   if (talk) {
@@ -223,11 +225,23 @@ async function shoutStage(round, { talk = true } = {}) {
   const fr2 = (await frameStats(tS, tF)).filter((f) => f.st === 'WARMING' && f.e != null);
   const at = (lo, hi) => fr2.filter((f) => f.e >= lo && f.e < hi);
   const belowAt = (lo, hi) => { const x = at(lo, hi).map((f) => f.below).filter((v) => v != null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; };
-  const lows = [[0.2, 0.3], [0.45, 0.55], [0.7, 0.8], [0.9, 1.01]].map(([a, b]) => belowAt(a, b));
+  // the 95 % bin stops short of a full bar: with a full bar the end sequence plays (blackouts, fireworks) before FIGHT
+  const lows = [[0.2, 0.3], [0.45, 0.55], [0.7, 0.8], [0.9, 0.995]].map(([a, b]) => belowAt(a, b));
   check(lows.every((x) => x != null && x > 0.9), `round ${round}: the bar fills bottom-up: the strip is lit from LED 0 to the fill line (share lit under the line at 25/50/75/95 % of the bar: ${lows.map((x) => (x == null ? '-' : `${(100 * x).toFixed(0)} %`)).join(' / ')})`);
-  const wh = (lo, hi) => { const x = at(lo, hi).map((f) => f.white).filter((v) => v != null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; };
-  const w50 = wh(0.4, 0.6), w80 = wh(0.75, 0.85), w95 = wh(0.92, 1.01);
-  check(w50 != null && w95 != null && w95 > w50 + 0.15 && w95 > 0.6, `round ${round}: the fill whitens from 0.65 of the bar (whiteness of the fill: ${w50?.toFixed(2)} at 50 %, ${w80?.toFixed(2)} at 80 %, ${w95?.toFixed(2)} at 95 %)`);
+  // the lab look (Yarden's values): a yellow fill (#ffd500, about 50 deg); above half a bar its colour cycle flashes the fill
+  // through its other colours (green #40ff14 among them) for a share of the frames, yellow the rest
+  const hueAt = (lo, hi) => { const x = at(lo, hi).map((f) => f.fillHue).filter((v) => v != null).sort((a, b) => a - b); return x.length ? x[Math.floor(x.length / 2)] : null; };
+  const h25 = hueAt(0.2, 0.3), upper = at(0.65, 0.995).filter((f) => f.fillHue != null), cyc = upper.filter((f) => f.fillHue > 70).length;
+  check(h25 != null && h25 > 30 && h25 < 65, `round ${round}: the fill is yellow (median fill hue ${h25?.toFixed(0)} deg at 25 % of the bar)`);
+  check(cyc > 0.05 * upper.length, `round ${round}: the colour cycle shows above 65 % of the bar (${cyc} of ${upper.length} frames a greener fill)`);
+  // the end sequence between the full bar and FIGHT (brain handle_energy_full): two whole-strip blackouts, then FIGHT after endSec
+  const tFull = (await logSince(tS, tF + 1)).find((x) => (x.shoutE ?? 0) >= 999)?.t;
+  const seq = (await frameStats(tFull ?? tF, tF)).filter((f) => f.st === 'WARMING');
+  let blackouts = 0, wasDark = false;
+  for (const f of seq) { const dark = f.lit === 0 && f.mean === 0; if (dark && !wasDark) blackouts++; wasDark = dark; }
+  const wait = tFull != null ? (tF - tFull) / 1000 : null;
+  check(wait != null && Math.abs(wait - endSec) < 0.6, `round ${round}: FIGHT starts after the end sequence (${wait?.toFixed(2) ?? '-'} s after the full bar; end sequence ${endSec.toFixed(2)} s)`);
+  check(blackouts === 2, `round ${round}: the end sequence's blackouts (${blackouts} whole-strip dark runs between the full bar and FIGHT, expected 2; ${seq.length} frames)`);
   const h = at(0.4, 0.6).map((f) => f.fillHue).filter((v) => v != null);
   const seen = h.length ? h[Math.floor(h.length / 2)] : null;
   hues.push(fillHue);
@@ -357,13 +371,10 @@ try {
     `the second round starts clean (state ${r2.st}, bar ${((r2.shoutE ?? 0) / 10).toFixed(0)} %, K.O.s ${r2.kos}, music ${r2.playing}, jukebox ${r2.jukebox}, Music only ${r2.musicOnly}, force ${JSON.stringify(r2.force)})`);
   await cmd({ cmd: 'tunable', key: 'shadow_hp', value: 60 }); // a quick K.O. (the phone's Shadow health)
   const tF2 = await shoutStage(2, { talk: false });
-  check(hueDist(hues[0], hues[1]) >= 60, `round 2 has a clearly new fill hue (${hues.map((h) => h?.toFixed(0)).join(' -> ')} deg)`);
-  { // any two sessions in a row, whatever the start: the next eight WARMING sessions' hues (each renderer() call is one session)
-    const seq = await page.evaluate(() => { const b = window.sim.brainLeds, out = []; for (let i = 0; i < 9; i++) { const r = b.renderer(180, 'shout', 'neon_dojo'); out.push(r.shout_fill_hue()); r.free(); } return out; });
-    const gaps = seq.slice(1).map((x, i) => hueDist(x, seq[i]));
-    hues.push(seq.at(-1)); // the session before round 3's
-    check(Math.min(...gaps) >= 60, `consecutive sessions always change hue clearly (hues ${seq.map((x) => x.toFixed(0)).join(' ')}; smallest step ${Math.min(...gaps).toFixed(0)} deg)`);
-  }
+  // the lab SHOUT look has one fixed palette (Yarden's values, 6.12), no per-session hue (shout_fill_hue -1); the older look's
+  // per-session hue rotation is checked only when that look is on
+  if (hues.every((h) => h != null && h >= 0)) check(hueDist(hues[0], hues[1]) >= 60, `round 2 has a clearly new fill hue (${hues.map((h) => h?.toFixed(0)).join(' -> ')} deg)`);
+  else note('round 2 fill hue', `the lab SHOUT look: one palette, no per-session hue (${hues.join(', ')})`);
   const song2 = await fightStart(2, tF2);
   note('fight tracks', `${song1} -> ${song2}`);
   const g2 = await page.evaluate(() => ({ punches: window.sim.arena.currentSessionPunches, kos: window.sim.game.kos, round: window.sim.game.round, hp: window.sim.game.hp, maxHp: window.sim.game.maxHp }));
@@ -385,7 +396,6 @@ try {
   await cmd({ cmd: 'tunable', key: 'fight_duration_sec', value: 10 });
   await cmd({ cmd: 'tunable', key: 'synth_shout_db', value: 65 });
   const tF3 = await shoutStage(3, { talk: false });
-  check(hueDist(hues.at(-2), hues.at(-1)) >= 60, `round 3 has a clearly new fill hue again (${hues.map((h) => h?.toFixed(0)).join(' -> ')} deg; the palette check ran sessions in between)`);
   for (let i = 0; i < 7; i++) { if ((await page.evaluate(() => window.sim.state)) !== 'FIGHT') break; await cmd({ cmd: 'punch', power: 50 + 5 * i }); await sleep(2000); }
   const cool3 = await waitState('COOLDOWN', 8000);
   const l3 = await last(), tC3 = (await logSince(tF3, await now())).find((x) => x.st === 'COOLDOWN')?.t ?? (await now());
