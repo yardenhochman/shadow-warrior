@@ -11,7 +11,7 @@
 //    --commit starts the bridge WITHOUT --no-picks-commit (only to prove the guard refuses).
 // A bug this still misses: a test that POSTs picks without calling assertPicksSafe (check by grep: test/picks_safety_check.mjs).
 import { spawn, spawnSync } from 'child_process';
-import { mkdtempSync, rmSync, mkdirSync, copyFileSync, existsSync, realpathSync, statSync } from 'fs';
+import { mkdtempSync, rmSync, mkdirSync, copyFileSync, existsSync, realpathSync, statSync, readdirSync, linkSync } from 'fs';
 import { tmpdir, homedir } from 'os';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -51,11 +51,17 @@ const freePort = () => new Promise((res, rej) => { const s = createServer(); s.l
 
 export function makeScratchCopy(srcRoot) {
   // uncommitted work comes along (cached + untracked); media over 20 MB does not
-  const dir = mkdtempSync(join(tmpdir(), 'sw-scratch-'));
+  // on the same disk as the checkout (SW_SCRATCH_BASE, default ~/.cache/sw-scratch) so the audio can be hard-linked, not on tmpfs
+  const base = process.env.SW_SCRATCH_BASE || join(homedir(), '.cache', 'sw-scratch'); mkdirSync(base, { recursive: true });
+  const dir = mkdtempSync(join(base, 'run-'));
   const files = spawnSync('git', ['-C', srcRoot, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 << 20 }).stdout.split('\0').filter(Boolean);
   for (const f of files) { const s = join(srcRoot, f); if (!existsSync(s) || statSync(s).size > 20e6) continue; mkdirSync(dirname(join(dir, f)), { recursive: true }); copyFileSync(s, join(dir, f)); }
   const g = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'scratch', GIT_AUTHOR_EMAIL: 's@s', GIT_COMMITTER_NAME: 'scratch', GIT_COMMITTER_EMAIL: 's@s' } });
   g('init', '-q'); g('add', '-A'); g('commit', '-q', '-m', 'scratch copy');
+  // the audio is gitignored (music/*.mp3, untracked), so the copy above lacks it and the music tests (fight_beat_reach_e2e,
+  // rehearsal_e2e) skip: hard-link the files in after the commit (a symlink is not served: the bridge's static route has
+  // follow_symlinks=False). Read only for the tests; nothing writes into music/. Not linkable (other disk): the test skips, as before.
+  try { for (const f of readdirSync(join(srcRoot, 'music'))) { const t = join(dir, 'music', f); if (/\.mp3$/i.test(f) && !existsSync(t)) { mkdirSync(join(dir, 'music'), { recursive: true }); try { linkSync(join(srcRoot, 'music', f), t); } catch (e) { console.log(`scratch copy: cannot link ${f} (${e.code}); music tests will skip`); break; } } } } catch { /* no music dir */ }
   return dir;
 }
 
@@ -66,7 +72,10 @@ export async function startScratchBridge(opts = {}) {
   const port = opts.port || await freePort();
   if ([8091, 19400].includes(port)) throw new Error(`port ${port} is the live rig's`);
   const env = { ...process.env, WLED_HOST: '' }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
-  const args = ['run', '-q', join(root, 'simulator/live/bridge.py'), '--no-ble', '--port', String(port), '--host', '127.0.0.1', '--wled', opts.wled || '127.0.0.3'];
+  const args = ['run', '-q', join(root, 'simulator/live/bridge.py'), '--no-ble', '--port', String(port), '--host', '127.0.0.1', '--wled', opts.wled || '127.0.0.3',
+    // the bridge's own state (lab-state.json: the LED lab's shared settings, Yarden's tuned values) lives in the scratch copy, never in
+    // ~/.local/state/sw-bridge, which is the live bridge's (a lab test on a scratch bridge could overwrite his saved store there)
+    '--state-dir', join(root, '.bridge-state')];
   if (!opts.commit) args.push('--no-picks-commit');
   const proc = spawn('uv', args, { env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   const log = []; proc.stdout.on('data', (d) => log.push(String(d))); proc.stderr.on('data', (d) => log.push(String(d)));

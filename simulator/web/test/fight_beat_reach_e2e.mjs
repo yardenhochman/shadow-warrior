@@ -35,6 +35,8 @@ for (const drums of [3, 2]) {
   });
   await page.goto(URL0);
   await page.waitForFunction(() => window.sim?.engine && window.sim.live?.connected, null, { timeout: 20000 });
+  // the playlist loads asynchronously; a `song` command before it has tracks selects nothing (DIAG of a failed run: audio src empty)
+  await page.waitForFunction(() => window.sim.playlist?.tracks?.length > 0, null, { timeout: 30000 });
   await page.evaluate(async (drums) => {
     const cmd = (m) => window.sim.engine.onMessage({ type: 'cmd', ...m });
     const { allOn } = await import('./js/controls.js');
@@ -43,7 +45,9 @@ for (const drums of [3, 2]) {
     cmd({ cmd: 'preset', pin: 'storm' }); cmd({ cmd: 'song', idx: 0 }); cmd({ cmd: 'sensor', on: true });
     window.sim.jump('FIGHT');
   }, drums);
-  await sleep(1500);
+  // wait for the song to be really playing (7.12: a fixed 1.5 s was not enough when the machine was busy: the seek came before the audio had
+  // loaded, the music never reached 45 s and the run failed with "music at undefined s"); then seek into the song
+  await page.waitForFunction(() => { const a = window.sim.playlist?.audio; return a && !a.paused && a.currentTime > 0.2 && window.sim.brainLeds.music()?.t != null; }, null, { timeout: 30000 }).catch(() => console.log(`WARN drums ${drums}: the music did not start within 30 s`));
   await page.evaluate(() => { window.sim.playlist.audio.currentTime = 40; });
   await sleep(500);
   const t0 = await page.evaluate(() => { window.__cov.length = 0; return performance.now(); });
@@ -52,6 +56,7 @@ for (const drums of [3, 2]) {
   for (const [gap, p] of [[0, 55], [350, 70], [300, 60], [400, 85], [350, 50], [300, 65], [450, 90], [350, 60]]) { await sleep(gap); last = await page.evaluate((p) => { const t = performance.now(); window.sim.punch(p); return t; }, p); }
   await sleep(6000);
   const { cov, st, mt } = await page.evaluate(() => ({ cov: window.__cov, st: window.sim.state, mt: window.sim.brainLeds.music()?.t ?? null }));
+  if (!(st === 'FIGHT' && mt > 45)) console.log('DIAG music state', JSON.stringify(await page.evaluate(() => { const a = window.sim.playlist?.audio; return { src: a?.src, paused: a?.paused, rs: a?.readyState, err: a?.error?.message, t: a?.currentTime, net: a?.networkState, engine: !!window.sim.engine, st: window.sim.state, mus: window.sim.brainLeds.music(), log: (window.sim.logLines || []).slice(-8) }; })));
   check(st === 'FIGHT' && mt > 45, `drums ${drums}: still FIGHT with the music playing (${st}, music at ${mt?.toFixed(1)} s)`);
   const win = (a, b) => cov.filter((f) => f.t >= a && f.t < b).map((f) => f.c).sort((x, y) => x - y);
   const p90 = (v) => v[Math.floor(0.9 * (v.length - 1))] ?? 0;
