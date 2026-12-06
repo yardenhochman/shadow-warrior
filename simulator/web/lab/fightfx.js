@@ -112,7 +112,10 @@ export class FightState {
     const cl = (x, lo, hi, d) => Math.min(hi, Math.max(lo, num(x, d))); // meter.js clampedStyle
     this.style = { fullSec: cl(style.fullSec, 0.5, 30, 3), fullDrainSec: cl(style.fullDrainSec, 1.5, 30, 4), fullMinLit: cl(style.fullMinLit, 0, 1, 0.6) };
     this.c = { fullPower: num(consts.fullPower, 30), fullHoldSec: num(consts.fullHoldSec, 1.25), koBar: Math.max(1, num(consts.koBar, 1000)), koDecay: Math.max(0, num(consts.koDecay, 0)) };
-    if (rows) this.rows = rows;
+    if (rows) { // a row switched off, or whose N changed, starts counting afresh
+      for (const r of rows) { const o = this.rows.find((x) => x.key === r.key); if (!r.on || (o && o.every !== r.every)) this.counts[r.key] = 0; }
+      this.rows = rows;
+    }
     if (maxExtra != null) this.maxExtra = maxExtra;
     if (park) this.park = park;
   }
@@ -123,8 +126,10 @@ export class FightState {
 
   /** Which rows a punch of `power` (0..100) fires now, as indexes into this.rows; with `commit` the every-Nth counters move on (a preview leaves them). */
   plan(power, commit) {
-    const p = Math.min(100, Math.max(0, num(power, 0))), eligible = [], counts = { ...this.counts };
-    for (let i = 0; i < this.rows.length; i++) {
+    const eligible = [], counts = { ...this.counts };
+    for (const r of this.rows) if (!r.on) counts[r.key] = 0; // a row that is off starts counting from zero when it is switched on
+    const valid = typeof power === 'number' && !Number.isNaN(power), p = valid ? Math.min(100, Math.max(0, power)) : 0; // +-Infinity clamp; NaN / garbage = no punch
+    for (let i = 0; i < this.rows.length && valid; i++) {
       const r = this.rows[i];
       if (!r.on || p < r.pFrom || p > r.pTo || this.full < r.fFrom || this.full > r.fTo || this.ko < r.kFrom || this.ko > r.kTo) continue;
       counts[r.key] += 1;

@@ -1,4 +1,4 @@
-// The effects the FIGHT activity meter adds on top of the base punch (brain-rs/led/src/meter.rs "adds" column), drawn additively over
+// The effects the FIGHT effects table adds on top of the base punch (brain-rs/led/src/meter.rs "adds" column), drawn additively over
 // whatever is under (the dance in FIGHT, the whole punch in "מכה"). Not a tab: fight.js and punch.js call it with inp.sub('tierfx').
 // A port of brain-rs/led presets/rig.rs (the column Rig), presets/accent.rs (AccentLayer: when an accent starts, the 8-accent cap, hue /
 // column / seed per accent id) and the preset tables it plays, kind by kind and number by number:
@@ -11,10 +11,10 @@
 import { hsv, bagDistance, riseUpSec, clamp } from '../fxlib.js';
 import { hexHsv } from '../tierset.js';
 
-export const meta = { title: 'אפקטי שלבי המד', strips: 5, fold: 'max', note: 'אפקטים שהמד מוסיף למכות חזקות (פורט של accent.rs ושל טבלאות הסצנות).' };
+export const meta = { title: 'אפקטי הטבלה', strips: 5, fold: 'max', note: 'אפקטים שהטבלה מוסיפה למכות (פורט של accent.rs ושל טבלאות הסצנות).' };
 export const params = [
-  { key: 'gain', label: 'עוצמת אפקטי השלבים ×', min: 0, max: 2, step: 0.05, def: 1,
-    help: 'מכפיל את כל האפקטים שהמד מוסיף (רק במעבדה). 1 = כמו במשחק.' },
+  { key: 'gain', label: 'עוצמת כל אפקטי הטבלה ×', min: 0, max: 2, step: 0.05, def: 1,
+    help: 'מכפיל את כל אפקטי הטבלה (רק במעבדה). 1 = כמו במשחק.' },
   { key: 'waitRise', label: 'מחכים לשיא העלייה (accent)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
     help: 'דולק (כמו במשחק): אפקט שמגיע תוך 0.3 שניות מהמכה מתחיל רק בשיא העלייה של המכה הבסיסית. כבוי: מתחיל מיד עם המכה.' },
 ];

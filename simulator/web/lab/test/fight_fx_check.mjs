@@ -75,6 +75,24 @@ for (const key of KEYS) {
   check(a1 === 0 && a2 === 1, 'the K.O. gate sees the bar as the punch lands (0.85 + this punch\'s 10 points does not pass 0.9)');
 }
 
+// ---------------------------------------------------------------- 3b. counters across toggling / N changes, garbage power, Hebrew help text
+{
+  const base = { ...on('hail'), [k('hail', 'every')]: 3, [k('hail', 'pFrom')]: 0 };
+  const s = state(base); fired(s, 50); fired(s, 50); // 2 counted
+  s.setStyle({}, {}, { rows: fxRowsOf({ ...base, [k('hail', 'on')]: 0 }) }); fired(s, 50);
+  s.setStyle({}, {}, { rows: fxRowsOf(base) });
+  check([50, 50, 50].map((pw) => fired(s, pw).length).join() === '0,0,1', 'switching a row off and on starts its every-3rd count afresh');
+  const s2 = state({ ...base, [k('hail', 'every')]: 5 }); for (let i = 0; i < 4; i++) fired(s2, 50);
+  s2.setStyle({}, {}, { rows: fxRowsOf({ ...base, [k('hail', 'every')]: 2 }) });
+  check([50, 50].map((pw) => fired(s2, pw).length).join() === '0,1', 'changing N restarts the count (lowering 5 -> 2 does not fire at once)');
+  const s3 = state({ ...on('hail'), [k('hail', 'pFrom')]: 0 }), s4 = state({ ...on('hail'), [k('hail', 'pFrom')]: 60 });
+  check([NaN, undefined, 'x', null].every((v) => fired(s3, v).length === 0), 'non-finite / garbage power is no punch: nothing fires, even with the range 0..100');
+  check(fired(s3, Infinity).length === 1 && fired(s4, Infinity).length === 1 && fired(s3, -Infinity).length === 1 && fired(s4, -Infinity).length === 0, 'power +-Infinity clamps to 100 / 0');
+  const src = readFileSync(join(lab, 'lab.js'), 'utf8') + readFileSync(join(lab, 'effects/tierfx.js'), 'utf8') + readFileSync(join(lab, 'index.html'), 'utf8');
+  check(!/מד הפעילות|מד מהמכות|שלב 3|ברמה שהמד|אפקטי שלבי המד|האפקטים שהמד|עוצמת אפקטי השלבים/.test(src), 'no Hebrew help or title still describes the removed meter, tiers or levels');
+  check(!/Real bag punches|As on the strip/.test(src), 'the side checkboxes are Hebrew');
+}
+
 // ---------------------------------------------------------------- 3. every Nth, max per punch, priority, preview
 {
   const p = { ...on('hail'), [k('hail', 'every')]: 3, [k('hail', 'pFrom')]: 50 }, s = state(p);

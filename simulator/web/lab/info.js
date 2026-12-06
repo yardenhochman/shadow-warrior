@@ -50,7 +50,7 @@ export const SHARED_COLOURS = [
 export const SCENE_INFO = {
   inferno: {
     he: 'לבה, גחלים וחום שעולים מהרצפה.',
-    palette: [hx(0x000000), hx(0x2a0000), hx(0x7a0500), hx(0xd42000), hx(0xff6a00), hx(0xffb020), hx(0xfff0b0)], paletteName: 'מד חום (heat)',
+    palette: [hx(0x000000), hx(0x2a0000), hx(0x7a0500), hx(0xd42000), hx(0xff6a00), hx(0xffb020), hx(0xfff0b0)], paletteName: 'פלטת חום (heat)',
     accents: [6, 20, 34, 48, 352],
     effects: { jab: ['Ember גחלת', 'Cinder burst פרץ אפר'], hook: ['Flame lick לשון להבה', 'Heat ring טבעת חום'], heavy: ['ERUPTION התפרצות', 'MELTDOWN התמוטטות', 'FIRESTORM סופת אש'], shout: 'Steam ripple אדים' },
   },

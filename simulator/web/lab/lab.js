@@ -387,12 +387,12 @@ function punchInputs(box) {
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
-  if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מד הפעילות ומפעילה את אפקטי השלב. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
+  if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מילוי הריקוד ואת פס ה-K.O. ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
   const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
   mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
   const auto = buttons(wrap, [['', () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); }]]);
   // the auto-punch (Yarden 6.12: test the FIGHT meter without hammering the buttons): N punches a second at power P, start / stop
-  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (במצב "מד מהמכות": פעמיים בשנייה בעוצמה 85 מביאות את המד לשלב 3 תוך ~16 שניות; במצב ידני הן מפעילות את האפקטים ברמה שהמד חונה בה).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
+  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (המכה האוטומטית פועלת כמו כל מכה: היא מזינה את מילוי הריקוד ואת פס ה-K.O. ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
   // the auto-punch's power is a detail (85 by default, as the game's heavies): out of the primary view
   const adv = document.createElement('details'); adv.className = 'shared'; const asum = document.createElement('summary'); asum.textContent = 'מתקדם: עוצמת המכה האוטומטית'; adv.append(asum); wrap.append(adv);
   slider(adv, { label: 'עוצמת המכה האוטומטית', min: 0, max: 100, step: 1, def: stage.meter ? 85 : 55, value: sim.autoPower, help: 'עוצמה 0–100, כמו כפתורי המכה. הכפתורים למעלה ממשיכים לתת מכה בודדת.' }, (v) => { sim.autoPower = v; saveIn('autoPower', v); paint(); }, 'in-autoPower');
