@@ -29,7 +29,7 @@ Box: `enclosure/box.py` (CadQuery, `uv run enclosure/box.py`) writes `enclosure/
   of the front panel, port over a 1.5-2 mm hole, thin foam gasket around the port.
 - Radar stands upright, antenna face against the panel (<= 2 mm plastic, or a window).
 - Radar and mic line axes agree: 0 deg = straight out of the front panel.
-- WROOM antenna end overhangs the perfboard edge; no copper or metal near it.
+- The devkit's WROOM antenna end lies over perfboard columns F-H; keep columns A-G empty (no copper or metal near it).
 - Radar must not point at the bag if the bag is in range (see bead ll3 notes).
 
 ## Pins (30-pin devkit, USB at the top)
@@ -50,12 +50,12 @@ are unused (12 and 2 and 15 stay floating). This assumes a WROOM module (a WROVE
 | BCLK | GPIO26 (R1 33 ohm not fitted) | J_MIC_A pin 3; J_MIC_B pin 3 |
 | LRCL | GPIO25 (R2 33 ohm not fitted) | J_MIC_A pin 4; J_MIC_B pin 4 |
 | DOUT | J_MIC_A pin 5 and J_MIC_B pin 5 joined | GPIO33 (no series part) |
-| GND (mics) | J_MIC_A/B pins 2 and 6 | devkit GND pin W05 (top header) |
+| GND (mics) | J_MIC_A/B pins 2 and 6 | devkit GND pin U05 (top header) |
 | 5V_RADAR | devkit VIN pin (5 V from USB) | J_RADAR VCC; C3 470 uF + C4 100 nF to GND |
 | RADAR_TX | J_RADAR TX | GPIO16 (ESP RX) |
 | RADAR_RX | J_RADAR RX | GPIO17 (ESP TX) |
 | RADAR_OUT | J_RADAR OUT | GPIO27 (optional; not wired on the perfboard) |
-| GND (radar) | J_RADAR GND | devkit GND pin W15 (own wire, not shared with mic returns) |
+| GND (radar) | J_RADAR GND | devkit GND pin U15 (own wire, not shared with mic returns) |
 
 Wiring by net, not by pin order: use single Dupont wires (or reorder the housings) so each wire lands
 on the breakout pin with the same label; the header order on the breakout does not matter, only the net.
@@ -86,22 +86,23 @@ Estimates from the layout, re-check once the box is printed.
 
 - Board: PY-5CM*7CM single-sided, 24 x 18 isolated pads (silkscreen columns A..X, rows 01..18, printed on
   the component side; X is on the left looking at it), four mounting holes about 3 mm in from the corners.
-- Layout: `docs/PERFBOARD.md` / `docs/perfboard.svg` (component side, column X on the left). Devkit sockets in rows 05 and 15, columns J..X (USB
-  at X, the devkit PCB overhangs the board there), antenna keep-out in columns A-I. J_MIC in O01..T02 (pin 1 =
-  column T) with the mic filter (R3, C1, C2) beside it along rows 01-03, J_RADAR in O18..S18 with C3/C4 beside
+- Layout: `docs/PERFBOARD.md` / `docs/perfboard.svg` (component side, column X on the left). Devkit sockets in rows 05 and 15, columns H..V (USB
+  end at V: the PCB stops about 2 mm short of the board edge, as station 1 does), antenna keep-out in columns A-G.
+  J_MIC in M01..R02 (pin 1 =
+  column R) with the mic filter (R3, C1, C2) beside it along rows 01-03, J_RADAR in M18..Q18 with C3/C4 beside
   it. Nothing sits under the devkit.
-- No star pad: the mic returns go to the devkit GND pin W05 and the radar return (own wire) to W15; the
-  two meet only inside the devkit. 3V3 (X15) and 5 V (X05) run to the mic and radar sections on two wires
+- No star pad: the mic returns go to the devkit GND pin U05 and the radar return (own wire) to U15; the
+  two meet only inside the devkit. 3V3 (V15) and 5 V (V05) run to the mic and radar sections on two wires
   along the right edge.
 
 ## Measured parts (photos with a tape, +-1 mm; re-check with calipers)
 
 - Devkit: 30-pin ESP32 DevKit (DOIT V1 style), WROOM-32D, micro-USB. Pinout read from the silkscreen in a photo
-  (3V3 first on one header, VIN first on the other, as in the table above); 3V3 at X15 confirmed by the builder.
-  PCB about 51 x 28 mm. It plugs into two 1x15 female headers 10 holes (25.4 mm) apart, columns J..X; the USB
-  end overhangs the perfboard by about 3 mm past column X and the antenna end ends about 2 holes past column J
-  (estimated from a photo: measure). `enclosure/box.py` was sized for the 38-pin devkit (50 x 31.5 mm): re-check
-  the box and the USB opening before printing a second station.
+  (3V3 first on one header, VIN first on the other, as in the table above); 3V3 at the USB-end pin of its header (V15 on the perfboard) confirmed by the builder.
+  PCB about 51 x 28 mm. It plugs into two 1x15 female headers 10 holes (25.4 mm) apart, columns H..V, so the
+  USB end stops about 2 mm inside the board edge like station 1 (38-pin, USB flush; photos). With the sockets at
+  J..X the USB end stuck out about 4 mm past the edge. First pin to USB end is about 3.8 holes. Estimated from
+  photos: test fit and measure before soldering. The USB opening and standoffs in `enclosure/box.py` stay as for station 1.
   Micro-USB stands about 3 mm above the PCB, centred across the width.
 - Mic breakout: about 16.5 x 12 mm, header along the long edge, bottom-port mic (PCB hole about
   1.3 mm, about 0.7 mm from centre, on the face opposite the header).

@@ -30,7 +30,7 @@ GASKET = 1.0  # foam gasket thickness between breakout and front wall
 RADAR_W, RADAR_H = 22.0, 16.0  # LD2410 board; pin header along the bottom (-y) edge
 PB_W, PB_H = 70.0, 50.0  # perfboard PY-5CM*7CM, 24 x 18 holes, 4 corner mounting holes about 3 mm in
 PB_HOLE_INSET = 3.0  # corner hole inset on the perfboard (for the posts)
-DEVKIT_L = 55.0  # devkit length, USB end flush with the perfboard right edge
+DEVKIT_L = 55.0  # station 1 (38-pin) devkit length, USB end flush with the perfboard right edge. The 30-pin devkit (51.5 mm) is placed so its USB end is also flush (docs/PERFBOARD.md)
 USB_SLOT_W, USB_SLOT_H = 13.0, 9.0  # cut-out for the plug overmould
 
 # ---- box ----------------------------------------------------------------------------
