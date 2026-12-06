@@ -4,10 +4,13 @@
 // Iteration 2 (Yarden in the lab): no colour cycling at the end; less colour (lower whitening);
 // the flicker starts around 1/3, slow, and speeds up and deepens especially in the last fifth;
 // electricity from 1/2. `flickStyle` and `elecStyle` choose between alternative looks (0 = off).
-import { SCENES, clamp } from '../fxlib.js';
+import { SCENES, clamp, hsv } from '../fxlib.js';
 
 export const meta = { title: 'SHOUT מיכל טעינה', note: 'הפרמטרים מקובצים לפי אפקט: מילוי, הבהוב, חשמל, פיצוץ.' };
 export const params = [
+  { group: 'צבע', key: 'useScene', label: 'צבע הסצנה (1) או צבע משלי (0)', min: 0, max: 1, step: 1, def: 0 },
+  { group: 'צבע', key: 'hue', label: 'גוון (0 אדום, 30 כתום, 50 צהוב, 120 ירוק, 210 כחול, 300 ורוד)', min: 0, max: 360, step: 1, def: 50 },
+  { group: 'צבע', key: 'sat', label: 'רוויה', min: 0, max: 1, step: 0.01, def: 1 },
   { group: 'מילוי', key: 'whiten', label: 'הלבנה בבר מלא', min: 0, max: 1, step: 0.01, def: 0.42 },
   { group: 'מילוי', key: 'lo', label: 'בהירות הקו בהתחלה', min: 0.2, max: 1, step: 0.01, def: 0.8 },
   { group: 'מילוי', key: 'hi', label: 'בהירות הקו בבר מלא', min: 0.2, max: 1, step: 0.01, def: 1.0 },
@@ -47,7 +50,7 @@ function flick(p, x) {
 export function render(t, inp, out) {
   const p = inp.p, s = inp.state, n = inp.n, dt = Math.max(0, inp.dt);
   const x = clamp(Number.isFinite(inp.energy) ? inp.energy : 0, 0, 1);
-  const c = SCENES[inp.scene]?.shout ?? SCENES.inferno.shout;
+  const c = p.useScene ? (SCENES[inp.scene]?.shout ?? SCENES.inferno.shout) : hsv(p.hue, p.sat, 1);
   s.arcs ??= [];
   if (s.blastAge != null) { s.blastAge += dt; if (s.blastAge >= s.blastSec) s.blastAge = null; }
   if (x >= 0.999 && !s.fired) { s.fired = true; s.blastSec = p.blast; s.blastAge = p.blast > 0 ? 0 : null; }
