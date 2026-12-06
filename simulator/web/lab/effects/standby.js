@@ -6,7 +6,7 @@ export const meta = { title: 'STANDBY נשימה', note: 'Port of led::standby. 
 export const params = [
   { key: 'hue', label: 'Hue (°)', min: 0, max: 360, step: 1, def: 138 },
   { key: 'period', label: 'Period (s)', min: 1, max: 15, step: 0.1, def: 4 },
-  { key: 'floor', label: 'Floor', min: 0, max: 1, step: 0.01, def: 0.24 },
+  { key: 'floor', label: 'Floor', min: 0, max: 1, step: 0.01, def: 0.45 },
   { key: 'peak', label: 'Peak', min: 0, max: 1, step: 0.01, def: 1 },
   { key: 'ease', label: 'Ease-in (s)', min: 0, max: 6, step: 0.1, def: 4.2 },
   { key: 'snap', label: 'Snap to duty levels (1 = on, uniform strip)', min: 0, max: 1, step: 1, def: 1 },
