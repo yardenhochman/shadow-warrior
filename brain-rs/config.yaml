@@ -18,6 +18,8 @@ arena:
   energy_bar_size: 1000            # points, both bars (SHOUT bar full starts the fight, FIGHT bar full plays the explosion)
   energy_decay_per_sec: 200        # SHOUT bar only, only in silence: a full bar empties in 5 s; the FIGHT bar never decays
   shout_drain_grace_sec: 0.7       # quiet seconds since the last detected shout before the SHOUT bar starts to drain
+  energy_top_from: 0.9             # SHOUT bar top segment: from this fraction of the bar shout points count 1/energy_top_cost
+  energy_top_cost: 3               # each percent above energy_top_from needs this many times the points (1 = off; Yarden 6.12)
   energy_curve: 0.35               # SHOUT bar fill curve: shout points count 1+k on an empty bar falling linearly to 1-k on a full one (fast at first, slower at the end; 0 = linear)
   talk_fill_min_db: 20             # talk fill: voice this many dB above the floor (below the shout margin) moves the SHOUT bar a little; 0 pts here, full rate at 30 dB
   talk_points_per_sec: 20          # points per second of talk at 30 dB (20 = 6 % of the bar in 3 s); not shaped by energy_curve

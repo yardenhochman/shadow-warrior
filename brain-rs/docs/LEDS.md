@@ -259,6 +259,27 @@ realtime path, the crate and the wasm build gives the hashes in `led/testdata/go
 (`node simulator/web/test/led_parity.mjs`). The renderer's float maths is `libm` on every target
 (`led/src/math.rs`), so the bytes are the same on the PC, the Pi and in the browser.
 
+### SHOUT look: the lab port (`led/src/shout_fx.rs`, Yarden 6.12)
+
+SHOUT is the look Yarden approved in the LED lab (`simulator/web/lab/effects/shout.js`), ported layer by layer:
+a solid fill from LED 0 to the bar (whitening, full white from `fullWhiteAt`, a white head), the flicker (head, whole line
+or shimmer, toward black or colours; `flickOver`), sparks (`sparkSync` 0 = random per column), rising bolts (`boltSync`
+1 = the same bolts on every column, shared state advanced once a frame in `ArenaScene::begin_frame`), the colour cycle, and
+at a full bar the end sequence (`blinkN` whole-strip blackouts at most 3 a second, fireball, white mushroom, fireworks).
+The arena starts FIGHT only after it (`LedConfig::shout_end_sec`, docs/GAME.md). Flash caps: whole-line flicker and colour
+jumps at most 3/s, head-only flicker at most 8/s (the lab proto itself does not cap the flicker rate).
+
+- **Params:** the lab's keys and units, no renaming. Defaults = Yarden's tuned values of 6.12 (`ShoutFxParams::default`).
+  Live: brain `led.shout_fx` (an object of lab keys over the defaults: `shadow-warrior-brain config set led.shout_fx
+  '<the export's params object>'`, read at the next SHOUT; unknown keys are logged), sim `cfg.shout_fx` (same object;
+  `BrainLeds.pushShoutFx`). To make a lab export the new default instead, put its values into `shout_params!` in
+  `shout_fx.rs` and run `just wasm`.
+- **Fallback:** `led.shout_lab_look: false` (sim tunable `shout_lab_look` 0) draws the older preset SHOUT look with the
+  `led.shout_*` knobs below, and FIGHT starts at once. The older-look tests and `golden.txt` use it.
+- **Randomness:** a seeded xorshift per column (and one shared), not `Math.random`, so the brain and the simulator draw the
+  same bytes; the lab and the renderer agree in phases, timing and colours, not in where each spark lands
+  (`node simulator/web/test/shout_fx_parity.mjs [export.json]` compares them per phase).
+
 A small compositor renders into one RGB buffer per controller and the realtime loop sends it
 as UDP DRGB (port 21324). No dependency on a rendering crate; ideas come from
 `smart-led-effects-rs`, but long-lived effect iterators do not suit stacking several dynamic

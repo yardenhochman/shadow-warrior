@@ -1352,7 +1352,17 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
             full_drain_sec: led.fullstrip_drain_sec,
             full_min_lit: led.fullstrip_min_lit,
         },
+        shout_fx: led.shout_lab_look.then(|| shout_fx_params(led)),
     }
+}
+
+/// `led.shout_fx` over Yarden's tuned defaults; keys that do not apply are logged (once per SHOUT entry) and skipped.
+fn shout_fx_params(led: &LedConfig) -> shadow_warrior_led::shout_fx::ShoutFxParams {
+    let (p, bad) = led.shout_fx_params();
+    if !bad.is_empty() {
+        warn!("led.shout_fx: skipped {} key(s) that are not SHOUT lab params or have the wrong type: {}", bad.len(), bad.join(", "));
+    }
+    p
 }
 
 impl Scene {

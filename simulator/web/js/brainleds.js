@@ -19,7 +19,7 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { LedRenderer, MomentRenderer, CooldownRenderer, StandbyRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { shout_fx_defaults, shout_end_sec, LedRenderer, MomentRenderer, CooldownRenderer, StandbyRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
 import { PunchRoles, catalogue, DEFAULT_BASE } from './punch_fx.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
@@ -89,6 +89,8 @@ try { await init(); } catch (e) { wasmError = e; console.error('LED wasm rendere
 /** Why the brain renderer is unavailable (null when it loaded). */
 export const brainLedError = () => wasmError;
 export const PRESET_NAMES = wasmError ? [] : preset_names();
+/** The SHOUT lab look's default params (Yarden's tuned values) as `key=value`, the lab's keys. */
+export const SHOUT_FX_DEFAULTS = wasmError ? [] : shout_fx_defaults();
 export const momentName = (p, m) => (wasmError ? '' : moment_name(p, m));
 /** The beat style fields the activity meter moves and their targets at a full strip (led crate `meter::beat_targets(min_lit)`), cached per min_lit. */
 const beatTargetCache = new Map();
@@ -174,7 +176,8 @@ export class BrainLeds {
 
   /** A renderer with the sim's live look settings (heavy signatures, the voice level's prominence). */
   renderer(leds, mode, preset) {
-    const r = new LedRenderer(this.columns, leds, mode, preset);
+    const r = LedRenderer.with_look(this.columns, leds, mode, preset, this.labLook());
+    this.pushShoutFx(r);
     if (this.signatures) r.set_heavy_signatures(true);
     this.meterScale = this.meterScaleNow();
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
@@ -191,6 +194,33 @@ export class BrainLeds {
     if (this.fx.base !== DEFAULT_BASE) r.set_base_look(this.fx.base);
     return r;
   }
+
+  /** `led.shout_lab_look` (tunable shout_lab_look, default 1): SHOUT draws the lab look (led::shout_fx); 0 = the older preset look. */
+  labLook() { return (this.cfg?.shout_lab_look ?? 1) >= 1; }
+
+  /**
+   * `led.shout_fx`: the SHOUT lab look's params as the lab exports them (`{"effect":"shout","params":{...}}` or the bare params,
+   * lab keys, numbers and `#rrggbb`), over Yarden's tuned defaults compiled into the renderer. The sim reads it from
+   * `cfg.shout_fx` (an object); absent = the defaults. Returns [keys, values] as text.
+   */
+  shoutFxPairs() {
+    const raw = this.cfg?.shout_fx, o = raw && typeof raw === 'object' ? (raw.params && typeof raw.params === 'object' ? raw.params : raw) : null;
+    if (!o) return [[], []];
+    const ks = Object.keys(o).filter((k) => typeof o[k] === 'number' || typeof o[k] === 'string');
+    return [ks, ks.map((k) => String(o[k]))];
+  }
+
+  /** Those params onto a renderer; keys that do not apply are logged once per renderer. */
+  pushShoutFx(r) {
+    const [ks, vs] = this.shoutFxPairs(), bad = ks.filter((k, i) => !r.shout_fx_set(k, vs[i]));
+    if (bad.length) { const m = `led.shout_fx: skipped ${bad.join(', ')} (not SHOUT lab params or a bad value)`; console.warn(m); this.onLog?.(m); }
+  }
+
+  /** `cfg.shout_fx` changed: the running SHOUT follows from the next frame (running effects keep going). */
+  updateShoutFx() { for (const r of [this.r, this.pv?.r]) if (r) { r.shout_fx_reset(); this.pushShoutFx(r); } }
+
+  /** Seconds from a full SHOUT bar to FIGHT: the lab look's end sequence (the brain's LedConfig::shout_end_sec), 0 with the older look. */
+  shoutEndSec() { if (wasmError) return 0; const [ks, vs] = this.shoutFxPairs(); return shout_end_sec(ks, vs, this.labLook()); }
 
   /** The gallery roles changed (Controls gallery, picks Revert, an engine command): the base look follows now. */
   updateRoles() { if (this.r) this.r.set_base_look(this.fx.base); }

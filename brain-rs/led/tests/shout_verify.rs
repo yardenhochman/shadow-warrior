@@ -14,7 +14,7 @@ fn layout() -> ColumnLayout {
 }
 
 fn life(p: PresetId, alive: f32, sparks: f32, charge: f32) -> ArenaScene {
-    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(p));
+    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), Some(p));
     sc.set_shout_look(1.0, 2.0);
     sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
     sc.set_shout_fx(alive, sparks, charge);

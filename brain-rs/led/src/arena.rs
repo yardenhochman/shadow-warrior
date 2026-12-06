@@ -14,6 +14,7 @@ use crate::layout::append_strip;
 use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
 use crate::meter::{ActivityMeter, MeterStyle};
+use crate::shout_fx::{ShoutFx, ShoutFxParams, ShoutShared};
 use crate::{ColumnLayout, Compositor, FxLevels, Inputs, LiveInputs};
 
 /// The tunable look of the scenes: the brain's `led:` config section (`LedConfig`). The
@@ -71,6 +72,9 @@ pub struct SceneStyle {
     pub timing_fall_from_led0: bool,
     /// FIGHT activity meter (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`; `meter`).
     pub meter: MeterStyle,
+    /// SHOUT: the lab look (`shout_fx`, Yarden 6.12; `led.shout_fx` over Yarden's tuned defaults). `None` = the older preset
+    /// look drawn with the `shout_*` knobs above (`led.shout_lab_look` false, the fallback).
+    pub shout_fx: Option<ShoutFxParams>,
 }
 
 impl Default for SceneStyle {
@@ -99,7 +103,15 @@ impl Default for SceneStyle {
             echo_fade_ms: 120.0,
             timing_fall_from_led0: false,
             meter: MeterStyle::default(),
+            shout_fx: Some(ShoutFxParams::default()),
         }
+    }
+}
+
+impl SceneStyle {
+    /// The defaults with the older SHOUT look (`led.shout_lab_look` false): the preset's warming scene and the `shout_*` knobs.
+    pub fn older_shout() -> SceneStyle {
+        SceneStyle { shout_fx: None, ..SceneStyle::default() }
     }
 }
 
@@ -120,10 +132,20 @@ fn shout_look_of(style: &SceneStyle) -> ShoutLook {
     }
 }
 
+/// Seed of the shared SHOUT bolts / sparks.
+const SHOUT_SHARED_SEED: u64 = 0x5107;
+
+/// Seed of strip `j` of controller `idx`: every column its own sparks and bolts (sparkSync / boltSync 0).
+fn strip_seed(idx: usize, j: usize) -> u64 {
+    1 + idx as u64 * 64 + j as u64
+}
+
 enum Strips {
     /// Energy bar look, one compositor per strip, keyed by (controller, strip) index (strips
     /// may differ in LED count).
     Shout { comps: HashMap<(usize, usize), Compositor>, meter: ShoutMeterStyle, look: ShoutLook },
+    /// The lab SHOUT look: one [`ShoutFx`] per strip, keyed like shout, and the bolts / sparks all columns share.
+    ShoutFx { fx: HashMap<(usize, usize), ShoutFx>, params: ShoutFxParams, shared: ShoutShared, first_leds: usize },
     /// One fight scene per strip, keyed like shout.
     Fight { scenes: HashMap<(usize, usize), FightScene>, style: FightStyle },
 }
@@ -142,6 +164,12 @@ pub struct ArenaScene {
 impl ArenaScene {
     pub fn new(mode: Mode, style: &SceneStyle, preset: Option<PresetId>) -> Self {
         let strips = match mode {
+            Mode::Shout if style.shout_fx.is_some() => Strips::ShoutFx {
+                fx: HashMap::new(),
+                params: style.shout_fx.as_ref().map(ShoutFxParams::clamped).unwrap_or_default(),
+                shared: ShoutShared::new(SHOUT_SHARED_SEED),
+                first_leds: 180,
+            },
             Mode::Shout => Strips::Shout {
                 comps: HashMap::new(),
                 meter: ShoutMeterStyle { cap_to_fill: true, ..ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_shout_scale) },
@@ -184,6 +212,8 @@ impl ArenaScene {
         self.preset = p;
         match &mut self.strips {
             Strips::Shout { comps, .. } => comps.clear(),
+            // useScene: the fill colour follows the preset from the next frame on (no state to rebuild)
+            Strips::ShoutFx { .. } => {}
             Strips::Fight { scenes, style } => {
                 style.preset = p;
                 scenes.clear();
@@ -300,11 +330,35 @@ impl ArenaScene {
         }
     }
 
-    /// The fill hue the SHOUT strips draw with (degrees); `None` in FIGHT.
+    /// The fill hue the SHOUT strips draw with (degrees); `None` in FIGHT and with the lab look.
     pub fn shout_fill_hue(&self) -> Option<f32> {
         match &self.strips {
             Strips::Shout { look, .. } => look.fill_hue,
-            Strips::Fight { .. } => None,
+            _ => None,
+        }
+    }
+
+    /// `led.shout_fx`: new params for the lab SHOUT look from the next frame on (running effects keep going). No effect with
+    /// the older look or in FIGHT.
+    pub fn set_shout_fx_params(&mut self, p: &ShoutFxParams) {
+        if let Strips::ShoutFx { params, .. } = &mut self.strips {
+            *params = p.clamped();
+        }
+    }
+
+    /// The lab SHOUT look's params in use (clamped); `None` with the older look and in FIGHT.
+    pub fn shout_fx_params(&self) -> Option<&ShoutFxParams> {
+        match &self.strips {
+            Strips::ShoutFx { params, .. } => Some(params),
+            _ => None,
+        }
+    }
+
+    /// Seconds into the SHOUT end sequence on strip `j` of controller `idx`; `None` while it does not play.
+    pub fn shout_end_age(&self, idx: usize, j: usize) -> Option<f32> {
+        match &self.strips {
+            Strips::ShoutFx { fx, .. } => fx.get(&(idx, j)).and_then(|f| f.blast_age()),
+            _ => None,
         }
     }
 
@@ -317,6 +371,7 @@ impl ArenaScene {
     pub fn strips_built(&self) -> usize {
         match &self.strips {
             Strips::Shout { comps, .. } => comps.len(),
+            Strips::ShoutFx { fx, .. } => fx.len(),
             Strips::Fight { scenes, .. } => scenes.len(),
         }
     }
@@ -349,6 +404,10 @@ impl ArenaScene {
         if let Some(m) = &self.meter {
             inputs.palette = m.palette();
         }
+        // the bolts / sparks every column shares (boltSync / sparkSync) move once a frame, before any strip draws (the lab's column 0)
+        if let Strips::ShoutFx { params, shared, first_leds, .. } = &mut self.strips {
+            shared.advance(params, inputs.energy, *first_leds, dt);
+        }
         inputs
     }
 
@@ -356,7 +415,7 @@ impl ArenaScene {
     pub fn flash_active(&self, idx: usize, j: usize) -> bool {
         match &self.strips {
             Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).is_some_and(|s| s.flash_active()),
-            Strips::Shout { .. } => false,
+            _ => false,
         }
     }
 
@@ -365,7 +424,7 @@ impl ArenaScene {
     pub fn rise_top(&self, idx: usize, j: usize) -> Option<f32> {
         match &self.strips {
             Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).and_then(|s| s.rise_top()),
-            Strips::Shout { .. } => None,
+            _ => None,
         }
     }
 
@@ -385,6 +444,16 @@ impl ArenaScene {
     pub fn render_strip(&mut self, idx: usize, j: usize, layout: &ColumnLayout, inputs: &Inputs, dt: f32) -> &[u8] {
         let preset = self.preset;
         match &mut self.strips {
+            Strips::ShoutFx { fx, params, shared, first_leds } => {
+                if (idx, j) == (0, 0) {
+                    *first_leds = layout.leds;
+                }
+                let strip = fx.entry((idx, j)).or_insert_with(|| ShoutFx::new(layout.leds, strip_seed(idx, j)));
+                if strip.len() != layout.leds {
+                    *strip = ShoutFx::new(layout.leds, strip_seed(idx, j));
+                }
+                strip.render(params, preset, inputs.energy, dt, shared)
+            }
             Strips::Shout { comps, meter, look } => {
                 let look = *look;
                 let build = |meter: &ShoutMeterStyle| match preset {

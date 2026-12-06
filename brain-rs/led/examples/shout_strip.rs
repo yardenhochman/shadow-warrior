@@ -13,7 +13,7 @@ fn main() {
     let p = PresetId::ALL.into_iter().find(|p| p.name() == name).expect("preset name");
     let secs: f32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10.0);
     let fps: f32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(30.0);
-    let mut style = SceneStyle::default();
+    let mut style = SceneStyle::older_shout();
     for kv in args.iter().skip(3) {
         let (k, v) = kv.split_once('=').expect("k=v");
         let v: f32 = v.parse().expect("number");

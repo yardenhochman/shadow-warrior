@@ -17,11 +17,16 @@ export function shoutModifier(cfg, dbAboveFloor) {
   return 1 + t * (Math.max(cfg.shout_strong_max_mult, 1) - 1);
 }
 
-/** SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level x (0..1) falls linearly from 1+k on an empty bar to 1-k on a full one (k = energy_curve, 0..0.8). */
+/** SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level x (0..1) falls linearly from 1+k on an empty bar to 1-k on a full one (k = energy_curve, 0..0.8); from energy_top_from it is divided by energy_top_cost (6.12). */
 export function energyCurveGain(cfg, x) {
   const k = Number.isFinite(cfg.energy_curve) ? Math.min(Math.max(cfg.energy_curve, 0), 0.8) : 0;
-  return 1 + k - 2 * k * clamp01(x);
+  x = clamp01(x);
+  const gain = 1 + k - 2 * k * x;
+  return x >= topFrom(cfg) ? gain / topCost(cfg) : gain;
 }
+// SHOUT bar top segment (Yarden 6.12, scoring.rs): from energy_top_from (0.5..1) shout points count 1 / energy_top_cost (1..10).
+const topFrom = (cfg) => (Number.isFinite(cfg.energy_top_from) ? Math.min(Math.max(cfg.energy_top_from, 0.5), 1) : 1);
+const topCost = (cfg) => (Number.isFinite(cfg.energy_top_cost) ? Math.min(Math.max(cfg.energy_top_cost, 1), 10) : 1);
 
 /** dB above the floor at which talk fills at the full `talk_points_per_sec` (the detector's normal shout margin). */
 export const TALK_FULL_DB = 30;

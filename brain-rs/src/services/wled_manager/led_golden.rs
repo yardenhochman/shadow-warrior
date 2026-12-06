@@ -42,7 +42,9 @@ fn event(e: &serde_json::Value) -> Event {
 /// Hash of every frame of the script for one state / preset (`None` = classic look), each
 /// controller's frame in turn.
 fn run(state: ArenaState, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
-    run_script(script(), &LedConfig::default(), state, preset, controllers)
+    // the older SHOUT look: led/testdata/golden.txt is shared with the led crate's own arena test (brain == renderer); the lab
+    // look has its own golden there (`arena::tests::lab_shout_golden`)
+    run_script(script(), &LedConfig { shout_lab_look: false, ..LedConfig::default() }, state, preset, controllers)
 }
 
 /// The heavy-signature script (`led/testdata/signatures.json`) with `led.heavy_signatures` on.

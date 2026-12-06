@@ -11,7 +11,7 @@ export function fnv(h, bytes) {
 
 /** Hash of every frame of `script` for one mode / preset; `timer()` (ms) adds render timings to `times`. */
 export function runCase(wasm, script, mode, preset, times = null, timer = null, signatures = false) {
-  const r = new wasm.LedRenderer(script.columns, script.leds, mode, preset);
+  const r = wasm.LedRenderer.with_look(script.columns, script.leds, mode, preset, false) /* golden.txt is the older SHOUT look */;
   if (signatures) r.set_heavy_signatures(true);
   let h = 0x811c9dc5, next = 0;
   const ev = script.events;

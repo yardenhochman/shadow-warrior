@@ -85,6 +85,15 @@ One energy bar, **1000 points**.
   bar of average shouting takes about 10.4 s (10 s linear); at 30 dB the first quarter fills in 2.0 s, the last in 3.4 s; at
   65 dB the whole bar takes 5.2 s. At 30 dB the bar is 31 / 57 / 79 % full after 2.5 / 5 / 7.5 s, at 65 dB 57 / 97 / 100 %.
   The drain stays linear. Punches (FIGHT bar) have no curve.
+- **Top segment (6.12, Yarden: the last stretch has to be earned):** from `arena.energy_top_from` (0.9) of the bar on, shout
+  points count `1 / arena.energy_top_cost` (3) on top of the fill curve (`scoring.rs energy_curve_gain`, the sim's
+  `scoring.js energyCurveGain`). The last 10 % takes about 4.4 s of normal shouting instead of 1.5 s; a whole bar about 13.4 s
+  (loud: about 6.7 s). Cost 1 = off. Talk fill (capped far below) is not affected. Both are live tunables (dashboard arena
+  tuning, the sim's Controls / config.js) and `arena:` keys in `brain-rs/config.yaml`.
+- **Full bar -> FIGHT after the end sequence (6.12):** a full SHOUT bar plays the SHOUT look's end sequence (blackouts,
+  fireball, white mushroom, fireworks; `led.shout_fx`, `LedConfig::shout_end_sec`, about 4.7 s with Yarden's values) and FIGHT
+  starts when it is over. Meanwhile the bar stays full: no drain and no new points. A SHOUT left meanwhile (presence lost,
+  OFF) gets no FIGHT. With `led.shout_lab_look` off there is no end sequence and FIGHT starts at once.
 - **Talk fill (5.12):** so that people see the installation react to ordinary talk, voice between `talk_fill_min_db`
   (20 dB over the floor) and the shout margin moves the SHOUT bar a little, in its first part only. The signal is the shout
   meter's `ShoutLevel` (the same one that drives the low flame; with the meter's voice gate when `shout_meter_gate` is on).
@@ -96,8 +105,9 @@ One energy bar, **1000 points**.
 - **Decay (4.12):** the **SHOUT bar only**, and only in silence: nothing drains while shouting or in the
   `shout_drain_grace_sec` (0.7 s) after the last detected shout; then it loses `energy_decay_per_sec` = 200 points
   per second, so a full bar empties in 5 s. The FIGHT bar does **not** decay.
-- **Fill time:** at 30 dB over the floor or quieter (modifier 1x) a continuous shout fills the bar in 10 s; at
-  47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. The sim has three demo buttons for this (shout meter controls and the pad).
+- **Fill time:** with a linear bar (no curve, no top segment) at 30 dB over the floor or quieter (modifier 1x) a continuous
+  shout fills it in 10 s; at 47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. With the defaults (curve 0.35, top
+  segment 0.9 x3) about 13.4 s, 8.9 s and 6.7 s. The sim has three demo buttons for this (shout meter controls and the pad).
 - **SHOUT look (5.12):** the strip is the meter and fills bottom-up (LED 0 at the bottom). A low flame is always on
   (`led.shout_low_flame`). The fill colour is a new hue each session (`led.shout_fill_hue` -1; never the red idle breath or the old
   purple) and turns towards white from `led.shout_white_point` (0.65 of the bar, linear `led.shout_white_exp` 1): visibly paler at 70 %, about 45 % of the way to white at 80 %, ending bright white on a full bar (fight_stage.mjs measures min/max of the fill at 70/80/90/100 %). The shout chime

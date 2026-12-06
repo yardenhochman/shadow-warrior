@@ -194,13 +194,13 @@ t('COOLDOWN: strip brightness only falls over 30 s; the arena is IDLE at 30 s an
 });
 
 // ---- 6. energy curve ----
-t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 10 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
+t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 13.4 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
   const c = defaults();
   const timeTo = (db, level) => { const b = new Bars(); let tt = 0; while (b.shout < level * c.energy_bar_size && tt < 60) { b.addShout(c, shoutPoints(c, 0.01, db)); tt += 0.01; } return tt; };
   const q1 = timeTo(30, 0.25), q4 = timeTo(30, 1) - timeTo(30, 0.75);
   assert.ok(q1 < q4, `first quarter ${q1.toFixed(2)} s vs last ${q4.toFixed(2)} s`);
   const full30 = timeTo(30, 1), full65 = timeTo(65, 1);
-  assert.ok(full30 > 9 && full30 < 11.5, `average shout fills in ${full30.toFixed(2)} s`);
+  assert.ok(full30 > 12.8 && full30 < 14, `average shout fills in ${full30.toFixed(2)} s (the top 10 % at 3x the cost, 6.12)`);
   const pct = (db, secs) => { const b = new Bars(); for (let tt = 0; tt < secs - 1e-9; tt += 0.01) b.addShout(c, shoutPoints(c, 0.01, db)); return Math.round(100 * b.shout / c.energy_bar_size); };
   console.log(`      fill: 30 dB ${full30.toFixed(2)} s, 65 dB ${full65.toFixed(2)} s; % at 2.5/5/7.5 s: 30 dB ${[2.5, 5, 7.5].map((s) => pct(30, s))}, 65 dB ${[2.5, 5, 7.5].map((s) => pct(65, s))}; quarter 1 ${q1.toFixed(2)} s, quarter 4 ${q4.toFixed(2)} s`);
   // drain stays linear
@@ -210,7 +210,7 @@ t('energy curve: the first quarter fills faster than the last; a normal shout fi
 // ---- 7. WARMING look ----
 t('WARMING fill: a new hue per session, saturated at 50 %, near-white and brighter at 100 %', 'a hue that is distinct but ugly (no human judgement of the palette)', () => {
   const frame = (seed, pct, preset) => {
-    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, 0.65, 1); r.energy(pct * 10, 1000);
+    const r = wasm.LedRenderer.with_look(1, N, 'shout', preset, false); r.set_shout_fill(-1, seed, 0.65, 1); r.energy(pct * 10, 1000);
     let f; for (let k = 0; k < 120; k++) f = r.render(DT); return { f, hue: r.shout_fill_hue() };
   };
   for (const p of PRESETS) {
@@ -223,11 +223,11 @@ t('WARMING fill: a new hue per session, saturated at 50 %, near-white and bright
   }
   // the idle breath (red, hue 0) and the old purple are never a fill hue
   for (let seed = 0; seed < 24; seed += 1) {
-    const q = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); q.set_shout_fill(-1, seed, 0.65, 1); q.energy(500, 1000); q.render(DT);
+    const q = wasm.LedRenderer.with_look(1, N, 'shout', PRESETS[0], false); q.set_shout_fill(-1, seed, 0.65, 1); q.energy(500, 1000); q.render(DT);
     assert.ok(hdist(q.shout_fill_hue(), 0) > 25 && hdist(q.shout_fill_hue(), 285) > 30, `seed ${seed}: hue ${q.shout_fill_hue()}`);
   }
   // fixed hue honoured
-  const r = new wasm.LedRenderer(1, N, 'shout', PRESETS[0]); r.set_shout_fill(140, 5, 0.65, 1); r.energy(500, 1000); r.render(DT);
+  const r = wasm.LedRenderer.with_look(1, N, 'shout', PRESETS[0], false); r.set_shout_fill(140, 5, 0.65, 1); r.energy(500, 1000); r.render(DT);
   assert.ok(hdist(r.shout_fill_hue(), 140) < 1);
 });
 
@@ -235,7 +235,7 @@ t('WARMING fill: a new hue per session, saturated at 50 %, near-white and bright
 t('WARMING whitening with the shipped defaults: visibly paler from 70 %, min/max >= 0.35 at 80 %, >= 0.9 at 100 %', 'a ramp that is right for the default hue/preset but not another (every preset and several sessions are checked, but not every fixed hue)', () => {
   const c = defaults();
   const whiteness = (preset, seed, pct) => {
-    const r = new wasm.LedRenderer(1, N, 'shout', preset); r.set_shout_fill(-1, seed, c.shout_white_point, c.shout_white_exp); r.energy(pct * 10, 1000);
+    const r = wasm.LedRenderer.with_look(1, N, 'shout', preset, false); r.set_shout_fill(-1, seed, c.shout_white_point, c.shout_white_exp); r.energy(pct * 10, 1000);
     let f; for (let k = 0; k < 120; k++) f = r.render(DT);
     const [R, G, B] = led(f, 10); return Math.min(R, G, B) / Math.max(R, G, B, 1);
   };

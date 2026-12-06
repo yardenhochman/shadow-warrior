@@ -55,8 +55,9 @@ Shared helpers are in `fxlib.js` (hsv, scene colours, the rise timing).
 Saving the file applies it within a second (polled, re-imported), with no wasm build or service restart. A new stage needs a row in `STAGES` (`lab.js`)
 and, for its current side, a case in `current.js`.
 
-Seeds (6.12): `standby.js` and `cooldown.js` are exact ports. `shout.js` is the charging tank from branch `shoutfill-rust`
-(`shout_tank.rs`), which is not on main yet, so A still shows the old SHOUT. `rise.js` keeps the current motion as one solid
+Seeds (6.12): `standby.js` and `cooldown.js` are exact ports. `shout.js` is the SHOUT look Yarden approved on 6.12; it is ported to `brain-rs/led/src/shout_fx.rs` (A shows the port, with
+Yarden's tuned values as its defaults; `simulator/web/test/shout_fx_parity.mjs` compares the two). The SHOUT tab's game sliders
+are the game's points rule (`arena.energy_top_from` / `energy_top_cost`). `rise.js` keeps the current motion as one solid
 snapped run. `flash.js` is the impact flash without echoes. `fight.js` is `beatlayer.js` itself on one column. `fullstrip.js` is a
 sketch of `meter.rs` Full strip, not a byte port. `ko.js` is the explosion, because the strip has no K.O. light today.
 

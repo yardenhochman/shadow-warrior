@@ -83,6 +83,11 @@ pub struct ArenaManager {
 
     // The confirmed fault that keeps the arena OFF (services/fault_monitor.rs), if any.
     fault: RwLock<Option<(FaultKind, String)>>,
+
+    /// Seconds from a full SHOUT bar to FIGHT: the SHOUT look's end sequence plays meanwhile (`LedConfig::shout_end_sec`).
+    shout_end_sec: f32,
+    /// The SHOUT bar is full and the end sequence plays: the bar is frozen (no points, no drain) until FIGHT.
+    finishing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ArenaManager {
@@ -113,6 +118,8 @@ impl ArenaManager {
             last_punch_at: std::sync::Mutex::new(None),
             last_level_at: std::sync::Mutex::new(None),
             fault: RwLock::new(None),
+            shout_end_sec: config.led.shout_end_sec(),
+            finishing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -316,6 +323,9 @@ impl ArenaManager {
         if state != ArenaState::Shout && state != ArenaState::Fight {
             return;
         }
+        if state == ArenaState::Shout && self.is_finishing() {
+            return; // the bar is full and the end sequence plays
+        }
         let cfg = self.config.read().await.clone();
         let points = scoring::shout_points(&cfg, duration_sec, db_above_floor);
         match state {
@@ -339,7 +349,7 @@ impl ArenaManager {
     async fn handle_talk(&self, level: f32, db_above_floor: f32) {
         let now = std::time::Instant::now();
         let prev = self.last_level_at.lock().unwrap().replace(now);
-        if self.state_machine.current_state().await != ArenaState::Shout || !(level > 0.0) {
+        if self.state_machine.current_state().await != ArenaState::Shout || !(level > 0.0) || self.is_finishing() {
             return;
         }
         // seconds since the previous event; a long gap (events pause in silence) counts as one nominal 2-frame step
@@ -440,10 +450,37 @@ impl ArenaManager {
     async fn handle_energy_full(&self) {
         let current_state = self.state_machine.current_state().await;
 
-        if current_state == ArenaState::Shout {
+        if current_state != ArenaState::Shout {
+            return;
+        }
+        let wait = self.shout_end_sec;
+        if !(wait > 0.0) {
             info!("Energy bar full, transitioning to FIGHT");
             let _ = self.state_machine.transition_from(ArenaState::Shout, ArenaState::Fight).await;
+            return;
         }
+        if self.finishing.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return; // already waiting for this bar's end sequence
+        }
+        info!("Energy bar full: the SHOUT end sequence plays {:.2} s, then FIGHT", wait);
+        let sm = self.state_machine.clone();
+        // FIGHT starts only from the SHOUT this full bar belongs to (a reset or OFF meanwhile cancels it)
+        let entered = sm.state_entered_at().await;
+        tokio::spawn(async move {
+            sleep(std::time::Duration::from_secs_f32(wait)).await;
+            let r = sm.transition_if(ArenaState::Fight, |s, at| s == ArenaState::Shout && at == entered).await;
+            // `finishing` stays set: it is only read in SHOUT, and entering SHOUT clears it
+            match r {
+                Ok(true) => info!("SHOUT end sequence over, SHOUT -> FIGHT"),
+                Ok(false) => info!("SHOUT end sequence over, but the arena left that SHOUT meanwhile: no FIGHT"),
+                Err(e) => warn!("SHOUT end sequence over, SHOUT -> FIGHT failed: {e}"),
+            }
+        });
+    }
+
+    /// The SHOUT bar is full and its end sequence plays (the bar is frozen until FIGHT).
+    fn is_finishing(&self) -> bool {
+        self.finishing.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Start energy decay task: the SHOUT bar loses `energy_decay_per_sec` (the FIGHT bar never
@@ -457,7 +494,7 @@ impl ArenaManager {
                 ticker.tick().await;
 
                 let state = self.state_machine.current_state().await;
-                if state == ArenaState::Shout {
+                if state == ArenaState::Shout && !self.is_finishing() {
                     let cfg = self.config.read().await.clone();
                     let (before, after) = {
                         let mut bars = self.bars.lock().unwrap();
@@ -657,6 +694,7 @@ impl StateHook for ArenaStateHook {
             ArenaState::Shout => {
                 // The SHOUT bar starts empty (and the LED energy bar with it).
                 m.bars.lock().unwrap().enter_shout();
+                m.finishing.store(false, std::sync::atomic::Ordering::SeqCst);
                 let size = m.config.read().await.energy_bar_size;
                 m.event_bus.publish(Event::energy_changed(0.0, size));
                 *m.last_activity_at.write().await = Utc::now();
@@ -730,6 +768,12 @@ impl StateHook for ArenaStateHook {
     }
 }
 
+/// A 0.3 s SHOUT end sequence for tests elsewhere in the crate that fill the bar (`tests::short_end_sequence`).
+#[cfg(test)]
+pub(crate) fn short_end_sequence_for_tests() -> serde_json::Map<String, serde_json::Value> {
+    tests::short_end_sequence()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -749,6 +793,8 @@ mod tests {
         let mut config = Config::default();
         config.arena.cooldown_duration_sec = 0;
         config.arena.energy_curve = 0.0; // these tests count linear shout points; the curve has its own tests (scoring.rs)
+        config.arena.energy_top_cost = 1.0; // and the top segment too
+        config.led.shout_fx = short_end_sequence(); // a full bar starts FIGHT 0.3 s later
         tweak(&mut config);
         let bus: SharedEventBus = Arc::new(EventBus::new(256));
         let sm = Arc::new(StateMachine::new(bus.clone()));
@@ -763,6 +809,55 @@ mod tests {
         assert_eq!(sm.current_state().await, ArenaState::Off, "the machine starts OFF");
         sm.transition(ArenaState::Standby).await.unwrap();
         Rig { bus, sm, arena, gate }
+    }
+
+    /// A 0.3 s SHOUT end sequence (no blackouts, 0.1 s each of fireball, mushroom, fireworks), so tests that fill the bar
+    /// see FIGHT soon; `a_full_bar_starts_the_fight_after_the_end_sequence` checks the real wait.
+    pub(crate) fn short_end_sequence() -> serde_json::Map<String, serde_json::Value> {
+        serde_json::json!({ "blinkN": 0, "fireSec": 0.1, "mushSec": 0.1, "fwSec": 0.1 }).as_object().unwrap().clone()
+    }
+
+    /// Yarden 6.12: FIGHT starts only once the SHOUT end sequence has played (`LedConfig::shout_end_sec`); meanwhile the bar
+    /// stays full (no drain, shouts add nothing), and a SHOUT left meanwhile gets no FIGHT.
+    #[tokio::test]
+    async fn a_full_bar_starts_the_fight_after_the_end_sequence() {
+        let r = rig(|c| {
+            c.arena.energy_bar_size = 100.0;
+            c.arena.energy_decay_per_sec = 1000.0;
+            c.arena.shout_drain_grace_sec = 0.0;
+            c.led.shout_fx = serde_json::json!({ "blinkN": 2, "blinkHz": 2.5, "fireSec": 0.2, "mushSec": 0.2, "fwSec": 0.2 })
+                .as_object().unwrap().clone();
+        })
+        .await;
+        let end = r.arena.shout_end_sec;
+        assert!((end - 1.4).abs() < 1e-4, "2 blinks at 2.5/s + 0.6 s: {end}");
+        let mut rx = r.bus.subscribe();
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        let t0 = std::time::Instant::now();
+        r.bus.publish(Event::shout_detected(1.0, 1.0, 80.0));
+        assert!(wait_state_for(&r.sm, ArenaState::Fight, 3000).await);
+        let waited = t0.elapsed().as_secs_f32();
+        assert!((1.35..1.9).contains(&waited), "FIGHT {waited:.2} s after the full bar, the end sequence is {end} s");
+        // the bar stayed full all along (the drain is 1000 pts/s with no grace): SHOUT entry 0, full 100, FIGHT entry 0
+        let mut seen = Vec::new();
+        while let Some(e) = rx.try_recv() {
+            if let Event::EnergyChanged { energy, .. } = e {
+                seen.push(energy);
+            }
+        }
+        assert_eq!(seen, [0.0, 100.0, 0.0], "no drain during the end sequence");
+
+        // a SHOUT that ends during the end sequence gets no FIGHT
+        let r = rig(|c| c.arena.energy_bar_size = 100.0).await;
+        present(&r.bus, true);
+        assert!(wait_state(&r.sm, ArenaState::Shout).await);
+        r.bus.publish(Event::shout_detected(1.0, 1.0, 80.0));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        r.sm.transition(ArenaState::Standby).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // (the present player is taken straight into a new SHOUT; that one is not the full bar's)
+        assert_ne!(r.sm.current_state().await, ArenaState::Fight, "the timer only ends the SHOUT it was started in");
     }
 
     async fn wait_state(sm: &StateMachine, want: ArenaState) -> bool {

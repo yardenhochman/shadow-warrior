@@ -49,9 +49,22 @@ pub fn punch_pulse_intensity(cfg: &ArenaConfig, points: f32) -> f32 {
 
 /// SHOUT bar fill curve (Yarden 5.12): the gain on shout points at bar level `x` (0..1) falls linearly from
 /// `1 + k` on an empty bar to `1 - k` on a full one, `k = energy_curve` (0..0.8). Applied after the loudness modifier.
+/// From `energy_top_from` of the bar on the gain is divided by `energy_top_cost` (Yarden 6.12: the last stretch costs more).
 pub fn energy_curve_gain(cfg: &ArenaConfig, x: f32) -> f32 {
     let k = if cfg.energy_curve.is_finite() { cfg.energy_curve.clamp(0.0, 0.8) } else { 0.0 };
-    1.0 + k - 2.0 * k * x.clamp(0.0, 1.0)
+    let x = x.clamp(0.0, 1.0);
+    let gain = 1.0 + k - 2.0 * k * x;
+    if x >= top_from(cfg) { gain / top_cost(cfg) } else { gain }
+}
+
+/// `energy_top_from`, clamped to 0.5..1 (not finite = 1, no top segment).
+fn top_from(cfg: &ArenaConfig) -> f32 {
+    if cfg.energy_top_from.is_finite() { cfg.energy_top_from.clamp(0.5, 1.0) } else { 1.0 }
+}
+
+/// `energy_top_cost`, clamped to 1..10 (not finite = 1).
+fn top_cost(cfg: &ArenaConfig) -> f32 {
+    if cfg.energy_top_cost.is_finite() { cfg.energy_top_cost.clamp(1.0, 10.0) } else { 1.0 }
 }
 
 /// dB above the floor at which talk fills at the full `talk_points_per_sec` rate (the detector's normal shout margin).
@@ -330,9 +343,49 @@ mod tests {
         assert_eq!(b.regen_fight(&flat, 1.0, None), 0.0);
     }
 
-    /// Linear SHOUT fill (the older tests count exact points); the curve has its own test.
+    /// Linear SHOUT fill (the older tests count exact points); the curve and the top segment have their own tests.
     fn cfg() -> ArenaConfig {
-        ArenaConfig { energy_curve: 0.0, round_hp_growth: 0.0, ..ArenaConfig::default() }
+        ArenaConfig { energy_curve: 0.0, energy_top_cost: 1.0, round_hp_growth: 0.0, ..ArenaConfig::default() }
+    }
+
+    /// Seconds of continuous normal shouting from bar level `lo` to `hi` (0..1).
+    fn shout_secs(c: &ArenaConfig, lo: f32, hi: f32) -> f32 {
+        let mut b = Bars::default();
+        let (mut t, mut at_lo) = (0.0f32, None);
+        while b.shout() < hi * c.energy_bar_size {
+            if at_lo.is_none() && b.shout() >= lo * c.energy_bar_size { at_lo = Some(t); }
+            b.add_shout(c, shout_points(c, 0.01, 30.0));
+            t += 0.01;
+        }
+        t - at_lo.unwrap_or(0.0)
+    }
+
+    /// Yarden 6.12: the last stretch costs more. From `energy_top_from` the points count 1 / `energy_top_cost`: with the
+    /// defaults (0.9, 3) the last 10 % takes three times as long, the bar below it is unchanged, cost 1 is the old bar.
+    #[test]
+    fn the_top_segment_costs_more_points_and_nothing_below_it_changes() {
+        let d = ArenaConfig::default();
+        assert_eq!((d.energy_top_from, d.energy_top_cost), (0.9, 3.0));
+        let off = ArenaConfig { energy_top_cost: 1.0, ..d.clone() };
+        let (below_on, below_off) = (shout_secs(&d, 0.0, 0.89), shout_secs(&off, 0.0, 0.89));
+        assert!((below_on - below_off).abs() < 0.02, "below the top: {below_on} vs {below_off}");
+        let (top_on, top_off) = (shout_secs(&d, 0.9, 1.0 - 1e-4), shout_secs(&off, 0.9, 1.0 - 1e-4));
+        assert!((top_on / top_off - 3.0).abs() < 0.1, "top 10 %: {top_on:.2} s vs {top_off:.2} s");
+        let total = shout_secs(&d, 0.0, 1.0 - 1e-4);
+        assert!((12.8..14.0).contains(&total), "a whole bar of normal shouting: {total:.2} s");
+        assert_eq!(energy_curve_gain(&d, 0.95), (1.35 - 0.7 * 0.95) / 3.0);
+        // the knobs are clamped, and not-finite values switch the top segment off
+        for (from, cost, want) in [(0.2, 3.0, 0.5), (0.9, 50.0, 0.9), (f32::NAN, 3.0, 1.0)] {
+            let c = ArenaConfig { energy_curve: 0.0, energy_top_from: from, energy_top_cost: cost, ..d.clone() };
+            assert_eq!(top_from(&c), want);
+            assert!(energy_curve_gain(&c, 0.99) >= 0.1, "{from} {cost}");
+        }
+        let c = ArenaConfig { energy_top_cost: f32::INFINITY, ..d.clone() };
+        assert_eq!(energy_curve_gain(&c, 0.95), 1.35 - 0.7 * 0.95);
+        // talk fill is not shaped by it (it stops at its cap, far below the top)
+        let mut b = Bars::default();
+        b.add_talk(&d, 50.0);
+        assert_eq!(b.shout(), 50.0);
     }
 
     #[test]
@@ -362,16 +415,7 @@ mod tests {
     #[test]
     fn the_curve_fills_the_start_faster_than_the_end_and_the_total_stays_about_ten_seconds() {
         let c = ArenaConfig { energy_curve: 0.35, ..cfg() };
-        let t_for = |lo: f32, hi: f32| {
-            let mut b = Bars::default();
-            let (mut t, mut at_lo) = (0.0f32, None);
-            while b.shout() < hi * c.energy_bar_size {
-                if at_lo.is_none() && b.shout() >= lo * c.energy_bar_size { at_lo = Some(t); }
-                b.add_shout(&c, shout_points(&c, 0.01, 30.0));
-                t += 0.01;
-            }
-            t - at_lo.unwrap_or(0.0)
-        };
+        let t_for = |lo: f32, hi: f32| shout_secs(&c, lo, hi);
         let (first, last) = (t_for(0.0, 0.25), t_for(0.75, 1.0));
         assert!(first < last * 0.6, "first quarter {first:.2} s, last quarter {last:.2} s");
         let total = t_for(0.0, 1.0 - 1e-4);

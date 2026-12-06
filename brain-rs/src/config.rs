@@ -146,6 +146,38 @@ pub struct LedConfig {
     pub fullstrip_drain_sec: f32,
     /// FIGHT full strip: the dance's brightness between beats at a full strip, share of the beat (0..1, default 0.6).
     pub fullstrip_min_lit: f32,
+    /// SHOUT: the lab look (`led::shout_fx`, Yarden 6.12; default on). Off = the older preset look drawn with the `shout_*`
+    /// knobs above. The arena starts FIGHT only after the look's end sequence ([`LedConfig::shout_end_sec`]).
+    pub shout_lab_look: bool,
+    /// SHOUT lab look params, the lab's keys and values (`simulator/web/lab/effects/shout.js`; numbers, colours as
+    /// `#rrggbb`) over Yarden's tuned defaults (`led::shout_fx::ShoutFxParams::default`). A lab export's `params` object
+    /// pastes in as it is: `shadow-warrior-brain config set led.shout_fx '{...}'`. Unknown keys are logged and skipped.
+    pub shout_fx: serde_json::Map<String, serde_json::Value>,
+}
+
+impl LedConfig {
+    /// The SHOUT lab look's params: `shout_fx` over the defaults, with the keys that did not apply (unknown or wrong type).
+    pub fn shout_fx_params(&self) -> (shadow_warrior_led::shout_fx::ShoutFxParams, Vec<String>) {
+        use shadow_warrior_led::shout_fx::{ParamValue, ShoutFxParams};
+        let mut p = ShoutFxParams::default();
+        let mut bad = Vec::new();
+        for (k, v) in &self.shout_fx {
+            let ok = match v {
+                serde_json::Value::Number(n) => n.as_f64().is_some_and(|x| p.set(k, ParamValue::Num(x as f32))),
+                serde_json::Value::String(s) => p.set(k, ParamValue::Colour(s)),
+                _ => false,
+            };
+            if !ok {
+                bad.push(k.clone());
+            }
+        }
+        (p, bad)
+    }
+
+    /// Seconds from a full SHOUT bar to FIGHT: the lab look's end sequence, 0 with the older look.
+    pub fn shout_end_sec(&self) -> f32 {
+        if self.shout_lab_look { self.shout_fx_params().0.end_sec() } else { 0.0 }
+    }
 }
 
 impl Default for LedConfig {
@@ -193,6 +225,8 @@ impl Default for LedConfig {
             fullstrip_sec: 3.0,
             fullstrip_drain_sec: 4.0,
             fullstrip_min_lit: 0.6,
+            shout_lab_look: true,
+            shout_fx: serde_json::Map::new(),
         }
     }
 }
@@ -497,6 +531,12 @@ pub struct ArenaConfig {
     /// SHOUT bar fill curve k (0..0.8): the gain on shout points falls linearly from 1+k on an empty bar to 1-k
     /// on a full one (fast at first, slower at the end; Yarden 5.12). 0 = linear. The drain stays linear.
     pub energy_curve: f32,
+    /// SHOUT bar top segment (Yarden 6.12: the last stretch has to be earned): from this fraction of the bar on (0.5..1,
+    /// default 0.9) shout points count `1 / energy_top_cost` on top of the fill curve.
+    pub energy_top_from: f32,
+    /// SHOUT bar top segment cost (1..10, default 3): each percent above `energy_top_from` needs this many times the points.
+    /// 1 = off.
+    pub energy_top_cost: f32,
     /// Talk fill (Yarden 5.12): voice between this many dB above the floor and the shout margin moves the SHOUT bar a
     /// little, so people see the installation react to ordinary talk. 0 points at this level, full rate at 30 dB.
     pub talk_fill_min_db: f32,
@@ -558,6 +598,8 @@ impl Default for ArenaConfig {
             energy_decay_per_sec: 200.0,
             shout_drain_grace_sec: 0.7,
             energy_curve: 0.35,
+            energy_top_from: 0.9,
+            energy_top_cost: 3.0,
             talk_fill_min_db: 20.0,
             talk_points_per_sec: 20.0,
             talk_fill_cap: 0.15,

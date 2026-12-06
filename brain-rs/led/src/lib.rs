@@ -32,6 +32,7 @@ mod px;
 pub mod presets;
 pub mod smooth;
 pub mod scenes;
+pub mod shout_fx;
 pub mod standby;
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ fn fnv(h: &mut u32, bytes: &[u8]) {
 }
 
 fn run(mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
-    run_script("script.json", &SceneStyle::default(), mode, preset, controllers)
+    run_script("script.json", &SceneStyle::older_shout(), mode, preset, controllers)
 }
 
 fn run_script(script: &str, style: &SceneStyle, mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
@@ -68,7 +68,7 @@ fn script_frames_match_the_golden_hashes() {
         got += &format!("{} classic mixed-layout {}\n", mode.as_str(), run(mode, None, &mixed));
     }
     // led.heavy_signatures on: testdata/signatures.json (14 heavies) in the fight, every look
-    let sig = SceneStyle { heavy_signatures: true, ..SceneStyle::default() };
+    let sig = SceneStyle { heavy_signatures: true, ..SceneStyle::older_shout() };
     let run_sig = |p, lay: &[Vec<ColumnLayout>]| run_script("signatures.json", &sig, Mode::Fight, p, lay);
     for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
         got += &format!("fight {} heavy-signatures {}\n", p.map_or("classic", PresetId::name), run_sig(p, &columns));
@@ -82,7 +82,7 @@ fn script_frames_match_the_golden_hashes() {
 fn a_preset_cut_rebuilds_every_strip() {
     let strips = [ColumnLayout::new(0, 2, 30, false), ColumnLayout::new(1, 2, 30, false)];
     for mode in Mode::ALL {
-        let mut scene = ArenaScene::new(mode, &SceneStyle::default(), Some(PresetId::Storm));
+        let mut scene = ArenaScene::new(mode, &SceneStyle::older_shout(), Some(PresetId::Storm));
         let inputs = scene.begin_frame(0.033);
         assert_eq!(scene.render(0, &strips, &inputs, 0.033).len(), 180);
         assert_eq!(scene.strips_built(), 2);
@@ -110,9 +110,9 @@ fn shout_top_blue(scene: &mut ArenaScene) -> u8 {
 
 #[test]
 fn the_shout_scale_scales_the_voice_meter_in_shout() {
-    let full = SceneStyle { shout_meter_shout_scale: 1.0, ..SceneStyle::default() };
+    let full = SceneStyle { shout_meter_shout_scale: 1.0, ..SceneStyle::older_shout() };
     let b_full = shout_top_blue(&mut ArenaScene::new(Mode::Shout, &full, None));
-    let b_def = shout_top_blue(&mut ArenaScene::new(Mode::Shout, &SceneStyle::default(), None));
+    let b_def = shout_top_blue(&mut ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), None));
     assert!(b_full > 200, "full meter is bright cyan: {b_full}");
     let ratio = f32::from(b_def) / f32::from(b_full);
     assert!((ratio - 0.4).abs() < 0.05, "default 0.4 of full: {b_def} / {b_full}");
@@ -148,8 +148,8 @@ fn shout_region(scene: &mut ArenaScene, energy: f32, level: f32, shout: f32, lo:
 fn the_fill_emphasis_makes_the_filled_part_dominant_in_every_preset() {
     for p in PresetId::ALL {
         // the build-up (flicker, electricity) off: this is about the emphasis alone (tests/shout_elec.rs has the build-up)
-        let off = SceneStyle { shout_fill_boost: 0.0, shout_low_flame: 0.0, shout_meter_shout_scale: 0.0, shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::default() };
-        let on = SceneStyle { shout_meter_shout_scale: 0.0, shout_low_flame: 0.0, shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::default() };
+        let off = SceneStyle { shout_fill_boost: 0.0, shout_low_flame: 0.0, shout_meter_shout_scale: 0.0, shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::older_shout() };
+        let on = SceneStyle { shout_meter_shout_scale: 0.0, shout_low_flame: 0.0, shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::older_shout() };
         let (m_off, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &off, Some(p)), 0.5, 0.0, 0.0, 10, 86);
         let (m_on, peak) = shout_region(&mut ArenaScene::new(Mode::Shout, &on, Some(p)), 0.5, 0.0, 0.0, 10, 86);
         assert!(m_on > m_off * 1.15, "{}: filled part {m_off} -> {m_on}", p.name());
@@ -163,7 +163,7 @@ fn the_fill_emphasis_makes_the_filled_part_dominant_in_every_preset() {
 #[test]
 fn the_low_flame_follows_the_voice_level_and_rises_on_a_shout() {
     for p in PresetId::ALL {
-        let style = SceneStyle { shout_meter_shout_scale: 0.0, ..SceneStyle::default() };
+        let style = SceneStyle { shout_meter_shout_scale: 0.0, ..SceneStyle::older_shout() };
         let none = SceneStyle { shout_low_flame: 0.0, ..style.clone() };
         // empty bar, so the flame is the only thing on the strip
         let (quiet, _) = shout_region(&mut ArenaScene::new(Mode::Shout, &style, Some(p)), 0.0, 0.0, 0.0, 0, 180);
@@ -179,13 +179,13 @@ fn the_low_flame_follows_the_voice_level_and_rises_on_a_shout() {
 
 #[test]
 fn the_live_setter_cuts_the_shout_strips_and_ignores_the_fight() {
-    let mut scene = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(PresetId::Storm));
+    let mut scene = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), Some(PresetId::Storm));
     shout_region(&mut scene, 0.5, 0.0, 0.0, 0, 10);
     scene.set_shout_look(1.0, 1.0);
     assert_eq!(scene.strips_built(), 1, "same values: no cut");
     scene.set_shout_look(1.6, 0.5);
     assert_eq!(scene.strips_built(), 0, "a change is a cut");
-    let mut fight = ArenaScene::new(Mode::Fight, &SceneStyle::default(), Some(PresetId::Storm));
+    let mut fight = ArenaScene::new(Mode::Fight, &SceneStyle::older_shout(), Some(PresetId::Storm));
     shout_region(&mut fight, 0.5, 0.0, 0.0, 0, 10);
     fight.set_shout_look(0.0, 0.0);
     assert_eq!(fight.strips_built(), 1);
@@ -198,7 +198,7 @@ fn a_loud_shout_in_shout_does_not_light_the_whole_strip() {
     let strip = [ColumnLayout::new(0, 1, 180, false)];
     for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
         for fill in [0.0f32, 0.1, 0.3, 0.6] {
-            let mut scene = ArenaScene::new(Mode::Shout, &SceneStyle::default(), p);
+            let mut scene = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), p);
             let mut rgb = Vec::new();
             for f in 0..60 {
                 scene.inputs().on_energy(fill * 1000.0, 1000.0);
@@ -227,7 +227,7 @@ fn the_shout_build_up_off_draws_the_frames_from_before_it() {
         vec![ColumnLayout::new(2, 4, 120, false)],
         vec![ColumnLayout::new(3, 4, 180, true)],
     ];
-    let off = SceneStyle { shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::default() };
+    let off = SceneStyle { shout_flicker: 0.0, shout_electric: 0.0, ..SceneStyle::older_shout() };
     let before = [
         (None, "f5fe0de4"),
         (Some(PresetId::NeonDojo), "8212eef0"),
@@ -241,7 +241,7 @@ fn the_shout_build_up_off_draws_the_frames_from_before_it() {
     }
     assert_eq!(run_script("script.json", &off, Mode::Shout, Some(PresetId::Inferno), &mixed), "071c065d");
     // and the same through the live setter (the simulator's sliders)
-    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(PresetId::Storm));
+    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), Some(PresetId::Storm));
     sc.set_shout_elec(0.0, 1.0, 0.0);
     let mut sc_off = ArenaScene::new(Mode::Shout, &off, Some(PresetId::Storm));
     let lay = ColumnLayout::new(0, 1, 180, false);

@@ -30,6 +30,7 @@ struct Api {
 /// (no presence fusion, no hardware) and the router on top of it.
 async fn api() -> Api {
     let mut config = Config::default();
+    config.led.shout_fx = crate::services::arena_manager::short_end_sequence_for_tests(); // FIGHT 0.3 s after a full bar
     config.arena.energy_bar_size = 100.0;
     config.arena.energy_decay_per_sec = 0.0;
 

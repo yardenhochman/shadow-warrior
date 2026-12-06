@@ -20,7 +20,7 @@ const repo = join(here, '../../..');
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} ${a} vs ${b}`);
-const cfg = () => ({ ...defaults(), energy_curve: 0 }); // linear SHOUT fill: the older checks count exact points (the curve is tested below)
+const cfg = () => ({ ...defaults(), energy_curve: 0, energy_top_cost: 1 }); // linear SHOUT fill: the older checks count exact points (the curve is tested below)
 const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power', 'energy_curve', 'strong_punch_power', 'timing_fall_sec', 'timing_window_sec', 'timing_max_mult'];
 
 // ---- defaults: one key, one unit, one default on both sides
@@ -245,6 +245,34 @@ t('continuous shouting to FIGHT at default and loud levels (no drain while shout
 
 console.log(`\n${n} scoring tests passed`);
 
+t('scoring.rs the_top_segment_costs_more_points_and_nothing_below_it_changes (Yarden 6.12)', () => {
+  const d = defaults();
+  assert.deepEqual([d.energy_top_from, d.energy_top_cost], [0.9, 3]);
+  const secs = (c, lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.energy_bar_size) { if (at == null && b.shout >= lo * c.energy_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
+  const off = { ...d, energy_top_cost: 1 };
+  near(secs(d, 0, 0.89), secs(off, 0, 0.89), 0.02, 'below the top');
+  near(secs(d, 0.9, 1 - 1e-4) / secs(off, 0.9, 1 - 1e-4), 3, 0.1, 'top 10 %: 3x');
+  const total = secs(d, 0, 1 - 1e-4); assert.ok(total > 12.8 && total < 14, `whole bar ${total.toFixed(2)} s`);
+  near(energyCurveGain(d, 0.95), (1.35 - 0.7 * 0.95) / 3, 1e-6);
+  assert.equal(energyCurveGain({ ...d, energy_top_cost: Infinity }, 0.95), 1.35 - 0.7 * 0.95, 'not finite: off');
+  assert.ok(energyCurveGain({ ...d, energy_curve: 0, energy_top_cost: 50 }, 0.99) >= 0.1, 'cost clamped to 10');
+});
+t('arena_manager.rs a_full_bar_starts_the_fight_after_the_end_sequence', () => {
+  const r = rig((c) => { c.energy_bar_size = 100; c.energy_decay_per_sec = 1000; c.shout_drain_grace_sec = 0; });
+  r.arena.endSec = () => 1.4;
+  r.shout(1, 80);
+  assert.equal(r.sm.currentState, S.Warming, 'full, the end sequence plays');
+  for (let i = 0; i < 13; i++) { r.advance(0.1); r.shout(0.1, 80); }
+  assert.equal(r.sm.currentState, S.Warming, '1.3 s in');
+  assert.equal(r.arena.getStateInfo().energy, 100, 'no drain, no extra points while it plays');
+  r.advance(0.11); assert.equal(r.sm.currentState, S.Fight, 'FIGHT after 1.4 s');
+  assert.equal(r.events.filter((e) => e.type === 'EnergyFull').length, 1);
+  // a WARMING left meanwhile gets no FIGHT; the next WARMING starts unfrozen
+  const q = rig((c) => { c.energy_bar_size = 100; }); q.arena.endSec = () => 1;
+  q.shout(1, 80); q.advance(0.2); q.sm.transition(S.Idle); q.sm.transition(S.Warming); q.advance(2);
+  assert.equal(q.sm.currentState, S.Warming, 'the timer only ends the WARMING it was started in');
+  q.shout(0.3, 30); assert.ok(q.arena.getStateInfo().energy > 0, 'the new WARMING counts shouts');
+});
 t('SHOUT bar fill curve (arena.energy_curve 0.35): early shouts count more, the whole bar still takes about 10 s', () => {
   const c = { ...cfg(), energy_curve: 0.35 };
   assert.equal(energyCurveGain(c, 0), 1.35); near(energyCurveGain(c, 1), 0.65, 1e-9); near(energyCurveGain(c, 0.5), 1, 1e-9);

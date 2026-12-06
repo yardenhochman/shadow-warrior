@@ -40,7 +40,7 @@ if (classic.change('shout') !== 'classic') { bad++; console.log('FAIL empty list
 // led.shout_meter_shout_scale through the wasm setter: the voice meter's light on a 90% bar (LED 10; the meter stays on the bar)
 // scales with it (brain default 0.4 = the golden SHOUT frames); FIGHT ignores it.
 const topBlue = (mode, scale) => {
-  const r = new wasm.LedRenderer(1, 60, mode, 'classic');
+  const r = wasm.LedRenderer.with_look(1, 60, mode, 'classic', false);
   if (scale != null) r.set_shout_meter_shout_scale(scale);
   r.energy(900, 1000);
   let f = null;
@@ -58,7 +58,7 @@ console.log(`${fightSame ? 'ok  ' : 'FAIL'} FIGHT ignores the SHOUT meter scale`
 // led.shout_flicker / _flicker_dir / _electric through the wasm setter: the SHOUT build-up changes a filling storm bar, and
 // switching it off again gives the frames of a renderer that never had it on
 const buildUp = (v) => {
-  const r = new wasm.LedRenderer(1, 180, 'shout', 'storm');
+  const r = wasm.LedRenderer.with_look(1, 180, 'shout', 'storm', false);
   if (v) r.set_shout_elec(...v);
   const out = [];
   for (let i = 0; i < 240; i++) { r.energy(Math.min(1, i / 200) * 1000, 1000); out.push(...r.render(0.033)); }

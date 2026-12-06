@@ -11,7 +11,7 @@ const N: usize = 180;
 const FLASH: usize = 4;
 
 fn scene(mode: Mode, preset: Option<PresetId>) -> ArenaScene {
-    ArenaScene::new(mode, &SceneStyle::default(), preset)
+    ArenaScene::new(mode, &SceneStyle::older_shout(), preset)
 }
 
 /// One frame of the single strip; `f(&mut scene)` feeds the inputs first.
@@ -457,7 +457,7 @@ fn between_punches_the_fight_strip_is_dark_unless_the_ambient_look_is_on() {
         }
         assert_eq!(lit, 0, "{p:?}: the strip must stay dark between punches");
         // the same fight with the ambient look switched on (led.fight_ambient) is not dark
-        let on = SceneStyle { fight_ambient: 1.0, ..SceneStyle::default() };
+        let on = SceneStyle { fight_ambient: 1.0, ..SceneStyle::older_shout() };
         let mut sc = ArenaScene::new(Mode::Fight, &on, p);
         let lit_on: usize = (0..240).map(|_| frame(&mut sc, &l, |_| {}).iter().filter(|p| p[0].max(p[1]).max(p[2]) > 0.02).count()).sum();
         assert!(lit_on > 0, "{p:?}: ambient on shows the preset's look");
@@ -827,7 +827,7 @@ fn storm_shout_has_no_rain_above_the_bar() {
 fn echo_zone_and_fade_leave_the_rest_of_the_strip_alone() {
     let l = layout();
     let run = |echoes: u32, zone: f32, fade_ms: f32| -> Vec<Vec<[f32; 3]>> {
-        let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle { strong_echoes: echoes, ..SceneStyle::default() }, None);
+        let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle { strong_echoes: echoes, ..SceneStyle::older_shout() }, None);
         sc.set_echo_style(zone, fade_ms);
         for _ in 0..30 {
             frame(&mut sc, &l, |_| {});

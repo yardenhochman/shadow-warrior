@@ -435,14 +435,14 @@ fn cooldown_is_a_yellow_light_that_drains_in_step_with_the_cooldown() {
     assert!(f[0][0] > 2.0 * f[0][1] && f[0][1] > f[0][2] && f[0][2] > 0.0 && f[N - 1][0] > 0.0, "the ember fade lights the whole strip: {:?}", f[0]);
 }
 
-/// SHOUT: about 10 s of normal shouting fills the bar (scoring.rs with the 0.35 curve), and the strip at that fill is
-/// the whitened fill: lit bottom-up to the top, pale at full.
+/// SHOUT: about 13.4 s of normal shouting fills the bar (scoring.rs with the 0.35 curve and the top 10 % at 3x the cost), and
+/// the strip at that fill is white (the lab look's `fullWhite`): lit bottom-up to the top.
 #[test]
-fn shout_fill_after_10_seconds_is_full_and_white() {
+fn shout_fill_after_13_seconds_is_full_and_white() {
     let cfg = crate::config::ArenaConfig::default();
     let mut bars = crate::services::scoring::Bars::default();
     let (mut t, mut full_at) = (0.0f32, None);
-    while t < 12.0 {
+    while t < 16.0 {
         let p = crate::services::scoring::shout_points(&cfg, 0.1, 30.0);
         if bars.add_shout(&cfg, p).filled && full_at.is_none() {
             full_at = Some(t + 0.1);
@@ -450,7 +450,7 @@ fn shout_fill_after_10_seconds_is_full_and_white() {
         t += 0.1;
     }
     let full_at = full_at.expect("fills");
-    assert!((9.5..=11.0).contains(&full_at), "a whole bar of normal shouting takes about 10.4 s: {full_at}");
+    assert!((12.8..=14.0).contains(&full_at), "a whole bar of normal shouting takes about 13.4 s: {full_at}");
     let mut r = Rig::new(ArenaState::Shout, &led(), false);
     let f = r.frame(&[Event::EnergyChanged { energy: 1000.0, max_energy: 1000.0 }]);
     let f = r.run(10).pop().unwrap_or(f);
@@ -548,7 +548,7 @@ fn the_brain_matches_the_simulator_frame_by_frame() {
     let cfg = crate::config::ArenaConfig::default();
     let mut bars = crate::services::scoring::Bars::default();
     let (mut full_at, mut at10) = (None, 0.0);
-    for i in 1..=120 {
+    for i in 1..=160 {
         let u = bars.add_shout(&cfg, crate::services::scoring::shout_points(&cfg, 0.1, 30.0));
         if u.filled && full_at.is_none() {
             full_at = Some(i as f64 / 10.0);

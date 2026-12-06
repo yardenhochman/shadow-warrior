@@ -45,10 +45,12 @@ fn plug(name: &str, ip: &str, on_states: &[&str]) -> TasmotaPlug {
 /// address, `uv` and `lights` are Tasmota plug addresses.
 async fn station(wled: &str, uv: &str, lights: &str) -> Station {
     let mut config = Config::default();
+    config.led.shout_fx = crate::services::arena_manager::short_end_sequence_for_tests(); // FIGHT 0.3 s after a full bar
     config.arena.energy_bar_size = 100.0;
     config.arena.shout_points_per_sec = 150.0; // a full-intensity 0.5 s shout (2x) fills the bar, a weak one (1.2x) does not
     config.arena.energy_decay_per_sec = 0.0;
     config.arena.energy_curve = 0.0;
+    config.arena.energy_top_cost = 1.0;
     config.arena.fight_duration_sec = 60;
     config.arena.fight_inactivity_timeout_sec = 2;
     config.arena.cooldown_duration_sec = 1;

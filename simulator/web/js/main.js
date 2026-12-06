@@ -117,6 +117,8 @@ document.getElementById('musicNext').addEventListener('click', () => { if (remot
 const rig = new LedRig(cfg.leds_per_column); rig.mode = prefs.ledMode;
 // Default: SHOUT / FIGHT drawn by the brain's renderer (wasm), the rest as the brain asks WLED.
 const brainLeds = new BrainLeds(cfg);
+// FIGHT starts after the SHOUT end sequence (the brain's LedConfig::shout_end_sec); a brain-driven page has the brain's own arena
+arena.endSec = () => (BRAIN ? 0 : brainLeds.shoutEndSec());
 brainLeds.music = () => (playlist.playing && !playlist.audio.paused && playlist.current ? { file: playlist.current.file, t: playlist.audio.currentTime } : null);
 if (brainLedError() && !prefs.ledSandbox) { prefs.ledSandbox = true; console.warn('brain LED renderer unavailable: design sandbox'); }
 brainLeds.pin = prefs.brainPreset === 'random' ? null : prefs.brainPreset;

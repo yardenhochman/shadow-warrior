@@ -31,6 +31,11 @@ export class ArenaManager {
     this.nextDecayTick = 0;
     this.nextMonitorTick = 0;
     this.lastEndReason = null;
+    /** Seconds from a full SHOUT bar to FIGHT: the SHOUT look's end sequence (brain `LedConfig::shout_end_sec`). main.js
+     *  sets it from the wasm renderer (BrainLeds.shoutEndSec); 0 = FIGHT at once. */
+    this.endSec = () => 0;
+    /** The SHOUT bar is full and the end sequence plays: { at, entered } (FIGHT at sim time `at` if still that WARMING). */
+    this.finishing = null;
   }
 
   start() {
@@ -74,6 +79,7 @@ export class ArenaManager {
   handleShout(durationSec, dbAboveFloor) {
     const st = this.stateMachine.currentState;
     if (st !== ArenaState.Warming && st !== ArenaState.Fight) return;
+    if (st === ArenaState.Warming && this.finishing) return; // the bar is full and the end sequence plays
     const points = shoutPoints(this.config, durationSec, dbAboveFloor);
     this.lastShoutPoints = points;
     if (st === ArenaState.Warming) {
@@ -88,7 +94,7 @@ export class ArenaManager {
 
   /** handle_talk (brain: the shout meter's ShoutLevel): in WARMING, voice at/above talk_fill_min_db moves the SHOUT bar a little, up to talk_fill_cap. */
   handleTalk(level, dbAboveFloor, dtSec) {
-    if (this.stateMachine.currentState !== ArenaState.Warming || !(level > 0) || dbAboveFloor < this.config.talk_fill_min_db) return;
+    if (this.stateMachine.currentState !== ArenaState.Warming || this.finishing || !(level > 0) || dbAboveFloor < this.config.talk_fill_min_db) return;
     const before = this.bars.shout;
     const u = this.bars.addTalk(this.config, talkPoints(this.config, dtSec, dbAboveFloor));
     if (u.value !== before) this.publishEnergy(u.value);
@@ -117,8 +123,12 @@ export class ArenaManager {
     return true;
   }
 
+  /** A full SHOUT bar: FIGHT once the end sequence has played (`endSec`), the bar frozen meanwhile (brain handle_energy_full). */
   handleEnergyFull() {
-    if (this.stateMachine.currentState === ArenaState.Warming) this.stateMachine.transition(ArenaState.Fight);
+    if (this.stateMachine.currentState !== ArenaState.Warming || this.finishing) return;
+    const wait = Number(this.endSec()) || 0;
+    if (!(wait > 0)) { this.stateMachine.transition(ArenaState.Fight); return; }
+    this.finishing = { at: this.now() + wait, entered: this.stateMachine.stateEnteredAt };
   }
 
   /** Drive the background tasks up to sim time `now`. */
@@ -126,10 +136,16 @@ export class ArenaManager {
     // start_energy_decay_task: 100 ms interval, the SHOUT bar loses energy_decay_per_sec x 0.1 s while WARMING
     while (now >= this.nextDecayTick) {
       this.nextDecayTick += 0.1;
-      if (this.stateMachine.currentState === ArenaState.Warming) {
+      if (this.stateMachine.currentState === ArenaState.Warming && !this.finishing) {
         const before = this.bars.shout, after = this.bars.decayShout(this.config, 0.1);
         if (after !== before) this.publishEnergy(after);
       }
+    }
+    // the end-sequence timer spawned by handle_energy_full: FIGHT only from the WARMING the full bar belongs to
+    const f = this.finishing;
+    if (f && now >= f.at && f.at !== Infinity) {
+      f.at = Infinity; // stays set (frozen bar) until WARMING is entered again, like the brain's flag
+      if (this.stateMachine.currentState === ArenaState.Warming && this.stateMachine.stateEnteredAt === f.entered) this.stateMachine.transition(ArenaState.Fight);
     }
     // start_fight_monitor_task: 1 s interval
     while (now >= this.nextMonitorTick) {
@@ -212,6 +228,7 @@ export class ArenaManager {
           case S.Warming:
             // The SHOUT bar starts empty (and the LED energy bar with it).
             self.bars.enterShout();
+            self.finishing = null;
             self.publishEnergy(0);
             break;
           case S.Fight:

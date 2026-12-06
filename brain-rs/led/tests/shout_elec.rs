@@ -9,7 +9,7 @@ use shadow_warrior_led::ColumnLayout;
 const N: usize = 180;
 
 fn scene(p: PresetId, flicker: f32, dir: f32, electric: f32) -> ArenaScene {
-    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(p));
+    let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), Some(p));
     sc.set_shout_look(1.0, 2.0);
     sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
     sc.set_shout_fx(0.0, 0.0, 0.0);
@@ -234,7 +234,7 @@ fn the_build_up_never_blackens_the_fill_and_survives_gaps() {
 #[test]
 fn a_full_bar_is_steady_white_with_the_build_up_on() {
     for p in PresetId::ALL {
-        let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(p));
+        let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), Some(p));
         sc.set_shout_look(1.0, 2.0);
         sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
         sc.set_shout_fx(0.0, 0.0, 0.0);
@@ -250,7 +250,7 @@ fn a_full_bar_is_steady_white_with_the_build_up_on() {
 #[test]
 fn no_led_inside_the_fill_goes_dark_with_every_layer_on() {
     for p in PresetId::ALL {
-        let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::default(), Some(p));
+        let mut sc = ArenaScene::new(Mode::Shout, &SceneStyle::older_shout(), Some(p));
         sc.set_shout_look(1.0, 2.0);
         sc.set_shout_fill(-1.0, 1, 0.65, 1.0);
         let lay = ColumnLayout::new(0, 1, N, false);

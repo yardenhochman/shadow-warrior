@@ -374,7 +374,10 @@ async fn warming_draws_energy_bar_and_shout_glow() {
     config.wled.effects.shout.effect = "realtime".into();
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
-    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port));
+    // the older SHOUT look (its shout glow); the lab look has no glow (led::shout_fx, stage_port parity)
+    let mut m = WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port);
+    m.led.shout_lab_look = false; // (not with_led_config: that turns the presets on)
+    let wled = Arc::new(m);
     *wled.controllers.write().await = vec![WledController {
         ip: "127.0.0.1".into(),
         num_leds: 60,

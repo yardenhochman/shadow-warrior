@@ -51,6 +51,12 @@ export const TUNABLES = [
   { section: 'arena', key: 'energy_curve', def: 0.35, min: 0, max: 0.8, step: 0.05, name: 'SHOUT bar fill curve', unit: '',
     help: 'The SHOUT bar fills fast at first and slower toward the end. 0 = every shout counts the same.',
     more: 'The brain config key arena.energy_curve (Yarden 5.12). Shout points are multiplied by (1 + curve) on an empty bar, falling evenly to (1 - curve) on a full one, after the loudness bonus. At 0.35 the first quarter fills in about 2 s and the last quarter in about 3.7 s of continuous normal shouting; a whole bar takes about 10.4 s instead of 10. The drain stays linear.' },
+  { section: 'arena', key: 'energy_top_from', def: 0.9, min: 0.5, max: 1, step: 0.01, name: 'SHOUT bar top segment from', unit: 'of bar',
+    help: 'From this point of the SHOUT bar on, shouting counts less: the last stretch has to be earned.',
+    more: 'The brain config key arena.energy_top_from (Yarden 6.12). Above it shout points are divided by "SHOUT bar top segment cost", on top of the fill curve. Talk fill is not affected.' },
+  { section: 'arena', key: 'energy_top_cost', def: 3, min: 1, max: 10, step: 0.1, name: 'SHOUT bar top segment cost', unit: 'x',
+    help: 'How many times more shouting each percent of the bar\'s top segment needs. 1 = off.',
+    more: 'The brain config key arena.energy_top_cost (Yarden 6.12). With the defaults (from 0.9, cost 3) the last 10 % takes about 4.4 s of normal shouting instead of 1.5 s, a whole bar about 13.4 s. FIGHT then starts after the SHOUT end sequence (led.shout_fx).' },
   { section: 'arena', key: 'talk_fill_min_db', def: 20, min: 0, max: 60, step: 1, name: 'Talk fill from', unit: 'dB',
     help: 'Ordinary talk this many dB above the room moves the SHOUT bar a little. Below it nothing happens.',
     more: 'The brain config key arena.talk_fill_min_db (Yarden 5.12). Between this level and the shout margin the bar gains talk points, 0 at this level rising linearly to "Talk fill rate" at 30 dB, so people see the installation react to normal speech.' },
@@ -170,6 +176,9 @@ export const TUNABLES = [
     more: 'Counted from the last evidence (a loud voice frame or a punch). When it runs out the arena is marked empty and goes to suspended from any state, even mid-fight. Raise it so quiet or fighting players are not dropped; lower it to sleep sooner.' },
 
   // led (brain-rs/src/config.rs LedConfig)
+  { section: 'led', key: 'shout_lab_look', def: 1, min: 0, max: 1, step: 1, int: true, bool: true, name: 'SHOUT lab look', unit: '0 off / 1 on',
+    help: 'The SHOUT look approved in the LED lab (6.12): solid fill, sparks, rising bolts, colour cycle and the end sequence before FIGHT. 0 = the older preset look.',
+    more: 'The brain config key led.shout_lab_look. Its params are led.shout_fx (the params of a lab export; absent = Yarden\'s tuned values). With it on, FIGHT starts after the end sequence (about 4.7 s); off, at once. Takes effect at the next SHOUT.' },
   { section: 'led', key: 'heavy_signatures', def: 0, min: 0, max: 1, step: 1, int: true, bool: true, name: 'Heavy punch signatures', unit: '0 off / 1 on',
     help: 'Every heavy punch draws one of six big signatures on the LEDs, drawn by the brain\'s own renderer. Off (the default) = the preset\'s own heavy effect.',
     more: 'The brain config key led.heavy_signatures (off until after the 9 Dec 2026 event; brain-rs/docs/LEDS.md "Heavy signatures"). On: a heavy punch (power 75 or more) is THUNDER, GOLD RUSH, SHATTER, STROBE, SPLIT or SUPERNOVA in every preset and in the classic look, never the same one twice in a row, the big ones more often deep in a combo. Jabs and hooks do not change. This drives the brain renderer (wasm) the simulator shows; the design sandbox has its own JS signatures.' },

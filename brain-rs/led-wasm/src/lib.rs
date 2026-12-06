@@ -13,6 +13,7 @@ use shadow_warrior_led::layers::BaseLook;
 use shadow_warrior_led::presets::accent::Accent;
 use shadow_warrior_led::presets::{self, Mode, PresetId};
 use shadow_warrior_led::meter::{self, MeterStyle};
+use shadow_warrior_led::shout_fx::{ParamValue, ShoutFxParams};
 use shadow_warrior_led::{ColumnLayout, FxLevels};
 use wasm_bindgen::prelude::*;
 
@@ -36,6 +37,8 @@ fn name(p: Option<PresetId>) -> String {
 #[wasm_bindgen]
 pub struct LedRenderer {
     scene: ArenaScene,
+    /// The SHOUT lab look's params (`led.shout_fx` over Yarden's defaults).
+    fx: ShoutFxParams,
     strips: Vec<ColumnLayout>,
     frame: Vec<u8>,
 }
@@ -47,10 +50,17 @@ impl LedRenderer {
     /// (shout meter colour and fight scale) is the brain's config default.
     #[wasm_bindgen(constructor)]
     pub fn new(columns: u32, leds: u32, mode_name: &str, preset_name: &str) -> Result<LedRenderer, JsError> {
+        Self::with_look(columns, leds, mode_name, preset_name, true)
+    }
+
+    /// Like `new`; `lab_look` false = SHOUT draws the older preset look (`led.shout_lab_look` false).
+    pub fn with_look(columns: u32, leds: u32, mode_name: &str, preset_name: &str, lab_look: bool) -> Result<LedRenderer, JsError> {
         let (columns, leds) = (columns.max(1) as usize, leds.max(1) as usize);
         let strips: Vec<ColumnLayout> = (0..columns).map(|c| ColumnLayout::new(c, columns, leds, false)).collect();
+        let style = if lab_look { SceneStyle::default() } else { SceneStyle::older_shout() };
         Ok(LedRenderer {
-            scene: ArenaScene::new(mode(mode_name)?, &SceneStyle::default(), preset(preset_name)?),
+            scene: ArenaScene::new(mode(mode_name)?, &style, preset(preset_name)?),
+            fx: ShoutFxParams::default(),
             frame: Vec::with_capacity(columns * leds * 3),
             strips,
         })
@@ -119,6 +129,27 @@ impl LedRenderer {
     /// The hue the SHOUT fill is drawn in (degrees), or -1 outside SHOUT.
     pub fn shout_fill_hue(&self) -> f32 {
         self.scene.shout_fill_hue().unwrap_or(-1.0)
+    }
+
+    /// `led.shout_fx`: one SHOUT lab param by its lab key (`simulator/web/lab/effects/shout.js`), `value` a number or a
+    /// `#rrggbb` colour as text. False for an unknown key or a bad value (nothing changes). Applies from the next frame.
+    pub fn shout_fx_set(&mut self, key: &str, value: &str) -> bool {
+        if !set_param(&mut self.fx, key, value) {
+            return false;
+        }
+        self.scene.set_shout_fx_params(&self.fx);
+        true
+    }
+
+    /// Back to Yarden's tuned defaults.
+    pub fn shout_fx_reset(&mut self) {
+        self.fx = ShoutFxParams::default();
+        self.scene.set_shout_fx_params(&self.fx);
+    }
+
+    /// Seconds into the SHOUT end sequence on column `c`; negative while it does not play.
+    pub fn shout_end_age(&self, c: u32) -> f32 {
+        self.scene.shout_end_age(c as usize, 0).unwrap_or(-1.0)
     }
 
     /// `EnergyChanged { energy, max_energy }`: the active bar (SHOUT bar in shout, FIGHT bar in fight).
@@ -531,4 +562,33 @@ impl OutputSmoother {
         self.0.apply(&mut frame, dt);
         frame
     }
+}
+
+fn set_param(p: &mut ShoutFxParams, key: &str, value: &str) -> bool {
+    let v = value.trim();
+    if v.starts_with('#') {
+        p.set(key, ParamValue::Colour(v))
+    } else {
+        v.parse::<f32>().is_ok_and(|x| p.set(key, ParamValue::Num(x)))
+    }
+}
+
+/// The SHOUT lab look's params as `key=value` (Yarden's tuned defaults; colours `#rrggbb`), in the lab's order.
+#[wasm_bindgen]
+pub fn shout_fx_defaults() -> Vec<String> {
+    ShoutFxParams::default().entries().into_iter().map(|(k, v)| format!("{k}={v}")).collect()
+}
+
+/// Seconds from a full SHOUT bar to FIGHT (the brain's `LedConfig::shout_end_sec`): the lab look's end sequence with
+/// `keys[i] = values[i]` over the defaults (keys that do not apply are skipped), 0 with the older look.
+#[wasm_bindgen]
+pub fn shout_end_sec(keys: Vec<String>, values: Vec<String>, lab_look: bool) -> f32 {
+    if !lab_look {
+        return 0.0;
+    }
+    let mut p = ShoutFxParams::default();
+    for (k, v) in keys.iter().zip(values.iter()) {
+        set_param(&mut p, k, v);
+    }
+    p.end_sec()
 }

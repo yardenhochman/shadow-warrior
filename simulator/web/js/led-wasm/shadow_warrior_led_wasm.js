@@ -109,6 +109,12 @@ if (Symbol.dispose) CooldownRenderer.prototype[Symbol.dispose] = CooldownRendere
  * One mode on every column, as the brain's realtime loop draws it.
  */
 export class LedRenderer {
+    static __wrap(ptr) {
+        const obj = Object.create(LedRenderer.prototype);
+        obj.__wbg_ptr = ptr;
+        LedRendererFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -481,6 +487,15 @@ export class LedRenderer {
         wasm.ledrenderer_shout(this.__wbg_ptr, intensity);
     }
     /**
+     * Seconds into the SHOUT end sequence on column `c`; negative while it does not play.
+     * @param {number} c
+     * @returns {number}
+     */
+    shout_end_age(c) {
+        const ret = wasm.ledrenderer_shout_end_age(this.__wbg_ptr, c);
+        return ret;
+    }
+    /**
      * The hue the SHOUT fill is drawn in (degrees), or -1 outside SHOUT.
      * @returns {number}
      */
@@ -489,11 +504,69 @@ export class LedRenderer {
         return ret;
     }
     /**
+     * Back to Yarden's tuned defaults.
+     */
+    shout_fx_reset() {
+        wasm.ledrenderer_shout_fx_reset(this.__wbg_ptr);
+    }
+    /**
+     * `led.shout_fx`: one SHOUT lab param by its lab key (`simulator/web/lab/effects/shout.js`), `value` a number or a
+     * `#rrggbb` colour as text. False for an unknown key or a bad value (nothing changes). Applies from the next frame.
+     * @param {string} key
+     * @param {string} value
+     * @returns {boolean}
+     */
+    shout_fx_set(key, value) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(value, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.ledrenderer_shout_fx_set(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret !== 0;
+    }
+    /**
      * `ShoutLevel { level }` (0..1, ~30 Hz while audio flows).
      * @param {number} level
      */
     shout_level(level) {
         wasm.ledrenderer_shout_level(this.__wbg_ptr, level);
+    }
+    /**
+     * Like `new`; `lab_look` false = SHOUT draws the older preset look (`led.shout_lab_look` false).
+     * @param {number} columns
+     * @param {number} leds
+     * @param {string} mode_name
+     * @param {string} preset_name
+     * @param {boolean} lab_look
+     * @returns {LedRenderer}
+     */
+    static with_look(columns, leds, mode_name, preset_name, lab_look) {
+        const val3 = +columns;
+        const val4 = +leds;
+        const val5 = +lab_look;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(mode_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(preset_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.ledrenderer_with_look(val3, val4, ptr0, len0, ptr1, len1, val5);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return LedRenderer.__wrap(ret[0]);
     }
 }
 if (Symbol.dispose) LedRenderer.prototype[Symbol.dispose] = LedRenderer.prototype.free;
@@ -974,6 +1047,42 @@ export function preset_label(preset_name) {
  */
 export function preset_names() {
     const ret = wasm.preset_names();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
+ * Seconds from a full SHOUT bar to FIGHT (the brain's `LedConfig::shout_end_sec`): the lab look's end sequence with
+ * `keys[i] = values[i]` over the defaults (keys that do not apply are skipped), 0 with the older look.
+ * @param {string[]} keys
+ * @param {string[]} values
+ * @param {boolean} lab_look
+ * @returns {number}
+ */
+export function shout_end_sec(keys, values, lab_look) {
+    const val3 = +lab_look;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayJsValueToWasm0(values, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__externref_drop_slice(ptr1, len1); wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        throw e;
+    }
+    const ret = wasm.shout_end_sec(ptr0, len0, ptr1, len1, val3);
+    return ret;
+}
+
+/**
+ * The SHOUT lab look's params as `key=value` (Yarden's tuned defaults; colours `#rrggbb`), in the lab's order.
+ * @returns {string[]}
+ */
+export function shout_fx_defaults() {
+    const ret = wasm.shout_fx_defaults();
     var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v1;
