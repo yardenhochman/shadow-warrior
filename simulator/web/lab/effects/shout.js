@@ -12,13 +12,19 @@ export const params = [
   { group: 'צבע', key: 'useScene', label: 'צבע הסצנה (1) או צבע משלי (0)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'צבע', key: 'fillColor', type: 'color', label: 'צבע המילוי', def: '#ffd500' },
   { group: 'צבע', key: 'elecColor', type: 'color', label: 'צבע החשמל', def: '#bfd9ff' },
-  { group: 'מילוי', key: 'whiten', label: 'הלבנה בבר מלא', min: 0, max: 1, step: 0.01, def: 0.42 },
+  { group: 'הלבנה', key: 'whiten', label: 'כמה הלבנה בסוף הטווח', min: 0, max: 1, step: 0.01, def: 0.42 },
+  { group: 'הלבנה', key: 'whitenFrom', label: 'מתחיל ב-', min: 0, max: 1, step: 0.01, def: 0 },
+  { group: 'הלבנה', key: 'whitenTo', label: 'מגיע לסוף ב-', min: 0, max: 1, step: 0.01, def: 1 },
+  { group: 'הלבנה', key: 'whitenCurve', label: 'עקומה (1 שווה, גבוה = בעיקר בסוף)', min: 0.3, max: 4, step: 0.1, def: 1.5 },
+  { group: 'הלבנה', key: 'fullWhite', label: 'בר מלא = לבן לגמרי (0 לא, 1 כן)', min: 0, max: 1, step: 1, def: 1 },
+  { group: 'הלבנה', key: 'fullWhiteAt', label: 'לבן לגמרי מ-', min: 0.8, max: 1, step: 0.005, def: 0.995 },
   { group: 'מילוי', key: 'lo', label: 'בהירות הקו בהתחלה', min: 0.2, max: 1, step: 0.01, def: 0.8 },
   { group: 'מילוי', key: 'hi', label: 'בהירות הקו בבר מלא', min: 0.2, max: 1, step: 0.01, def: 1.0 },
   { group: 'מילוי', key: 'headWhite', label: 'לובן הראש', min: 0, max: 1, step: 0.05, def: 1 },
   { group: 'הבהוב', key: 'flickStyle', label: 'סגנון (0 כבוי, 1 כל הקו, 2 רק הראש, 3 ריצוד)', min: 0, max: 3, step: 1, def: 2 },
   { group: 'הבהוב', key: 'flickerAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.33 },
   { group: 'הבהוב', key: 'rampAt', label: 'מאיץ מ-', min: 0.5, max: 1, step: 0.01, def: 0.8 },
+  { group: 'הבהוב', key: 'flickerEnd', label: 'נפסק ב- (1 = עד הסוף)', min: 0.1, max: 1, step: 0.01, def: 1 },
   { group: 'הבהוב', key: 'hzSlow', label: 'מהירות בהתחלה (פעמים בשנייה)', min: 0.5, max: 6, step: 0.25, def: 1.5 },
   { group: 'הבהוב', key: 'hzMid', label: 'מהירות כשמתחיל להאיץ', min: 1, max: 10, step: 0.5, def: 8 },
   { group: 'הבהוב', key: 'hzFast', label: 'מהירות בבר מלא', min: 4, max: 25, step: 0.5, def: 14 },
@@ -45,7 +51,7 @@ const lerp = (a, b, k) => a + (b - a) * k;
 
 // Flicker rate and depth: slow from flickerAt to rampAt, then accelerating (quadratic) to full.
 function flick(p, x) {
-  if (x < p.flickerAt) return null;
+  if (x < p.flickerAt || x > p.flickerEnd) return null;
   if (x < p.rampAt) {
     const k = (x - p.flickerAt) / Math.max(1e-3, p.rampAt - p.flickerAt);
     return { hz: lerp(p.hzSlow, p.hzMid, k), depth: lerp(p.depthSlow, (p.depthSlow + p.depthFast) / 2, k) };
@@ -63,7 +69,9 @@ export function render(t, inp, out) {
   if (x >= 0.999 && !s.fired) { s.fired = true; s.blastSec = p.blast; s.blastAge = p.blast > 0 ? 0 : null; }
   else if (x < 0.9) s.fired = false;
 
-  const w = p.whiten * x * Math.sqrt(x), v = lerp(p.lo, p.hi, x), hw = Math.min(1, w + p.headWhite);
+  const wk = clamp((x - p.whitenFrom) / Math.max(1e-3, p.whitenTo - p.whitenFrom), 0, 1) ** p.whitenCurve;
+  const allWhite = p.fullWhite && x >= p.fullWhiteAt;
+  const w = allWhite ? 1 : p.whiten * wk, v = allWhite ? 1 : lerp(p.lo, p.hi, x), hw = Math.min(1, w + p.headWhite);
   const body = c.map((ch) => v * (ch + (1 - ch) * w)), head = c.map((ch) => ch + (1 - ch) * hw);
   const lit = x > 0 ? clamp(Math.ceil(x * n), 1, n) : 0;
 
