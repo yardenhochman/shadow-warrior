@@ -15,6 +15,7 @@ const FIGHTISH = new Set(['fight', 'punch', 'rise', 'flash', 'fullstrip', 'ko'])
 export class Current {
   /** stage: a lab stage id; cfg: live tunables (config.js keys); ctl: engine Controls state or null; scene: preset name. */
   constructor(stage, cfg, ctl, scene) {
+    cfg = { ...cfg }; // ours: setMeter() writes the lab's meter tunables into it
     this.stage = stage; this.cfg = cfg; this.ctl = ctl || {}; this.scene = scene;
     this.n = 180;
     this.rig = { n: this.n, cols: Array.from({ length: 5 }, () => new Float32Array(this.n * 3)) };
@@ -33,6 +34,16 @@ export class Current {
   }
 
   get error() { return brainLedError(); }
+
+  /** The FIGHT meter's game keys (meter.js meterCfgOf: meter_max_tier, meter_fill_sec, ...) from the lab's params: the Rust meter runs with
+   *  the same knobs as the JS port, so the two can be compared (the engine's constants stay Rust's). */
+  setMeter(keys) {
+    let changed = false;
+    for (const [k, v] of Object.entries(keys)) if (this.cfg[k] !== v) { this.cfg[k] = v; changed = true; }
+    if (changed && this.bl.r) this.bl.pushFx(this.bl.r);
+  }
+  /** The Rust meter's readout ({level, tier, palette, background}) or null. */
+  meterStatus() { return this.bl.meterStatus?.() ?? null; }
 
   /** One frame at lab time t (inputs as the protos get them) -> screen bytes for the strip (LED 0 first). */
   render(t, inp) {

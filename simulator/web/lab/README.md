@@ -98,3 +98,13 @@ sketch of `meter.rs` Full strip, not a byte port. `ko.js` is the explosion, beca
 `simulator/web/test/lab_takeover_e2e.mjs` runs on its own bridge with a fake WLED. The command is in its header; add `--bus-bri 37` on the bridge
 so it dithers like the home strip. It covers takeover, release, a closed tab, a silent tab, no fight while held, a take
 refused in FIGHT and Stop installation unchanged. It also writes the wire bytes of the rise at 30 and 95 as PNGs: time down, LED 0 left.
+
+## FIGHT activity meter (Yarden 6.12)
+
+The FIGHT tab and the whole-punch tab ("מכה") run the game's activity meter in JS: `meter.js` is a port of `brain-rs/led/src/meter.rs`
+(same constants and update order; `node simulator/web/lab/test/meter_check.mjs` re-runs the Rust tests' scenarios). Every punch (buttons, the
+auto-punch with its N-per-second and power sliders, the real bag) feeds it. The meter panel shows the level with the tier marks, the tier and
+palette, the full-strip follower, and the Rust meter's own readout from the A side (wasm, same game keys), so a drift of the port shows at once.
+Knobs: the FIGHT tab's params (groups: dance, meter, full strip, meter constants), defaults = the game's values (`meter_max_tier` is 1 in the
+game: raise it to 3 to see everything). `effects/tierfx.js` plays the tier effects (a port of presets/rig.rs, accent.rs and the heat ring /
+retro heavies / storm heavies and hooks tables); `rise.js`, `flash.js` and `punch.js` take the tier palette and the meter's beat duck.

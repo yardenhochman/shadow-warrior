@@ -2,6 +2,7 @@
 // the frame over). Seed = a port of brain-rs fight_fx.rs (FightFx: Flash hold, amp 0.85 + 0.15 k, strong = the strong colour
 // lifted 0.85 toward white). Strong-punch echoes are left out (echo_fade_ms 120 draws them as a fading light, not a takeover).
 import { clamp, mix3, fill } from '../fxlib.js';
+import { mixPalette } from '../meter.js';
 
 export const meta = { title: 'הבזק מכה', note: 'Port of the fight_fx.rs impact flash (no echoes).' };
 export const params = [
@@ -21,7 +22,8 @@ export function colour(t, inp) {
   const a = t - last.t;
   if (a < 0 || a > p.ms / 1000) return null;
   const k = clamp(last.intensity / 100, 0, 1), amp = p.amp + (1 - p.amp) * k;
-  const c = last.strong ? mix3(STRONG, [1, 1, 1], p.strongWhite) : FLASH;
+  const strong = mixPalette({ base: FLASH, strong: STRONG }, inp.meter?.palette ?? [0, 0]).strong; // the FIGHT meter's tier palette
+  const c = last.strong ? mix3(strong, [1, 1, 1], p.strongWhite) : FLASH;
   return c.map((v) => Math.min(1, v * amp));
 }
 

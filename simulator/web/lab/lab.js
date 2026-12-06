@@ -8,6 +8,7 @@ import { SCENES, hsv, riseColour } from './fxlib.js';
 import { BEAT_MODES, CFG_INFO, CFG_BY_STAGE, SCENE_INFO, SHARED_COLOURS } from './info.js';
 import { defaults } from '../js/config.js';
 import { scorePunch, energyCurveGain } from '../js/scoring.js';
+import { ActivityMeter, meterStyleOf, meterConstsOf, meterCfgOf, mixPalette, TIER_NAMES, PALETTE_NAMES } from './meter.js';
 
 const $ = (id) => document.getElementById(id);
 const N = 180;
@@ -15,8 +16,8 @@ const FPS = 30;
 const STAGES = [
   { id: 'standby', label: 'STANDBY', kind: 'standby' },
   { id: 'shout', label: 'SHOUT', kind: 'shout', scene: true },
-  { id: 'fight', label: 'FIGHT ביט', kind: 'punch', scene: true, song: true },
-  { id: 'punch', label: 'מכה', kind: 'punch', scene: true, song: true },
+  { id: 'fight', label: 'FIGHT ביט', kind: 'punch', scene: true, song: true, meter: true },
+  { id: 'punch', label: 'מכה', kind: 'punch', scene: true, song: true, meter: true },
   { id: 'rise', label: 'עלייה/ירידה', kind: 'punch', scene: true },
   { id: 'fullstrip', label: 'פס מלא', kind: 'punch', scene: true, song: true },
   { id: 'flash', label: 'הבזק', kind: 'punch' },
@@ -24,7 +25,7 @@ const STAGES = [
   { id: 'ko', label: 'K.O.', kind: 'ko', scene: true, song: true },
 ];
 // proto files each stage needs (punch composes three others)
-const DEPS = { punch: ['punch', 'fight', 'rise', 'flash'] };
+const DEPS = { punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx'] };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* not kept */ } } };
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };
 
@@ -80,14 +81,23 @@ let stage = STAGES[0], side = store.get('swlab:side') || 'proto', scene = store.
 let current = null, sim = null, grids = {}, songFile = store.get('swlab:song') || null;
 function resetSim() {
   current?.free();
-  current = new Current(stage.id, cfg, ctl, stage.scene ? scene : null);
+  const fp = stage.meter ? paramsOf('fight') : null;
+  current = new Current(stage.id, fp ? { ...cfg, ...meterCfgOf(fp) } : cfg, ctl, stage.scene ? scene : null);
   for (const k of Object.keys(states)) states[k] = {};
-  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: 55, nextAuto: 0, coolT0: 0, coolSpeed: 1, beatT0: 0, manual: false };
+  // meter: the FIGHT activity meter (meter.js, a port of brain-rs meter.rs) on the FIGHT / whole-punch tabs, fed by every punch;
+  // accents: what its tier adds to a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
+  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, coolT0: 0, coolSpeed: 1, beatT0: 0, manual: false,
+    meter: fp ? new ActivityMeter(meterStyleOf(fp), meterConstsOf(fp)) : null, accents: [], accId: 0 };
 }
 function punch(power) {
   const sc = scorePunch(cfg, power, 1);
   sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive });
   if (sim.punches.length > 16) sim.punches.shift();
+  // the activity meter takes the scored intensity (the game: arena.rs begin_frame reads the pending punches) and queues the tier's accents
+  if (sim.meter) {
+    for (const a of sim.meter.punch(sc.intensity, sc.strong)) sim.accents.push({ id: ++sim.accId, t: sim.t, power: sc.intensity, ...a });
+    if (sim.accents.length > 16) sim.accents.shift();
+  }
 }
 function stepModel(dt) {
   sim.t += dt;
@@ -110,14 +120,17 @@ function stepModel(dt) {
     }
     const el = $('in-energy'); if (el && document.activeElement !== el) { el.value = sim.energy; el.parentElement.querySelector('output').textContent = sim.energy.toFixed(2); }
   }
-  if (sim.auto && sim.t >= sim.nextAuto) { sim.nextAuto = sim.t + 1; punch(sim.autoPower); }
+  if (sim.meter) { const fp = paramsOf('fight'); sim.meter.setStyle(meterStyleOf(fp), meterConstsOf(fp)); current.setMeter(meterCfgOf(fp)); }
+  const gap = 1 / Math.max(0.1, sim.autoRate);
+  while (sim.auto && sim.t >= sim.nextAuto) { punch(sim.autoPower); sim.nextAuto += gap; if (sim.nextAuto < sim.t - 1) sim.nextAuto = sim.t + gap; }
+  sim.meter?.advance(dt); // after this frame's punches, as the game does
 }
 function inputsNow(dt) {
   const coolDur = Math.max(1, cfg.cooldown_duration_sec ?? 30);
   const inp = {
     n: N, dt, t: sim.t, elapsed: sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, shouts: sim.shouts, punches: sim.punches,
     beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / coolDur),
-    scene, pipe: snapPipe, cfg,
+    scene, pipe: snapPipe, cfg, meter: sim.meter, accents: sim.accents,
   };
   inp.sub = makeSub(inp, 0);
   return inp;
@@ -126,7 +139,7 @@ function inputsNow(dt) {
 // (`name#<col+1>`, as drawMore keys the stage's own columns) and the shared one (`name@shared`).
 const makeSub = (inp, col) => (name, t, out, opts = {}) => {
   const m = protos[name]?.mod; if (!m) return null;
-  const si = { ...inp, col, sub: makeSub(inp, col), p: paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
+  const si = { ...inp, col, opts, sub: makeSub(inp, col), p: paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
   if (opts.probe && m.colour) return m.colour(t, si);
   m.render(t, si, out || new Float32Array(N * 3));
   return null;
@@ -269,6 +282,7 @@ function restoreInputs() {
   const o = ins();
   if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; }
   if (Number.isFinite(o.autoPower)) sim.autoPower = o.autoPower;
+  if (Number.isFinite(o.autoRate)) sim.autoRate = o.autoRate;
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
   if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = -o.progress * d; }
 }
@@ -354,16 +368,56 @@ function punchInputs(box) {
   const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
   mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
   const auto = buttons(wrap, [['', () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); }]]);
-  const sel = select(wrap, 'עוצמת המכה האוטומטית', POW.map((v) => [String(v), label(v)]), String(sim.autoPower), (v) => { sim.autoPower = Number(v); saveIn('autoPower', sim.autoPower); paint(); });
+  // the auto-punch (Yarden 6.12: test the FIGHT meter without hammering the buttons): N punches a second at power P, start / stop
+  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (פעמיים בשנייה בעוצמה 85 מביאות את המד לשלב 3 תוך ~16 שניות).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
+  slider(wrap, { label: 'עוצמת המכה האוטומטית', min: 0, max: 100, step: 1, def: stage.meter ? 85 : 55, value: sim.autoPower, help: 'עוצמה 0–100, כמו כפתורי המכה. הכפתורים למעלה ממשיכים לתת מכה בודדת (גם הם מזינים את המד).' }, (v) => { sim.autoPower = v; saveIn('autoPower', v); paint(); }, 'in-autoPower');
   const paint = () => {
     hint.textContent = `עוצמה 0–100. מ-${festiveAt()} המכה חגיגית בהדרגה, מ-${strongAt()} היא "מכה חזקה".`; more.textContent = punchHintText();
     [...row.children].forEach((b, i) => { b.textContent = label(POW[i]); });
-    [...sel.options].forEach((o) => { o.textContent = label(Number(o.value)); });
-    auto.firstChild.textContent = `מכה אוטומטית כל שנייה (בעוצמה ${sim.autoPower}): ${sim.auto ? 'פועל' : 'כבוי'}`;
+    auto.firstChild.textContent = `${sim.auto ? '■ עצור' : '▶ התחל'} מכות אוטומטיות: ${sim.autoRate} בשנייה, עוצמה ${sim.autoPower} (${punchTag(sim.autoPower)})`;
     auto.firstChild.classList.toggle('on', sim.auto);
   };
   punchRefresh = paint; paint();
   if (stage.kind === 'ko') buttons(wrap, [['K.O.! (מכה בעוצמה 95)', () => punch(95)]]);
+}
+
+// ---------------------------------------------------------------- the FIGHT activity meter, shown like SHOUT's bar (Yarden 6.12)
+// Top bar: the meter level (meter.rs `level`) with the tier marks at the thresholds (0.2 / 0.5 / 0.8 unless changed in the params) and the
+// tier / palette it shows; under it the full-strip follower (`background`, what makes the dance fill the whole strip). Then the Rust
+// meter's own readout (the A side runs meter.rs through wasm with the same game keys), so a drift of the JS port shows at once.
+let meterEls = null;
+function meterBox(box) {
+  const w = document.createElement('div'); w.className = 'mbox';
+  const el = (tag, cls, parent, id) => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; parent?.append(e); return e; };
+  el('h5', 'subhead', w).textContent = 'מד הפעילות (meter.rs)';
+  const tier = el('div', 'mtier', w, 'mTier');
+  const bar = el('div', 'mbar', w, 'mBar'), fill = el('i', null, bar, 'mFill'), marks = [1, 2, 3].map((k) => { const u = el('u', 'mark', bar); u.dataset.k = k; el('b', null, u).textContent = k; return u; });
+  el('div', 'mcap', w).textContent = 'מילוי המד (שלבים 1 · 2 · 3 בסימונים)';
+  const fbar = el('div', 'mbar small', w, 'mFullBar'), ffill = el('i', null, fbar, 'mFullFill');
+  el('div', 'mcap', w).textContent = 'פס מלא: כמה הריקוד ממלא את הפס';
+  const pal = el('div', 'mpal', w, 'mPal'), chips = PALETTE_NAMES.map((n) => { const c = el('span', null, pal); const sw = el('i', null, c); const t = el('em', null, c); t.textContent = n; return { c, sw, t }; });
+  const info = el('p', 'muted mono mnum', w, 'mInfo'), rust = el('p', 'muted mono mnum', w, 'mRust');
+  const hint = el('p', 'hint', w); hint.textContent = 'המד נטען ממכות חזקות ורצופות (עוצמה² × קצב) ומתרוקן כשהן נפסקות. כל כפתור מכה והמכה האוטומטית מזינים אותו. צד A מריץ את meter.rs האמיתי עם אותם מפתחות משחק (לא עם הקבועים).';
+  buttons(w, [['איפוס המד', () => { const was = sim.auto; resetSim(); restoreInputs(); sim.auto = was; sim.nextAuto = sim.t; }, 'mReset']]);
+  box.append(w);
+  meterEls = { tier, fill, marks, ffill, chips, info, rust, w };
+}
+function meterUI() {
+  const e = meterEls, m = sim?.meter;
+  if (!e || !m || !e.w.isConnected) return;
+  const lv = m.level, at = [m.c.tierAt1, m.c.tierAt2, m.c.tierAt3];
+  e.fill.style.width = `${(lv * 100).toFixed(1)}%`;
+  const own = [1, 0.45, 0.08], col = mixPalette({ base: own, strong: own }, m.palette).base;
+  e.fill.style.background = `rgb(${col.map((v) => Math.round(v * 255)).join(',')})`;
+  e.marks.forEach((u, i) => { u.style.left = `${at[i] * 100}%`; u.classList.toggle('on', m.rawTier > i); u.classList.toggle('cap', i + 1 > m.style.maxTier); });
+  e.ffill.style.width = `${(m.background * 100).toFixed(1)}%`;
+  const cap = m.style.maxTier < m.rawTier ? ` · המד בשלב ${m.rawTier} אבל השלב המקסימלי מוגבל ל-${m.style.maxTier} (meter_max_tier)` : '';
+  e.tier.textContent = `שלב ${m.tier} · ${TIER_NAMES[m.tier]}${cap}`;
+  const w3 = [m.weights[0], m.weights[1], m.weights[2]], pc = [[1, 0.35, 0.08], [0.25, 1, 0.15], [0.2, 0.32, 1]];
+  e.chips.forEach((c, i) => { c.sw.style.background = `rgb(${pc[i].map((v) => Math.round(v * 255)).join(',')})`; c.sw.style.opacity = String(0.25 + 0.75 * w3[i]); c.t.textContent = `${PALETTE_NAMES[i]} ${Math.round(w3[i] * 100)}%`; c.c.classList.toggle('on', w3[i] > 0.5); });
+  e.info.textContent = `JS  רמה ${lv.toFixed(3)} · שלב ${m.tier} · פס מלא ${m.background.toFixed(3)} · פעילות ${m.activity.toFixed(2)}`;
+  const r = current?.meterStatus();
+  e.rust.textContent = r ? `Rust רמה ${r.level.toFixed(3)} · שלב ${r.tier} · פס מלא ${r.background.toFixed(3)} · Δרמה ${(lv - r.level).toFixed(3)}` : 'Rust: אין (wasm לא נטען)';
 }
 
 // ---------------------------------------------------------------- what the A (current) side reads from the engine, per stage
@@ -468,6 +522,8 @@ function buildInputs() {
       ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],
     ]);
   }
+  meterEls = null;
+  if (stage.meter) meterBox(box);
   if (stage.kind === 'punch' || stage.kind === 'ko') punchInputs(box);
   if (stage.kind === 'cooldown') {
     buttons(box, [['התחל מחדש', () => { sim.coolT0 = sim.t; sim.elapsed0 = sim.t; }], ['×1', () => { rebase(1); }], ['×5', () => { rebase(5); }]]);
@@ -646,6 +702,7 @@ function loop(now) {
     stepModel(dt);
     audioTick();
     tlCursor?.(sim.energy);
+    meterUI();
     const inp = inputsNow(dt); lastInp = inp;
     const m = protos[stage.id]?.mod, k = m?.meta?.strips ?? 1;
     inp.cols = k; // the rig's column count: effects with meta.strips know which column they draw (inp.col) and how far it is from the bag
@@ -666,7 +723,7 @@ function loop(now) {
   } catch (e) { if (frames++ % 60 === 0) { say(`render error: ${e.message}`); console.error(e); } }
 }
 
-window.lab = { audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
+window.lab = { meterA: () => current?.meterStatus(), meterOf: () => sim?.meter, audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
 
 const src = await loadCfg();
 try { const r = await fetch('/music/beats.json', { cache: 'no-store' }); if (r.ok) grids = await r.json(); } catch { /* no grids */ }

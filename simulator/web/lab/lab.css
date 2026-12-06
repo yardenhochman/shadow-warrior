@@ -139,3 +139,23 @@ figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
 .moretext[hidden] { display: none; }
 .player input[type=range] { direction: ltr; }
 .srow { grid-template-columns: auto 1fr auto auto; }
+
+/* the FIGHT activity meter (lab.js meterBox): the level bar with tier marks, the full-strip follower, the palette chips */
+.mbox { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.mtier { font-weight: 600; margin: 2px 0 6px; unicode-bidi: plaintext; }
+.mbar { position: relative; height: 22px; background: #000; border: 1px solid var(--line); border-radius: 6px; direction: ltr; overflow: visible; }
+.mbar.small { height: 10px; margin-top: 8px; }
+.mbar > i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 5px; background: var(--acc); }
+.mbar .mark { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid #777; text-decoration: none; }
+.mbar .mark.on { border-left-color: #fff; }
+.mbar .mark.cap { border-left-style: dashed; }
+.mbar .mark b { position: absolute; top: 24px; left: -4px; font-size: 11px; font-weight: 400; color: var(--muted); }
+.mcap { font-size: 11px; color: var(--muted); margin: 14px 0 0; unicode-bidi: plaintext; }
+.mbar.small + .mcap { margin-top: 3px; }
+.mpal { display: flex; gap: 10px; margin: 8px 0 2px; font-size: 12px; flex-wrap: wrap; }
+.mpal span { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.mpal span.on { color: var(--fg); font-weight: 600; }
+.mpal i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+.mpal em { font-style: normal; }
+.mnum { font-size: 12px; margin: 4px 0 0; }
+.mbox .hint { margin: 6px 0 4px; }

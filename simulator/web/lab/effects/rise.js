@@ -10,6 +10,7 @@
 //     from the top; (3) echo fragments above the peak: none here; (4) a black / very short frame between the flash and the rise:
 //     here the rise starts already `startAt` of its climb up, on the frame right after the flash.
 import { clamp, mix3, riseColour, riseUpSec, riseHeight, bagDistance, put } from '../fxlib.js';
+import { mixPalette } from '../meter.js';
 
 export const meta = { title: 'עלייה וירידה', strips: 5, fold: 'max', note: 'Current motion, drawn as one continuous solid run (snapped to duty levels).' };
 export const params = [
@@ -64,7 +65,9 @@ export function render(t, inp, out) {
   const p = inp.p, s = inp.state, h = head(t, inp), r = s.rise;
   if (p.segment >= 1) segment(t, inp, out);
   if (!r || h <= 0) return;
-  const base = r.strong ? STRONG : mix3(riseColour(inp.scene), STRONG, clamp(r.festive ?? 0, 0, 1) ** 1.5);
+  // the FIGHT meter's palette (arcade / storm weights) crossfades the rise and strong colours (meter::mix_palette, fight_fx.rs)
+  const pal = mixPalette({ base: riseColour(inp.scene), strong: STRONG }, inp.meter?.palette ?? [0, 0]);
+  const base = r.strong ? pal.strong : mix3(pal.base, pal.strong, clamp(r.festive ?? 0, 0, 1) ** 1.5);
   const k = p.level * (1 - p.byPower + p.byPower * r.k);
   let c = base.map((v) => v * k);
   if (p.snap >= 1) c = inp.pipe.snap(c);
