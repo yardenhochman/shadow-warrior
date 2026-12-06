@@ -2,7 +2,8 @@
   "cfg": {
     "beat_dance": 5,
     "beat_flash_mix": 0.8,
-    "shout_bar_size": 1500
+    "shout_bar_size": 1500,
+    "shout_points_per_sec": 150
   },
   "ctl": {
     "light.idle": false,
