@@ -31,6 +31,13 @@ const DEPS = { ko: ['ko', 'flash', 'rise'], fullstrip: ['fullstrip', 'fight'], p
 // Settings (swlab:* keys) live on the PC (the bridge's /lab/state) so the phone and the PC agree; this browser's localStorage is the cache (store.js).
 const store = createStore({ who: /Mobi|Android/.test(navigator.userAgent) ? 'phone' : 'pc' });
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };
+// the sticky header's height drives the rail's top / height and the sticky param tabs (lab.css --hdr)
+const syncPad = () => {   // --ptabs: the sticky param tabs' height (0 when the tab has none), so scrolled-to content clears both bars
+  const st = document.documentElement.style, bar = document.querySelector('#params > .ptabs:not(.tl-axes)');
+  st.setProperty('--hdr', `${$('top').offsetHeight}px`); st.setProperty('--ptabs', `${bar ? bar.offsetHeight : 0}px`);
+};
+const padObs = new ResizeObserver(syncPad);
+padObs.observe($('top'));
 const storeInit = await store.init();   // before anything reads a setting
 
 // ---------------------------------------------------------------- config: the engine's live tunables, else picks.json over the defaults
@@ -168,6 +175,14 @@ const makeSub = (inp, col) => (name, t, out, opts = {}) => {
 // ---------------------------------------------------------------- drawing
 const cv = { current: $('cvA'), proto: $('cvB') };
 const disp = new Uint8ClampedArray(N * 3);
+// the strips are pinned in the left rail and fill its height: each canvas's pixel buffer follows its CSS box at the device pixel ratio
+function fitCanvas(c) {
+  const d = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
+  if (w > 8 && h > 8 && (c.width !== w || c.height !== h)) { c.width = w; c.height = h; }
+}
+const fitObs = new ResizeObserver((es) => es.forEach((e) => fitCanvas(e.target)));
+for (const c of Object.values(cv)) fitObs.observe(c);
+window.addEventListener('resize', () => document.querySelectorAll('.rail canvas').forEach(fitCanvas));
 function draw(canvas, bytes, pipe) {
   const ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height, h = H / N;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
@@ -284,6 +299,14 @@ function buttons(parent, list) {
   for (const [label, fn, id] of list) { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; if (id) b.id = id; d.append(b); }
   parent.append(d); return d;
 }
+/** The header's call-to-action row (Yarden 6.12): the tab's main buttons stay reachable while the params scroll. Same handlers as the ones lower
+ *  in the page, never a second implementation; a button's text / pressed state is repainted by the same paint() that repaints the original. */
+function cta(label, fn, id, title) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn;
+  if (id) b.id = `cta-${id}`; if (title) b.title = title;
+  $('cta').append(b); return b;
+}
+const ctaAll = (list) => list.map(([label, fn, id]) => cta(label, fn, id));
 function select(parent, label, options, value, onChange) {
   const l = document.createElement('label'); l.className = 'row'; l.textContent = label;
   const s = document.createElement('select');
@@ -388,11 +411,14 @@ function punchInputs(box) {
   const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = stage.drive ? 'מכות נוספות (כפתורים מהירים):' : 'מכה בעוצמה:'; wrap.append(h);
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
+  const pun = stage.kind === 'ko' ? [] : POW.map((v) => cta(label(v), () => punch(v), `punch${v}`));   // the header's copies (the K.O. tab's own button is below)
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
   if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מילוי הריקוד ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
   const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
   mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
-  const auto = buttons(wrap, [['', () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); }]]);
+  const toggleAuto = () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); };
+  const auto = buttons(wrap, [['', toggleAuto]]);
+  const autoH = stage.kind === 'ko' ? null : cta('', toggleAuto, 'auto');
   // the auto-punch (Yarden 6.12: test the FIGHT meter without hammering the buttons): N punches a second at power P, start / stop
   slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (המכה האוטומטית פועלת כמו כל מכה: היא מזינה את מילוי הריקוד ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
   // the auto-punch's power is a detail (85 by default, as the game's heavies): out of the primary view
@@ -400,12 +426,13 @@ function punchInputs(box) {
   slider(adv, { label: 'עוצמת המכה האוטומטית', min: 0, max: 100, step: 1, def: stage.meter ? 85 : 55, value: sim.autoPower, help: 'עוצמה 0–100, כמו כפתורי המכה. הכפתורים למעלה ממשיכים לתת מכה בודדת.' }, (v) => { sim.autoPower = v; saveIn('autoPower', v); paint(); }, 'in-autoPower');
   const paint = () => {
     hint.textContent = `עוצמה 0–100. מ-${festiveAt()} המכה חגיגית בהדרגה, מ-${strongAt()} היא "מכה חזקה".`; more.textContent = punchHintText();
-    [...row.children].forEach((b, i) => { b.textContent = label(POW[i]); });
+    [...row.children].forEach((b, i) => { b.textContent = label(POW[i]); if (pun[i]) pun[i].textContent = label(POW[i]); });
     auto.firstChild.textContent = `${sim.auto ? '■ עצור' : '▶ התחל'} מכות אוטומטיות: ${sim.autoRate} בשנייה, עוצמה ${sim.autoPower} (${punchTag(sim.autoPower)})`;
     auto.firstChild.classList.toggle('on', sim.auto);
+    if (autoH) { autoH.textContent = `${sim.auto ? '■ עצור' : '▶ אוטומטי'} ${sim.autoRate}/ש׳`; autoH.title = auto.firstChild.textContent; autoH.classList.toggle('on', sim.auto); }
   };
   punchRefresh = paint; paint();
-  if (stage.kind === 'ko') buttons(wrap, [['K.O.! (מכה בעוצמה 95)', () => punch(95)]]);
+  if (stage.kind === 'ko') { const ko = [['K.O.! (מכה בעוצמה 95)', () => punch(95), 'ko']]; buttons(wrap, ko); ctaAll(ko); }
 }
 
 // ---------------------------------------------------------------- the FIGHT drivers, status and effects table (Yarden 6.12)
@@ -609,7 +636,8 @@ function buildInputs() {
     songPlayer($('extras'));
   } else playerUI = null;
   if (stage.scene) sceneInfo($('extras'));
-  if (stage.kind === 'standby') buttons(box, [['התחל נשימה מחדש', () => { sim.elapsed0 = sim.t; }]]);
+  $('cta').textContent = '';
+  if (stage.kind === 'standby') { const list = [['התחל נשימה מחדש', () => { sim.elapsed0 = sim.t; }, 'restart']]; buttons(box, list); ctaAll(list); }
   if (stage.kind === 'shout') {
     slider(box, { label: 'מילוי הבר', min: 0, max: 1, step: 0.01, def: 0, value: o.energy ?? 0 }, (v) => { sim.manual = true; sim.energy = v; sim.fullAt = null; saveIn('energy', v); }, 'in-energy');
     const g = gameOf();
@@ -626,9 +654,10 @@ function buildInputs() {
     slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: o.level ?? 0 }, (v) => { sim.level = v; saveIn('level', v); });
     slider(box, { label: 'החזקת חוזק צעקה: מכפיל (shout multiplier, 1 = לא מוחזק)', min: 1, max: Math.max(2, cfg.shout_strong_max_mult ?? 2), step: 0.05, def: 1, value: sim.multHold ? sim.mult : 1,
       help: 'המכפיל שהמשחק מכפיל בו את התקדמות הבר: 1 = צעקה רגילה, הקצה הימני = הצעקה הכי חזקה. מנהל את הכובע הלבן. מעל 1 הוא נשאר מוחזק גם בלי צעקה, כדי לראות את הגובה; כפתורי הצעקה למטה משחררים אותו וצועקים במכפיל שלהם (1 או 2).' }, (v) => { sim.mult = v; sim.multHold = v > 1; saveIn('mult', v); }, 'in-mult');
-    buttons(box, [
-      ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],
-    ]);
+    const shouts = [
+      ['צעקה 1 ש׳', () => shout(1, 1), 'shout1'], ['צעקה 3 ש׳', () => shout(3, 1), 'shout3'], ['צעקה בינונית', () => shout(3, 1.5), 'shoutMid'], ['צעקה חזקה עד הסוף', () => shout(30, 2), 'shoutMax'], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }, 'shoutReset'],
+    ];
+    buttons(box, shouts); ctaAll(shouts);
   }
   fightEls = null;
   if (stage.meter) fightBox(box);
@@ -672,12 +701,14 @@ let seekTick = null;
 /** COOLDOWN: the progress slider is the clock (parked), Play runs it, x1 / x5 set its speed, restart plays it from the start with the ease-in. */
 function cooldownBox(box, o) {
   const c = sim.cool, dur = () => Math.max(1, cfg.cooldown_duration_sec ?? 30);
+  const play = () => { if (c.p >= 1) { c.p = 0; c.el = 0; } c.playing = !c.playing; paint(); }, restart = () => { c.p = 0; c.el = 0; c.playing = true; paint(); };
+  const playH = cta('', play, 'coolPlay'); cta('↺ מההתחלה', restart, 'coolRestart');
   const row = buttons(box, [
-    ['', () => { if (c.p >= 1) { c.p = 0; c.el = 0; } c.playing = !c.playing; paint(); }, 'coolPlay'],
-    ['↺ מההתחלה', () => { c.p = 0; c.el = 0; c.playing = true; paint(); }, 'coolRestart'],
+    ['', play, 'coolPlay'],
+    ['↺ מההתחלה', restart, 'coolRestart'],
     ['×1', () => { c.speed = 1; paint(); }], ['×5', () => { c.speed = 5; paint(); }],
   ]);
-  const paint = () => { row.children[0].textContent = c.playing ? '⏸ עצור' : '▶ הפעל'; row.children[2].classList.toggle('on', c.speed === 1); row.children[3].classList.toggle('on', c.speed === 5); };
+  const paint = () => { row.children[0].textContent = playH.textContent = c.playing ? '⏸ עצור' : '▶ הפעל'; playH.classList.toggle('on', c.playing); row.children[2].classList.toggle('on', c.speed === 1); row.children[3].classList.toggle('on', c.speed === 5); };
   paint();
   slider(box, { label: 'התקדמות בקולדאון (progress)', min: 0, max: 1, step: 0.01, def: 0, value: c.p, help: 'איפה אנחנו בקולדאון: 0 = הרגע התחיל והפס מלא, 1 = נגמר. הזמן עומד במקום שבו עוזבים; "הפעל" מריץ אותו (cooldown_duration_sec במשחק: 30 שניות).' }, (v) => { c.p = v; if (!c.playing) c.el = 99; saveIn('progress', v); paint(); }, 'in-progress');
   const t = document.createElement('p'); t.className = 'hint'; t.textContent = `אורך הקולדאון במנוע: ${dur()} שניות (cooldown_duration_sec). הכניסה ההדרגתית מתנגנת רק בהפעלה מההתחלה.`; box.append(t);
@@ -789,7 +820,7 @@ function timeline(box, name, defs) {
 }
 
 function buildParams() {
-  const box = $('params'); box.textContent = '';
+  const box = $('params'); box.textContent = ''; syncPad();
   const name = stage.id, defs = protos[name]?.mod.params || [], vals = paramsOf(name);
   $('fxFile').textContent = `effects/${name}.js`;
   $('stageTitle').textContent = protos[name]?.mod.meta?.title || stage.label;
@@ -807,7 +838,7 @@ function buildParams() {
       b.onclick = () => { store.set(`swlab:pg:${name}`, g); buildParams(); };
       bar.append(b);
     }
-    box.append(bar);
+    box.append(bar); padObs.observe(bar);
   }
   if (pick === 'תזמון') { timeline(box, name, defs); return; }
   let group = null;
@@ -837,6 +868,8 @@ async function selectStage(id) {
   if (!stage.song) { au.pause(); audioDriven = false; }
   if (location.hash.slice(1) !== stage.id) history.replaceState(null, '', `#${stage.id}`);
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.id === stage.id);
+  const nav = $('tabs'), onB = nav.querySelector('.on');   // the active tab stays in view in the scrolling row
+  if (onB) nav.scrollLeft += onB.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - onB.offsetWidth) / 2;
   try { for (const n of DEPS[stage.id] || [stage.id]) await loadProto(n); } catch (e) { say(`effects/${stage.id}.js: ${e.message}`); }
   store.set('swlab:stage', stage.id);
   resetSim(); restoreInputs(); buildInputs(); buildParams();
@@ -865,10 +898,10 @@ function drawMore(m, colBytes) {
   for (const x of document.querySelectorAll('.vseg')) x.classList.toggle('on', x.dataset.view === (cols ? 'cols' : 'ab'));
   cv.current.parentElement.hidden = cols;
   if (cols && !box.classList.contains('inline')) { box.classList.add('inline'); cv.proto.parentElement.after(box); }
-  if (!cols && box.classList.contains('inline')) { box.classList.remove('inline'); document.querySelector('.strips').after(box); }
+  if (!cols && box.classList.contains('inline')) { box.classList.remove('inline'); $('rail').querySelector('.strips').append(box); }
   box.hidden = !cols; if (!cols) return;
   const row = box.querySelector('.row');
-  while (moreCv.length < k) { const f = document.createElement('figure'), c = document.createElement('canvas'); c.width = 60; c.height = 600; const cap = document.createElement('figcaption'); cap.textContent = `${moreCv.length + 2}`; f.append(c, cap); row.append(f); moreCv.push(c); }
+  while (moreCv.length < k) { const f = document.createElement('figure'), c = document.createElement('canvas'); c.width = 60; c.height = 600; const cap = document.createElement('figcaption'); cap.textContent = `${moreCv.length + 2}`; f.append(c, cap); row.append(f); moreCv.push(c); fitObs.observe(c); }
   moreCv.forEach((c, i) => { c.parentElement.hidden = i >= k; });
   for (let i = 0; i < k; i++) if (colBytes[i + 1]) draw(moreCv[i], colBytes[i + 1], pipes.proto);
 }

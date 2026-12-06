@@ -22,6 +22,19 @@ dither noise. Inputs per stage: SHOUT has a bar slider, a voice level and simula
 drain after the grace). The punch stages have the 30/55/80/95 buttons, a punch every second, a song's beat grid
 (`music/beats.json`, no audio) and the real bag's punches. COOLDOWN has restart, ×1/×5 and a progress scrub.
 
+## Layout: sticky header, pinned strips (Yarden 6.12)
+
+- The header (take over, strip state, bridge badge, tabs) is sticky and also holds the tab's **call-to-action row** (`cta()` in `lab.js`, one
+  scrollable row on the phone): SHOUT the shout buttons (1 s, 3 s, **צעקה בינונית** = 3 s at multiplier 1.5, strong to the end) and reset; the punch tabs (FIGHT, whole punch, rise, flash, full strip) the 30/55/80/95
+  buttons and the auto-punch toggle; COOLDOWN play / restart; K.O. the K.O.! button; STANDBY restart. They call the same functions as the buttons
+  lower in the page (a header button has id `cta-<id>`), and the same `paint()` repaints both, so a running auto-punch shows pressed in both places.
+- The strips (A, B and, in the "all columns" view, the other columns) sit in a sticky left rail (`.rail`) as tall as the viewport below the header;
+  the params scroll beside it. The header's height is written to `--hdr` (ResizeObserver) and drives the rail, the sticky param tabs and
+  `scroll-padding-top`, so anchors and focus never land under the header. Each canvas's pixel buffer follows its CSS box at the device pixel ratio (`fitCanvas`).
+- Test: `PLAYWRIGHT_CORE=~/dev/meat-watch/node_modules/playwright-core CHROMIUM=/usr/bin/chromium node simulator/web/lab/test/header_rail_e2e.mjs [shots-dir]`
+  (own static server, no bridge; phone 400x850 at DPR 2 and desktop 1300x800: strips pinned and visible when scrolled to the bottom, header buttons visible
+  and working, header <= 25 % of the height, no horizontal overflow, no page errors, anchors not under the header).
+
 ## Take over the strip
 
 **השתלט על הפס** sends the chosen side (A or B) to the real strip through the bridge, with the same gamma and dither as the game.
