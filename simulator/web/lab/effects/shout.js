@@ -29,6 +29,13 @@ export const params = [
   { group: 'הבהוב', key: 'hzMid', label: 'מהירות כשמתחיל להאיץ', min: 1, max: 10, step: 0.5, def: 8 },
   { group: 'הבהוב', key: 'hzFast', label: 'מהירות בבר מלא', min: 4, max: 25, step: 0.5, def: 14 },
   { group: 'הבהוב', key: 'depthSlow', label: 'עומק בהתחלה', min: 0, max: 1, step: 0.05, def: 0.25 },
+  { group: 'הבהוב', key: 'flickOffMs', label: 'כמה זמן כבוי בכל הבהוב (מילישניות, 0 = שליש מכל מחזור)', min: 0, max: 400, step: 10, def: 0 },
+  { group: 'הבהוב', key: 'flickTo', label: 'למה הוא מתחלף (0 כיבוי, 1 צבע אחד, 2 סבב צבעים לפי הסדר, 3 צבע אקראי מהסבב)', min: 0, max: 3, step: 1, def: 0 },
+  { group: 'הבהוב', key: 'flickColor', type: 'color', label: 'הצבע (באפשרות 1)', def: '#ffffff' },
+  { group: 'הבהוב', key: 'flickCols', label: 'צבעי הסבב (0 = צבעי טאב "מעבר צבעים", 1 = שלושה משלו)', min: 0, max: 1, step: 1, def: 0 },
+  { group: 'הבהוב', key: 'flickC1', type: 'color', label: 'סבב: צבע 1', def: '#ffffff' },
+  { group: 'הבהוב', key: 'flickC2', type: 'color', label: 'סבב: צבע 2', def: '#bfd9ff' },
+  { group: 'הבהוב', key: 'flickC3', type: 'color', label: 'סבב: צבע 3', def: '#000000' },
   { group: 'הבהוב', key: 'depthFast', label: 'עומק בבר מלא', min: 0, max: 1, step: 0.05, def: 0.7 },
   { group: 'ניצוצות', key: 'sparkOn', label: 'פעיל (0 כבוי, 1 נקודות, 2 קשתות)', min: 0, max: 2, step: 1, def: 1 },
   { group: 'ניצוצות', key: 'sparkColor', type: 'color', label: 'צבע הניצוצות', def: '#bfd9ff' },
@@ -111,12 +118,22 @@ export function render(t, inp, out) {
 
   // Flicker: phase integrates the rising rate, so speeding up never jumps.
   const f = p.flickStyle > 0 ? flick(p, x) : null;
-  let dipBody = 1, dipHead = 1;
+  // Each dip moves the lit LEDs `depth` of the way to the dip colour: black (off), one colour, or the next colour of a
+  // rotation (in order or random; the colour-cycle tab's colours or three of its own). The dip lasts flickOffMs.
+  let dipBody = 0, dipHead = 0, dipCol = [0, 0, 0];
   if (f) {
-    s.ph = ((s.ph ?? 0) + dt * f.hz) % 1;
-    const off = s.ph < 0.35;                     // a short dip each cycle reads as flicker, not breathing
-    if (p.flickStyle === 1) { dipBody = off ? 1 - f.depth : 1; dipHead = dipBody; }
-    else if (p.flickStyle === 2) dipHead = off ? 1 - f.depth : 1;
+    const ph = (s.ph ?? 0) + dt * f.hz;
+    if (ph >= 1) s.fi = p.flickTo === 3 ? Math.floor(Math.random() * 3) : (s.fi ?? 0) + 1;   // a new dip: next colour
+    s.ph = ph % 1;
+    const duty = p.flickOffMs > 0 ? clamp((p.flickOffMs / 1000) * f.hz, 0.05, 0.9) : 0.35;
+    const off = s.ph < duty;                     // a short dip each cycle reads as flicker, not breathing
+    if (p.flickTo === 1) dipCol = hexRgb(p.flickColor);
+    else if (p.flickTo >= 2) {
+      const pal = (p.flickCols ? [p.flickC1, p.flickC2, p.flickC3] : [p.cycC1, p.cycC2, p.cycC3].slice(0, p.cycCount)).map(hexRgb);
+      dipCol = pal[(s.fi ?? 0) % pal.length];
+    }
+    if (p.flickStyle === 1) { dipBody = off ? f.depth : 0; dipHead = dipBody; }
+    else if (p.flickStyle === 2) dipHead = off ? f.depth : 0;
     // style 3 (shimmer) is per LED below
   } else s.ph = 0;
 
@@ -168,8 +185,8 @@ export function render(t, inp, out) {
       col = base.map((ch) => vv * (ch + (1 - ch) * ww));
     }
     let k = i + 1 === lit ? dipHead : dipBody;
-    if (col && f && p.flickStyle === 3) k = 1 - f.depth * (Math.random() < 0.5 ? Math.random() : 0);
-    let r = col ? col[0] * k : 0, g = col ? col[1] * k : 0, b = col ? col[2] * k : 0;
+    if (col && f && p.flickStyle === 3) k = f.depth * (Math.random() < 0.5 ? Math.random() : 0);
+    let r = col ? lerp(col[0], dipCol[0], k) : 0, g = col ? lerp(col[1], dipCol[1], k) : 0, b = col ? lerp(col[2], dipCol[2], k) : 0;
     if (col) for (const a of s.arcs) {
       if (a.bolt) {
         const d = a.pos - i;                                   // LEDs behind the head (fractional, so it glides)
