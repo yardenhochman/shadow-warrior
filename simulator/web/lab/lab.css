@@ -92,3 +92,8 @@ select { font: inherit; color: var(--fg); background: var(--card); border: 1px s
 figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
 .tl-row.live .tl-label { color: var(--acc); font-weight: 600; }
 .tl-row.live .tl-bar { opacity: 1; box-shadow: 0 0 0 2px var(--acc); }
+/* start/end handles grab in the upper half and the peak (●) in the lower half, so overlapping handles stay reachable */
+.tl-row { min-height: 44px; }
+.tl-h.from, .tl-h.to { height: 20px; z-index: 1; }
+.tl-h.peak { top: 14px; height: 24px; }
+.tl-h.peak::after { top: 6px; }
