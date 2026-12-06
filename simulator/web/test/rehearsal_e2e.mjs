@@ -300,9 +300,11 @@ async function burstAndInactivity(round, { expectKo, burst = true }) {
   const cool = await waitState('COOLDOWN', 20000);
   const tC = await now();
   const sinceLast = (tC - lastP) / 1000;
-  const log = await logSince(lastP, tC + 200);
-  check(cool != null && sinceLast > 11.5 && sinceLast < 14, `round ${round}: no punches -> COOLDOWN ${sinceLast.toFixed(1)} s after the last punch (spec 12 s; reason ${log.at(-1).reason})`);
-  check(log.at(-1).reason === 'InactivityTimeout', `round ${round}: ended by inactivity (${log.at(-1).reason}; ${log.at(-1).summary})`);
+  await sleep(1200); // the end-of-game info arrives in a later frame than the first COOLDOWN one
+  const log = await logSince(lastP, tC + 1500);
+  const endInfo = log.filter((x) => x.reason).at(-1) ?? log.at(-1);
+  check(cool != null && sinceLast > 11.5 && sinceLast < 14, `round ${round}: no punches -> COOLDOWN ${sinceLast.toFixed(1)} s after the last punch (spec 12 s; reason ${endInfo.reason})`);
+  check(endInfo.reason === 'InactivityTimeout', `round ${round}: ended by inactivity (${endInfo.reason}; ${endInfo.summary})`);
   // the warning starts when 5 s are left of the 12 s, i.e. 7 s after the last punch (the end itself comes on the 1 s monitor tick, 12-13 s)
   const quiet = log.filter((x) => x.t > lastP + 1000 && x.t < lastP + 6700 && x.st === 'FIGHT'), warn = log.filter((x) => x.t >= lastP + 7000 && x.t < tC - 300 && x.st === 'FIGHT');
   check(mx(quiet, 'heart') < SILENT && mx(warn, 'heart') > AUDIBLE, `round ${round}: the heartbeat only in the last 5 s (RMS before ${f4(mx(quiet, 'heart'))}, last 5 s peak ${f4(mx(warn, 'heart'))})`);
