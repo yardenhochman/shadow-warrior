@@ -17,7 +17,7 @@ const FPS = 30;
 const STAGES = [
   { id: 'standby', label: 'STANDBY', kind: 'standby' },
   { id: 'shout', label: 'SHOUT', kind: 'shout', scene: true },
-  { id: 'fight', label: 'FIGHT ביט', kind: 'punch', scene: true, song: true, meter: true },
+  { id: 'fight', label: 'FIGHT ריקוד+מד', kind: 'punch', scene: true, song: true, meter: true },
   { id: 'punch', label: 'מכה', kind: 'punch', scene: true, song: true, meter: true },
   { id: 'rise', label: 'עלייה/ירידה', kind: 'punch', scene: true },
   { id: 'fullstrip', label: 'פס מלא', kind: 'punch', scene: true, song: true },
@@ -26,7 +26,7 @@ const STAGES = [
   { id: 'ko', label: 'K.O.', kind: 'ko', scene: true, song: true },
 ];
 // proto files each stage needs (punch composes three others)
-const DEPS = { punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx'] };
+const DEPS = { punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
 // Settings (swlab:* keys) live on the PC (the bridge's /lab/state) so the phone and the PC agree; this browser's localStorage is the cache (store.js).
 const store = createStore({ who: /Mobi|Android/.test(navigator.userAgent) ? 'phone' : 'pc' });
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };
@@ -90,7 +90,9 @@ function resetSim() {
   // meter: the FIGHT activity meter (meter.js, a port of brain-rs meter.rs) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: what its tier adds to a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
   sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, coolT0: 0, coolSpeed: 1, beatT0: 0, manual: false,
-    meter: fp ? new ActivityMeter(meterStyleOf(fp), meterConstsOf(fp)) : null, accents: [], accId: 0 };
+    meter: null, meterManual: true, meterLevel: 0, accents: [], accId: 0 };
+  // the meter is parked by hand (the slider under its bar, default) or fed by the punches; restoreInputs puts Yarden's choice back
+  if (fp) sim.meter = new ActivityMeter(meterStyleOf(fp), meterConstsOf(fp, { on: sim.meterManual, level: sim.meterLevel }));
 }
 function punch(power) {
   const sc = scorePunch(cfg, power, 1);
@@ -123,7 +125,7 @@ function stepModel(dt) {
     }
     const el = $('in-energy'); if (el && document.activeElement !== el) { el.value = sim.energy; el.parentElement.querySelector('output').textContent = sim.energy.toFixed(2); }
   }
-  if (sim.meter) { const fp = paramsOf('fight'); sim.meter.setStyle(meterStyleOf(fp), meterConstsOf(fp)); current.setMeter(meterCfgOf(fp)); }
+  if (sim.meter) { const fp = paramsOf('fight'); sim.meter.setStyle(meterStyleOf(fp), meterConstsOf(fp, { on: sim.meterManual, level: sim.meterLevel })); current.setMeter(meterCfgOf(fp)); }
   const gap = 1 / Math.max(0.1, sim.autoRate);
   while (sim.auto && sim.t >= sim.nextAuto) { punch(sim.autoPower); sim.nextAuto += gap; if (sim.nextAuto < sim.t - 1) sim.nextAuto = sim.t + gap; }
   sim.meter?.advance(dt); // after this frame's punches, as the game does
@@ -285,6 +287,7 @@ function restoreInputs() {
   const o = ins();
   if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; }
   if (Number.isFinite(o.autoPower)) sim.autoPower = o.autoPower;
+  if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterLevel)) sim.meterLevel = o.meterLevel; }   // default: the meter parked by hand
   if (Number.isFinite(o.autoRate)) sim.autoRate = o.autoRate;
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
   if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = -o.progress * d; }
@@ -368,12 +371,15 @@ function punchInputs(box) {
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
+  if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מד הפעילות ומפעילה את אפקטי השלב. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
   const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
   mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
   const auto = buttons(wrap, [['', () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); }]]);
   // the auto-punch (Yarden 6.12: test the FIGHT meter without hammering the buttons): N punches a second at power P, start / stop
-  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (פעמיים בשנייה בעוצמה 85 מביאות את המד לשלב 3 תוך ~16 שניות).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
-  slider(wrap, { label: 'עוצמת המכה האוטומטית', min: 0, max: 100, step: 1, def: stage.meter ? 85 : 55, value: sim.autoPower, help: 'עוצמה 0–100, כמו כפתורי המכה. הכפתורים למעלה ממשיכים לתת מכה בודדת (גם הם מזינים את המד).' }, (v) => { sim.autoPower = v; saveIn('autoPower', v); paint(); }, 'in-autoPower');
+  slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (במצב "מד מהמכות": פעמיים בשנייה בעוצמה 85 מביאות את המד לשלב 3 תוך ~16 שניות; במצב ידני הן מפעילות את האפקטים ברמה שהמד חונה בה).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
+  // the auto-punch's power is a detail (85 by default, as the game's heavies): out of the primary view
+  const adv = document.createElement('details'); adv.className = 'shared'; const asum = document.createElement('summary'); asum.textContent = 'מתקדם: עוצמת המכה האוטומטית'; adv.append(asum); wrap.append(adv);
+  slider(adv, { label: 'עוצמת המכה האוטומטית', min: 0, max: 100, step: 1, def: stage.meter ? 85 : 55, value: sim.autoPower, help: 'עוצמה 0–100, כמו כפתורי המכה. הכפתורים למעלה ממשיכים לתת מכה בודדת.' }, (v) => { sim.autoPower = v; saveIn('autoPower', v); paint(); }, 'in-autoPower');
   const paint = () => {
     hint.textContent = `עוצמה 0–100. מ-${festiveAt()} המכה חגיגית בהדרגה, מ-${strongAt()} היא "מכה חזקה".`; more.textContent = punchHintText();
     [...row.children].forEach((b, i) => { b.textContent = label(POW[i]); });
@@ -398,18 +404,31 @@ function meterBox(box) {
   el('div', 'mcap', w).textContent = 'מילוי המד (שלבים 1 · 2 · 3 בסימונים)';
   const fbar = el('div', 'mbar small', w, 'mFullBar'), ffill = el('i', null, fbar, 'mFullFill');
   el('div', 'mcap', w).textContent = 'פס מלא: כמה הריקוד ממלא את הפס';
+  // the meter by hand (Yarden 6.12: park it at any level and see that level's palette and effects): the bar itself is draggable (tier marks on it),
+  // the slider is the fine control; punches (buttons, the bag, the auto-punch) still fire the effects at the parked level
+  const setManual = (on) => { sim.meterManual = on; saveIn('meterManual', on); if (on) { sim.meterLevel = +sim.meter.level.toFixed(2); saveIn('meterLevel', sim.meterLevel); } };
+  const modes = buttons(w, [['מד ידני', () => setManual(true), 'mManual'], ['מד מהמכות', () => setManual(false), 'mAuto']]);
+  const park = (v) => { sim.meterManual = true; sim.meterLevel = Math.min(1, Math.max(0, +v.toFixed(2))); saveIn('meterManual', true); saveIn('meterLevel', sim.meterLevel); };
+  const lvl = slider(w, { label: 'רמת המד (ידני). סימוני השלבים על הפס: 0.2 · 0.5 · 0.8', min: 0, max: 1, step: 0.01, def: 0, value: sim.meterLevel, help: 'במצב "מד ידני" המד נשאר בדיוק ברמה הזאת (בלי התרוקנות), והפלטה והאפקטים של הרמה מוצגים. אפשר גם לגרור על הפס עצמו. מכות (כפתורים, שק, אוטומטי) ממשיכות להפעיל את האפקטים ברמה שבחרת. "מד מהמכות" = המד נטען ומתרוקן מהמכות, כמו במשחק.' }, park, 'in-meterLevel');
+  const drag = (e) => { if (!sim.meterManual) return; const r = bar.getBoundingClientRect(); park((e.clientX - r.left) / r.width); };
+  bar.classList.add('drag');
+  bar.addEventListener('pointerdown', (e) => { if (!sim.meterManual) return; e.preventDefault(); bar.setPointerCapture(e.pointerId); drag(e); bar.onpointermove = drag; });
+  const stop = () => { bar.onpointermove = null; }; bar.addEventListener('pointerup', stop); bar.addEventListener('pointercancel', stop);
   const pal = el('div', 'mpal', w, 'mPal'), chips = PALETTE_NAMES.map((n) => { const c = el('span', null, pal); const sw = el('i', null, c); const t = el('em', null, c); t.textContent = n; return { c, sw, t }; });
   const info = el('p', 'muted mono mnum', w, 'mInfo'), rust = el('p', 'muted mono mnum', w, 'mRust');
   const hint = el('p', 'hint', w); hint.textContent = 'המד נטען ממכות חזקות ורצופות (עוצמה² × קצב) ומתרוקן כשהן נפסקות. כל כפתור מכה והמכה האוטומטית מזינים אותו. צד A מריץ את meter.rs האמיתי עם אותם מפתחות משחק (לא עם הקבועים).';
   buttons(w, [['איפוס המד', () => { const was = sim.auto; resetSim(); restoreInputs(); sim.auto = was; sim.nextAuto = sim.t; }, 'mReset']]);
   box.append(w);
-  meterEls = { tier, fill, marks, ffill, chips, info, rust, w };
+  meterEls = { tier, fill, marks, ffill, chips, info, rust, w, modes, lvl };
 }
 function meterUI() {
   const e = meterEls, m = sim?.meter;
   if (!e || !m || !e.w.isConnected) return;
   const lv = m.level, at = [m.c.tierAt1, m.c.tierAt2, m.c.tierAt3];
   e.fill.style.width = `${(lv * 100).toFixed(1)}%`;
+  [...e.modes.children].forEach((b, i) => b.classList.toggle('on', i === 0 ? sim.meterManual : !sim.meterManual));
+  e.lvl.parentElement.classList.toggle('dim', !sim.meterManual);
+  if (document.activeElement !== e.lvl) { e.lvl.value = sim.meterLevel; e.lvl.parentElement.querySelector('output').textContent = String(sim.meterLevel); }
   const own = [1, 0.45, 0.08], col = mixPalette({ base: own, strong: own }, m.palette).base;
   e.fill.style.background = `rgb(${col.map((v) => Math.round(v * 255)).join(',')})`;
   e.marks.forEach((u, i) => { u.style.left = `${at[i] * 100}%`; u.classList.toggle('on', m.rawTier > i); u.classList.toggle('cap', i + 1 > m.style.maxTier); });
@@ -418,9 +437,9 @@ function meterUI() {
   e.tier.textContent = `שלב ${m.tier} · ${TIER_NAMES[m.tier]}${cap}`;
   const w3 = [m.weights[0], m.weights[1], m.weights[2]], pc = [[1, 0.35, 0.08], [0.25, 1, 0.15], [0.2, 0.32, 1]];
   e.chips.forEach((c, i) => { c.sw.style.background = `rgb(${pc[i].map((v) => Math.round(v * 255)).join(',')})`; c.sw.style.opacity = String(0.25 + 0.75 * w3[i]); c.t.textContent = `${PALETTE_NAMES[i]} ${Math.round(w3[i] * 100)}%`; c.c.classList.toggle('on', w3[i] > 0.5); });
-  e.info.textContent = `JS  רמה ${lv.toFixed(3)} · שלב ${m.tier} · פס מלא ${m.background.toFixed(3)} · פעילות ${m.activity.toFixed(2)}`;
+  e.info.textContent = `JS ${sim.meterManual ? 'ידני' : 'מהמכות'} · רמה ${lv.toFixed(3)} · שלב ${m.tier} · פס מלא ${m.background.toFixed(3)} · פעילות ${m.activity.toFixed(2)}`;
   const r = current?.meterStatus();
-  e.rust.textContent = r ? `Rust רמה ${r.level.toFixed(3)} · שלב ${r.tier} · פס מלא ${r.background.toFixed(3)} · Δרמה ${(lv - r.level).toFixed(3)}` : 'Rust: אין (wasm לא נטען)';
+  e.rust.textContent = r ? `Rust (מהמכות) רמה ${r.level.toFixed(3)} · שלב ${r.tier} · פס מלא ${r.background.toFixed(3)}${sim.meterManual ? '' : ` · Δרמה ${(lv - r.level).toFixed(3)}`}` : 'Rust: אין (wasm לא נטען)';
 }
 
 // ---------------------------------------------------------------- what the A (current) side reads from the engine, per stage
@@ -547,7 +566,7 @@ function timeline(box, name, defs) {
   const get = () => paramsOf(name);
   const set = (k, v) => { const s = store.get(`swlab:p:${name}`) || {}; s[k] = v; store.set(`swlab:p:${name}`, s); };
   const wrap = document.createElement('div'); wrap.className = 'tl'; box.append(wrap);
-  const help = document.createElement('p'); help.className = 'muted'; help.textContent = 'קו לבן = התחלה וסוף (תופסים מלמעלה). עיגול ● = שיא (תופסים מלמטה). ידית נצמדת לקצה של אפקט אחר כשהיא קרובה. שורה כתומה = פועלת עכשיו. הפס התחתון: מלאות הבר.';
+  const help = document.createElement('p'); help.className = 'muted'; help.textContent = `קו לבן = התחלה וסוף (תופסים מלמעלה). עיגול ● = שיא (תופסים מלמטה). ידית נצמדת לקצה של אפקט אחר כשהיא קרובה. שורה כתומה = פועלת עכשיו. הפס התחתון: ${protos[name].mod.meta.axis || 'מלאות הבר'}.`;
   wrap.append(help);
   const guide = document.createElement('div'); guide.className = 'tl-guide'; guide.hidden = true;
   const area = document.createElement('div'); area.className = 'tl-area'; wrap.append(area); area.append(guide);
@@ -598,7 +617,7 @@ function timeline(box, name, defs) {
   }
   // the bar fill under the rows
   const row = document.createElement('div'); row.className = 'tl-row';
-  const lab = document.createElement('div'); lab.className = 'tl-label'; lab.textContent = 'מלאות הבר';
+  const lab = document.createElement('div'); lab.className = 'tl-label'; lab.textContent = protos[name].mod.meta.axis || 'מלאות הבר';
   const track = document.createElement('div'); track.className = 'tl-track tl-fill';
   const cur = document.createElement('div'); cur.className = 'tl-cur'; track.append(cur);
   for (const t of [0, 25, 50, 75, 100]) { const m = document.createElement('span'); m.className = 'tl-tick'; m.style.left = `${t}%`; m.textContent = `${t}%`; track.append(m); }
@@ -704,7 +723,7 @@ function loop(now) {
   try {
     stepModel(dt);
     audioTick();
-    tlCursor?.(sim.energy);
+    tlCursor?.(protos[stage.id]?.mod.meta?.axisValue?.(sim) ?? sim.energy);
     meterUI();
     const inp = inputsNow(dt); lastInp = inp;
     const m = protos[stage.id]?.mod, k = m?.meta?.strips ?? 1;

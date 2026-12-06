@@ -33,6 +33,7 @@ export function render(t, inp, out) {
   const r = new Float32Array(out.length);
   inp.sub('rise', t, r);
   for (let i = 0; i < inp.n; i++) if (r[i * 3] + r[i * 3 + 1] + r[i * 3 + 2] > 0) { out[i * 3] = r[i * 3]; out[i * 3 + 1] = r[i * 3 + 1]; out[i * 3 + 2] = r[i * 3 + 2]; }
+  if (inp.opts?.accents === 0) return; // called from the FIGHT tab with its tier effects switched off
   const x = new Float32Array(out.length); // the meter's tier effects, added over everything (accent layer, Blend::Add)
   inp.sub('tierfx', t, x);
   for (let i = 0; i < out.length; i++) out[i] = Math.min(1, out[i] + x[i]);

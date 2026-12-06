@@ -6,8 +6,10 @@
 //   storm heavies LIGHTNING / THUNDERCLAP / HAIL and storm hooks GUST / RUMBLE (tier 3).
 // All ported 1:1 except what an accent does to the ambient under it: the Rust layer can only add light (its ambient buffer is empty,
 // so dim_all is a no-op there as well), and so does this. Per column (inp.col), like the Rust strips; accents come from the lab's
-// meter (inp.accents: { id, t, preset, tier, kind, power, gain }).
+// meter (inp.accents: { id, t, preset, tier, kind, power, gain, cols }); cols = the colours Yarden picked per effect in the FIGHT tab
+// (hex, or null = the game's own), applied as the hue (offsets between an effect's layers kept) with the picked saturation and brightness.
 import { hsv, bagDistance, riseUpSec, clamp } from '../fxlib.js';
+import { hexHsv } from '../tierset.js';
 
 export const meta = { title: 'אפקטי שלבי המד', strips: 5, fold: 'max', note: 'אפקטים שהמד מוסיף למכות חזקות (פורט של accent.rs ושל טבלאות הסצנות).' };
 export const params = [
@@ -62,6 +64,15 @@ class Rig {
   block(b, rgb, k) { if (b >= 0 && b < NB) this.bandS(b / NB + 0.012, (b + 1) / NB - 0.012, rgb, k, 0.002); }
 }
 
+/** The colour of slot `i` of effect `f`: the game's hue `base` (+ `off`, the layer's own shift) at saturation `sat`, or the picked colour's hue
+ *  (saturation scaled by the pick's, brightness by its value). */
+function P(f, i, base, off, sat, val = 1) {
+  const c = f.cols?.[i];
+  if (!c) return hsv(base + off, sat, val);
+  const r = hsv(c.h + off, sat * c.s, val);
+  return [r[0] * c.v, r[1] * c.v, r[2] * c.v];
+}
+
 /** One effect of `f` at age `a` on rig `r` (the presets' `fx`, for the kinds the meter plays). */
 function drawFx(r, f, a) {
   const c = r.cf, inner = r.inner, innerDelay = (slow) => (inner ? 0 : slow), col = r.col, x0 = f.x0;
@@ -72,8 +83,8 @@ function drawFx(r, f, a) {
       if (ac < 0) return;
       const rr = 1.1 * ac, env = 0.65 * Math.exp(-ac / 0.2);
       for (const s of [1, -1]) {
-        r.blob(x0 + s * rr, 0.035, hsv(f.hue + 12, 0.75, 1), env);
-        r.band(Math.min(x0, x0 + s * rr), Math.max(x0, x0 + s * rr), hsv(f.hue - 10, 1, 1), 0.15 * env);
+        r.blob(x0 + s * rr, 0.035, P(f, 0, f.hue, 12, 0.75), env);
+        r.band(Math.min(x0, x0 + s * rr), Math.max(x0, x0 + s * rr), P(f, 0, f.hue, -10, 1), 0.15 * env);
       }
       return;
     }
@@ -81,17 +92,17 @@ function drawFx(r, f, a) {
       const k = Math.floor(a / 0.12);
       if (k < 5 && a - k * 0.12 < 0.07) {
         const hue = [f.hue, 0, 300, 232, 112][k];
-        for (let b = 0; b < NB; b++) if ((b + col + k) % 2 === 1) r.block(b, hsv(hue, 0.85, 1), 0.85);
+        for (let b = 0; b < NB; b++) if ((b + col + k) % 2 === 1) r.block(b, P(f, k, hue, 0, 0.85), 0.85);
       }
       return;
     }
     case 'retro:heavy:1': { // PIXEL BLAST: a white block, then blocks racing both ways
       const bt = 0.15;
-      if (a < bt) { if (inner) r.block(b0, [1, 1, 1], 0.6); return; }
+      if (a < bt) { if (inner) r.block(b0, f.cols?.[0] ? P(f, 0, 0, 0, 1) : [1, 1, 1], 0.6); return; }
       const ab = a - bt, rr = Math.floor(ab * 16), env = Math.exp(-ab / 0.5);
       for (const s of [1, -1]) {
-        r.block(b0 + s * rr, hsv(f.hue + 50 * rr, 0.9, 1), 0.9 * env);
-        r.block(b0 + s * (rr - 1), hsv(f.hue + 50 * rr + 30, 0.9, 1), 0.35 * env);
+        r.block(b0 + s * rr, P(f, 1, f.hue, 50 * rr, 0.9), 0.9 * env);
+        r.block(b0 + s * (rr - 1), P(f, 1, f.hue, 50 * rr + 30, 0.9), 0.35 * env);
       }
       return;
     }
@@ -99,21 +110,21 @@ function drawFx(r, f, a) {
       const at = a - innerDelay(0.1);
       if (at < 0) return;
       const b = Math.floor(x0 * NB + at * 14), env = Math.exp(-at / 0.6);
-      r.block(b, hsv(f.hue + 25, 0.6, 1), 0.95 * env);
-      r.block(b - 1, hsv(f.hue, 0.95, 1), 0.6 * env);
-      r.block(b - 2, hsv(f.hue - 15, 1, 1), 0.25 * env);
+      r.block(b, P(f, 0, f.hue, 25, 0.6), 0.95 * env);
+      r.block(b - 1, P(f, 0, f.hue, 0, 0.95), 0.6 * env);
+      r.block(b - 2, P(f, 0, f.hue, -15, 1), 0.25 * env);
       return;
     }
     case 'storm:hook:0': { // GUST: a band hopping across the columns
       const j = r.order(f.dir), ac = a - j * 0.045;
       if (ac < 0) return;
       const env = ac < 0.02 ? ac / 0.02 : Math.exp(-(ac - 0.02) / 0.1), x = x0 + 0.08 * j - 0.1;
-      r.bandS(x - 0.1, x + 0.1, hsv(f.hue, 0.55, 1), 0.55 * env, 0.06);
+      r.bandS(x - 0.1, x + 0.1, P(f, 0, f.hue, 0, 0.55), 0.55 * env, 0.06);
       return;
     }
     case 'storm:hook:1': { // RUMBLE
       const env = Math.exp(-a / 0.2) * (0.6 + 0.4 * Math.sin(a * 55 + c));
-      r.bandS(x0 - 0.2, x0 + 0.2, hsv(f.hue, 0.7, 1), 0.4 * env, 0.08);
+      r.bandS(x0 - 0.2, x0 + 0.2, P(f, 0, f.hue, 0, 0.7), 0.4 * env, 0.08);
       return;
     }
     case 'storm:heavy:0': { // LIGHTNING: columns struck one after the other
@@ -126,7 +137,7 @@ function drawFx(r, f, a) {
         const h = hash(f.seed + c, Math.floor(r.x(i) * 18));
         if (h < 0.2) continue;
         const hot = h > 0.75;
-        r.addPx(i, hsv(hot ? f.hue : 235, hot ? 0.4 : 0.55, 1), 0.95 * env * fl * (0.4 + 0.6 * h));
+        r.addPx(i, hot ? P(f, 0, f.hue, 0, 0.4) : P(f, 1, 235, 0, 0.55), 0.95 * env * fl * (0.4 + 0.6 * h));
       }
       return;
     }
@@ -134,8 +145,8 @@ function drawFx(r, f, a) {
       const b = 0.18;
       if (a < b) return;
       const ab = a - b;
-      r.bandS(0, 1, hsv(f.hue, 0.12, 1), 0.85 * Math.exp(-ab / 0.06), 0.01);
-      r.bandS(0, 1, hsv(f.hue + 25, 0.7, 1), 0.25 * Math.exp(-ab / 0.4) * (0.6 + 0.4 * Math.sin(ab * 40 + c)), 0.05);
+      r.bandS(0, 1, P(f, 0, f.hue, 0, 0.12), 0.85 * Math.exp(-ab / 0.06), 0.01);
+      r.bandS(0, 1, P(f, 0, f.hue, 25, 0.7), 0.25 * Math.exp(-ab / 0.4) * (0.6 + 0.4 * Math.sin(ab * 40 + c)), 0.05);
       return;
     }
     case 'storm:heavy:2': { // HAIL: nine pellets falling and bouncing
@@ -145,7 +156,7 @@ function drawFx(r, f, a) {
         const at = a - t0, xs = 0.6 + 0.4 * hash(k, c);
         let x = xs - 2.4 * at * at;
         if (x < 0.02) { const bounce = at - Math.sqrt(xs / 2.4); x = 0.02 + Math.max(0, 0.35 * bounce - 1.5 * bounce * bounce); }
-        r.blob(x, 0.012, [0.9, 0.95, 1], 0.9 * (1 - a / f.dur));
+        r.blob(x, 0.012, f.cols?.[0] ? P(f, 0, 0, 0, 1) : [0.9, 0.95, 1], 0.9 * (1 - a / f.dur));
       }
       return;
     }
@@ -175,7 +186,7 @@ export function render(t, inp, out) {
     const start = p.waitRise >= 1 && t - s.lastHit < 0.3 ? Math.max(s.lastPeak, t) : t;
     const hue = c.tier === 'heavy' ? d.hue : pr.accents[c.id % pr.accents.length];
     if (s.live.length >= MAX_ACCENTS) s.live.shift();
-    s.live.push({ start, gain: clamp(c.gain, 0, 2), f: { preset: c.preset, tier: c.tier, kind: c.kind, hue: safeHue(hue), x0: 0.45, seed: (c.id * 37) % 1000, dir: c.id % 2 === 0 ? 1 : -1, dur: d.dur } });
+    s.live.push({ start, gain: clamp(c.gain, 0, 2), f: { preset: c.preset, tier: c.tier, kind: c.kind, hue: safeHue(hue), x0: 0.45, seed: (c.id * 37) % 1000, dir: c.id % 2 === 0 ? 1 : -1, dur: d.dur, cols: (c.cols || []).map((x) => (x ? hexHsv(x) : null)) } });
   }
   if (!s.live.length) return;
   const acc = new Float32Array(n * 3), r = s.rig;

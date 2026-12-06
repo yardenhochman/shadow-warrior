@@ -6,6 +6,10 @@
 // The lab's params (effects/fight.js) feed `style` (the game keys led.meter_* / led.fullstrip_*) and `consts` (what the Rust
 // code holds as constants: the tier thresholds, the activity decay and target divisor, the heavy / hook / full power, the full
 // strip's hold, the palette fade). Defaults are the game's current values.
+// Per-effect settings (tierset.js: on / off, meter-level range, weakest punch, brightness, colours of each tier effect, the palette
+// shifts and the dance's growth) ride in `consts.fx`; at their defaults the meter behaves exactly as meter.rs. `consts.manual` parks the
+// level at `consts.manualLevel` (Yarden 6.12: park the meter at any level and see that level's palette and effects).
+import { EFFECTS, FX_DEFAULTS, fxOf } from './tierset.js';
 
 export const METER_DEFAULTS = {
   maxTier: 1, fillSec: 20, drainSec: 3, fullSec: 3, fullDrainSec: 4, fullMinLit: 0.6, // MeterStyle::default (config.yaml led.*)
@@ -17,14 +21,15 @@ export const METER_CONSTS = {
   activityTau: 1.5, // ACTIVITY_TAU
   activityFull: 2, // ACTIVITY_FULL
   fadeSec: 1, // FADE_SEC
-  heavyPower: 75, // HEAVY_POWER
-  hookPower: 45, // HOOK_POWER
+  // HEAVY_POWER (75) and HOOK_POWER (45) are the per-effect defaults of tierset.js now (each effect has its own weakest punch)
+  manual: false, manualLevel: 0, fx: FX_DEFAULTS,
   fullPower: 30, // FULL_POWER
   fullHoldSec: 1.25, // FULL_HOLD_SEC
 };
 /** The meter's tunables / constants from the FIGHT tab's params (effects/fight.js keys). */
 export const meterStyleOf = (p) => ({ maxTier: p.maxTier, fillSec: p.fillSec, drainSec: p.drainSec, fullSec: p.fullSec, fullDrainSec: p.fullDrainSec, fullMinLit: p.fullMinLit });
-export const meterConstsOf = (p) => ({ tierAt1: p.tierAt1, tierAt2: p.tierAt2, tierAt3: p.tierAt3, hyst: p.hyst, activityTau: p.activityTau, activityFull: p.activityFull, fadeSec: p.fadeSec, heavyPower: p.heavyPower, hookPower: p.hookPower, fullPower: p.fullPower, fullHoldSec: p.fullHoldSec });
+export const meterConstsOf = (p, manual = null) => ({ tierAt1: p.tierAt1, tierAt2: p.tierAt2, tierAt3: p.tierAt3, hyst: p.hyst, activityTau: p.activityTau, activityFull: p.activityFull, fadeSec: p.fadeSec, fullPower: p.fullPower, fullHoldSec: p.fullHoldSec,
+  fx: fxOf(p), manual: !!manual?.on, manualLevel: manual?.level ?? 0 });
 /** The game's config keys (brain-rs config.yaml `led.*`, the sim's config.js keys) for the same tunables: what the A side (Rust) gets. */
 export const meterCfgOf = (p) => ({ meter_max_tier: p.maxTier, meter_fill_sec: p.fillSec, meter_drain_sec: p.drainSec, fullstrip_sec: p.fullSec, fullstrip_drain_sec: p.fullDrainSec, fullstrip_min_lit: p.fullMinLit });
 export const BEAT_LIFT_FULL = 0.6, DUCK_FULL = 0.85;
@@ -46,16 +51,20 @@ export function clampedStyle(s) {
   };
 }
 
-/** Which palette a tier shows: 0 = own (fire), 1 = arcade, 2 = storm. */
-const paletteOf = (tier) => (tier <= 1 ? 0 : tier === 2 ? 1 : 2);
+/** consts.fx over the defaults (a partial `fx` is fine). */
+const mergeFx = (fx) => Object.fromEntries(Object.entries(FX_DEFAULTS).map(([k, d]) => [k, { ...d, ...(fx?.[k] || {}) }]));
 
 export class ActivityMeter {
   constructor(style = METER_DEFAULTS, consts = METER_CONSTS) {
-    this.style = clampedStyle(style); this.c = { ...METER_CONSTS, ...consts };
     this.activity = 0; this.level = 0; this.full = 0; this.since = Infinity; this.rawTier = 0; this.weights = [1, 0, 0];
     this.heavies = 0; this.hooks = 0;
+    this.flags = new Map(); this.gates = {}; this.growGate = 1; this.cut = false; // gates: which effect / palette / growth ranges the level is in now
+    this.setStyle(style, consts);
   }
-  setStyle(style, consts) { this.style = clampedStyle(style); if (consts) this.c = { ...METER_CONSTS, ...consts }; }
+  setStyle(style, consts) {
+    this.c = { ...METER_CONSTS, ...(consts || this.c) }; this.fx = mergeFx(this.c.fx); this.style = clampedStyle(style);
+    if (this.c.manual) this.style.maxTier = 3; // a parked level is the explicit choice: the max tier does not cut it
+  }
   /** The tier that shows: from the level (with hysteresis), capped at maxTier. */
   get tier() { return Math.min(this.rawTier, this.style.maxTier); }
   /** Palette weights [arcade, storm] (the rest is the scene's own colours). */
@@ -64,45 +73,68 @@ export class ActivityMeter {
   get background() {
     if (this.style.maxTier === 0) return 0;
     const x = Math.min(1, Math.max(0, this.full));
-    return x * x * (3 - 2 * x);
+    return x * x * (3 - 2 * x) * this.growGate;
   }
 
-  /** A punch of scored intensity `power` 0..100 (`strong`: the scoring's strong tier). Returns the accents the tier adds:
-   *  [{ preset: 'inferno'|'retro'|'storm', tier: 'hook'|'heavy', kind, gain }] in the order to play them. */
+  /** A punch of scored intensity `power` 0..100 (`strong`: the scoring's strong tier). Returns the accents the tier adds, in the order to
+   *  play them: [{ preset: 'inferno'|'retro'|'storm', tier: 'hook'|'heavy', kind, gain, fx, cols }]. Which ones: the effects whose range
+   *  holds the level now (this.gates), that are on and whose weakest punch it reaches: the heat ring; ONE heavy, the kinds in turn (as
+   *  meter.rs does, an effect that is off / out of range / too strong for this punch is skipped); and, when no heavy fired, ONE hook. */
   punch(power, strong) {
     if (!Number.isFinite(power)) return [];
-    const c = this.c, p = Math.min(100, Math.max(0, power));
+    const c = this.c, p = Math.min(100, Math.max(0, power)), g = this.gates, fx = this.fx;
     this.activity += (p / 100) * (p / 100);
     if (p >= c.fullPower) this.since = 0;
-    const heavy = p >= c.heavyPower, out = [];
-    switch (this.tier) {
-      case 1: if (strong || heavy) out.push({ preset: 'inferno', tier: 'hook', kind: 1, gain: 0.6 }); break; // "Heat ring"
-      case 2: if (heavy) { out.push({ preset: 'retro', tier: 'heavy', kind: this.heavies % 3, gain: 1 }); this.heavies++; } break;
-      case 3:
-        if (heavy) { out.push({ preset: 'storm', tier: 'heavy', kind: this.heavies % 3, gain: 1 }); this.heavies++; }
-        else if (p >= c.hookPower) { out.push({ preset: 'storm', tier: 'hook', kind: this.hooks % 2, gain: 0.8 }); this.hooks++; }
-        break;
-      default: break;
+    const out = [], mk = (e) => ({ preset: e.preset, tier: e.tier, kind: e.kind, gain: e.base * fx[e.key].gain, fx: e.key, cols: fx[e.key].cols });
+    const can = (e) => g[e.key] && p >= fx[e.key].power;
+    for (const e of EFFECTS) if (e.cat === 'heat' && g[e.key] && (p >= fx[e.key].power || (fx[e.key].strong > 0 && strong))) out.push(mk(e)); // "Heat ring"
+    // a rotation over the kinds; two effects of one kind (arcade and storm ranges overlapping): the one of the higher stage
+    const rotate = (cat, kinds, turn) => {
+      for (let i = 0; i < kinds; i++) {
+        const kind = (turn + i) % kinds, pick = EFFECTS.filter((e) => e.cat === cat && e.kind === kind && can(e)).sort((a, b) => fx[b.key].from - fx[a.key].from)[0];
+        if (pick) return { e: pick, next: kind + 1 };
+      }
+      return null;
+    };
+    const heavy = rotate('heavy', 3, this.heavies);
+    if (heavy) { out.push(mk(heavy.e)); this.heavies = heavy.next; } else {
+      const hook = rotate('hook', 2, this.hooks);
+      if (hook) { out.push(mk(hook.e)); this.hooks = hook.next; }
     }
     return out;
   }
 
-  /** Advance by dt seconds: the activity fades, the level moves toward it, the tier and the palette follow. */
+  /** Is `level` inside the effect's range? The boundaries have the hysteresis (a boundary crossed upward counts until the level is `hyst`
+   *  below it), as the game's tiers have; `to` >= 1 = no upper boundary, `from` <= 0 = no lower. */
+  inRange(f) { return !!f.on && !this.cut && (f.from <= 0 || this.flags.get(f.from)) && (f.to >= 1 || !this.flags.get(f.to)); }
+
+  /** Advance by dt seconds: the activity fades, the level moves toward it (or is parked, in manual mode), the tier, the effect ranges and
+   *  the palette follow. */
   advance(dt) {
     dt = Number.isFinite(dt) ? Math.max(0, dt) : 0;
-    const s = this.style, c = this.c;
+    const s = this.style, c = this.c, man = !!c.manual;
     this.activity *= Math.exp(-dt / c.activityTau);
     if (this.activity < 1e-4) this.activity = 0;
     // the full-strip follower: up while the last punch is recent, then down so it is empty fullDrainSec after it
     this.since += dt;
     this.full = this.since <= c.fullHoldSec ? Math.min(1, this.full + dt / s.fullSec) : Math.max(0, this.full - dt / Math.max(0.25, s.fullDrainSec - c.fullHoldSec));
     const target = Math.min(1, Math.max(0, this.activity / c.activityFull));
-    this.level = target > this.level ? Math.min(target, this.level + dt / s.fillSec) : Math.max(target, this.level - dt / s.drainSec);
-    const at = [c.tierAt1, c.tierAt2, c.tierAt3];
+    if (man) this.level = Math.min(1, Math.max(0, Number.isFinite(c.manualLevel) ? c.manualLevel : 0));
+    else this.level = target > this.level ? Math.min(target, this.level + dt / s.fillSec) : Math.max(target, this.level - dt / s.drainSec);
+    const at = [c.tierAt1, c.tierAt2, c.tierAt3], hyst = man ? 0 : c.hyst;
     while (this.rawTier < 3 && this.level >= at[this.rawTier]) this.rawTier++;
-    while (this.rawTier > 0 && this.level < at[this.rawTier - 1] - c.hyst) this.rawTier--;
-    // crossfade toward the tier's palette: its weight grows linearly, the others shrink in proportion
-    const want = paletteOf(this.tier);
+    while (this.rawTier > 0 && this.level < at[this.rawTier - 1] - hyst) this.rawTier--;
+    // the level the effects' ranges see: the game's max tier cuts it just below the next tier's threshold (max tier 0: nothing plays)
+    this.cut = s.maxTier === 0;
+    const eff = s.maxTier < 3 ? Math.min(this.level, at[s.maxTier] - 1e-6) : this.level, flags = new Map();
+    for (const f of Object.values(this.fx)) for (const b of [f.from, f.to]) if (b > 0 && b < 1 && !flags.has(b)) flags.set(b, eff >= b ? true : eff < b - hyst ? false : !!this.flags.get(b));
+    this.flags = flags;
+    this.gates = Object.fromEntries(Object.entries(this.fx).map(([k, f]) => [k, this.inRange(f)]));
+    // the dance grows into the strip only inside its range (eased over 0.4 s, so leaving the range is not a jump)
+    const gw = this.gates.grow ? 1 : 0;
+    this.growGate = gw > this.growGate ? Math.min(gw, this.growGate + dt / 0.4) : Math.max(gw, this.growGate - dt / 0.4);
+    // crossfade toward the palette of the range the level is in: its weight grows linearly, the others shrink in proportion
+    const want = this.gates.palStorm ? 2 : this.gates.palArcade ? 1 : 0;
     if (this.weights[want] < 1) {
       const w = Math.min(1, this.weights[want] + dt / Math.max(1e-3, c.fadeSec));
       const others = [0, 1, 2].filter((i) => i !== want), rest = others.reduce((a, i) => a + this.weights[i], 0);

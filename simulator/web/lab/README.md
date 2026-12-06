@@ -109,12 +109,22 @@ sketch of `meter.rs` Full strip, not a byte port. `ko.js` is the explosion, beca
 so it dithers like the home strip. It covers takeover, release, a closed tab, a silent tab, no fight while held, a take
 refused in FIGHT and Stop installation unchanged. It also writes the wire bytes of the rise at 30 and 95 as PNGs: time down, LED 0 left.
 
-## FIGHT activity meter (Yarden 6.12)
+## FIGHT: ריקוד + מד פעילות (Yarden 6.12)
 
-The FIGHT tab and the whole-punch tab ("מכה") run the game's activity meter in JS: `meter.js` is a port of `brain-rs/led/src/meter.rs`
-(same constants and update order; `node simulator/web/lab/test/meter_check.mjs` re-runs the Rust tests' scenarios). Every punch (buttons, the
-auto-punch with its N-per-second and power sliders, the real bag) feeds it. The meter panel shows the level with the tier marks, the tier and
-palette, the full-strip follower, and the Rust meter's own readout from the A side (wasm, same game keys), so a drift of the port shows at once.
-Knobs: the FIGHT tab's params (groups: dance, meter, full strip, meter constants), defaults = the game's values (`meter_max_tier` is 1 in the
-game: raise it to 3 to see everything). `effects/tierfx.js` plays the tier effects (a port of presets/rig.rs, accent.rs and the heat ring /
-retro heavies / storm heavies and hooks tables); `rise.js`, `flash.js` and `punch.js` take the tier palette and the meter's beat duck.
+The FIGHT tab is the dance plus the game's activity meter, not the punch itself (the base flash / rise is the "מכה" tab); "הצג גם את המכה עצמה"
+(default on) layers that punch (punch.js, with its own params) over the dance so the tab matches the game. `meter.js` is a port of
+`brain-rs/led/src/meter.rs` (same constants and update order; `node simulator/web/lab/test/meter_check.mjs` re-runs the Rust tests' scenarios).
+The meter panel shows the level with the tier marks, the tier and palette, the full-strip follower and the Rust meter's readout from the A side.
+
+- **Manual / from punches**: "מד ידני" (default) parks the level where the slider or a drag on the bar puts it (no drain, no hysteresis, the max
+  tier does not cut it) so any level's palette and effects can be looked at; punches (buttons, bag, auto-punch) still fire the effects there.
+  "מד מהמכות" is the game: punches fill and drain it. Mode and level are stored per stage (`swlab:in:fight`). The auto-punch's power (85) is under "מתקדם".
+- **Per effect** (`tierset.js`, one param group each): the nine tier effects (heat ring; K.O. FLASH, PIXEL BLAST, FIREBALL; LIGHTNING, THUNDERCLAP, HAIL;
+  GUST, RUMBLE), the two palette shifts and the dance's growth to the full strip each have on/off and a meter-level range (from/to, defaults = the
+  game's tier thresholds 0.2 / 0.5 / 0.8); the effects also the weakest punch (75 heavy / 45 hook), brightness and colours (the game's colour until one
+  is picked). Heavies keep the game's rotation but skip an effect that is off, out of range or too strong for the punch. The "תזמון" tab shows every
+  range on the meter-level axis (`meta.axis` / `meta.axisValue` name the axis and its cursor) and the rows light up while the level is inside.
+- `test/fight_fx_check.mjs` replays a fixed punch script through the version before the per-effect settings (git `ffbc5c4`) and the current one: level,
+  tier, palette, background, accents and the tier effects' pixels must be identical at the defaults (max tier 1 and 3); it also checks the new settings.
+- `effects/tierfx.js` plays the tier effects (a port of presets/rig.rs, accent.rs and the preset tables); `rise.js`, `flash.js` and `punch.js` take the
+  tier palette and the meter's beat duck. `meter_max_tier` is 1 in the game: raise it to 3 in "מד מהמכות" to see everything; manual mode ignores it.
