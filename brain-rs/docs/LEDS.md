@@ -573,7 +573,8 @@ defaults renders what the lab shows. Check: `simulator/web/test/fight_lab_parity
   lab. The game's own strong-punch test uses the same scored value; carrying the raw power through the events was not worth it.
 * **Brightness on the strip.** Every punch flashes the whole strip pure white at full amp for 130 ms: by the duty sum about 3.0 against
   about 1.7 for the old warm weak-punch flash, and SHOUT's `whiten` 0.42 lifts the fill toward white. Neither has been measured as
-  current on the real strip: if WLED's 1800 mA limiter trips, it dims the whole strip, rise and SHOUT fill included. Measure before
+  current on the real strip: if WLED's power limiter trips (ABL `maxpwr` 1000 mA on the home controller, the station's value is unknown; "1800 mA" in older notes is set nowhere,
+  see [`docs/POWER_FLASH_CURRENT.md`](../../docs/POWER_FLASH_CURRENT.md)), it dims the whole strip, rise and SHOUT fill included. Measure before
   relying on the old "near 1 A" estimate (docs/GAME.md).
 * **The heat ring's hue.** It takes `SCENE_BASE_HUE` (6, inferno), a constant: with a pinned non-inferno FIGHT scene it keeps inferno's
   hue where the lab's "scene colour" row follows the scene.

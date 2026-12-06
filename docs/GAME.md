@@ -137,7 +137,7 @@ One energy bar, **1000 points**.
   jukebox, outside a fight, still steps on by itself. Test: `simulator/web/test/songend_e2e.mjs`.
 - **Cooldown length:** tunable, default **30 seconds** (5.12). The strip is a **yellow light that drains** (Yarden 5.12:
   "a full yellow light that slowly empties, to show how much time is left"): it starts full in warm amber-yellow (peak
-  brightness 0.6, a full strip is far under WLED's 1800 mA at the bridge's 0.7 and bus brightness 37), eases in over 0.8 s from
+  brightness 0.6, a full strip is far under WLED's power limit at the bridge's 0.7 and bus brightness 37; the limit is 1000 mA on the home controller, see the ABL note under the flash below), eases in over 0.8 s from
   the fight's last frame, and empties from the top (LED n-1) down to LED 0 with a soft edge about 3 LEDs wide, so it is
   half lit at half the cooldown and dark exactly when the cooldown ends, whatever the cooldown length (the level is a pure
   function of the progress through the cooldown: the brain sums frame time against `arena.cooldown_duration_sec`, the
@@ -175,8 +175,10 @@ One energy bar, **1000 points**.
   rise under or over it (the led crate replaces the frame, `FightScene::flash_active`; the simulator's JS beat layer and the brain's
   beat layer are kept off the strip meanwhile, and the flash also wins over a fight-start / victory moment). Pure white at full
   brightness for every punch, weak or strong (6.12, Yarden's lab values; the section "The punch as Yarden tuned it" below); all
-  columns flash together. Under WLED's 1800 mA limit: the old warm weak flash was estimated near 1 A (the bridge's brightness 0.7 and WLED's bus brightness 37); the pure white is about 1.8x that
-  by the duty sum and has not been measured on the strip, so the limiter may dim the whole strip on a rapid combo (open: measure it). A strong or festive punch's **echoes** follow it in the strong colour, each dimmer than the last: since 6.12 a light
+  columns flash together. **WLED power limit (ABL, `maxpwr`): 1000 mA on the home controller (probe JSON in `brain-rs/docs/LEDS.md`); the station's value is unknown
+  (the question to Avishai is in [POWER_FLASH_CURRENT.md](POWER_FLASH_CURRENT.md) and `EVENT_CHECKLIST.md`). "1800 mA", which older notes used, is set in no file of
+  this repo and is not used.** Against that limit the old warm weak flash was estimated near 1 A (the bridge's brightness 0.7 and WLED's bus brightness 37); the pure white is about 1.8x that
+  by the duty sum and has not been measured on the strip, so the limiter may dim the whole strip on a rapid combo (open: measure it; POWER_FLASH_CURRENT.md has the estimate per column). A strong or festive punch's **echoes** follow it in the strong colour, each dimmer than the last: since 6.12 a light
   over the frame (`led.echo_zone`, 100 % of the strip from LED 0) that holds 65 ms (half the flash) and then fades out over
   `led.echo_fade_ms` (120 ms) instead of cutting; `echo_fade_ms` 0 with zone 100 brings back the old hard whole-strip blocks. Then a light **rises** from the bottom (LED 0) and **falls** back (since 6.12 a solid **column** from LED 0 that grows to the punch's height and shrinks back, brightest at the top, with a soft head, over the background; Yarden 6.12: "a solid line, without segments". The 5.12-evening 6-LED ring jumped 20-70 LEDs a frame and the home strip, the per-LED max of the sim's five columns whose rises start up to 80 ms apart, showed it as 2-3 separate rings per frame); the rise
   begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the

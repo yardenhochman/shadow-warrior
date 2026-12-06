@@ -14,7 +14,7 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
   - [ ] Flash guard (`led.punch_fx.flash_guard` 0 off, 1 on: 3 flashes a second, cap .6)
   - [ ] SHOUT top-segment cost (`arena.energy_top_cost`: 7.5 now, 3 is the older value)
   - [ ] Rise snap stays 0 on the station (1 only on the PC strip through the bridge)
-- [ ] ABL question answered (POWER_FLASH_CURRENT.md): per column PSU and fuse limit, and the station WLED "Maximum current". Avishai: ______
+- [ ] ABL question answered ([POWER_FLASH_CURRENT.md](POWER_FLASH_CURRENT.md)): per column PSU and fuse limit, and the station WLED "Maximum current" (ABL, `maxpwr`). Known: 1000 mA on the home controller; the station's value is unknown; "1800 mA" in older notes is set in no file and is not used. Avishai: ______
 - [ ] If the limit is tight: flash cap or `flash_guard` decided; nothing else changes without Yarden
 - [ ] Brain built from the freeze commit and deployed: `uv run brain-rs/deploy/deploy.py <station> --config` (needs the `brain-build` podman image; the station on the Pi is not rebuilt anywhere else)
 - [ ] `systemctl is-active shadow-brain` says active; journal has no errors and no panic

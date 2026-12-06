@@ -10,7 +10,7 @@
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.61
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/punch_flash_e2e.mjs
 // Needs the untracked music/*.mp3 (skips clearly without them).
-// A bug this still misses: a flash that leaves the bridge right but is dimmed on the strip (WLED's power limiter, 1800 mA: the
+// A bug this still misses: a flash that leaves the bridge right but is dimmed on the strip (WLED's power limiter, 1000 mA on the home controller (the older "1800" is set nowhere): the
 // bridge's brightness 0.7 and WLED's bus brightness keep a full-strip white near 1 A by estimate, under it) or cut by the
 // controller; check it on the strip.
 import { createRequire } from 'module';
