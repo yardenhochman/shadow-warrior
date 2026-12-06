@@ -268,6 +268,77 @@ function buildInputs() {
 function rebase(sp) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30), p = Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / d); sim.coolSpeed = sp; sim.coolT0 = sim.t - (p * d) / sp; }
 function shout(sec, mult) { sim.manual = false; sim.fullAt = null; sim.mult = mult; sim.shoutUntil = sim.t + sec; }
 
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+// ---------------------------------------------------------------- timing tab: every effect's range on one bar-fill axis
+// meta.timeline rows: { label, from, to, peak?, on?, point? } name param keys; dragging a handle writes the same stored
+// params the sliders use (so the effect tabs show the new values), snapping to other handles so one effect can end where
+// another starts. The strip under the rows is the bar fill, with the current fill as a moving cursor.
+let tlCursor = null;
+function timeline(box, name, defs) {
+  const rows = protos[name].mod.meta.timeline, def = Object.fromEntries(defs.map((d) => [d.key, d]));
+  const get = () => paramsOf(name);
+  const set = (k, v) => { const s = store.get(`swlab:p:${name}`) || {}; s[k] = v; store.set(`swlab:p:${name}`, s); };
+  const wrap = document.createElement('div'); wrap.className = 'tl'; box.append(wrap);
+  const help = document.createElement('p'); help.className = 'muted'; help.textContent = 'גרור את הקצוות. ידית נצמדת לקצה של אפקט אחר כשהיא קרובה אליו. ● = שיא. הפס התחתון: מלאות הבר, הקו הלבן = המילוי עכשיו.';
+  wrap.append(help);
+  const guide = document.createElement('div'); guide.className = 'tl-guide'; guide.hidden = true;
+  const area = document.createElement('div'); area.className = 'tl-area'; wrap.append(area); area.append(guide);
+  const handles = [];
+  const draw = () => {
+    const p = get();
+    for (const r of rows) {
+      const on = r.on ? p[r.on] > 0 : true, a = r.point ? 1 : p[r.from], b = r.point || !r.to ? 1 : p[r.to];
+      r.el.classList.toggle('off', !on);
+      r.bar.style.left = `${a * 100}%`; r.bar.style.width = `${Math.max(0, b - a) * 100}%`; r.bar.style.transform = a > 0.98 ? 'translateX(-6px)' : '';
+      r.val.textContent = r.point ? 'בבר מלא' : `${Math.round(a * 100)}–${Math.round(b * 100)}%${r.peak ? ` · שיא ${Math.round(p[r.peak] * 100)}%` : ''}`;
+      for (const h of r.hs) h.el.style.left = `${p[h.key] * 100}%`;
+    }
+  };
+  for (const r of rows) {
+    const row = document.createElement('div'); row.className = 'tl-row';
+    const lab = document.createElement('div'); lab.className = 'tl-label'; lab.textContent = r.label;
+    const val = document.createElement('span'); val.className = 'tl-val mono'; lab.append(val);
+    const track = document.createElement('div'); track.className = 'tl-track';
+    const bar = document.createElement('div'); bar.className = 'tl-bar'; bar.style.background = r.color || 'var(--acc)'; track.append(bar);
+    row.append(lab, track); area.append(row);
+    Object.assign(r, { el: row, bar, val, hs: [] });
+    if (r.point) continue;
+    for (const [key, kind] of [[r.from, 'from'], ...(r.to ? [[r.to, 'to']] : []), ...(r.peak ? [[r.peak, 'peak']] : [])]) {
+      const h = document.createElement('div'); h.className = `tl-h ${kind}`; track.append(h);
+      const hd = { key, kind, el: h, row: r }; r.hs.push(hd); handles.push(hd);
+      h.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); h.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          const rect = track.getBoundingClientRect(), d = def[key];
+          let v = clamp((ev.clientX - rect.left) / rect.width, d.min, d.max);
+          // snap to other rows' handles within 1.5 % of the bar
+          let snap = null;
+          for (const o of handles) if (o.row !== r) { const ov = get()[o.key]; if (Math.abs(ov - v) < 0.015) { v = ov; snap = ov; } }
+          if (snap == null) v = Math.round(v / d.step) * d.step;
+          const p = get();
+          if (kind === 'from') v = Math.min(v, p[r.peak] ?? 1, p[r.to] ?? 1);
+          if (kind === 'to') v = Math.max(v, p[r.peak] ?? 0, p[r.from]);
+          if (kind === 'peak') v = clamp(v, p[r.from], p[r.to]);
+          set(key, +v.toFixed(3));
+          guide.hidden = false; guide.style.left = `calc((100% - var(--tl-lab)) * ${v})`; guide.classList.toggle('snap', snap != null);
+          draw();
+        };
+        const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); guide.hidden = true; };
+        h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+      });
+    }
+  }
+  // the bar fill under the rows
+  const row = document.createElement('div'); row.className = 'tl-row';
+  const lab = document.createElement('div'); lab.className = 'tl-label'; lab.textContent = 'מלאות הבר';
+  const track = document.createElement('div'); track.className = 'tl-track tl-fill';
+  const cur = document.createElement('div'); cur.className = 'tl-cur'; track.append(cur);
+  for (const t of [0, 25, 50, 75, 100]) { const m = document.createElement('span'); m.className = 'tl-tick'; m.style.left = `${t}%`; m.textContent = `${t}%`; track.append(m); }
+  row.append(lab, track); area.append(row);
+  tlCursor = (x) => { if (!cur.isConnected) { tlCursor = null; return; } cur.style.left = `${x * 100}%`; };
+  draw();
+}
+
 function buildParams() {
   const box = $('params'); box.textContent = '';
   const name = stage.id, defs = protos[name]?.mod.params || [], vals = paramsOf(name);
@@ -276,16 +347,18 @@ function buildParams() {
   $('stageNote').textContent = protos[name]?.mod.meta?.note || '';
   const groups = [...new Set(defs.map((d) => d.group).filter(Boolean))];
   let pick = store.get(`swlab:pg:${name}`) || 'הכול';
-  if (pick !== 'הכול' && !groups.includes(pick)) pick = 'הכול';
+  if (pick !== 'הכול' && pick !== 'תזמון' && !groups.includes(pick)) pick = 'הכול';
+  if (pick === 'תזמון' && !protos[name]?.mod.meta?.timeline) pick = 'הכול';
   if (groups.length > 1) {
     const bar = document.createElement('div'); bar.className = 'ptabs';
-    for (const g of ['הכול', ...groups]) {
+    for (const g of ['הכול', ...(protos[name]?.mod.meta?.timeline ? ['תזמון'] : []), ...groups]) {
       const b = document.createElement('button'); b.textContent = g; b.classList.toggle('on', g === pick);
       b.onclick = () => { store.set(`swlab:pg:${name}`, g); buildParams(); };
       bar.append(b);
     }
     box.append(bar);
   }
+  if (pick === 'תזמון') { timeline(box, name, defs); return; }
   let group = null;
   for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); }); }
   if (!defs.length) box.textContent = 'This effect declares no params.';
@@ -343,6 +416,7 @@ function loop(now) {
   const dt = Math.min(0.1, acc / 1000); acc = 0;
   try {
     stepModel(dt);
+    tlCursor?.(sim.energy);
     const inp = inputsNow(dt);
     const a = current.render(sim.t, inp);
     const out = new Float32Array(N * 3), m = protos[stage.id]?.mod;

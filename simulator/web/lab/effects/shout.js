@@ -8,7 +8,17 @@
 import { SCENES, clamp } from '../fxlib.js';
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 
-export const meta = { title: 'SHOUT מיכל טעינה', strips: 5, note: 'לכל אפקט טאב משלו עם טווח משלו: מתחיל ב-, שיא ב-, נפסק ב-.' };
+export const meta = { title: 'SHOUT מיכל טעינה', strips: 5,
+  timeline: [
+    { label: 'הלבנה', from: 'whitenFrom', to: 'whitenTo', on: 'whiten', color: '#e8e0b0' },
+    { label: 'לבן מלא', from: 'fullWhiteAt', on: 'fullWhite', color: '#ffffff' },
+    { label: 'הבהוב', from: 'flickerAt', peak: 'rampAt', to: 'flickerEnd', on: 'flickStyle', color: '#ff8a3d' },
+    { label: 'ניצוצות', from: 'sparkAt', peak: 'sparkPeakAt', to: 'sparkEnd', on: 'sparkOn', color: '#9cc4ff' },
+    { label: 'ברק עולה', from: 'boltAt', peak: 'boltPeakAt', to: 'boltEnd', on: 'boltOn', color: '#5b8cff' },
+    { label: 'מעבר צבעים', from: 'cycAt', to: 'cycEnd', on: 'cycMode', color: '#d86bff' },
+    { label: 'פיצוץ', point: true, on: 'blast', color: '#ffffff' },
+  ],
+  note: 'לכל אפקט טאב משלו עם טווח משלו: מתחיל ב-, שיא ב-, נפסק ב-.' };
 export const params = [
   { group: 'צבע', key: 'useScene', label: 'צבע הסצנה (1) או צבע משלי (0)', min: 0, max: 1, step: 1, def: 0 },
   { group: 'צבע', key: 'fillColor', type: 'color', label: 'צבע המילוי', def: '#ffd500' },
@@ -17,14 +27,14 @@ export const params = [
   { group: 'הלבנה', key: 'whitenTo', label: 'מגיע לסוף ב-', min: 0, max: 1, step: 0.01, def: 1 },
   { group: 'הלבנה', key: 'whitenCurve', label: 'עקומה (1 שווה, גבוה = בעיקר בסוף)', min: 0.3, max: 4, step: 0.1, def: 1.5 },
   { group: 'הלבנה', key: 'fullWhite', label: 'בר מלא = לבן לגמרי (0 לא, 1 כן)', min: 0, max: 1, step: 1, def: 1 },
-  { group: 'הלבנה', key: 'fullWhiteAt', label: 'לבן לגמרי מ-', min: 0.8, max: 1, step: 0.005, def: 0.995 },
+  { group: 'הלבנה', key: 'fullWhiteAt', label: 'לבן לגמרי מ-', min: 0.5, max: 1, step: 0.005, def: 0.995 },
   { group: 'מילוי', key: 'lo', label: 'בהירות הקו בהתחלה', min: 0.2, max: 1, step: 0.01, def: 0.8 },
   { group: 'מילוי', key: 'hi', label: 'בהירות הקו בבר מלא', min: 0.2, max: 1, step: 0.01, def: 1.0 },
   { group: 'מילוי', key: 'headWhite', label: 'לובן הראש', min: 0, max: 1, step: 0.05, def: 1 },
   { group: 'הבהוב', key: 'flickStyle', label: 'סגנון (0 כבוי, 1 כל הקו, 2 רק הראש, 3 ריצוד)', min: 0, max: 3, step: 1, def: 2 },
-  { group: 'הבהוב', key: 'flickerAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.33 },
-  { group: 'הבהוב', key: 'rampAt', label: 'מאיץ מ-', min: 0.5, max: 1, step: 0.01, def: 0.8 },
-  { group: 'הבהוב', key: 'flickerEnd', label: 'נפסק ב- (1 = עד הסוף)', min: 0.1, max: 1, step: 0.01, def: 1 },
+  { group: 'הבהוב', key: 'flickerAt', label: 'מתחיל ב-', min: 0, max: 1, step: 0.01, def: 0.33 },
+  { group: 'הבהוב', key: 'rampAt', label: 'מאיץ מ-', min: 0, max: 1, step: 0.01, def: 0.8 },
+  { group: 'הבהוב', key: 'flickerEnd', label: 'נפסק ב- (1 = עד הסוף)', min: 0, max: 1, step: 0.01, def: 1 },
   { group: 'הבהוב', key: 'hzSlow', label: 'מהירות בהתחלה (פעמים בשנייה)', min: 0.5, max: 6, step: 0.25, def: 1.5 },
   { group: 'הבהוב', key: 'hzMid', label: 'מהירות כשמתחיל להאיץ', min: 1, max: 10, step: 0.5, def: 8 },
   { group: 'הבהוב', key: 'hzFast', label: 'מהירות בבר מלא', min: 4, max: 25, step: 0.5, def: 14 },
