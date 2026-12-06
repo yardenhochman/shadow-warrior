@@ -28,7 +28,7 @@ fn punching(m: &mut ActivityMeter, power: f32, every: f32, secs: f32) -> Vec<(f3
     let (mut out, mut next, mut t) = (Vec::new(), 0.0f32, 0.0f32);
     while t < secs - 1e-6 {
         if every > 0.0 && t >= next - 1e-6 {
-            m.punch(power, power >= 75.0);
+            m.punch(power);
             next += every;
         }
         m.advance(DT);
@@ -73,7 +73,7 @@ fn exactly_at_a_threshold_the_tier_is_entered_and_kept_within_the_hysteresis() {
         let mut m = ActivityMeter::new(style(3));
         let mut reached = false;
         for _ in 0..(40.0 / DT) as usize {
-            m.punch(100.0, true);
+            m.punch(100.0);
             m.advance(DT);
             if m.level() >= at {
                 reached = true;
@@ -99,11 +99,11 @@ fn power_extremes_and_very_fast_punching_respect_the_fill_rate() {
     let mut m = ActivityMeter::new(style(3));
     let fr = punching(&mut m, 0.0, DT, 30.0);
     assert!(fr.iter().all(|f| f.0 == 0.0 && f.1 == 0), "power 0 fills nothing");
-    assert!(m.punch(0.0, false).is_empty());
+    assert!(m.punch(0.0).is_empty());
     // out-of-range and non-finite powers: clamped or ignored, never NaN in the level
     let mut m = ActivityMeter::new(style(3));
     for p in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -50.0, 1e9] {
-        m.punch(p, true);
+        m.punch(p);
         m.advance(DT);
         assert!(m.level().is_finite() && (0.0..=1.0).contains(&m.level()), "power {p}: level {}", m.level());
     }
@@ -154,7 +154,7 @@ fn fade_to(m: &mut ActivityMeter, want: [f32; 2], power: f32, every: f32) -> (f3
     let mut next = 0.0;
     while m.palette() != want {
         if power > 0.0 && t >= next - 1e-6 {
-            m.punch(power, true);
+            m.punch(power);
             next += every;
         }
         m.advance(DT);
@@ -189,7 +189,7 @@ fn the_highest_tier_moved_mid_fight_crossfades_and_never_cuts() {
     assert_eq!((m.tier(), m.background()), (0, 0.0));
     let (t, step) = fade_to(&mut m, [0.0, 0.0], 95.0, 0.4);
     assert!(step <= one && t <= FADE_SEC + 2.0 * DT, "2 -> 0: fade {t} s, step {step}");
-    assert!(m.punch(95.0, true).is_empty(), "cap 0: no accents");
+    assert!(m.punch(95.0).is_empty(), "cap 0: no accents");
     // and the cap back to 3 mid-fade: still no step larger than a frame's share
     let mut m = ActivityMeter::new(style(3));
     punching(&mut m, 95.0, 0.4, 30.0);

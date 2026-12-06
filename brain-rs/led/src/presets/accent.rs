@@ -125,6 +125,8 @@ pub struct AccentCall {
     pub power: f32,
     /// Strength 0..2 (the Controls level of its role).
     pub gain: f32,
+    /// The hue (degrees) to draw it in instead of the preset's own (the effects table's "scene colour"; the layers keep their offsets).
+    pub hue: Option<f32>,
 }
 
 /// Accents running at most at once per strip.
@@ -189,7 +191,7 @@ impl AccentLayer {
                 let look = preset.look();
                 let d = &look.kinds(tier)[kind];
                 // jabs and hooks take the preset's accent colours in turn; a jab lights one column, the inner one first
-                let hue = if tier == Tier::Heavy { d.hue } else { look.accents()[c.id as usize % look.accents().len()] };
+                let hue = c.hue.unwrap_or(if tier == Tier::Heavy { d.hue } else { look.accents()[c.id as usize % look.accents().len()] });
                 let col = if self.rig.cols > 1 { (1 + c.id as usize) % self.rig.cols } else { 0 };
                 Running::Fx(Fx { tier, kind, hue: safe_hue(hue), x0: 0.45, seed: (c.id as f32 * 37.0) % 1000.0, col, dir: dir_of(c.id), k, t0: 0.0, dur: d.dur, esc: 0.3, sig: false }, Some(preset))
             }
@@ -328,7 +330,7 @@ mod tests {
                 for col in 0..5 {
                     let mut l = AccentLayer::new(180, col, 5, if col == 2 { 0.0 } else { 0.5 }, 0.08);
                     let mut out = vec![Px::CLEAR; 180];
-                    l.render(&Ctx { dt: 1.0 / 30.0, inputs: &inputs(vec![AccentCall { id: 1, fx: a, power, gain: 1.0 }]) }, &mut out);
+                    l.render(&Ctx { dt: 1.0 / 30.0, inputs: &inputs(vec![AccentCall { id: 1, fx: a, power, gain: 1.0, hue: None }]) }, &mut out);
                     let empty = inputs(vec![]);
                     for _ in 0..12 {
                         out.iter_mut().for_each(|x| *x = Px::CLEAR);
@@ -346,7 +348,7 @@ mod tests {
         let a = Accent::Kind { preset: PresetId::Storm, tier: Tier::Heavy, kind: 0 };
         let mut l = AccentLayer::new(180, 0, 1, 0.0, 0.08);
         let mut out = vec![Px::CLEAR; 180];
-        let first = Inputs { punches: vec![crate::layer::Punch::new(90.0, 1)], accents: vec![AccentCall { id: 1, fx: a, power: 90.0, gain: 1.0 }], fx: FxLevels::ON, ..Default::default() };
+        let first = Inputs { punches: vec![crate::layer::Punch::new(90.0, 1)], accents: vec![AccentCall { id: 1, fx: a, power: 90.0, gain: 1.0, hue: None }], fx: FxLevels::ON, ..Default::default() };
         l.render(&Ctx { dt: 1.0 / 60.0, inputs: &first }, &mut out);
         assert_eq!(lit(&out), 0.0, "waits for the top of the rise");
         // a second punch before that top: the accent never shows

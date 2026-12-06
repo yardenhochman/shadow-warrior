@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use crate::math::DetMath;
 use crate::presets::accent::Accent;
 use crate::px::Px;
+use crate::standby::{self, StripLevels};
 
 /// How the base punch's rise is drawn (the gallery's base variants; the shape is always flash, rise, fall).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,11 +95,11 @@ pub fn peak_after_hit(k: f32, flash_sec: f32) -> f32 {
     flash_sec + rise_up_sec(k.clamp(0.0, 1.0))
 }
 
-/// How far the impact flash of a strong punch is lifted from the strong colour toward white (Yarden 5.12, "I'm still
-/// missing the flash before the upward wave"): in its own colour, the strong flash was the same magenta as the fight
-/// scene and the beat dance under it and read as the dance brightening. Its echoes keep the pure strong colour.
-/// 0.85: near-white, with a trace of the strong colour left.
-pub const STRONG_IMPACT_WHITE: f32 = 0.85;
+/// Default of [`FightFxStyle::strong_white`]: how far the impact flash of a strong punch is lifted from the strong colour toward
+/// white (Yarden 5.12, "I'm still missing the flash before the upward wave": in its own colour the strong flash was the same
+/// magenta as the fight scene and read as the dance brightening; its echoes keep the pure strong colour). 6.12, his lab value:
+/// 1 = pure white (it was 0.85, near-white).
+pub const STRONG_IMPACT_WHITE: f32 = 1.0;
 
 /// When echo `e` (1..) of a punch that hit at `hit` starts: `echo_gap` apart, after the impact flash's extra hold (it holds its
 /// whole `flash_sec`, the echoes half of it), so the stutter keeps its dark gaps instead of merging into the flash.
@@ -106,9 +107,9 @@ fn echo_t0(st: &FightFxStyle, hit: f32, e: u32) -> f32 {
     hit + 0.5 * st.flash_sec + e as f32 * st.echo_gap
 }
 
-/// The colour of a strong punch's impact flash: `strong` lifted [`STRONG_IMPACT_WHITE`] toward white.
-pub fn strong_impact_color(strong: [f32; 3]) -> [f32; 3] {
-    mix3(strong, [1.0, 1.0, 1.0], STRONG_IMPACT_WHITE)
+/// The colour of a strong punch's impact flash: `strong` lifted `white` (0..1, [`FightFxStyle::strong_white`]) toward white.
+pub fn strong_impact_color(strong: [f32; 3], white: f32) -> [f32; 3] {
+    mix3(strong, [1.0, 1.0, 1.0], white.clamp(0.0, 1.0))
 }
 
 /// Echo flashes of a punch of festivity `f` (0..1; 1 = strong) with `echoes` for a strong punch: the count grows in steps,
@@ -138,10 +139,14 @@ pub fn festive_sparks(f: f32) -> Option<(u32, f32, f32)> {
     Some((count.min(STRONG_SPARKS), STRONG_SPREAD * (0.4 + 0.6 * s), 0.6 + 0.4 * s))
 }
 
+/// Default of [`FightFxStyle::festive_exp`] (Yarden 6.12; it was 1.5): the colour of a medium punch's echoes stays the scene's
+/// until the punch is nearly strong, then turns to the strong colour.
+pub const FESTIVE_EXP: f32 = 4.0;
+
 /// How far a punch of festivity `f` moves the rise (and its echoes and sparks) from the base colour toward the strong
-/// colour: f^1.5, so a medium punch is tinted and only a near-strong one looks almost strong.
-pub fn festive_mix(f: f32) -> f32 {
-    if f.is_finite() { f.clamp(0.0, 1.0).powf_d(1.5) } else { 0.0 }
+/// colour: f^`exp`, so a medium punch is tinted little and only a near-strong one looks almost strong.
+pub fn festive_mix(f: f32, exp: f32) -> f32 {
+    if f.is_finite() { f.clamp(0.0, 1.0).powf_d(exp.max(0.01)) } else { 0.0 }
 }
 
 fn mix3(a: [f32; 3], b: [f32; 3], m: f32) -> [f32; 3] {
@@ -183,6 +188,39 @@ pub struct FightFxStyle {
     /// zone below 1) an echo is a light added to the frame, not a takeover of it (Yarden 5.12: the real strip flickered on the
     /// whole-strip echo blocks).
     pub echo_fade_sec: f32,
+    /// Impact flash brightness at power 0 (`amp0`), rising linearly to 1 at power 100: `amp0 + (1 - amp0) k` (Yarden 6.12: 1, no dim weak punches; it was 0.85).
+    pub amp0: f32,
+    /// Brightness of a strong punch's first echo at power 0, rising to 1 at power 100 (the lab's `strongAmp`, 0.6).
+    pub strong_amp: f32,
+    /// How far a strong punch's impact flash is lifted toward white, 0..1 ([`STRONG_IMPACT_WHITE`]).
+    pub strong_white: f32,
+    /// Exponent of the festive colour mix ([`FESTIVE_EXP`]).
+    pub festive_exp: f32,
+    /// The rise takes the strong colour and sparks for strong and festive punches (the game's old look; Yarden 6.12: off, the rise is
+    /// always the scene's colour, no sparks). The flash and its echoes keep their strong class either way.
+    pub rise_strong: bool,
+    /// The look of the rise column: [`RiseLook::Lab`] (Yarden's solid run, 6.12) or [`RiseLook::Game`] (the old soft column).
+    pub rise_look: RiseLook,
+    /// Lab look: brightness of the run at full power and how much of it the power adds: `level * (1 - by_power + by_power k)`.
+    pub rise_level: f32,
+    pub rise_by_power: f32,
+    /// Lab look: share of the climb already done in the first frame (no black frame between the flash and the rise).
+    pub rise_start_at: f32,
+    /// Lab look: move the run (and the timing segment) to whole duty levels of the strip pipeline, so the bridge's dither cannot
+    /// break the line. `None` = the plain colour (a station whose pipeline is not known).
+    pub rise_snap: Option<StripLevels>,
+}
+
+/// The keys [`crate::arena::ArenaScene::set_punch_param`] knows (`led.punch_fx`).
+pub const PUNCH_PARAMS: [&str; 12] = ["amp0", "strong_amp", "strong_white", "festive_exp", "echo_gap", "echo_decay", "rise_strong", "rise_look", "rise_level", "rise_by_power", "rise_start_at", "rise_snap"];
+
+/// How the rise column is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RiseLook {
+    /// One solid run, every LED the same colour, drawn over the frame; the timing segment is a solid run too (Yarden 6.12).
+    Lab,
+    /// The column of the game until 6.12: brightness 0.5 at LED 0 growing to 1 at the top, a soft head, a fade-in, an afterglow, added to the frame.
+    Game,
 }
 
 impl FightFxStyle {
@@ -198,10 +236,10 @@ impl Default for FightFxStyle {
             fall_from_start: false,
             fall_sec: 1.0,
             echoes: 3,
-            echo_gap: 0.11,
-            echo_decay: 0.55,
-            flash_color: [1.0, 0.92, 0.78],
-            strong_color: [1.0, 0.15, 0.85],
+            echo_gap: 0.2,
+            echo_decay: 0.62,
+            flash_color: [1.0, 1.0, 1.0],
+            strong_color: [0.0, 0.898, 1.0],
             segment_color: [0.55, 0.85, 1.0],
             cue_color: [0.45, 1.0, 0.55],
             base_color: [1.0, 0.55, 0.08],
@@ -212,8 +250,27 @@ impl Default for FightFxStyle {
             base: BaseLook::Comet,
             echo_zone: 1.0,
             echo_fade_sec: 0.12,
+            amp0: 1.0,
+            strong_amp: 0.6,
+            strong_white: STRONG_IMPACT_WHITE,
+            festive_exp: FESTIVE_EXP,
+            rise_strong: false,
+            rise_look: RiseLook::Lab,
+            rise_level: 1.0,
+            rise_by_power: 0.5,
+            rise_start_at: 0.3,
+            rise_snap: Some(StripLevels::HOME),
         }
     }
+}
+
+/// A colour 0..1 moved to whole duty levels of `pipe` per channel (the lab's `StripPipe.snap`); unchanged without a pipeline.
+fn snap_colour(c: [f32; 3], pipe: Option<&StripLevels>) -> [f32; 3] {
+    let Some(p) = pipe else { return c };
+    std::array::from_fn(|i| {
+        let b = (c[i].clamp(0.0, 1.0) * 255.0).round() as u8;
+        standby::snap(b, p) as f32 / 255.0
+    })
 }
 
 /// One rise-then-fall of light from LED 0.
@@ -244,9 +301,11 @@ struct Dissolve {
 }
 
 impl Rise {
-    /// Lit height (LEDs) at time `t`, and whether it is still climbing.
-    fn head(&self, t: f32) -> (f32, bool) {
-        let a = t - self.t0;
+    /// Lit height (LEDs) at time `t`, and whether it is still climbing. `lead` (the lab look's `start_at`): the share of the climb
+    /// already done in the first frame; a rise that continues a lit one has none.
+    fn head(&self, t: f32, lead: f32) -> (f32, bool) {
+        let lead = if self.h0 > 0.0 { 0.0 } else { lead.clamp(0.0, 0.95) };
+        let a = t - self.t0 + lead * rise_up_sec(self.k);
         let (tu, td) = (rise_up_sec(self.k), rise_down_sec(self.k));
         if a < tu {
             let u = (a / tu).max(0.0);
@@ -323,6 +382,8 @@ pub struct FightFx {
     /// (hit time, fall seconds, time the segment becomes visible): it only shows once the punch's own flash, rise and fall are over.
     segment: Option<(f32, f32, f32)>,
     cue: Option<f32>,
+    /// The lab look's segment: the head LED of the previous frame (the run covers what it swept since).
+    seg_prev: Option<i32>,
     takeover: Option<FlashTakeover>,
     rise_top: Option<RiseTop>,
 }
@@ -331,7 +392,7 @@ const MAX_FLASHES: usize = 24;
 
 impl FightFx {
     pub fn new(style: FightFxStyle) -> Self {
-        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, takeover: None, rise_top: None }
+        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, seg_prev: None, takeover: None, rise_top: None }
     }
 
     /// Report the flash that holds (if any) to `handle` each frame, for the scene to draw it over the whole strip.
@@ -370,6 +431,8 @@ impl Layer for FightFx {
         let inp = ctx.inputs;
         let lv = inp.fx;
         let mut st = self.style.clone();
+        let lab = st.rise_look == RiseLook::Lab;
+        let lead = if lab { st.rise_start_at } else { 0.0 };
         // the activity meter's palette (tiers 2 and 3) crossfades the punch colours; [0, 0] keeps the style's own
         let pal = crate::meter::mix_palette(crate::meter::Palette { base: st.base_color, strong: st.strong_color }, inp.palette);
         st.base_color = pal.base;
@@ -383,7 +446,10 @@ impl Layer for FightFx {
             let strong = p.strong && lv.strong > 0.0;
             // below the strong tier: how festive (0 = plain); the strong level gates and scales it like the strong accents
             let festive = if strong || lv.strong <= 0.0 { 0.0 } else { p.festive.clamp(0.0, 1.0) };
-            let fcol = mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(festive));
+            let fcol = mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(festive, st.festive_exp));
+            // the rise's own class: the flash and its echoes keep the strong class, the rise only with `rise_strong`
+            let (r_strong, r_festive) = if st.rise_strong { (strong, festive) } else { (false, 0.0) };
+            let rcol = mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r_festive, st.festive_exp));
             if lv.flash > 0.0 {
                 // a new punch interrupts the last one: its flashes, rise and not yet started accents stop; the strip shows this punch
                 self.flashes.clear();
@@ -391,20 +457,22 @@ impl Layer for FightFx {
                     self.burst = None;
                 }
                 let lit = match &self.rise {
-                    Some(r) if t >= r.t0 => r.head(t).0,
+                    Some(r) if t >= r.t0 => r.head(t, lead).0,
                     _ => 0.0,
                 };
                 if self.dissolve.as_ref().is_some_and(|d| d.t0 > t) {
                     self.dissolve = None;
                 }
-                let amp = (0.85 + 0.15 * k) * lv.flash;
+                let amp = (st.amp0 + (1.0 - st.amp0) * k) * lv.flash;
+                // a strong punch's echoes start at `strong_amp` (rising to 1 at power 100), the festive ones at the flash's amp
+                let strong_amp = (st.strong_amp + (1.0 - st.strong_amp) * k) * lv.flash;
                 // the impact flash holds full strength for its whole length (`led.punch_flash_ms`), so even one column at
                 // 30 fps shows it for 2-3 frames; the echoes are the short stutter after it
                 let (hold, echo_hold) = (st.flash_sec, 0.5 * st.flash_sec);
-                self.push(Flash { t0: t, amp, color: if strong { strong_impact_color(st.strong_color) } else { st.flash_color }, hold, echo: false });
+                self.push(Flash { t0: t, amp, color: if strong { strong_impact_color(st.strong_color, st.strong_white) } else { st.flash_color }, hold, echo: false });
                 if strong {
                     for e in 1..=st.echoes.min(6) {
-                        self.push(Flash { t0: echo_t0(&st, t, e), amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color, hold: echo_hold, echo: true });
+                        self.push(Flash { t0: echo_t0(&st, t, e), amp: strong_amp * st.echo_decay.powi(e as i32), color: st.strong_color, hold: echo_hold, echo: true });
                     }
                 } else if festive > 0.0 {
                     for e in 1..=festive_echoes(festive, st.echoes.min(6)) {
@@ -415,11 +483,12 @@ impl Layer for FightFx {
                 // flash and ate it); from the height already lit (a combo reads as one motion)
                 let start = t + st.flash_sec;
                 let hmax = (rise_height(k) * (n as f32 - 1.0)).max(lit);
-                self.rise = Some(Rise { t0: start, k, strong, festive, h0: lit, hmax });
-                if strong {
+                self.rise = Some(Rise { t0: start, k, strong: r_strong, festive: r_festive, h0: lit, hmax });
+                self.dissolve = None;
+                if r_strong {
                     self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong, count: STRONG_SPARKS, spread: STRONG_SPREAD, color: st.strong_color });
-                } else if let Some((count, spread, b)) = festive_sparks(festive) {
-                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong * b, count, spread, color: fcol });
+                } else if let Some((count, spread, b)) = festive_sparks(r_festive) {
+                    self.dissolve = Some(Dissolve { t0: start + rise_up_sec(k), hmax, k, seed: (start * 1000.0) as u32, gain: lv.strong * b, count, spread, color: rcol });
                 }
                 self.last_hit = t;
                 self.last_peak = start + rise_up_sec(k);
@@ -450,19 +519,19 @@ impl Layer for FightFx {
                 Accent::Strong if c.gain > 0.0 => {
                     let after = t - self.last_hit < 0.3;
                     let hit = if after { self.last_hit } else { t };
-                    let amp = (0.6 + 0.4 * k) * c.gain.min(2.0);
+                    let amp = (st.strong_amp + (1.0 - st.strong_amp) * k) * c.gain.min(2.0);
                     if after {
                         // the punch's own flash and rise take the strong colour (the flash its white-lifted impact colour)
                         for f in self.flashes.iter_mut().filter(|f| (f.t0 - hit).abs() < 1e-4) {
-                            f.color = strong_impact_color(st.strong_color);
+                            f.color = strong_impact_color(st.strong_color, st.strong_white);
                         }
                         if let Some(r) = self.rise.as_mut() {
-                            r.strong = true;
+                            r.strong = st.rise_strong;
                         }
                         // the accent replaces a festive punch's own echoes (its fresh flash and rise just took the strong colour)
                         self.flashes.retain(|f| f.t0 <= hit + 1e-4);
                     } else {
-                        self.push(Flash { t0: t, amp, color: strong_impact_color(st.strong_color), hold: st.flash_sec, echo: false });
+                        self.push(Flash { t0: t, amp, color: strong_impact_color(st.strong_color, st.strong_white), hold: st.flash_sec, echo: false });
                     }
                     for e in 1..=st.echoes.min(6) {
                         self.push(Flash { t0: echo_t0(&st, hit, e), amp: amp * st.echo_decay.powi(e as i32), color: st.strong_color, hold: 0.5 * st.flash_sec, echo: true });
@@ -471,7 +540,9 @@ impl Layer for FightFx {
                         Some(r) if after => (self.last_peak, r.hmax),
                         _ => (t + st.flash_sec, rise_height(k) * (n as f32 - 1.0)),
                     };
-                    self.dissolve = Some(Dissolve { t0, hmax, k, seed: (t0 * 1000.0) as u32 ^ c.id as u32, gain: c.gain.min(2.0), count: STRONG_SPARKS, spread: STRONG_SPREAD, color: st.strong_color });
+                    if st.rise_strong {
+                        self.dissolve = Some(Dissolve { t0, hmax, k, seed: (t0 * 1000.0) as u32 ^ c.id as u32, gain: c.gain.min(2.0), count: STRONG_SPARKS, spread: STRONG_SPREAD, color: st.strong_color });
+                    }
                 }
                 Accent::Explosion if c.gain > 0.0 => {
                     let t0 = if t - self.last_hit < 0.3 { self.last_peak.max(t) } else { t };
@@ -486,6 +557,10 @@ impl Layer for FightFx {
         }
 
         let mut acc = vec![[0.0f32; 3]; n];
+        // the lab look draws its solid runs (rise column, timing segment) OVER the frame: what they cover replaces it
+        let mut rep: Vec<Option<[f32; 3]>> = vec![None; n];
+        // the explosion is light added over everything, the lab runs included
+        let mut ex = vec![[0.0f32; 3]; n];
         let nf = n as f32;
         let bag = st.bag_height * (nf - 1.0);
         // ---- flashes: while one holds, the whole strip shows its colour and nothing else (the scene replaces the frame with
@@ -537,35 +612,49 @@ impl Layer for FightFx {
             let a = t - r.t0;
             if a >= 0.0 && lv.flash > 0.0 {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
-                let (head, _) = r.head(t);
-                let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else if r.h0 > 0.0 { 1.0 } else { (a / RISE_IN_SEC).min(1.0) };
-                let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive)) };
-                let fill = st.base == BaseLook::Fill;
-                column_top = Some(head + if fill { 0.0 } else { COLUMN_EDGE });
-                for (i, px) in acc.iter_mut().enumerate() {
-                    let w = if fill {
-                        // the whole column up to the head, brighter towards it
-                        let d = head - i as f32;
-                        if d < -1.0 {
-                            continue;
+                let (head, _) = r.head(t, lead);
+                let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive, st.festive_exp)) };
+                if lab {
+                    // Yarden's lab look: ONE solid run from LED 0 to the head, every LED the same colour (base * level * (1 - byPower + byPower k)),
+                    // moved to whole duty levels of the strip so the bridge's dither cannot break the line; no soft head, no afterglow.
+                    if head > 0.0 {
+                        let lit = st.rise_level * (1.0 - st.rise_by_power + st.rise_by_power * r.k);
+                        let c = snap_colour([col[0] * lit, col[1] * lit, col[2] * lit], st.rise_snap.as_ref());
+                        let top = (head.round() as usize).min(n - 1);
+                        for p in rep.iter_mut().take(top + 1) {
+                            *p = Some(c);
                         }
-                        (if d < 0.0 { 1.0 + d } else { 0.45 + 0.55 * (i as f32 / head.max(1.0)) }) * (0.5 + 0.5 * r.k) * lv.flash * fade
-                    } else {
-                        // one solid column from LED 0 to the head (Yarden 6.12: "a solid line, without segments"; until then a
-                        // 6-LED ring, which jumped 20-40 LEDs a frame on the strip and came out as 2-3 rings per frame of the
-                        // sim's 30 fps fold). Its brightness depends on the LED only, never on where the head is, so two
-                        // frames folded by per-LED max are exactly the column of the higher head: no bumps, no gaps. Brighter
-                        // towards the punch's top; the head's soft edge (COLUMN_EDGE LEDs) moves smoothly between LEDs.
-                        let d = i as f32 - head;
-                        if d >= COLUMN_EDGE {
-                            continue;
+                        column_top = Some(head);
+                    }
+                } else {
+                    let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else if r.h0 > 0.0 { 1.0 } else { (a / RISE_IN_SEC).min(1.0) };
+                    let fill = st.base == BaseLook::Fill;
+                    column_top = Some(head + if fill { 0.0 } else { COLUMN_EDGE });
+                    for (i, px) in acc.iter_mut().enumerate() {
+                        let w = if fill {
+                            // the whole column up to the head, brighter towards it
+                            let d = head - i as f32;
+                            if d < -1.0 {
+                                continue;
+                            }
+                            (if d < 0.0 { 1.0 + d } else { 0.45 + 0.55 * (i as f32 / head.max(1.0)) }) * (0.5 + 0.5 * r.k) * lv.flash * fade
+                        } else {
+                            // one solid column from LED 0 to the head (Yarden 6.12: "a solid line, without segments"; until then a
+                            // 6-LED ring, which jumped 20-40 LEDs a frame on the strip and came out as 2-3 rings per frame of the
+                            // sim's 30 fps fold). Its brightness depends on the LED only, never on where the head is, so two
+                            // frames folded by per-LED max are exactly the column of the higher head: no bumps, no gaps. Brighter
+                            // towards the punch's top; the head's soft edge (COLUMN_EDGE LEDs) moves smoothly between LEDs.
+                            let d = i as f32 - head;
+                            if d >= COLUMN_EDGE {
+                                continue;
+                            }
+                            let body = COLUMN_BODY + (1.0 - COLUMN_BODY) * (i as f32 / r.hmax.max(1.0)).min(1.0);
+                            let edge = if d <= 0.0 { 1.0 } else { 1.0 - d / COLUMN_EDGE };
+                            body * edge * (0.7 + 0.3 * r.k) * lv.flash * fade
+                        };
+                        for c in 0..3 {
+                            px[c] += col[c] * w;
                         }
-                        let body = COLUMN_BODY + (1.0 - COLUMN_BODY) * (i as f32 / r.hmax.max(1.0)).min(1.0);
-                        let edge = if d <= 0.0 { 1.0 } else { 1.0 - d / COLUMN_EDGE };
-                        body * edge * (0.7 + 0.3 * r.k) * lv.flash * fade
-                    };
-                    for c in 0..3 {
-                        px[c] += col[c] * w;
                     }
                 }
             }
@@ -588,8 +677,18 @@ impl Layer for FightFx {
                     let pos = d.hmax + (hash01(j, d.seed ^ 7) - 0.5) * d.spread * nf + (at - born) * 0.1 * nf;
                     let i = pos.round();
                     if i >= 0.0 && (i as usize) < n {
-                        for c in 0..3 {
-                            acc[i as usize][c] += (0.6 * d.color[c] + 0.4) * life * d.gain * (0.5 + 0.5 * d.k);
+                        let i = i as usize;
+                        let v: [f32; 3] = std::array::from_fn(|c| (0.6 * d.color[c] + 0.4) * life * d.gain * (0.5 + 0.5 * d.k));
+                        if lab {
+                            // the lab's rise buffer: a spark is part of the run layer, which replaces the frame where it lit
+                            let o = rep[i].get_or_insert([0.0; 3]);
+                            for c in 0..3 {
+                                o[c] += v[c];
+                            }
+                        } else {
+                            for c in 0..3 {
+                                acc[i][c] += v[c];
+                            }
                         }
                     }
                 }
@@ -607,7 +706,7 @@ impl Layer for FightFx {
                 let glow = (-a / 0.4).exp_d() * 0.55;
                 let front = a * 2.4 * nf;
                 let width = 0.12 * nf + 3.0;
-                for (i, px) in acc.iter_mut().enumerate() {
+                for (i, px) in ex.iter_mut().enumerate() {
                     let d = (i as f32 - bag).abs();
                     let ring = (1.0 - ((d - front).abs() / width)).clamp(0.0, 1.0) * (1.0 - a / st.burst_sec).clamp(0.0, 1.0);
                     let white = (flash + ring * 0.9).min(1.4);
@@ -624,6 +723,36 @@ impl Layer for FightFx {
                 let p = (t - vis) / span;
                 if p > 1.3 {
                     self.segment = None;
+                    self.seg_prev = None;
+                } else if lab {
+                    // the lab's segment: ONE solid run, every LED the same colour on whole duty levels, from the head
+                    // toward the end it came from; at 30 fps it moves ~12 LEDs a frame, so the run also covers what it swept
+                    // since the last frame and consecutive frames overlap on the strip (one moving line, not dashes)
+                    if (0.0..=1.0).contains(&p) {
+                        let head = ((1.0 - p) * (nf - 1.0)).round() as i32;
+                        let prev = match self.seg_prev {
+                            Some(q) if q > head => q,
+                            _ => head,
+                        };
+                        self.seg_prev = Some(head);
+                        let len = ((nf * 0.05).max(4.0) as i32).max(prev - head + 1);
+                        let k = 0.8 * lv.timing;
+                        let c = snap_colour([st.segment_color[0] * k, st.segment_color[1] * k, st.segment_color[2] * k], st.rise_snap.as_ref());
+                        for i_top in head..(head + len).min(n as i32) {
+                            let i = if self.style.fall_from_start { n as i32 - 1 - i_top } else { i_top };
+                            if (0..n as i32).contains(&i) && rep[i as usize].is_none() {
+                                rep[i as usize] = Some(c);
+                            }
+                        }
+                        for e in 0..2usize {
+                            let i = self.led_of((n - 1 - e) as f32, n).round() as usize;
+                            if i < n && rep[i].is_none() {
+                                rep[i] = Some(std::array::from_fn(|c| st.segment_color[c] * 0.18 * lv.timing));
+                            }
+                        }
+                    } else {
+                        self.seg_prev = None;
+                    }
                 } else if p >= 0.0 {
                     let len = (nf * 0.05).max(4.0);
                     let head = p * (nf - 1.0);
@@ -664,15 +793,20 @@ impl Layer for FightFx {
                         let w = env * (1.0 - e as f32 / len as f32) * lv.timing.min(1.5);
                         if i < n {
                             for c in 0..3 {
-                                acc[i][c] += st.cue_color[c] * w;
+                                ex[i][c] += st.cue_color[c] * w;
                             }
                         }
                     }
                 }
             }
         }
-        for (o, a) in out.iter_mut().zip(&acc) {
-            *o = Px::rgba(a[0], a[1], a[2], 1.0);
+        // alpha 1 = this LED replaces the frame (the lab runs), alpha 0 = the light is added; the scene blends the layer with
+        // `Blend::DimAdd`, which is an Add where the alpha is 0
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = match rep[i] {
+                Some(r) => Px::rgba(r[0] + ex[i][0], r[1] + ex[i][1], r[2] + ex[i][2], 1.0),
+                None => Px::rgba(acc[i][0] + ex[i][0], acc[i][1] + ex[i][1], acc[i][2] + ex[i][2], 0.0),
+            };
         }
     }
 }

@@ -172,7 +172,7 @@ impl FightScene {
             if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
             }
-            comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::Add, 1.0);
+            comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::DimAdd, 1.0);
             comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
             return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false, rise_top };
         }
@@ -206,7 +206,7 @@ impl FightScene {
             );
             comp.push(Box::new(sig), Blend::DimAdd, 1.0);
         }
-        comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::Add, 1.0);
+        comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::DimAdd, 1.0);
         comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
         FightScene {
             comp,

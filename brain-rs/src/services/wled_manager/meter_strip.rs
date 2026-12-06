@@ -106,7 +106,10 @@ fn rise_colour(frames: &[Vec<u8>]) -> [f32; 3] {
 fn meter_climbs_tiers_changes_palette_and_drains_back() {
     // the full strip slowed to 30 s (its slowest): the rise colours below are read on the wire, and the whole-strip dance at
     // its default 3 s (tinted by the frame under it) would be counted as rise light; the full strip has its own tests
-    let led = LedConfig { meter_max_tier: 3, fullstrip_sec: 30.0, ..LedConfig::default() };
+    // the rise colours are read on the wire: the game's older soft column (`led.punch_fx`, Yarden's lab values 6.12 are a solid snapped run)
+    // and no heat ring (the effects table) or cyan echoes on top of it; the tier palettes themselves are what this test is about
+    let obj = |v: serde_json::Value| v.as_object().unwrap().clone();
+    let led = LedConfig { meter_max_tier: 3, fullstrip_sec: 30.0, strong_echoes: 0, punch_fx: obj(serde_json::json!({ "rise_look": 1 })), fight_fx: obj(serde_json::json!({ "x_heat_on": 0 })), ..LedConfig::default() };
     let mut r = Run::new(&led);
     assert!(matches!(&r.scene, Scene::Live { scene, .. } if scene.preset() == Some(PresetId::Inferno)), "fights start in fire");
     let idle = r.play(0.0, 1.0, 1.0);
@@ -161,7 +164,7 @@ fn meter_climbs_tiers_changes_palette_and_drains_back() {
     assert!((again[0] - fire[0]).abs() < 0.05 && (again[1] - fire[1]).abs() < 0.1 && (again[2] - fire[2]).abs() < 0.1, "fire again {again:?} vs {fire:?}");
 
     // the default max tier (1): the same punching stays fire
-    let mut d = Run::new(&LedConfig::default());
+    let mut d = Run::new(&LedConfig { meter_max_tier: 1, ..led.clone() });
     let all = d.play(88.0, 0.5, 28.0);
     assert_eq!(all.iter().map(|f| f.1 .1).max(), Some(1));
     assert!(all.iter().all(|f| f.1 .2 == [0.0, 0.0]));

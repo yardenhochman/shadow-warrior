@@ -160,6 +160,14 @@ pub struct LedConfig {
     /// `#rrggbb`) over Yarden's tuned defaults (`led::shout_fx::ShoutFxParams::default`). A lab export's `params` object
     /// pastes in as it is: `shadow-warrior-brain config set led.shout_fx '{...}'`. Unknown keys are logged and skipped.
     pub shout_fx: serde_json::Map<String, serde_json::Value>,
+    /// FIGHT punch look over Yarden's lab values (6.12; `led::layers::fight_fx::PUNCH_PARAMS`): `amp0`, `strong_amp`, `strong_white`,
+    /// `festive_exp`, `echo_gap`, `echo_decay`, `rise_strong` (1 = the strong colour and sparks on the rise), `rise_look` (0 = the lab's
+    /// solid run, 1 = the game's old soft column), `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap` (0 = no whole-duty-level
+    /// snapping; the Pi station has no strip pipeline wired). Absent = the defaults. Unknown keys are logged and skipped.
+    pub punch_fx: serde_json::Map<String, serde_json::Value>,
+    /// FIGHT effects table over its defaults (heat ring on, the rest off; `led::fight_table`): the lab's `maxExtra` and
+    /// `x_<effect>_<field>` keys. Unknown keys are logged and skipped.
+    pub fight_fx: serde_json::Map<String, serde_json::Value>,
 }
 
 impl LedConfig {
@@ -179,6 +187,35 @@ impl LedConfig {
             }
         }
         (p, bad)
+    }
+
+    /// `(key, number)` pairs of a JSON object of numbers for the scene style, and the keys that are not numbers.
+    fn num_pairs(m: &serde_json::Map<String, serde_json::Value>) -> (Vec<(String, f32)>, Vec<String>) {
+        let (mut ok, mut bad) = (Vec::new(), Vec::new());
+        for (k, v) in m {
+            match v.as_f64().filter(|x| x.is_finite()) {
+                Some(x) => ok.push((k.clone(), x as f32)),
+                None => bad.push(k.clone()),
+            }
+        }
+        (ok, bad)
+    }
+
+    /// `punch_fx` as scene style pairs, and the keys that did not apply (not a number, or not a punch look key).
+    pub fn punch_fx_pairs(&self) -> (Vec<(String, f32)>, Vec<String>) {
+        let (ok, mut bad) = Self::num_pairs(&self.punch_fx);
+        let (ok, unknown): (Vec<_>, Vec<_>) = ok.into_iter().partition(|(k, _)| shadow_warrior_led::layers::fight_fx::PUNCH_PARAMS.contains(&k.as_str()));
+        bad.extend(unknown.into_iter().map(|(k, _)| k));
+        (ok, bad)
+    }
+
+    /// `fight_fx` as scene style pairs, and the keys that did not apply.
+    pub fn fight_fx_pairs(&self) -> (Vec<(String, f32)>, Vec<String>) {
+        let (ok, mut bad) = Self::num_pairs(&self.fight_fx);
+        let mut probe = shadow_warrior_led::fight_table::FightTable::default();
+        let (ok, unknown): (Vec<_>, Vec<_>) = ok.into_iter().partition(|(k, v)| probe.set(k, *v));
+        bad.extend(unknown.into_iter().map(|(k, _)| k));
+        (ok, bad)
     }
 
     /// Seconds from a full SHOUT bar to FIGHT: the lab look's end sequence, 0 with the older look.
@@ -236,6 +273,8 @@ impl Default for LedConfig {
             fullstrip_min_lit: 0.6,
             shout_lab_look: true,
             shout_fx: serde_json::Map::new(),
+            punch_fx: serde_json::Map::new(),
+            fight_fx: serde_json::Map::new(),
         }
     }
 }
@@ -613,7 +652,7 @@ impl Default for ArenaConfig {
             shout_drain_grace_sec: 0.7,
             energy_curve: 0.35,
             energy_top_from: 0.9,
-            energy_top_cost: 3.0,
+            energy_top_cost: 7.5,
             talk_fill_min_db: 20.0,
             talk_points_per_sec: 20.0,
             talk_fill_cap: 0.15,

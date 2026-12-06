@@ -86,9 +86,9 @@ One energy bar, **1000 points**.
   65 dB the whole bar takes 5.2 s. At 30 dB the bar is 31 / 57 / 79 % full after 2.5 / 5 / 7.5 s, at 65 dB 57 / 97 / 100 %.
   The drain stays linear. Punches (FIGHT bar) have no curve.
 - **Top segment (6.12, Yarden: the last stretch has to be earned):** from `arena.energy_top_from` (0.9) of the bar on, shout
-  points count `1 / arena.energy_top_cost` (3) on top of the fill curve (`scoring.rs energy_curve_gain`, the sim's
-  `scoring.js energyCurveGain`). The last 10 % takes about 4.4 s of normal shouting instead of 1.5 s; a whole bar about 13.4 s
-  (loud: about 6.7 s). Cost 1 = off. Talk fill (capped far below) is not affected. Both are live tunables (dashboard arena
+  points count `1 / arena.energy_top_cost` (7.5; 3 until 6.12 evening, Yarden's lab tuning) on top of the fill curve (`scoring.rs energy_curve_gain`, the sim's
+  `scoring.js energyCurveGain`). The last 10 % takes about 11 s of normal shouting instead of 1.5 s; a whole bar about 19.9 s
+  (loud: about 10.0 s). Cost 1 = off. Talk fill (capped far below) is not affected. Both are live tunables (dashboard arena
   tuning, the sim's Controls / config.js) and `arena:` keys in `brain-rs/config.yaml`.
 - **Full bar -> FIGHT after the end sequence (6.12):** a full SHOUT bar plays the SHOUT look's end sequence (blackouts,
   fireball, white mushroom, fireworks; `led.shout_fx`, `LedConfig::shout_end_sec`, about 4.7 s with Yarden's values) and FIGHT
@@ -107,7 +107,7 @@ One energy bar, **1000 points**.
   per second, so a full bar empties in 5 s. The FIGHT bar does **not** decay.
 - **Fill time:** with a linear bar (no curve, no top segment) at 30 dB over the floor or quieter (modifier 1x) a continuous
   shout fills it in 10 s; at 47.5 dB (1.5x) in 6.7 s; at 65 dB and louder (2x) in 5 s. With the defaults (curve 0.35, top
-  segment 0.9 x3) about 13.4 s, 8.9 s and 6.7 s. The sim has three demo buttons for this (shout meter controls and the pad).
+  segment 0.9 x7.5) about 19.9 s, 13.3 s and 10.0 s. The sim has three demo buttons for this (shout meter controls and the pad).
 - **SHOUT look (5.12):** the strip is the meter and fills bottom-up (LED 0 at the bottom). A low flame is always on
   (`led.shout_low_flame`). The fill colour is a new hue each session (`led.shout_fill_hue` -1; never the red idle breath or the old
   purple) and turns towards white from `led.shout_white_point` (0.65 of the bar, linear `led.shout_white_exp` 1): visibly paler at 70 %, about 45 % of the way to white at 80 %, ending bright white on a full bar (fight_stage.mjs measures min/max of the fill at 70/80/90/100 %). The shout chime
@@ -280,6 +280,28 @@ One energy bar, **1000 points**.
   It holds full for a moment and tier 0 comes later: power 90 every 0.45 s holds full 0.5 s and reaches tier 0 after about
   3.4 s, power 100 every 0.3 s holds 1.2 s and reaches tier 0 after about 4.1 s; the level is under 2 % about 6-7 s after the
   last punch and exactly 0 (the raw dance) up to ~16 s after it. Mechanics: brain-rs/docs/LEDS.md "Activity meter".
+- **The punch as Yarden tuned it in the LED lab (6.12, "take the values I set in the lab and implement them in the game"):** these
+  are the code defaults now (`led/src/layers/fight_fx.rs` `FightFxStyle::default`, `led/src/fight_table.rs`), so the game at its
+  defaults looks like the lab's side B at his saved values. Parity test: `simulator/web/test/fight_lab_parity.mjs` (the lab's
+  flash / rise / segment JS at his values against the wasm renderer, byte for byte). What changed:
+  - **Flash:** every punch's impact flash is **pure white** (it was warm white) at full brightness for every power (it was
+    0.85 + 0.15 x power); a strong punch's flash is pure white too (it was near-white with a trace of magenta). The strong colour
+    is **cyan** `#00e5ff` (it was magenta): it colours the echoes (3 echoes, 0.2 s apart, each 0.62 of the one before; it was 0.11 s
+    and 0.55) and, for a medium punch (40-75), the echo colour moves from the scene's to cyan by festivity^4 (it was ^1.5), so
+    it stays red-orange until the punch is nearly strong.
+  - **Rise:** one **solid run** in the scene's own colour, the same colour on every LED (brightness 0.5-1 by power), moved to whole
+    duty levels of the strip so the bridge's dither cannot break the line, 30 % of the climb already in the first frame, no soft
+    head, no afterglow, drawn **over** the dance and the echoes (not added). The timing segment is a solid snapped run too. The rise
+    has **no strong class**: no cyan or magenta column and no sparks for strong or festive punches
+    (`led.punch_fx.rise_strong` 1 and `rise_look` 1 bring the old column back).
+  - **Effects table (replaces the tiers' effects):** the extra effects are rows of a table (punch-power range, dance-fill range,
+    every Nth, brightness; at most `maxExtra` per punch, table order = priority), all off except the **heat ring** for power 75-100
+    at any dance fill, in the scene's colour. So the first strong punch of a fight adds the ring (until 6.12 it needed about 4 s of
+    sustained hard punching: tier 1). `led.fight_fx` sets the rows; `led.meter_max_tier` 0 switches the whole table off. The gates
+    see the punch's scored intensity (equal to the power when the timing bonus is 1), not the raw power the lab sees.
+  - **Difficulty:** `energy_top_cost` 7.5 (a whole SHOUT bar about 19.9 s of normal shouting).
+  Not ported: the table's colour source "hand-picked" (rows other than the heat ring keep the game's own colours, and the heat ring has
+  scene colour or the game's), and `swlab:scene` (he tuned in inferno, which is the FIGHT base preset already).
 
 ## Error indication
 
@@ -327,7 +349,8 @@ against the bars' fill step):
 
 | Settings | SHOUT, continuous normal shouting (loudest) |
 |----------|---------------------------------------------|
-| defaults (curve 0.35, top 10 % at cost 3) | 13.4 s (6.7 s): ~9.0 s to 90 %, ~4.4 s for the top 10 % |
+| defaults (curve 0.35, top 10 % at cost 7.5) | 19.9 s (10.0 s): ~9.0 s to 90 %, ~11 s for the top 10 % |
+| `energy_top_cost` 3 (until 6.12) | 13.4 s (6.7 s) |
 | `energy_top_cost` 2 | 11.9 s (6.0 s) |
 | `energy_top_cost` 1 (no top segment) | 10.4 s (5.2 s) |
 | `energy_curve` 0 | 12.0 s (6.0 s) |
@@ -341,7 +364,7 @@ Until 6.12 one `energy_bar_size` sized both bars; a stored `energy_bar_size` sti
 
 | Tunable | Default | Note |
 |---------|---------|------|
-| SHOUT bar size | 1000 | points to start the fight (≈ 13.4 s of continuous normal shouting) |
+| SHOUT bar size | 1000 | points to start the fight (≈ 19.9 s of continuous normal shouting) |
 | FIGHT bar size | 1000 | round-1 FIGHT bar (30 normal punches); grows by `round_hp_growth` per round |
 | energy decay | 200 pts/s | SHOUT bar only, only in silence; FIGHT bar has none |
 | shout drain grace | 0.7 s | quiet time after the last detected shout before the drain starts |

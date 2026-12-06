@@ -247,13 +247,13 @@ console.log(`\n${n} scoring tests passed`);
 
 t('scoring.rs the_top_segment_costs_more_points_and_nothing_below_it_changes (Yarden 6.12)', () => {
   const d = defaults();
-  assert.deepEqual([d.energy_top_from, d.energy_top_cost], [0.9, 3]);
+  assert.deepEqual([d.energy_top_from, d.energy_top_cost], [0.9, 7.5]);
   const secs = (c, lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.shout_bar_size) { if (at == null && b.shout >= lo * c.shout_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
   const off = { ...d, energy_top_cost: 1 };
   near(secs(d, 0, 0.89), secs(off, 0, 0.89), 0.02, 'below the top');
-  near(secs(d, 0.9, 1 - 1e-4) / secs(off, 0.9, 1 - 1e-4), 3, 0.1, 'top 10 %: 3x');
-  const total = secs(d, 0, 1 - 1e-4); assert.ok(total > 12.8 && total < 14, `whole bar ${total.toFixed(2)} s`);
-  near(energyCurveGain(d, 0.95), (1.35 - 0.7 * 0.95) / 3, 1e-6);
+  near(secs(d, 0.9, 1 - 1e-4) / secs(off, 0.9, 1 - 1e-4), 7.5, 0.1, 'top 10 %: 7.5x');
+  const total = secs(d, 0, 1 - 1e-4); assert.ok(total > 19.0 && total < 20.8, `whole bar ${total.toFixed(2)} s`);
+  near(energyCurveGain(d, 0.95), (1.35 - 0.7 * 0.95) / 7.5, 1e-6);
   assert.equal(energyCurveGain({ ...d, energy_top_cost: Infinity }, 0.95), 1.35 - 0.7 * 0.95, 'not finite: off');
   assert.ok(energyCurveGain({ ...d, energy_curve: 0, energy_top_cost: 50 }, 0.99) >= 0.1, 'cost clamped to 10');
 });
@@ -300,7 +300,7 @@ t('difficulty: shoutFillSecs = the bar\'s own fill step; punchesPerRound = addFi
   }
   // the brain's texts at the defaults (scoring.rs punches_per_round_matches_add_fight pins the same strings)
   const r = difficultyText(d);
-  assert.equal(r.shout, '≈ 13.4 s of continuous normal shouting to fill (6.7 s at the loudest)');
+  assert.equal(r.shout, '≈ 19.9 s of continuous normal shouting to fill (10.0 s at the loudest)');
   assert.equal(r.fight, '≈ 30 normal / 6 strong punches per round (round 2: 39 / 8, round 3: 51 / 11)');
   // the separate stage sizes: a bigger FIGHT bar leaves the SHOUT time alone
   near(shoutFillSecs({ ...d, fight_bar_size: 5000 }), shoutFillSecs(d), 1e-9);

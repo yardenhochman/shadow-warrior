@@ -73,8 +73,8 @@ t('each demo counts, measures near its target and moves the bar by the points th
   }
   assert.ok(r.counts.stats.db < r.average.stats.db && r.average.stats.db < r.strong.stats.db, 'levels increase');
   assert.ok(r.counts.stats.db >= cfg.shout_margin_db, 'just counts is above the detector threshold');
-  assert.ok(r.average.stats.secs_to_fill > 11 && r.average.stats.secs_to_fill < 13.5, `average fills in ~12.5 s (the top 10 % costs 3x, 6.12): ${r.average.stats.secs_to_fill}`);
-  near(r.strong.stats.mod, 2, 0.15, 'strong: max bonus'); assert.ok(r.strong.stats.secs_to_fill < 7.2, `strong ${r.strong.stats.secs_to_fill}`);
+  assert.ok(r.average.stats.secs_to_fill > 17 && r.average.stats.secs_to_fill < 21, `average fills in ~19 s (the top 10 % costs 7.5x, 6.12): ${r.average.stats.secs_to_fill}`);
+  near(r.strong.stats.mod, 2, 0.15, 'strong: max bonus'); assert.ok(r.strong.stats.secs_to_fill < 10.5, `strong ${r.strong.stats.secs_to_fill}`);
   console.log('   ', Object.entries(r).map(([k, x]) => `${k}: ${x.stats.db.toFixed(1)} dB, x${x.stats.mod.toFixed(2)}, ${x.stats.secs_to_fill.toFixed(1)} s to fill`).join(' | '));
 });
 t('the detector offset slider does not change what a demo measures', () => {

@@ -42,6 +42,7 @@ fn fight() -> ArenaScene {
 fn fight_rise() -> ArenaScene {
     let mut sc = fight();
     sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ..crate::layer::FxLevels::ON });
+    sc.set_fight_table("x_heat_on", 0.0); // the rise alone: no heat ring on top of it
     sc
 }
 
@@ -171,6 +172,7 @@ fn accents_follow_strong_punches_and_bar_full_only() {
     let l = layout();
     let sparks = |power: f32, strong: bool, burst: bool| {
         let mut sc = fight_rise();
+        sc.set_punch_param("rise_strong", 1.0); // the game's strong rise (the default since 6.12: the rise keeps the scene's colour, no sparks)
         (0..40)
             .map(|k| frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(power, strong, false, 1.0); if burst { s.inputs().on_burst(1.0) } }))
             .map(|f| isolated(&f))
@@ -180,6 +182,9 @@ fn accents_follow_strong_punches_and_bar_full_only() {
     assert_eq!(sparks(30.0, false, false), 0, "weak punch: no accent");
     assert_eq!(sparks(70.0, false, false), 0, "hard but not strong: no accent");
     assert!(sparks(90.0, true, false) >= 3, "strong punch: the dissolve at the top");
+    let mut sc = fight_rise();
+    let none = (0..40).map(|k| isolated(&frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(90.0, true, false, 1.0) }))).max().unwrap();
+    assert_eq!(none, 0, "by default the strong rise has no sparks (Yarden 6.12)");
     // the bar-full explosion waits for the top of the rise
     let l2 = layout();
     let mut sc = fight_rise();
@@ -203,12 +208,14 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     let (c70, s70, _) = festive_sparks(fest(70.0)).unwrap();
     assert!(c55 >= 4 && c55 < c70 && c70 < 16 && s55 < s70 && s70 < 0.28, "sparks 55: {c55} {s55}, 70: {c70} {s70}");
     assert_eq!(festive_sparks(1.0).unwrap().0, 16);
-    assert!(festive_mix(0.0) == 0.0 && festive_mix(fest(55.0)) < 0.35 && festive_mix(1.0) == 1.0);
+    assert!(festive_mix(0.0, 1.5) == 0.0 && festive_mix(fest(55.0), 1.5) < 0.35 && festive_mix(1.0, 1.5) == 1.0 && festive_mix(fest(55.0), 4.0) < 0.05);
 
     // on the strip: sparks and flash peaks after one punch
     let l = layout();
     let run = |power: f32| {
         let mut sc = fight_rise();
+        sc.set_punch_param("rise_strong", 1.0); // the strong / festive rise colour and sparks (off by default since 6.12)
+        sc.set_punch_param("rise_look", 1.0); // the game's soft column: the lab's solid run replaces what a flash echo lights under it
         // block echoes (echo_fade_ms 0) so each echo is a whole-strip frame to count; the default fading echoes are a
         // layer over the rise, not a takeover
         sc.set_echo_style(1.0, 0.0);
@@ -226,6 +233,8 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     assert_eq!((sp30, fl30), (0, 1), "power 30: plain");
     // festivity 0 draws exactly what a plain scored punch draws
     let mut plain = fight_rise();
+    plain.set_punch_param("rise_strong", 1.0);
+    plain.set_punch_param("rise_look", 1.0);
     plain.set_echo_style(1.0, 0.0);
     let p30: Vec<Vec<[f32; 3]>> = (0..60).map(|k| frame(&mut plain, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) })).collect();
     assert_eq!(f30, p30, "power 30 = the plain punch, frame for frame");
@@ -318,7 +327,7 @@ fn a_timing_hit_shows_its_cue_at_the_far_end() {
             let f = frame(&mut sc, &l, |s| {
                 if k == 0 { s.inputs().on_punch_scored(50.0, false, timed, 1.0) }
             });
-            best = best.max(f[0][1] - f[0][0]); // green-ish at the far end: LED 0, the bottom (the default direction)
+            if k >= FLASH { best = best.max(f[0][1]); } // the flash (frames 0..FLASH) is white; the cue adds green at the far end: LED 0, the bottom (the default direction), over the rise column's red
         }
         best
     };
@@ -829,6 +838,7 @@ fn echo_zone_and_fade_leave_the_rest_of_the_strip_alone() {
     let run = |echoes: u32, zone: f32, fade_ms: f32| -> Vec<Vec<[f32; 3]>> {
         let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle { strong_echoes: echoes, ..SceneStyle::older_shout() }, None);
         sc.set_echo_style(zone, fade_ms);
+        sc.set_punch_param("rise_look", 1.0); // the lab's solid run replaces the echo light under it
         for _ in 0..30 {
             frame(&mut sc, &l, |_| {});
         }
@@ -855,10 +865,76 @@ fn echo_zone_and_fade_leave_the_rest_of_the_strip_alone() {
     // fade: the light after an echo's hold is not zero for a few frames (a cut would be)
     let fade = run(3, 1.0, 150.0);
     assert!(!fade.iter().skip(4).any(uniform), "a fading echo is not a takeover");
-    let echo_level = |fr: &[Vec<[f32; 3]>]| -> Vec<f32> { fr.iter().zip(&none).map(|(a, b)| (0..N / 4).map(|i| (a[i][0] - b[i][0]).max(0.0)).sum::<f32>() / (N / 4) as f32).collect() };
+    let echo_level = |fr: &[Vec<[f32; 3]>]| -> Vec<f32> { fr.iter().zip(&none).map(|(a, b)| (0..N / 4).map(|i| (a[i].iter().sum::<f32>() - b[i].iter().sum::<f32>()).max(0.0)).sum::<f32>() / (N / 4) as f32).collect() };
     let lv = echo_level(&fade);
     let peak = lv.iter().cloned().fold(0.0f32, f32::max);
     assert!(peak > 0.1, "echo light {lv:?}");
     let p = lv.iter().position(|&x| x == peak).unwrap();
     assert!(lv[p + 1] > 0.3 * peak && lv[p + 1] < peak, "after its peak an echo decays, it does not cut: {lv:?}");
+}
+
+// ---- Yarden's lab values (6.12): the punch layer at its defaults
+
+/// The strong impact flash is pure white, a plain punch's flash too (his `strongWhite` 1, `flashColor` #ffffff, `amp` 1).
+/// A bug this still misses: the flash's brightness on the real strip after the bridge's gamma.
+#[test]
+fn the_default_flash_is_pure_white_at_every_power() {
+    let l = layout();
+    for power in [20.0f32, 55.0, 80.0, 100.0] {
+        let mut sc = fight_rise();
+        let fr = after_punch(&mut sc, &l, power, power >= 75.0, 4);
+        for k in 0..2 {
+            assert!(fr[k].iter().all(|p| *p == [1.0, 1.0, 1.0]), "power {power} frame {k}: {:?}", fr[k][0]);
+        }
+    }
+}
+
+/// The lab's rise: one solid run, every lit LED the same colour, the scene's own (inferno [1, .235, .15] scaled by
+/// `level * (1 - byPower + byPower k)` and snapped), no magenta and no sparks for a strong punch.
+#[test]
+fn the_default_rise_is_one_solid_scene_coloured_run_without_sparks() {
+    let l = layout();
+    let mut sc = fight_rise();
+    let fr = after_punch(&mut sc, &l, 95.0, true, 40);
+    let mut seen = 0;
+    for (k, f) in fr.iter().enumerate().skip(FLASH + 1) {
+        let c = f[0];
+        let run = f.iter().take_while(|p| **p == c).count();
+        if run < 5 {
+            continue;
+        }
+        seen += 1;
+        assert!(c[0] > c[2] + 0.3 && c[0] > 0.5, "frame {k}: the scene's own warm colour, not the strong cyan: {c:?}");
+    }
+    assert!(seen >= 5, "the run was seen in {seen} frames");
+}
+
+/// Turning the old look back on: `rise_look` 1 and `rise_strong` 1 give the soft magenta column with sparks of before.
+#[test]
+fn the_old_rise_look_is_still_available() {
+    let l = layout();
+    let mut sc = fight_rise();
+    assert!(sc.set_punch_param("rise_look", 1.0) && sc.set_punch_param("rise_strong", 1.0) && !sc.set_punch_param("nope", 1.0));
+    sc.set_punch_param("strong_white", 0.85);
+    let fr = after_punch(&mut sc, &l, 95.0, true, 30);
+    assert!(fr.iter().skip(FLASH + 1).any(|f| f[0][0] < 0.3 && f[0][2] > f[0][0] + 0.2), "the strong colour (cyan, no red at LED 0) on the soft column");
+    assert!(fr.iter().skip(FLASH).map(|f| isolated(f)).max().unwrap() >= 3, "sparks");
+}
+
+/// The lab table: at the defaults a strong punch adds the heat ring on its first hit, not after seconds of punching.
+#[test]
+fn the_heat_ring_comes_with_the_first_strong_punch() {
+    let l = layout();
+    let ring = |power: f32| {
+        let mut sc = fight_rise();
+        sc.set_punch_param("rise_look", 1.0);
+        sc.set_fight_table("x_heat_on", 1.0);
+        let with: Vec<_> = after_punch(&mut sc, &l, power, power >= 75.0, 30);
+        let mut off = fight_rise();
+        off.set_punch_param("rise_look", 1.0);
+        let without = after_punch(&mut off, &l, power, power >= 75.0, 30);
+        with.iter().zip(&without).filter(|(a, b)| a != b).count()
+    };
+    assert_eq!(ring(74.0), 0, "below 75: no ring");
+    assert!(ring(80.0) >= 5, "a ring after the rise's peak");
 }

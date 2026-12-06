@@ -27,9 +27,16 @@ const sat = ([r, g, b]) => { const m = Math.max(r, g, b); return m ? (m - Math.m
 const hue = ([r, g, b]) => { const m = Math.max(r, g, b), d = m - Math.min(r, g, b); if (!d) return 0; const h = m === r ? ((g - b) / d + 6) % 6 : m === g ? (b - r) / d + 2 : (r - g) / d + 4; return h * 60; };
 const hdist = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
 
+// Yarden's lab values (6.12) changed the punch look defaults (solid snapped run, scene-coloured rise without sparks, white flash, cyan
+// echoes, heat ring from the effects table). These checks are about the shape and the counts of the base punch, so they run the game's
+// older look through the led.punch_fx / led.fight_fx knobs (which is also what keeps that look reachable); the new defaults are checked in
+// fight_lab_parity.mjs and led stage_tests.
+const OLDER_LOOK = { rise_look: 1, rise_strong: 1, strong_white: 0.85, amp0: 0.85, strong_amp: 0.6, echo_gap: 0.11, echo_decay: 0.55, festive_exp: 1.5 };
 function fight(preset = 'classic', fx = [1, 1, 1, 1, 0]) {
   const r = new wasm.LedRenderer(1, N, 'fight', preset);
   r.set_fx_levels(...fx);
+  for (const [k, v] of Object.entries(OLDER_LOOK)) assert.ok(r.set_punch_param(k, v), `wasm knows punch param ${k} (run just wasm)`);
+  r.set_fight_table('x_heat_on', 0);
   return r;
 }
 const run = (r, frames, each = () => {}) => { const out = []; for (let k = 0; k < frames; k++) { each(k, r); out.push(r.render(DT)); } return out; };
@@ -194,13 +201,13 @@ t('COOLDOWN: strip brightness only falls over 30 s; the arena is IDLE at 30 s an
 });
 
 // ---- 6. energy curve ----
-t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 13.4 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
+t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 19.9 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
   const c = defaults();
   const timeTo = (db, level) => { const b = new Bars(); let tt = 0; while (b.shout < level * c.shout_bar_size && tt < 60) { b.addShout(c, shoutPoints(c, 0.01, db)); tt += 0.01; } return tt; };
   const q1 = timeTo(30, 0.25), q4 = timeTo(30, 1) - timeTo(30, 0.75);
   assert.ok(q1 < q4, `first quarter ${q1.toFixed(2)} s vs last ${q4.toFixed(2)} s`);
   const full30 = timeTo(30, 1), full65 = timeTo(65, 1);
-  assert.ok(full30 > 12.8 && full30 < 14, `average shout fills in ${full30.toFixed(2)} s (the top 10 % at 3x the cost, 6.12)`);
+  assert.ok(full30 > 19.0 && full30 < 20.8, `average shout fills in ${full30.toFixed(2)} s (the top 10 % at 7.5x the cost, 6.12)`);
   const pct = (db, secs) => { const b = new Bars(); for (let tt = 0; tt < secs - 1e-9; tt += 0.01) b.addShout(c, shoutPoints(c, 0.01, db)); return Math.round(100 * b.shout / c.shout_bar_size); };
   console.log(`      fill: 30 dB ${full30.toFixed(2)} s, 65 dB ${full65.toFixed(2)} s; % at 2.5/5/7.5 s: 30 dB ${[2.5, 5, 7.5].map((s) => pct(30, s))}, 65 dB ${[2.5, 5, 7.5].map((s) => pct(65, s))}; quarter 1 ${q1.toFixed(2)} s, quarter 4 ${q4.toFixed(2)} s`);
   // drain stays linear

@@ -1356,7 +1356,17 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
             full_min_lit: led.fullstrip_min_lit,
         },
         shout_fx: led.shout_lab_look.then(|| shout_fx_params(led)),
+        punch_fx: look_pairs("led.punch_fx", led.punch_fx_pairs()),
+        fight_fx: look_pairs("led.fight_fx", led.fight_fx_pairs()),
     }
+}
+
+/// The valid pairs of a look object; the keys that did not apply are logged (once per scene build) and skipped.
+fn look_pairs(name: &str, (ok, bad): (Vec<(String, f32)>, Vec<String>)) -> Vec<(String, f32)> {
+    if !bad.is_empty() {
+        warn!("{name}: skipped {} key(s) that are unknown or not finite numbers: {}", bad.len(), bad.join(", "));
+    }
+    ok
 }
 
 /// `led.shout_fx` over Yarden's tuned defaults; keys that do not apply are logged (once per SHOUT entry) and skipped.

@@ -1,0 +1,9 @@
+{
+  "_about": "Yarden's saved LED lab values of 6.12 (the bridge store keys swlab:p:flash / rise / fight / punch / game and swlab:scene), the keys he changed from the lab defaults. A committed copy so fight_lab_parity.mjs never reads the live bridge. Keys are lab param names; the test fails loudly when the lab renames one.",
+  "flash": { "strongOn": 1, "strongWhite": 1, "strongColor": "#00e5ff", "flashColor": "#ffffff", "amp": 1, "echoDecay": 0.62, "echoGap": 0.2, "festiveExp": 4 },
+  "rise": { "riseOn": 1, "level": 1, "look": 0, "byPower": 0.5, "strongColor": "#ff0000", "strongOn": 0 },
+  "fight": { "mode": 2, "maxExtra": 1, "gain": 1, "x_heat_on": 1 },
+  "punch": {},
+  "game": { "energy_top_cost": 7.5 },
+  "scene": "inferno"
+}

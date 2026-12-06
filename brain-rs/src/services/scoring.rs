@@ -466,7 +466,7 @@ mod tests {
         assert_eq!((punches_per_round(&d, 1, 1.0), punches_per_round(&d, 1, 5.0)), (Some(30), Some(6)));
         let r = difficulty_readouts(&d);
         // the same texts simulator/web/test/scoring.mjs pins for scoring.js difficultyText
-        assert_eq!(r["shout_difficulty"]["text"], "≈ 13.4 s of continuous normal shouting to fill (6.7 s at the loudest)");
+        assert_eq!(r["shout_difficulty"]["text"], "≈ 19.9 s of continuous normal shouting to fill (10.0 s at the loudest)");
         assert_eq!(r["fight_difficulty"]["text"], "≈ 30 normal / 6 strong punches per round (round 2: 39 / 8, round 3: 51 / 11)");
     }
 
@@ -483,19 +483,19 @@ mod tests {
     }
 
     /// Yarden 6.12: the last stretch costs more. From `energy_top_from` the points count 1 / `energy_top_cost`: with the
-    /// defaults (0.9, 3) the last 10 % takes three times as long, the bar below it is unchanged, cost 1 is the old bar.
+    /// defaults (0.9, 7.5) the last 10 % takes 7.5 times as long, the bar below it is unchanged, cost 1 is the old bar.
     #[test]
     fn the_top_segment_costs_more_points_and_nothing_below_it_changes() {
         let d = ArenaConfig::default();
-        assert_eq!((d.energy_top_from, d.energy_top_cost), (0.9, 3.0));
+        assert_eq!((d.energy_top_from, d.energy_top_cost), (0.9, 7.5));
         let off = ArenaConfig { energy_top_cost: 1.0, ..d.clone() };
         let (below_on, below_off) = (shout_secs(&d, 0.0, 0.89), shout_secs(&off, 0.0, 0.89));
         assert!((below_on - below_off).abs() < 0.02, "below the top: {below_on} vs {below_off}");
         let (top_on, top_off) = (shout_secs(&d, 0.9, 1.0 - 1e-4), shout_secs(&off, 0.9, 1.0 - 1e-4));
-        assert!((top_on / top_off - 3.0).abs() < 0.1, "top 10 %: {top_on:.2} s vs {top_off:.2} s");
+        assert!((top_on / top_off - 7.5).abs() < 0.1, "top 10 %: {top_on:.2} s vs {top_off:.2} s");
         let total = shout_secs(&d, 0.0, 1.0 - 1e-4);
-        assert!((12.8..14.0).contains(&total), "a whole bar of normal shouting: {total:.2} s");
-        assert_eq!(energy_curve_gain(&d, 0.95), (1.35 - 0.7 * 0.95) / 3.0);
+        assert!((19.0..20.8).contains(&total), "a whole bar of normal shouting: {total:.2} s");
+        assert_eq!(energy_curve_gain(&d, 0.95), (1.35 - 0.7 * 0.95) / 7.5);
         // the knobs are clamped, and not-finite values switch the top segment off
         for (from, cost, want) in [(0.2, 3.0, 0.5), (0.9, 50.0, 0.9), (f32::NAN, 3.0, 1.0)] {
             let c = ArenaConfig { energy_curve: 0.0, energy_top_from: from, energy_top_cost: cost, ..d.clone() };

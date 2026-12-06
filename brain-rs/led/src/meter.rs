@@ -1,15 +1,10 @@
 //! The FIGHT **activity meter** (Yarden 5.12, docs/GAME.md "Activity meter"): a hidden meter like the SHOUT bar that fills
 //! with sustained punching (power and rate, not one lucky hit) and drains within a few seconds when the player stops.
-//! The fuller it is, the more effects play over the base punch (flash, rise, fall) and the palette moves away from fire:
-//!
-//! | tier | level | palette | adds |
-//! |------|-------|---------|------|
-//! | 0 | < 0.2 | the scene's own (fire: inferno is the fight's base preset) | nothing: flash, rise and beat dance as before |
-//! | 1 | 0.2   | fire | a strong punch adds a small heat ring |
-//! | 2 | 0.5   | arcade ([`ARCADE`]) | punches of power 75+ add a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) |
-//! | 3 | 0.8   | storm / neon ([`STORM`]) | 75+ adds a storm heavy (LIGHTNING, THUNDERCLAP, HAIL in turn); 45+ a storm hook (GUST, RUMBLE), so more play at once |
-//!
-//! `led.meter_max_tier` (default 1) caps the tier, so the tiers roll out one at a time; 0 = the meter changes nothing.
+//! Yarden 6.12 (his lab tuning): the tiers no longer decide which effects play. The extra effects come from the effects TABLE
+//! ([`crate::fight_table`]: nine rows, each with a punch-power range, a dance-fill range, "every Nth", brightness; default only
+//! the heat ring for power 75+ at any fill), the colours are always the scene's own, and `led.meter_max_tier` (default 1) only
+//! says whether the meter is on: 0 = the meter and the table change nothing, 1 or more = the dance grows into the background
+//! and the table plays. Tiers 2 and 3 still shift the punch palette (arcade, storm), which the lab removed: keep the cap at 1.
 //!
 //! **Fill:** every punch adds `(intensity / 100)^2` to an activity value that fades with a 1.5 s time constant, so it
 //! measures punches per second times intensity squared (the punch's scored intensity, `max(power, 20)` x the timing
@@ -27,7 +22,7 @@
 //! stop it falls back so it is empty `led.fullstrip_drain_sec` (4) after the last punch. The strip shows it through a
 //! smoothstep, so the growth and the drain start and end eased, never jump. At full the dance covers the whole strip and never
 //! goes dark between beats: it pumps between `led.fullstrip_min_lit` (0.6) of its beat brightness and full ([`beat_targets`]).
-//! The tiers and the palette keep the level above.
+//! The dance fill [`ActivityMeter::full`] is the table's second gate (the follower when the punch lands).
 //!
 //! **Palette:** a tier change crossfades the punch colours (the rise and the strong punch's colour, echoes and sparks)
 //! over [`FADE_SEC`]: [`ActivityMeter::palette`] gives the weights of the arcade and storm palettes, the rest is the
@@ -36,9 +31,9 @@
 //! The meter lives in the shared renderer (`arena::ArenaScene`), so the brain and the simulator (wasm) fill it, pick
 //! its effects and fade its palette identically.
 use crate::math::DetMath;
-use crate::presets::accent::Accent;
-use crate::presets::rig::{Rgb, Tier};
+use crate::fight_table::{FightTable, Fired};
 use crate::presets::PresetId;
+use crate::presets::rig::Rgb;
 
 /// The tunables (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`, `led.fullstrip_sec`,
 /// `led.fullstrip_drain_sec`, `led.fullstrip_min_lit`).
@@ -93,10 +88,6 @@ pub const TIER_AT: [f32; 3] = [0.2, 0.5, 0.8];
 const TIER_HYST: f32 = 0.05;
 /// Seconds a palette crossfade takes.
 pub const FADE_SEC: f32 = 1.0;
-/// Punch power from which tiers 2 and 3 add a preset's heavy effect (the spec's "power 75 or more").
-pub const HEAVY_POWER: f32 = 75.0;
-/// Punch power from which tier 3 adds a storm hook.
-pub const HOOK_POWER: f32 = 45.0;
 /// Punch power from which a punch keeps the full-strip background going (Yarden 6.12: "any power of 30 or above").
 pub const FULL_POWER: f32 = 30.0;
 /// Seconds after a punch that still count as punching (once a second, with some slack): the background climbs while the
@@ -259,14 +250,13 @@ pub struct ActivityMeter {
     tier: u32,
     /// Weights of own / arcade / storm, summing to 1.
     weights: [f32; 3],
-    /// Rotations through the effect tables (all strips see the same accents, so one counter each).
-    heavies: usize,
-    hooks: usize,
+    /// The effects table: which extra effect a punch fires (all strips see the same accents, so one table).
+    table: FightTable,
 }
 
 impl ActivityMeter {
     pub fn new(style: MeterStyle) -> Self {
-        ActivityMeter { style: style.clamped(), activity: 0.0, level: 0.0, full: 0.0, since: f32::INFINITY, tier: 0, weights: [1.0, 0.0, 0.0], heavies: 0, hooks: 0 }
+        ActivityMeter { style: style.clamped(), activity: 0.0, level: 0.0, full: 0.0, since: f32::INFINITY, tier: 0, weights: [1.0, 0.0, 0.0], table: FightTable::default() }
     }
 
     pub fn style(&self) -> MeterStyle {
@@ -304,36 +294,31 @@ impl ActivityMeter {
         [self.weights[1], self.weights[2]]
     }
 
-    /// A punch of `power` 0..100 (`strong`: the scoring's strong tier). Returns the accents the current tier adds to it,
-    /// each with its gain, in the order to play them.
-    pub fn punch(&mut self, power: f32, strong: bool) -> Vec<(Accent, f32)> {
+    /// The effects table (settings and counters).
+    pub fn table(&self) -> &FightTable {
+        &self.table
+    }
+
+    pub fn table_mut(&mut self) -> &mut FightTable {
+        &mut self.table
+    }
+
+    /// The dance fill 0..1, linear (the table's gate; [`ActivityMeter::background`] is its smoothstep).
+    pub fn full(&self) -> f32 {
+        self.full
+    }
+
+    /// A punch of `power` 0..100. Returns the accents the effects table adds to it, each with its gain and colour, in the order to
+    /// play them (none with `max_tier` 0). The table sees the dance fill as the punch lands (before this punch feeds it).
+    pub fn punch(&mut self, power: f32) -> Vec<Fired> {
         if !power.is_finite() {
             return Vec::new();
         }
         let p = power.clamp(0.0, 100.0);
         self.activity += (p / 100.0) * (p / 100.0);
+        let out = if self.style.max_tier == 0 { Vec::new() } else { self.table.punch(p, self.full) };
         if p >= FULL_POWER {
             self.since = 0.0;
-        }
-        let heavy = p >= HEAVY_POWER;
-        let mut out = Vec::new();
-        match self.tier() {
-            1 if strong || heavy => {
-                out.push((Accent::Kind { preset: BASE_PRESET, tier: Tier::Hook, kind: 1 }, 0.6)); // "Heat ring", a small ring in fire colours
-            }
-            2 if heavy => {
-                out.push((Accent::Kind { preset: PresetId::RetroArcade, tier: Tier::Heavy, kind: self.heavies % 3 }, 1.0));
-                self.heavies += 1;
-            }
-            3 if heavy => {
-                out.push((Accent::Kind { preset: PresetId::Storm, tier: Tier::Heavy, kind: self.heavies % 3 }, 1.0));
-                self.heavies += 1;
-            }
-            3 if p >= HOOK_POWER => {
-                out.push((Accent::Kind { preset: PresetId::Storm, tier: Tier::Hook, kind: self.hooks % 2 }, 0.8));
-                self.hooks += 1;
-            }
-            _ => {}
         }
         out
     }
@@ -445,7 +430,7 @@ mod tests {
         let mut t = 0.0;
         while t < secs {
             if t >= next {
-                m.punch(power, power >= 75.0);
+                m.punch(power);
                 next += every;
             }
             m.advance(DT);
@@ -467,7 +452,7 @@ mod tests {
         let mut climbs = Vec::new();
         for i in 0..(12.0 / DT) as usize {
             if i % 10 == 0 {
-                m.punch(100.0, true); // 3 a second at full power: the target is pinned at 1
+                m.punch(100.0); // 3 a second at full power: the target is pinned at 1
             }
             m.advance(DT);
             climbs.push(m.level() - prev);
@@ -494,7 +479,7 @@ mod tests {
     fn one_strong_hit_does_not_reach_tier_two_or_even_one() {
         for power in [75.0, 90.0, 100.0] {
             let mut m = ActivityMeter::new(all_tiers());
-            m.punch(power, true);
+            m.punch(power);
             let mut top = 0.0f32;
             for _ in 0..(6.0 / DT) as usize {
                 m.advance(DT);
@@ -565,13 +550,9 @@ mod tests {
             let tiers = punching(&mut m, 95.0, 0.4, 40.0);
             assert_eq!(tiers.iter().max(), Some(&cap), "max tier {cap}");
             assert!(m.level() > 0.9, "the level itself is not capped");
-            let fx = m.punch(95.0, true);
-            match cap {
-                0 => assert!(fx.is_empty()),
-                1 => assert_eq!(fx.len(), 1),
-                2 => assert!(matches!(fx[0].0, Accent::Kind { preset: PresetId::RetroArcade, .. })),
-                _ => assert!(matches!(fx[0].0, Accent::Kind { preset: PresetId::Storm, .. })),
-            }
+            let fx = m.punch(95.0);
+            // the table, not the tier, picks the effects: the heat ring at any cap above 0
+            assert_eq!(fx.len(), usize::from(cap > 0), "max tier {cap}");
             let p = m.palette();
             match cap {
                 0 | 1 => assert_eq!(p, [0.0, 0.0], "fire"),
@@ -589,21 +570,25 @@ mod tests {
     }
 
     #[test]
-    fn tier_effects_by_power() {
+    fn the_table_decides_the_effects_not_the_tier() {
+        // the first strong punch of a fight, tier 0, adds the heat ring in the scene's colour (no 4 s of punching first)
+        let mut m = ActivityMeter::new(MeterStyle::default());
+        assert_eq!(m.tier(), 0);
+        assert!(m.punch(30.0).is_empty(), "a jab adds nothing");
+        assert!(m.punch(74.0).is_empty(), "below the ring's 75");
+        let ring = m.punch(75.0);
+        assert_eq!(ring.len(), 1);
+        assert_eq!((ring[0].gain, ring[0].hue), (0.6, Some(crate::fight_table::SCENE_BASE_HUE)));
+        // at tier 3 the storm and arcade rows stay off until the table switches them on
         let mut m = ActivityMeter::new(all_tiers());
         punching(&mut m, 95.0, 0.4, 30.0);
         assert_eq!(m.tier(), 3);
-        assert_eq!(m.punch(30.0, false), vec![], "a jab adds nothing even at tier 3");
-        let hook = m.punch(55.0, false);
-        assert!(matches!(hook[..], [(Accent::Kind { preset: PresetId::Storm, tier: Tier::Hook, .. }, _)]));
-        let heavy = m.punch(80.0, true);
-        assert!(matches!(heavy[..], [(Accent::Kind { preset: PresetId::Storm, tier: Tier::Heavy, .. }, _)]), "one storm heavy");
-        // three heavies in a row rotate through the three storm heavies
-        let ids: Vec<String> = (0..3).map(|_| m.punch(90.0, true)[0].0.id()).collect();
-        let mut sorted = ids.clone();
-        sorted.sort();
-        sorted.dedup();
-        assert_eq!(sorted.len(), 3, "{ids:?}");
+        assert_eq!(m.punch(95.0).len(), 1, "the one heat ring");
+        assert!(m.table_mut().set("x_hail_on", 1.0) && m.table_mut().set("maxExtra", 2.0));
+        assert_eq!(m.punch(95.0).len(), 2, "heat and hail");
+        assert!(m.table_mut().set("x_heat_fTo", 0.5));
+        assert!(m.full() > 0.5, "the dance is full after 30 s of punching ({})", m.full());
+        assert_eq!(m.punch(95.0).len(), 1, "the ring is gated by the dance fill, hail is not");
     }
 
     /// Punch `power` every `every` s for `secs` s (first at t = 0); the background after each frame.
@@ -611,7 +596,7 @@ mod tests {
         let (mut out, mut next, mut t) = (Vec::new(), 0.0f32, 0.0f32);
         while t < secs - 1e-6 {
             if every > 0.0 && t >= next - 1e-6 {
-                m.punch(power, power >= 75.0);
+                m.punch(power);
                 next += every;
             }
             m.advance(DT);

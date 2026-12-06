@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::layers::{
     fight_fx::{echo_fade_sec, echo_zone_share, punch_flash_sec},
-    FightFxStyle, ShoutMeterStyle,
+    FightFxStyle, RiseLook, ShoutMeterStyle,
 };
 use crate::layout::append_strip;
 use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
@@ -75,6 +75,10 @@ pub struct SceneStyle {
     /// SHOUT: the lab look (`shout_fx`, Yarden 6.12; `led.shout_fx` over Yarden's tuned defaults). `None` = the older preset
     /// look drawn with the `shout_*` knobs above (`led.shout_lab_look` false, the fallback).
     pub shout_fx: Option<ShoutFxParams>,
+    /// FIGHT punch look knobs over Yarden's lab values (`led.punch_fx`, 6.12): `(key, value)` pairs for [`ArenaScene::set_punch_param`].
+    pub punch_fx: Vec<(String, f32)>,
+    /// FIGHT effects table over its defaults (`led.fight_fx`, 6.12): `(key, value)` pairs for [`ArenaScene::set_fight_table`].
+    pub fight_fx: Vec<(String, f32)>,
 }
 
 impl Default for SceneStyle {
@@ -104,6 +108,8 @@ impl Default for SceneStyle {
             timing_fall_from_led0: false,
             meter: MeterStyle::default(),
             shout_fx: Some(ShoutFxParams::default()),
+            punch_fx: Vec::new(),
+            fight_fx: Vec::new(),
         }
     }
 }
@@ -193,7 +199,14 @@ impl ArenaScene {
         let mut inputs = LiveInputs::default();
         inputs.set_fx_levels(FxLevels { ambient: style.fight_ambient.clamp(0.0, 2.0), ..FxLevels::ON });
         let meter = (mode == Mode::Fight).then(|| ActivityMeter::new(style.meter));
-        ArenaScene { mode, inputs, preset, strips, meter }
+        let mut scene = ArenaScene { mode, inputs, preset, strips, meter };
+        for (k, v) in &style.punch_fx {
+            scene.set_punch_param(k, *v);
+        }
+        for (k, v) in &style.fight_fx {
+            scene.set_fight_table(k, *v);
+        }
+        scene
     }
 
     pub fn mode(&self) -> Mode {
@@ -247,6 +260,39 @@ impl ArenaScene {
                 scenes.clear();
             }
         }
+    }
+
+    /// One look knob of the punch layer (`led.punch_*` / `led.rise_*`, Yarden's lab values 6.12), by name: `amp0`, `strong_amp`, `strong_white`,
+    /// `festive_exp`, `echo_gap`, `echo_decay` (see [`FightFxStyle`]), `rise_strong` (0/1), `rise_look` (0 = lab solid run, 1 = the
+    /// game's old column), `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap` (0/1: whole duty levels of the home strip).
+    /// False for an unknown key or a value that is not finite; a change rebuilds the fight strips (an instant cut).
+    pub fn set_punch_param(&mut self, key: &str, v: f32) -> bool {
+        if !v.is_finite() {
+            return false;
+        }
+        let Strips::Fight { scenes, style } = &mut self.strips else { return crate::layers::fight_fx::PUNCH_PARAMS.contains(&key) };
+        let before = style.fx.clone();
+        let fx = &mut style.fx;
+        match key {
+            "amp0" => fx.amp0 = v.clamp(0.0, 1.0),
+            "strong_amp" => fx.strong_amp = v.clamp(0.0, 1.0),
+            "strong_white" => fx.strong_white = v.clamp(0.0, 1.0),
+            "festive_exp" => fx.festive_exp = v.clamp(0.3, 4.0),
+            "echo_gap" => fx.echo_gap = v.clamp(0.03, 0.4),
+            "echo_decay" => fx.echo_decay = v.clamp(0.1, 1.0),
+            "rise_strong" => fx.rise_strong = v > 0.0,
+            "rise_look" => fx.rise_look = if v < 0.5 { RiseLook::Lab } else { RiseLook::Game },
+            "rise_level" => fx.rise_level = v.clamp(0.2, 1.0),
+            "rise_by_power" => fx.rise_by_power = v.clamp(0.0, 1.0),
+            "rise_start_at" => fx.rise_start_at = v.clamp(0.0, 0.8),
+            "rise_snap" => fx.rise_snap = (v > 0.0).then_some(crate::standby::StripLevels::HOME),
+            _ => return false,
+        }
+        let changed = format!("{before:?}") != format!("{:?}", style.fx);
+        if changed {
+            scenes.clear();
+        }
+        true
     }
 
     /// How the base punch's rise is drawn (the gallery's base variant); the fight strips are rebuilt (an instant cut).
@@ -383,6 +429,18 @@ impl ArenaScene {
         }
     }
 
+    /// `led.fight_fx`: one key of the FIGHT effects table (`maxExtra`, `x_<effect>_<field>`, see `fight_table`); false = unknown / not finite.
+    pub fn set_fight_table(&mut self, key: &str, value: f32) -> bool {
+        self.meter.as_mut().is_some_and(|m| m.table_mut().set(key, value))
+    }
+
+    /// The effects table back to its defaults (before a new `led.fight_fx` is applied).
+    pub fn reset_fight_table(&mut self) {
+        if let Some(m) = self.meter.as_mut() {
+            m.table_mut().reset();
+        }
+    }
+
     /// The FIGHT activity meter (`None` in SHOUT).
     pub fn meter(&self) -> Option<&ActivityMeter> {
         self.meter.as_ref()
@@ -392,10 +450,10 @@ impl ArenaScene {
     /// takes this frame's punches (queuing its tier's accents after them), then advances and sets the palette.
     pub fn begin_frame(&mut self, dt: f32) -> Inputs {
         if let Some(m) = self.meter.as_mut() {
-            let punches: Vec<(f32, bool)> = self.inputs.pending_punches().iter().map(|p| (p.power, p.strong)).collect();
-            for (power, strong) in punches {
-                for (a, gain) in m.punch(power, strong) {
-                    self.inputs.on_accent(a, power, gain);
+            let punches: Vec<f32> = self.inputs.pending_punches().iter().map(|p| p.power).collect();
+            for power in punches {
+                for f in m.punch(power) {
+                    self.inputs.on_accent_hue(f.accent, power, f.gain, f.hue);
                 }
             }
             m.advance(dt);

@@ -135,8 +135,22 @@ fn flash_level(f: &[[f32; 3]]) -> f32 {
 /// Defaults: dark between punches, no rounds of the timing segment in the way. Echoes as whole-strip blocks
 /// (`led.echo_fade_ms` 0), so `flash_level` can count them: the default fading echoes are a layer over the rise, never a
 /// one-colour frame (they are covered by led `stage_tests::echo_zone_and_fade_leave_the_rest_of_the_strip_alone`).
+///
+/// Yarden's lab values (6.12) changed the defaults of the punch look; these tests are about the shape of the base punch, so they
+/// keep the game's older look (soft column, strong rise colour and sparks, near-white strong flash, old echo timing) through
+/// `led.punch_fx`, which is also what keeps that look reachable. The new defaults have their own tests below.
 fn led() -> LedConfig {
-    LedConfig { echo_fade_ms: 0.0, ..LedConfig::default() }
+    LedConfig { echo_fade_ms: 0.0, punch_fx: older_punch_look(), fight_fx: heat_ring_off(), ..LedConfig::default() }
+}
+
+fn older_punch_look() -> serde_json::Map<String, serde_json::Value> {
+    serde_json::json!({ "rise_look": 1, "rise_strong": 1, "strong_white": 0.85, "amp0": 0.85, "strong_amp": 0.85, "echo_gap": 0.11, "echo_decay": 0.55, "festive_exp": 1.5 })
+        .as_object().unwrap().clone()
+}
+
+/// The table without its heat ring (the older tests measure the base punch alone).
+fn heat_ring_off() -> serde_json::Map<String, serde_json::Value> {
+    serde_json::json!({ "x_heat_on": 0 }).as_object().unwrap().clone()
 }
 
 /// Sampled frames the default impact flash covers (`led.punch_flash_ms` 130 at 35 fps: frames 0-4, 0..114 ms); the rise
@@ -210,10 +224,11 @@ fn a_strong_punch_has_its_colour_echoes_and_sparks() {
     assert_eq!(echo_peaks(&weak[..20]), 0, "a weak punch does not echo");
     assert!(strong.iter().map(|f| isolated(f)).max().unwrap() >= 3, "sparks at the top");
     assert_eq!(weak.iter().map(|f| isolated(f)).max().unwrap(), 0, "no sparks after a weak punch");
-    // the rise colour: magenta-ish (red and blue over green) for the strong one
+    // the rise colour: the strong colour (cyan, no red) for the strong one
     let rise = |fr: &[Frame]| fr[FLASH + 3][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
     let (s, w) = (rise(&strong), rise(&weak));
-    assert!(s[2] > s[1] * 1.5 && s[2] / s[0].max(1e-3) > w[2] / w[0].max(1e-3), "strong rise is its own colour: {s:?} vs {w:?}");
+    // (the strong colour is the lab's cyan since 6.12: no red, blue over the weak rise's warm colour)
+    assert!(s[2] > s[1] && s[0] < 0.2 * w[0] && s[2] > w[2] * 3.0, "strong rise is its own colour: {s:?} vs {w:?}");
 }
 
 /// Festive punch (docs/GAME.md, Yarden 5.12): from `festive_from_power` (40) to the strong tier a punch gets more echoes,
@@ -435,14 +450,14 @@ fn cooldown_is_a_yellow_light_that_drains_in_step_with_the_cooldown() {
     assert!(f[0][0] > 2.0 * f[0][1] && f[0][1] > f[0][2] && f[0][2] > 0.0 && f[N - 1][0] > 0.0, "the ember fade lights the whole strip: {:?}", f[0]);
 }
 
-/// SHOUT: about 13.4 s of normal shouting fills the bar (scoring.rs with the 0.35 curve and the top 10 % at 3x the cost), and
+/// SHOUT: about 19.9 s of normal shouting fills the bar (scoring.rs with the 0.35 curve and the top 10 % at 7.5x the cost), and
 /// the strip at that fill is white (the lab look's `fullWhite`): lit bottom-up to the top.
 #[test]
-fn shout_fill_after_13_seconds_is_full_and_white() {
+fn shout_fill_after_20_seconds_is_full_and_white() {
     let cfg = crate::config::ArenaConfig::default();
     let mut bars = crate::services::scoring::Bars::default();
     let (mut t, mut full_at) = (0.0f32, None);
-    while t < 16.0 {
+    while t < 24.0 {
         let p = crate::services::scoring::shout_points(&cfg, 0.1, 30.0);
         if bars.add_shout(&cfg, p).filled && full_at.is_none() {
             full_at = Some(t + 0.1);
@@ -450,7 +465,7 @@ fn shout_fill_after_13_seconds_is_full_and_white() {
         t += 0.1;
     }
     let full_at = full_at.expect("fills");
-    assert!((12.8..=14.0).contains(&full_at), "a whole bar of normal shouting takes about 13.4 s: {full_at}");
+    assert!((19.0..=20.8).contains(&full_at), "a whole bar of normal shouting takes about 19.9 s: {full_at}");
     let mut r = Rig::new(ArenaState::Shout, &led(), false);
     let f = r.frame(&[Event::EnergyChanged { energy: 1000.0, max_energy: 1000.0 }]);
     let f = r.run(10).pop().unwrap_or(f);
@@ -518,7 +533,8 @@ fn the_brain_matches_the_simulator_frame_by_frame() {
     let low: Vec<(f32, f32)> = (140..160).map(|f| (lower(&brain[f]), lower(&sim[f]))).collect();
     assert!(low.iter().all(|(a, b)| (a - b).abs() < 0.03), "flash and echoes, lower part per frame: {low:?}");
     let sparks = |fr: &[Frame]| fr[140..230].iter().map(|f| isolated(f)).max().unwrap();
-    assert!(sparks(&brain) >= 3 && sparks(&sim) >= 3, "both dissolve into sparks ({} / {})", sparks(&brain), sparks(&sim));
+    // the default rise has no strong class (Yarden 6.12), so no sparks at the top; both agree
+    assert!(sparks(&brain) == sparks(&sim) && sparks(&brain) <= 1, "no dissolve into sparks by default ({} / {})", sparks(&brain), sparks(&sim));
     println!(
         "sim parity: weak/combo/shout max diff {worst}/255; flash {:.3} vs {:.3}; rise peak LED {} vs {}; explosion frame +{} vs +{}, peak {:.3} vs {:.3}; sparks {} vs {}",
         flash(&brain), flash(&sim), peak(&brain), peak(&sim), big(&brain), big(&sim), top(&brain), top(&sim), sparks(&brain), sparks(&sim)
@@ -548,7 +564,7 @@ fn the_brain_matches_the_simulator_frame_by_frame() {
     let cfg = crate::config::ArenaConfig::default();
     let mut bars = crate::services::scoring::Bars::default();
     let (mut full_at, mut at10) = (None, 0.0);
-    for i in 1..=160 {
+    for i in 1..=240 {
         let u = bars.add_shout(&cfg, crate::services::scoring::shout_points(&cfg, 0.1, 30.0));
         if u.filled && full_at.is_none() {
             full_at = Some(i as f64 / 10.0);

@@ -17,7 +17,7 @@ wasm.initSync({ module: readFileSync(here + '../../../simulator/web/js/led-wasm/
 
 // the brain's `arena:` defaults (brain-rs/src/config.rs), the keys scoring.js reads
 const cfg = {
-  shout_bar_size: 1000, fight_bar_size: 1000, energy_decay_per_sec: 200, shout_drain_grace_sec: 0.7, energy_curve: 0.35, energy_top_from: 0.9, energy_top_cost: 3, talk_fill_min_db: 20,
+  shout_bar_size: 1000, fight_bar_size: 1000, energy_decay_per_sec: 200, shout_drain_grace_sec: 0.7, energy_curve: 0.35, energy_top_from: 0.9, energy_top_cost: 7.5, talk_fill_min_db: 20,
   talk_points_per_sec: 20, talk_fill_cap: 0.15, shout_points_per_sec: 100, shout_strong_max_mult: 2, shout_strong_ref_db: 30,
   shout_strong_full_db: 65, punch_points: 1000 / 30, punch_strong_max_mult: 5, punch_ref_power: 20, strong_punch_power: 75,
   timing_fall_sec: 1, timing_window_sec: 0.2, timing_max_mult: 1.5, festive_from_power: 40,
@@ -69,7 +69,7 @@ function cooldown() {
 function shout() {
   const bars = new Bars();
   let fullAt = null, at10 = 0;
-  for (let i = 1; i <= 160; i++) {
+  for (let i = 1; i <= 240; i++) {
     const u = bars.addShout(cfg, shoutPoints(cfg, 0.1, 30));
     if (u.filled && fullAt == null) fullAt = i / 10;
     if (i === 100) at10 = u.value;

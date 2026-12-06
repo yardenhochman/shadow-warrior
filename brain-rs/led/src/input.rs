@@ -110,12 +110,17 @@ impl LiveInputs {
     /// An accent (`presets::accent`): `power` 0..100 sizes it, `gain` 0..2 is its strength. Drawn once, from the next
     /// frame; right after a punch it waits for the top of that punch's rise.
     pub fn on_accent(&mut self, fx: Accent, power: f32, gain: f32) {
+        self.on_accent_hue(fx, power, gain, None);
+    }
+
+    /// [`Self::on_accent`] in a given hue (degrees) instead of the preset's own.
+    pub fn on_accent_hue(&mut self, fx: Accent, power: f32, gain: f32, hue: Option<f32>) {
         if !power.is_finite() || !gain.is_finite() {
             return;
         }
         self.next_accent_id += 1;
         if self.accents.len() < MAX_PENDING_PUNCHES {
-            self.accents.push(AccentCall { id: self.next_accent_id, fx, power: power.clamp(0.0, 100.0), gain: gain.clamp(0.0, 2.0) });
+            self.accents.push(AccentCall { id: self.next_accent_id, fx, power: power.clamp(0.0, 100.0), gain: gain.clamp(0.0, 2.0), hue: hue.filter(|h| h.is_finite()) });
         }
     }
 

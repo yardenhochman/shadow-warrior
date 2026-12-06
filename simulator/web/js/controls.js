@@ -67,7 +67,7 @@ export const ITEMS = [
       { key: 'shout_electric', name: 'Electricity', help: 'From about half the bar: short bright arcs jump through the top of the bar and above it, with crackle, in the effect\'s colours; more often and longer as it fills. 0 = off, 1 = default.' },
       { key: 'energy_curve', name: 'SHOUT bar fill curve', help: 'The bar fills fast at first and slower toward the end: shout points count 1+curve on an empty bar, falling to 1-curve on a full one. 0.35 (default); 0 = linear. ' },
       { key: 'energy_top_from', name: 'SHOUT bar top segment from', help: 'From this point of the bar on (0.9 = the last 10 %), shouting counts less, so the last stretch has to be earned.' },
-      { key: 'energy_top_cost', name: 'SHOUT bar top segment cost', help: 'How many times more shouting each percent of the top segment needs: 3 (default) = the last 10 % takes about 4.4 s instead of 1.5 s, a whole bar about 13.4 s of normal shouting. 1 = off.' }],
+      { key: 'energy_top_cost', name: 'SHOUT bar top segment cost', help: 'How many times more shouting each percent of the top segment needs: 7.5 (default) = the last 10 % takes about 11 s instead of 1.5 s, a whole bar about 19.9 s of normal shouting. 1 = off.' }],
     preview2: { id: 'fullbar', name: 'Full bar moment', title: 'Play the moment the points bar is full: the whole bar flashes white for 3 s (in the game the fight starts right then)' } },
   { id: 'light.meter', group: 'shoutmeter', name: 'Voice level on the LEDs (SHOUT, and FIGHT at half strength)', strengthLabel: 'Height',
     desc: 'The cyan level that rises from the bottom of the column with how loud people shout right now, over the points bar. Height stretches it (100% = the brain\'s).',

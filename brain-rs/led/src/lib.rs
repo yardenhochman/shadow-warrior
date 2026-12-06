@@ -21,6 +21,7 @@
 pub mod arena;
 mod blend;
 pub mod cooldown;
+pub mod fight_table;
 mod compositor;
 mod input;
 mod layer;
