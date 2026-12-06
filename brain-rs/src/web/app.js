@@ -636,6 +636,7 @@ function renderDeviceHealth(health) {
         card.appendChild(head);
         if (spec.note) card.appendChild(el('div', `health-note ${spec.note[1]}`, spec.note[0]));
         for (const [k, v, cls] of spec.facts) card.appendChild(fact(k, v, cls));
+        if (spec.volume) card.appendChild(volumeRow(spec.volume));
         for (const [ch, db] of spec.bars || []) card.appendChild(levelBar(el, ch, db));
         if (spec.action) {
             const btn = el('button', 'btn btn-secondary btn-small health-action', spec.action.label);
@@ -836,7 +837,60 @@ function speakerCard(health) {
     facts.push(['Output sink', sinkText ? `${sinkText}` : 'unknown (no pactl)']);
     if (o.volume_pct != null) facts.push(['Volume', `${o.volume_pct}%${o.muted ? ' (muted)' : ''}`, o.muted ? 'warn' : '']);
     facts.push(['Music', playing ? `playing${track ? `: ${track}` : ''}` : 'stopped']);
-    return { label, badge, note, facts };
+    const volume = o.volume_pct != null ? { pct: o.volume_pct, muted: !!o.muted } : null;
+    return { label, badge, note, facts, volume };
+}
+
+// Master volume: slider + mute for the default sink (POST /api/audio/volume). The control is one
+// persistent element that every health re-render re-attaches, so a drag in progress survives the
+// refresh; the confirmed value comes back with the next health refresh. Capped at 100 %.
+const VOLUME_MAX = 100;
+let volumeCtl = null;
+function volumeControl() {
+    if (volumeCtl) return volumeCtl;
+    const root = document.createElement('div');
+    root.className = 'health-volume';
+    const range = document.createElement('input');
+    range.type = 'range'; range.min = '0'; range.max = String(VOLUME_MAX); range.step = '1';
+    range.setAttribute('aria-label', 'Master volume');
+    const val = document.createElement('span');
+    val.className = 'health-v volume-val';
+    const mute = document.createElement('button');
+    mute.type = 'button'; mute.className = 'btn btn-secondary btn-small';
+    root.append(range, val, mute);
+    const ctl = { root, range, val, mute, pending: false, timer: null, muted: false };
+    const send = (muted) => {
+        clearTimeout(ctl.timer);
+        const percent = Number(range.value);
+        return runAction(muted === undefined ? val : mute, () => api('POST', '/api/audio/volume', muted === undefined ? { percent } : { percent, muted }), {
+            label: 'Set volume', key: 'audio-volume',
+            success: (d) => { if (d && d.volume_pct != null) range.value = String(Math.min(VOLUME_MAX, d.volume_pct)); ctl.muted = !!(d && d.muted); paintVolume(ctl); },
+            finally: () => { ctl.pending = false; paintVolume(ctl); },
+        });
+    };
+    range.addEventListener('input', () => {
+        ctl.pending = true;
+        val.textContent = `${range.value}%`;
+        clearTimeout(ctl.timer);
+        ctl.timer = setTimeout(() => send(), 150);
+    });
+    range.addEventListener('change', () => send());
+    mute.addEventListener('click', () => send(!ctl.muted));
+    return (volumeCtl = ctl);
+}
+function paintVolume(ctl) {
+    ctl.val.textContent = `${ctl.range.value}%${ctl.muted ? ' (muted)' : ''}`;
+    ctl.mute.textContent = ctl.muted ? 'Unmute' : 'Mute';
+    ctl.mute.setAttribute('aria-pressed', String(ctl.muted));
+}
+function volumeRow(v) {
+    const ctl = volumeControl();
+    if (!ctl.pending) {   // never move the slider under the user's finger
+        ctl.range.value = String(Math.min(VOLUME_MAX, v.pct));
+        ctl.muted = v.muted;
+        paintVolume(ctl);
+    }
+    return ctl.root;
 }
 
 // Update statistics

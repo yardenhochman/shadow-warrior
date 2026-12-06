@@ -329,6 +329,9 @@ h2 {
 
 /* Station / microphone / speaker cards */
 .health-action { margin-top: 0.5rem; }
+.health-volume { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
+.health-volume input[type=range] { flex: 1; min-height: 32px; }
+.health-volume .volume-val { min-width: 4.5rem; text-align: right; }
 .health-row.off { border-left-color: var(--border); opacity: 0.8; }
 .health-badge.off { color: var(--text-secondary); }
 .health-note {

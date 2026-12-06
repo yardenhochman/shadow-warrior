@@ -197,6 +197,11 @@ fn dashboard_literals_match_their_rust_sources() {
         assert!(diagnostics.contains(&format!("\"{key}\".into()")), "app.js uses issue key {key:?} that diagnostics never emits");
     }
 
+    // Master volume: the slider posts to a registered route and stops at the Rust cap.
+    assert!(js.contains("'/api/audio/volume'") && read("src/main.rs").contains("\"/api/audio/volume\""), "volume route vs dashboard");
+    let cap = crate::services::audio_output::MAX_VOLUME_PCT;
+    assert!(js.contains(&format!("const VOLUME_MAX = {cap};")), "app.js VOLUME_MAX vs audio_output::MAX_VOLUME_PCT");
+
     // Tuner groups: the ids a Tuner renders (in its own order) are exactly the groups of its param! table.
     for (base, table) in [("/api/audio/tuning", "src/services/audio_tuning.rs"), ("/api/arena/tuning", "src/services/arena_tuning.rs")] {
         let tuner = js.split(&format!("base: '{base}'")).nth(1).unwrap_or_else(|| panic!("tuner {base}"));
