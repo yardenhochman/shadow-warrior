@@ -1,11 +1,13 @@
 {
-  "ctl": {
-    "light.timing": false
+  "cfg": {
+    "beat_dance": 2,
+    "drum_hits": 2,
+    "synth_shout_db": 70
   },
-  "prefs": {
-    "fxrole:explosion": "off",
-    "fxrole:inferno:eruption": "barfull",
-    "fxrole:sig:gold_rush": "barfull",
-    "fxrole:strong": "off"
+  "str": {
+    "sound.heart": 0.5
+  },
+  "vol": {
+    "wind": 1.5
   }
 }
