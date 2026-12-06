@@ -1,0 +1,73 @@
+# Event checklist: build day 8.12, setup day 9.12 (Burners, 9 to 11.12.2026)
+
+Status as of the 7.12 freeze (written 6.12 night). Tick on site. Where a line says "Yarden decides" the choice is his on 7.12
+and the value goes into `config.yaml` before the freeze commit; everything else is already the game's default.
+Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS.md), [../brain-rs/docs/STATION_INSTALL.md](../brain-rs/docs/STATION_INSTALL.md),
+[POWER_FLASH_CURRENT.md](POWER_FLASH_CURRENT.md). The site order (pegs, columns, power, speakers) is in [clickup/4-setup-day.md](clickup/4-setup-day.md).
+
+## Before 8.12 (at home, on the PC)
+
+- [ ] Freeze commit chosen (7.12 evening); `git log -1` noted here: ______
+- [ ] `simulator/web/picks.json` and `brain-rs/config.yaml` in that commit are the ones Yarden saved (nothing from a test bridge)
+- [ ] Open choices decided and written to `config.yaml` (LEDS.md "Open choices for 7.12"); each is off / at today's value unless he says so:
+  - [ ] White ring (`led.punch_fx.rise_shape` 0 column, 1 ring, 2 both)
+  - [ ] Flash guard (`led.punch_fx.flash_guard` 0 off, 1 on: 3 flashes a second, cap .6)
+  - [ ] SHOUT top-segment cost (`arena.energy_top_cost`: 7.5 now, 3 is the older value)
+  - [ ] Rise snap stays 0 on the station (1 only on the PC strip through the bridge)
+- [ ] ABL question answered (POWER_FLASH_CURRENT.md): per column PSU and fuse limit, and the station WLED "Maximum current". Avishai: ______
+- [ ] If the limit is tight: flash cap or `flash_guard` decided; nothing else changes without Yarden
+- [ ] Brain built from the freeze commit and deployed: `uv run brain-rs/deploy/deploy.py <station> --config` (needs the `brain-build` podman image; the station on the Pi is not rebuilt anywhere else)
+- [ ] `systemctl is-active shadow-brain` says active; journal has no errors and no panic
+- [ ] Station brain commit equals the freeze commit (`journalctl -u shadow-brain` start line)
+- [ ] No K.O. in the game: nothing to build or test for it (a full FIGHT bar is the round end with the explosion, not a knock-out)
+
+## Music (28 tracks, Heilung out)
+
+- [ ] `/opt/shadow-brain/music/` holds the raw MP3s from `music/` (`01` to `29`, no `05`); no `05-heilung-*` file there (deploy never deletes MP3s)
+- [ ] `08-limp-bizkit-break-stuff.mp3` is there and plays
+- [ ] Not the normalised copies of the old STATION_INSTALL step (loudness.json already carries each track's gain; both would double it)
+- [ ] `segments.json`, `loudness.json`, `beats.json`, `schedule.json` next to the MP3s (deploy copies them; `--no-music-meta` was not used)
+- [ ] Brain log at start: `Loaded 28 tracks ... 10 on only some event days` (18 play on 9.12; `20` to `29` join on 11.12)
+- [ ] Station clock is right (`date`, zone Asia/Jerusalem): the 11.12 tracks switch on by date
+- [ ] One full fight: music starts with the fight, the beat dance follows it, one song per fight, fade-out in COOLDOWN
+- [ ] Music level and speaker volume set once with a person standing at the bag
+
+## Game states (look at each, in order)
+
+- [ ] OFF: not the normal state; red middle light = error, yellow = network (see Recovery)
+- [ ] STANDBY: green breath, 4 s period, never fully dark; ignores shouts and punches
+- [ ] SHOUT (the simulator calls it WARMING): someone present; fill rises from LED 0, whitening toward the top
+- [ ] SHOUT flying white head: the head LED floats above the fill with loudness (0 LEDs in silence, about 6 normal, about 18 loudest)
+- [ ] SHOUT fill time at `energy_top_cost` 7.5: about 20 s of normal shouting, about 10 s at the loudest; the bar drains after 0.7 s of quiet
+- [ ] SHOUT end sequence (blackouts, fireball, mushroom) plays, then FIGHT starts
+- [ ] SHOUT: only shouts fill the bar; punches in SHOUT add nothing
+- [ ] FIGHT punch: whole strip pure white flash 130 ms, then the white rise run from LED 0 up
+- [ ] FIGHT strong punch (power 75 and up): cyan echoes (3), heat ring from the first strong punch
+- [ ] FIGHT rise run on the station is one even colour, no broken patches (rise snap stays off here)
+- [ ] FIGHT: beat dance under the punches, ducked while a punch lands; heartbeat in the last 5 s before the 12 s inactivity end
+- [ ] FIGHT ends on song end, 180 s, or 12 s without a punch or shout
+- [ ] COOLDOWN 30 s: yellow light drains from the top; music fades out; then SHOUT again (STANDBY if nobody is there)
+
+## Power and current
+
+- [ ] First white flash and a hard combo on all 5 columns: no dimming of the whole strip, no PSU or fuse trouble
+- [ ] If anything dims or trips: read `/json/info` `leds.pwr` on the WLED controller during a combo and write it here: ______
+- [ ] Every PSU, injection point and fuse as on the power map (clickup/2-power.md); touch check of connectors after 10 minutes of fighting
+
+## Recovery (do each once on site)
+
+- [ ] Microphone pulled while in SHOUT: arena goes OFF with the red middle light after the grace time and says why on the dashboard
+- [ ] Microphone plugged back: shouts count again (a mic lost while running is not restarted by the brain: if it does not come back, `sudo systemctl restart shadow-brain`)
+- [ ] Emergency only if the mic is dead for the event: `arena.punch_starts_fight true` (service stopped, set, start; off again the same way)
+- [ ] Power pulled on the whole rig and restored: brain, WLED and speaker come back by themselves; STANDBY within a few minutes, no hands on the station
+- [ ] Power pulled on one column only: that column dark, the rest play; returns on its own
+- [ ] Router or network lost: yellow middle light (WLED shows it itself), game resumes when the network is back
+- [ ] Bluetooth speaker off and on: music returns without a restart (`speaker-status`, `speaker-pair` if not)
+- [ ] Bag station (BLE) power cycled: punches count again
+- [ ] After every recovery test one normal fight runs start to end
+
+## Before leaving the site each night
+
+- [ ] Schedule closes the arena (OFF) outside the event hours, or the whole rig is switched off
+- [ ] `systemctl is-enabled shadow-brain` says enabled (it starts on boot, restarts on failure)
+- [ ] Nothing in the dashboard is still set from a test (`punch_starts_fight` false, volumes as agreed)

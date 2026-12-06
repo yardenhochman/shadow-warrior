@@ -220,6 +220,19 @@ class Deploy(unittest.TestCase):
             self.assertEqual(ml.stale_files(REPO / "music", segs, shipped)[0], [], "shipped loudness.json is stale for the shipped segments")
             self.assertEqual(json.loads((Path(t) / "segments.json").read_text()), segs)
 
+    def test_shipped_metadata_names_only_playlist_tracks(self):
+        """Every per-track key in the files the station gets is a track of playlist.tsv: a track dropped from the
+        playlist (Heilung, 5.12) must not linger in loudness/segments/schedule.json (the brain would count its gain)."""
+        names = {ln.split("\t")[1] for ln in (REPO / "music/playlist.tsv").read_text().splitlines() if ln.strip() and not ln.startswith("#")}
+        self.assertIn("08-limp-bizkit-break-stuff.mp3", names)
+        for f in ("loudness.json", "segments.json"):
+            extra = set(json.loads((REPO / "music" / f).read_text())) - names
+            self.assertEqual(extra, set(), f"music/{f} has entries for tracks not in playlist.tsv")
+        sch = json.loads((REPO / "music/schedule.json").read_text())["tracks"]
+        self.assertEqual(set(sch) - names, set(), "music/schedule.json names a track not in playlist.tsv")
+        for f in ("playlist.tsv", "loudness.json", "segments.json", "schedule.json"):
+            self.assertNotIn("heilung", (REPO / "music" / f).read_text().lower())
+
     def test_pi_deploy_stage(self):
         if not shutil.which("rsync"):
             self.skipTest("no rsync")

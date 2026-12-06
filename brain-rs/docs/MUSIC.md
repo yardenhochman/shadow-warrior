@@ -7,31 +7,13 @@ startup, so restart the service after changing it. Formats are limited by `music
 
 ## The playlist
 
-YouTube playlist "Shadow Warrior" (18 tracks, about 1 h 20 min):
-<https://www.youtube.com/playlist?list=PLDwQ9Bbo4Ol8>
-
-The video IDs pin the exact tracks, in case the playlist is edited later.
-
-| # | Track | Length | Video ID |
-|--:|-------|-------:|----------|
-| 01 | Doom OST - Rip & Tear | 4:18 | `vyA1z2A-lhU` |
-| 02 | Heavy Violence - Naruto OST 3 | 3:13 | `-qtqXYrit54` |
-| 03 | Naruto Soundtrack - The Raising Fighting Spirit | 1:39 | `sNjtroPFQ1s` |
-| 04 | Need to Be Strong | 3:07 | `_KMBjIjbqvA` |
-| 05 | Hamrer Hippyer | 14:17 | `gGVH0qY-JGw` |
-| 06 | Carpenter Brut - Turbo Killer | 3:29 | `wy9r2qeouiQ` |
-| 07 | Walk (2010 Remaster) | 5:16 | `XNjKN0_wx3s` |
-| 08 | Limp Bizkit - Break Stuff (Official Music Video) | 2:48 | `ZpUYjpKg9KY` |
-| 09 | Godsmack - I Stand Alone | 4:42 | `OYjZK_6i37M` |
-| 10 | Daft Punk - Derezzed (Tron soundtrack) | 4:11 | `F4eccPBFEjE` |
-| 11 | Bjorth - Drums of Midgard | 3:05 | `GClPj0RmU6s` |
-| 12 | At Doom's Gate | 1:11 | `Lp-TdtDYGAA` |
-| 13 | Cyberpunk 2077 OST - The Rebel Path (Cello Version) | 4:21 | `AGsjA1pXajk` |
-| 14 | Rob Zombie - Dragula | 3:48 | `EqQuihD0hoI` |
-| 15 | Rage Against The Machine - Killing In The Name | 5:14 | `bWXazVhlyxQ` |
-| 16 | Master of Puppets (Remastered) | 8:36 | `E0ozmU9cJDg` |
-| 17 | Techno Syndrome (Mortal Kombat) - The Immortals | 4:46 | `EAwWPadFsOA` |
-| 18 | Massive Stunner | 1:58 | `2W2sDBrwxW4` |
+The list is `music/playlist.tsv` (tracked: YouTube id, file name, title); that file is the truth, this page
+does not copy it. On 6.12.2026 it holds 28 tracks (`01` to `29`; `05` Heilung is out for the event, its
+number stays empty and `music/loudness.json` has no entry for it; `08` is Limp Bizkit "Break Stuff").
+`music/schedule.json` says which of them play on 9.12 and 11.12 (`20` to `29` only on 11.12, the rest both days).
+`music/fetch.py` downloads the files (see `music/README.md`). The brain plays every `mp3`/`flac`/`wav`/`m4a` in
+`playlist_dir`, so a leftover file of a dropped track (for example `05-heilung-*`) on the station must be deleted
+there: deploying never removes MP3s.
 
 **Licensing:** these are commercial recordings. Playing them in a public installation can
 need a licence (performing-rights organisation); downloading from YouTube generally

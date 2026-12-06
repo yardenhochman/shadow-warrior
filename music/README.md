@@ -1,7 +1,7 @@
 # Fight music
 
-The FIGHT state plays this playlist. `playlist.tsv` lists the 18 tracks Yarden
-sent Avishai in November 2025 (YouTube id, file name, title). The audio is not
+The FIGHT state plays this playlist. `playlist.tsv` lists the tracks (28 on 6.12.2026: the first set Yarden
+sent Avishai in November 2025, minus Heilung, plus the 5.12 promotions; YouTube id, file name, title). The audio is not
 committed: the repo is public and the tracks are copyrighted. `music/*.mp3` is
 gitignored.
 
