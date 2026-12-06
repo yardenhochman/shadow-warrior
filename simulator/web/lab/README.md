@@ -86,8 +86,16 @@ and, for its current side, a case in `current.js`.
 Seeds (6.12): `standby.js` and `cooldown.js` are exact ports. `shout.js` is the SHOUT look Yarden approved on 6.12; it is ported to `brain-rs/led/src/shout_fx.rs` (A shows the port, with
 Yarden's tuned values as its defaults; `simulator/web/test/shout_fx_parity.mjs` compares the two). The SHOUT tab's game sliders
 are the game's points rule (`arena.energy_top_from` / `energy_top_cost`). `rise.js` keeps the current motion as one solid
-snapped run. `flash.js` is the impact flash without echoes. `fight.js` is `beatlayer.js` itself on one column. `fullstrip.js` is a
-sketch of `meter.rs` Full strip, not a byte port. `ko.js` is the explosion, because the strip has no K.O. light today.
+snapped run (default `look` 0; `look` 1 is the exact Rust column). `fight.js` is `beatlayer.js` itself on one column.
+
+Game-reproducing tabs (7.12): every one has the real Rust behind side A and a `test/*_check.mjs` that replays it frame by frame against the wasm
+(`node simulator/web/lab/test/<name>_check.mjs`; wasm loader `test/wasm_node.mjs`): `cooldown_check` (COOLDOWN ריקון, four light levels), `ko_check`
+(פיצוץ K.O.: boom, white flash, ring, glow; composes flash + rise under it), `flash_check` (הבזק והדהוד: impact flash, strong flash, plain/festive/strong echoes),
+`fullstrip_check` (מילוי הפס: targets and follower of `meter.rs`'s Full strip), `rise_check` (עמוד עלייה, look 1 incl. festive sparks), `punch_check` (מכה מלאה:
+all layers together, dance off). Each tab has the manual driver of its input (power slider + fire, time scrubber, fill level slider; default manual) and
+`meta.timeline` rows over `meta.axis` (power, seconds or fill level). Known limits: A cannot be parked at a manual fullstrip level (the Rust level needs real
+punches); strong-punch sparks use a random accent-id seed, so the checks leave their zone out; the strong/festive thresholds are B params (75/40) while A reads the
+engine cfg.
 
 ## Port a proto to brain-rs/led
 
