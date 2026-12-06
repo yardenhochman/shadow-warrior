@@ -83,3 +83,10 @@ select { font: inherit; color: var(--fg); background: var(--card); border: 1px s
 .tl-tick { position: absolute; top: 20px; font-size: 10px; color: var(--muted); transform: translateX(-50%); }
 .tl-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); pointer-events: none; z-index: 2; }
 .tl-guide.snap { background: var(--acc); width: 2px; }
+.vseg { flex: 1; }
+.more.inline { margin: 0; display: flex; gap: 8px; }
+.more.inline > p { display: none; }
+.more.inline .row { flex-wrap: nowrap; }
+.more.inline canvas { width: 44px; height: min(68vh, 640px); }
+@media (max-width: 520px) { .more.inline canvas { width: 26px; height: 58vh; } .more.inline, .more.inline .row { gap: 5px; } }
+figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }

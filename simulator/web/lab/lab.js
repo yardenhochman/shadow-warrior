@@ -389,9 +389,17 @@ async function selectStage(id) {
 // Each extra column runs the proto with its own state, so random events (bolts, sparks) differ between columns;
 // the effect's `stripVar` param 0 copies column 1 instead.
 const moreCv = [];
+// View: 'ab' = A and B side by side; 'cols' = B on all the rig's columns (A hidden), for effects with meta.strips > 1.
+let view = store.get('swlab:view') || 'ab';
+for (const b of document.querySelectorAll('.vseg')) b.onclick = () => { view = b.dataset.view; store.set('swlab:view', view); };
 function drawMore(m, inp, b) {
-  const box = $('moreStrips'), k = (m?.meta?.strips ?? 1) - 1;
-  box.hidden = k < 1; if (k < 1) return;
+  const box = $('moreStrips'), k = (m?.meta?.strips ?? 1) - 1, cols = k >= 1 && view === 'cols';
+  $('viewRow').hidden = k < 1;
+  for (const x of document.querySelectorAll('.vseg')) x.classList.toggle('on', x.dataset.view === (cols ? 'cols' : 'ab'));
+  cv.current.parentElement.hidden = cols;
+  if (cols && !box.classList.contains('inline')) { box.classList.add('inline'); cv.proto.parentElement.after(box); }
+  if (!cols && box.classList.contains('inline')) { box.classList.remove('inline'); document.querySelector('.strips').after(box); }
+  box.hidden = !cols; if (!cols) return;
   const row = box.querySelector('.row');
   while (moreCv.length < k) { const f = document.createElement('figure'), c = document.createElement('canvas'); c.width = 60; c.height = 600; const cap = document.createElement('figcaption'); cap.textContent = `${moreCv.length + 2}`; f.append(c, cap); row.append(f); moreCv.push(c); }
   moreCv.forEach((c, i) => { c.parentElement.hidden = i >= k; });
