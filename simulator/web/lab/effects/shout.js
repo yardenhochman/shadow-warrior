@@ -6,25 +6,27 @@
 // electricity from 1/2. `flickStyle` and `elecStyle` choose between alternative looks (0 = off).
 import { SCENES, clamp } from '../fxlib.js';
 
-export const meta = { title: 'SHOUT מיכל טעינה', note: 'flickStyle: 1 whole fill dips, 2 head only, 3 shimmer. elecStyle: 1 sparks, 2 arcs, 3 lightning crawling up.' };
+export const meta = { title: 'SHOUT מיכל טעינה', note: 'הפרמטרים מקובצים לפי אפקט: מילוי, הבהוב, חשמל, פיצוץ.' };
 export const params = [
-  { key: 'whiten', label: 'Whiten at full (w)', min: 0, max: 1, step: 0.01, def: 0.3 },
-  { key: 'lo', label: 'Body level empty (v)', min: 0.2, max: 1, step: 0.01, def: 0.8 },
-  { key: 'hi', label: 'Body level full (v)', min: 0.2, max: 1, step: 0.01, def: 1.0 },
-  { key: 'headWhite', label: 'Head white', min: 0, max: 1, step: 0.05, def: 0.4 },
-  { key: 'flickStyle', label: 'Flicker style (0 off, 1 dips, 2 head, 3 shimmer)', min: 0, max: 3, step: 1, def: 1 },
-  { key: 'flickerAt', label: 'Flicker from', min: 0.1, max: 1, step: 0.01, def: 0.33 },
-  { key: 'rampAt', label: 'Flicker speeds up from', min: 0.5, max: 1, step: 0.01, def: 0.8 },
-  { key: 'hzSlow', label: 'Flicker Hz at start', min: 0.5, max: 6, step: 0.25, def: 1.5 },
-  { key: 'hzMid', label: 'Flicker Hz at speed-up', min: 1, max: 10, step: 0.5, def: 4 },
-  { key: 'hzFast', label: 'Flicker Hz at full', min: 4, max: 25, step: 0.5, def: 14 },
-  { key: 'depthSlow', label: 'Flicker depth at start', min: 0, max: 1, step: 0.05, def: 0.25 },
-  { key: 'depthFast', label: 'Flicker depth at full', min: 0, max: 1, step: 0.05, def: 0.7 },
-  { key: 'elecStyle', label: 'Electricity (0 off, 1 sparks, 2 arcs, 3 lightning up)', min: 0, max: 3, step: 1, def: 2 },
-  { key: 'elecAt', label: 'Electricity from', min: 0.1, max: 1, step: 0.01, def: 0.5 },
-  { key: 'elecRate', label: 'Electricity per second at full', min: 1, max: 40, step: 1, def: 14 },
-  { key: 'elecBlue', label: 'Electricity blue tint', min: 0, max: 1, step: 0.05, def: 0.3 },
-  { key: 'blast', label: 'Blast (s, 0 = off)', min: 0, max: 5, step: 0.1, def: 1.2 },
+  { group: 'מילוי', key: 'whiten', label: 'הלבנה בבר מלא', min: 0, max: 1, step: 0.01, def: 0.3 },
+  { group: 'מילוי', key: 'lo', label: 'בהירות הקו בהתחלה', min: 0.2, max: 1, step: 0.01, def: 0.8 },
+  { group: 'מילוי', key: 'hi', label: 'בהירות הקו בבר מלא', min: 0.2, max: 1, step: 0.01, def: 1.0 },
+  { group: 'מילוי', key: 'headWhite', label: 'לובן הראש', min: 0, max: 1, step: 0.05, def: 0.4 },
+  { group: 'הבהוב', key: 'flickStyle', label: 'סגנון (0 כבוי, 1 כל הקו, 2 רק הראש, 3 ריצוד)', min: 0, max: 3, step: 1, def: 1 },
+  { group: 'הבהוב', key: 'flickerAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.33 },
+  { group: 'הבהוב', key: 'rampAt', label: 'מאיץ מ-', min: 0.5, max: 1, step: 0.01, def: 0.8 },
+  { group: 'הבהוב', key: 'hzSlow', label: 'מהירות בהתחלה (פעמים בשנייה)', min: 0.5, max: 6, step: 0.25, def: 1.5 },
+  { group: 'הבהוב', key: 'hzMid', label: 'מהירות כשמתחיל להאיץ', min: 1, max: 10, step: 0.5, def: 4 },
+  { group: 'הבהוב', key: 'hzFast', label: 'מהירות בבר מלא', min: 4, max: 25, step: 0.5, def: 14 },
+  { group: 'הבהוב', key: 'depthSlow', label: 'עומק בהתחלה', min: 0, max: 1, step: 0.05, def: 0.25 },
+  { group: 'הבהוב', key: 'depthFast', label: 'עומק בבר מלא', min: 0, max: 1, step: 0.05, def: 0.7 },
+  { group: 'חשמל', key: 'elecStyle', label: 'סגנון (0 כבוי, 1 ניצוצות, 2 קשתות, 3 ברק עולה)', min: 0, max: 3, step: 1, def: 2 },
+  { group: 'חשמל', key: 'elecAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.5 },
+  { group: 'חשמל', key: 'elecRate', label: 'כמה בשנייה בבר מלא', min: 0.5, max: 15, step: 0.5, def: 3 },
+  { group: 'חשמל', key: 'elecLife', label: 'משך כל קשת (שניות)', min: 0.1, max: 1.5, step: 0.05, def: 0.45 },
+  { group: 'חשמל', key: 'elecCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 8 },
+  { group: 'חשמל', key: 'elecBlue', label: 'גוון כחול', min: 0, max: 1, step: 0.05, def: 0.3 },
+  { group: 'פיצוץ בסוף', key: 'blast', label: 'משך (שניות, 0 כבוי)', min: 0, max: 5, step: 0.1, def: 1.2 },
 ];
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -71,10 +73,10 @@ export function render(t, inp, out) {
     const rate = p.elecRate * (0.25 + 0.75 * k);
     s.eAcc = (s.eAcc ?? 0) + dt * rate;
     while (s.eAcc >= 1) {
-      s.eAcc -= Math.random() * 1.5 + 0.25;      // irregular spacing
-      if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life: 0.06, age: 0 });
-      else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life: 0.05 + Math.random() * 0.07, age: 0 }); }
-      else s.arcs.push({ at: 0, len: 6, life: 0.18, age: 0, crawl: true });
+      s.eAcc -= Math.random() * 1.2 + 0.4;       // irregular spacing
+      if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life: p.elecLife * (0.7 + 0.6 * Math.random()), age: 0 });
+      else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life: p.elecLife * (0.7 + 0.6 * Math.random()), age: 0 }); }
+      else s.arcs.push({ at: 0, len: 6, life: Math.max(0.2, p.elecLife * 1.5), age: 0, crawl: true });
     }
   } else { s.eAcc = 0; }
   s.arcs = s.arcs.filter((a) => (a.age += dt) < a.life);
@@ -87,7 +89,9 @@ export function render(t, inp, out) {
     if (col) for (const a of s.arcs) {
       const at = a.crawl ? Math.floor((a.age / a.life) * lit) : a.at;
       if (i >= at && i < at + a.len && i < lit) {
-        const e = a.crawl ? 1 - (i - at) / a.len : 1 - a.age / a.life * 0.5;
+        const u = a.age / a.life, env = Math.min(1, u / 0.15, (1 - u) / 0.3);          // soft in, slower out
+        const on = p.elecCrackle > 0 ? (Math.floor(a.age * p.elecCrackle * 2) % 2 === 0 ? 1 : 0.45) : 1;
+        const e = (a.crawl ? 1 - (i - at) / a.len : 1) * env * on;
         r = lerp(r, ec[0], e); g = lerp(g, ec[1], e); b = lerp(b, ec[2], e);
       }
     }

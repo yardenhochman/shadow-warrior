@@ -228,7 +228,8 @@ function buildParams() {
   $('fxFile').textContent = `effects/${name}.js`;
   $('stageTitle').textContent = protos[name]?.mod.meta?.title || stage.label;
   $('stageNote').textContent = protos[name]?.mod.meta?.note || '';
-  for (const d of defs) slider(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); });
+  let group = null;
+  for (const d of defs) { if (d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } slider(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); }); }
   if (!defs.length) box.textContent = 'This effect declares no params.';
 }
 $('resetParams').onclick = () => { store.set(`swlab:p:${stage.id}`, {}); buildParams(); };
