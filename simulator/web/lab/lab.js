@@ -18,12 +18,12 @@ const STAGES = [
   { id: 'standby', label: 'STANDBY', kind: 'standby' },
   { id: 'shout', label: 'SHOUT', kind: 'shout', scene: true },
   { id: 'fight', label: 'FIGHT ריקוד+מד', kind: 'punch', scene: true, song: true, meter: true },
-  { id: 'punch', label: 'מכה', kind: 'punch', scene: true, song: true, meter: true },
-  { id: 'rise', label: 'עלייה/ירידה', kind: 'punch', scene: true },
-  { id: 'fullstrip', label: 'פס מלא', kind: 'punch', scene: true, song: true },
-  { id: 'flash', label: 'הבזק', kind: 'punch' },
-  { id: 'cooldown', label: 'COOLDOWN', kind: 'cooldown' },
-  { id: 'ko', label: 'K.O.', kind: 'ko', scene: true, song: true },
+  { id: 'punch', label: 'מכה מלאה', kind: 'punch', scene: true, song: true, meter: true, drive: true },
+  { id: 'rise', label: 'עמוד עלייה', kind: 'punch', scene: true, drive: true },
+  { id: 'fullstrip', label: 'מילוי הפס', kind: 'punch', scene: true, song: true, drive: true, bg: true },
+  { id: 'flash', label: 'הבזק והדהוד', kind: 'punch', drive: true },
+  { id: 'cooldown', label: 'COOLDOWN ריקון', kind: 'cooldown' },
+  { id: 'ko', label: 'פיצוץ K.O.', kind: 'ko', scene: true, song: true, drive: true },
 ];
 // proto files each stage needs (punch composes three others)
 const DEPS = { punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
@@ -89,14 +89,15 @@ function resetSim() {
   for (const k of Object.keys(states)) states[k] = {};
   // meter: the FIGHT activity meter (meter.js, a port of brain-rs meter.rs) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: what its tier adds to a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
-  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, coolT0: 0, coolSpeed: 1, beatT0: 0, manual: false,
+  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: stage.id === 'ko' ? 95 : 80, bgManual: stage.bg ? 0.5 : null,
     meter: null, meterManual: true, meterLevel: 0, accents: [], accId: 0 };
   // the meter is parked by hand (the slider under its bar, default) or fed by the punches; restoreInputs puts Yarden's choice back
   if (fp) sim.meter = new ActivityMeter(meterStyleOf(fp), meterConstsOf(fp, { on: sim.meterManual, level: sim.meterLevel }));
 }
 function punch(power) {
   const sc = scorePunch(cfg, power, 1);
-  sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive });
+  sim.paused = false;
+  sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive, burst: stage.kind === 'ko' });
   if (sim.punches.length > 16) sim.punches.shift();
   // the activity meter takes the scored intensity (the game: arena.rs begin_frame reads the pending punches) and queues the tier's accents
   if (sim.meter) {
@@ -125,16 +126,20 @@ function stepModel(dt) {
     }
     const el = $('in-energy'); if (el && document.activeElement !== el) { el.value = sim.energy; el.parentElement.querySelector('output').textContent = sim.energy.toFixed(2); }
   }
+  if (stage.kind === 'cooldown') {   // COOLDOWN: parked until Play (the progress slider is the clock); the ease-in only runs after a restart
+    const c = sim.cool;
+    if (c.playing) { c.p = Math.min(1, c.p + (dt * c.speed) / Math.max(1, cfg.cooldown_duration_sec ?? 30)); c.el += dt; if (c.p >= 1) c.playing = false; }
+    const el = $('in-progress'); if (el && document.activeElement !== el) { el.value = c.p; el.parentElement.querySelector('output').textContent = c.p.toFixed(2); }
+  }
   if (sim.meter) { const fp = paramsOf('fight'); sim.meter.setStyle(meterStyleOf(fp), meterConstsOf(fp, { on: sim.meterManual, level: sim.meterLevel })); current.setMeter(meterCfgOf(fp)); }
   const gap = 1 / Math.max(0.1, sim.autoRate);
   while (sim.auto && sim.t >= sim.nextAuto) { punch(sim.autoPower); sim.nextAuto += gap; if (sim.nextAuto < sim.t - 1) sim.nextAuto = sim.t + gap; }
   sim.meter?.advance(dt); // after this frame's punches, as the game does
 }
 function inputsNow(dt) {
-  const coolDur = Math.max(1, cfg.cooldown_duration_sec ?? 30);
   const inp = {
-    n: N, dt, t: sim.t, elapsed: sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, shouts: sim.shouts, punches: sim.punches,
-    beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / coolDur),
+    n: N, dt, t: sim.t, elapsed: stage.kind === 'cooldown' ? sim.cool.el : sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, shouts: sim.shouts, punches: sim.punches,
+    beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: sim.cool.p, bgManual: sim.bgManual,
     scene, pipe: snapPipe, cfg, meter: sim.meter, accents: sim.accents,
   };
   inp.sub = makeSub(inp, 0);
@@ -144,7 +149,7 @@ function inputsNow(dt) {
 // (`name#<col+1>`, as drawMore keys the stage's own columns) and the shared one (`name@shared`).
 const makeSub = (inp, col) => (name, t, out, opts = {}) => {
   const m = protos[name]?.mod; if (!m) return null;
-  const si = { ...inp, col, opts, sub: makeSub(inp, col), p: paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
+  const si = { ...inp, ...(opts.inp || {}), col, opts, sub: makeSub(inp, col), p: paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
   if (opts.probe && m.colour) return m.colour(t, si);
   m.render(t, si, out || new Float32Array(N * 3));
   return null;
@@ -290,7 +295,9 @@ function restoreInputs() {
   if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterLevel)) sim.meterLevel = o.meterLevel; }   // default: the meter parked by hand
   if (Number.isFinite(o.autoRate)) sim.autoRate = o.autoRate;
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
-  if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = -o.progress * d; }
+  if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) sim.cool.p = o.progress;
+  if (Number.isFinite(o.drivePower)) sim.drivePower = o.drivePower;
+  if (stage.bg) sim.bgManual = o.bgAuto ? null : Number.isFinite(o.bg) ? o.bg : 0.5;
 }
 // ---------------------------------------------------------------- song playback (Yarden 6.12): see the dance against the music
 // With the player used (audioDriven), the beat time the effects see is derived from the audio element's clock every frame
@@ -367,7 +374,8 @@ const punchHintText = () => `עוצמת המכה היא מספר מ-0 עד 100: 
 let punchRefresh = null;
 function punchInputs(box) {
   const wrap = document.createElement('div'); wrap.className = 'punchbox'; box.append(wrap);
-  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = 'מכה בעוצמה:'; wrap.append(h);
+  if (stage.drive) driveBox(wrap);
+  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = stage.drive ? 'מכות נוספות (כפתורים מהירים):' : 'מכה בעוצמה:'; wrap.append(h);
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
@@ -547,12 +555,64 @@ function buildInputs() {
   meterEls = null;
   if (stage.meter) meterBox(box);
   if (stage.kind === 'punch' || stage.kind === 'ko') punchInputs(box);
-  if (stage.kind === 'cooldown') {
-    buttons(box, [['התחל מחדש', () => { sim.coolT0 = sim.t; sim.elapsed0 = sim.t; }], ['×1', () => { rebase(1); }], ['×5', () => { rebase(5); }]]);
-    slider(box, { label: 'התקדמות', min: 0, max: 1, step: 0.01, def: 0, value: o.progress ?? 0 }, (v) => { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = sim.t - (v * d) / sim.coolSpeed; saveIn('progress', v); });
-  }
+  if (stage.kind === 'cooldown') cooldownBox(box, o);
+  if (stage.bg) bgBox(box, o);
 }
-function rebase(sp) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30), p = Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / d); sim.coolSpeed = sp; sim.coolT0 = sim.t - (p * d) / sp; }
+// ---------------------------------------------------------------- manual drivers (Yarden 6.12: park the input, see the effect, no synthetic auto inputs by default)
+// Punch stages: a power slider + a fire button (one punch of exactly that power), and a time scrubber over the sequence the punch starts
+// (flash, rise, explosion): sliding replays the sequence from the punch to that moment and parks there (the A side too: it is re-run
+// with the same frames), Play lets it run on. The auto-punch and the quick buttons stay below for the old ways of driving.
+function fireNow() { sim.paused = false; punch(sim.drivePower); }
+/** Replay the last punch's sequence up to `pos` seconds after it, then park there (both sides run the same frames). */
+function seekTo(pos) {
+  const keep = { drivePower: sim.drivePower, bgManual: sim.bgManual };
+  resetSim(); restoreInputs(); Object.assign(sim, keep); sim.auto = false;   // the saved inputs (meter level, ...) come back; the auto-punch does not run in a replay
+  punch(sim.drivePower);
+  for (let i = 0, n = Math.round(pos * FPS); i < n; i++) frame(1 / FPS, false);
+  sim.paused = true;
+}
+const seqSec = () => protos[stage.id]?.mod.meta?.seqSec ?? 2;
+function driveBox(wrap) {
+  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = 'שליטה ידנית'; wrap.append(h);
+  const fireBtn = buttons(wrap, [['', fireNow, 'fire']]);
+  const paint = () => { const v = sim.drivePower; fireBtn.firstChild.textContent = `▶ מכה בעוצמה ${v} (${punchTag(v)})`; };
+  slider(wrap, { label: 'עוצמת המכה (power)', min: 0, max: 100, step: 1, def: 80, value: sim.drivePower, help: 'העוצמה שהכפתור "מכה" נותן, 0–100. אפשר לשנות ולהכות שוב; הכפתורים המהירים למטה נותנים עוצמות קבועות.' }, (v) => { sim.drivePower = v; saveIn('drivePower', v); paint(); }, 'in-power');
+  paint();
+  const ctl = buttons(wrap, [['⏸ עצור', () => { sim.paused = !sim.paused; paintSeek(); }, 'seekPause'], ['↺ מהתחלה', () => { seekTo(0); seekEl.value = 0; paintSeek(); }, 'seekStart']]);
+  const seekEl = slider(wrap, { label: 'זמן מאז המכה (שניות)', min: 0, max: seqSec(), step: 0.01, def: 0, value: 0, help: 'גוררים כדי לעבור על ההבזק / העלייה / הפיצוץ פריים אחרי פריים: הזמן עוצר במקום שבו עוזבים. "הפעל" ממשיך לרוץ. מכה חדשה מתחילה מחדש.' }, (v) => { seekTo(v); paintSeek(); }, 'in-seek');
+  const out = seekEl.parentElement.querySelector('output');
+  function paintSeek() { ctl.firstChild.textContent = sim.paused ? '▶ הפעל' : '⏸ עצור'; ctl.firstChild.classList.toggle('on', sim.paused); }
+  paintSeek();
+  seekTick = () => {
+    if (!seekEl.isConnected) { seekTick = null; return; }
+    const last = sim.punches[sim.punches.length - 1], a = last ? Math.max(0, sim.t - last.t) : 0;
+    paintSeek();
+    if (document.activeElement !== seekEl) { seekEl.value = Math.min(a, seqSec()); out.textContent = a.toFixed(2); }
+  };
+}
+let seekTick = null;
+/** COOLDOWN: the progress slider is the clock (parked), Play runs it, x1 / x5 set its speed, restart plays it from the start with the ease-in. */
+function cooldownBox(box, o) {
+  const c = sim.cool, dur = () => Math.max(1, cfg.cooldown_duration_sec ?? 30);
+  const row = buttons(box, [
+    ['', () => { if (c.p >= 1) { c.p = 0; c.el = 0; } c.playing = !c.playing; paint(); }, 'coolPlay'],
+    ['↺ מההתחלה', () => { c.p = 0; c.el = 0; c.playing = true; paint(); }, 'coolRestart'],
+    ['×1', () => { c.speed = 1; paint(); }], ['×5', () => { c.speed = 5; paint(); }],
+  ]);
+  const paint = () => { row.children[0].textContent = c.playing ? '⏸ עצור' : '▶ הפעל'; row.children[2].classList.toggle('on', c.speed === 1); row.children[3].classList.toggle('on', c.speed === 5); };
+  paint();
+  slider(box, { label: 'התקדמות בקולדאון (progress)', min: 0, max: 1, step: 0.01, def: 0, value: c.p, help: 'איפה אנחנו בקולדאון: 0 = הרגע התחיל והפס מלא, 1 = נגמר. הזמן עומד במקום שבו עוזבים; "הפעל" מריץ אותו (cooldown_duration_sec במשחק: 30 שניות).' }, (v) => { c.p = v; if (!c.playing) c.el = 99; saveIn('progress', v); paint(); }, 'in-progress');
+  const t = document.createElement('p'); t.className = 'hint'; t.textContent = `אורך הקולדאון במנוע: ${dur()} שניות (cooldown_duration_sec). הכניסה ההדרגתית מתנגנת רק בהפעלה מההתחלה.`; box.append(t);
+}
+/** Full strip: the background level (0..1) the dance has grown to, parked by the slider, or the follower driven by the punches. */
+function bgBox(box, o) {
+  const wrap = document.createElement('div'); wrap.className = 'punchbox'; box.append(wrap);
+  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = 'רמת מילוי הפס'; wrap.append(h);
+  const sl = slider(wrap, { label: 'כמה הריקוד מילא את הפס (background)', min: 0, max: 1, step: 0.01, def: 0.5, value: sim.bgManual ?? 0.5, help: '0 = הריקוד בחלק התחתון, 1 = כל הפס. כאן בצד B הרמה נתונה ביד. צד A (המשחק) מתמלא רק ממכות אמיתיות: לחצו "מכה" כמה פעמים בשנייה.' }, (v) => { sim.bgManual = v; saveIn('bg', v); saveIn('bgAuto', false); paintBg(); }, 'in-bg');
+  const b = buttons(wrap, [['', () => { const was = sim.bgManual == null; sim.bgManual = was ? Number(sl.value) : null; saveIn('bgAuto', !was); paintBg(); }, 'bgAuto']]);
+  const paintBg = () => { b.firstChild.textContent = sim.bgManual == null ? 'כרגע: אוטומטי מהמכות. לחצו לקבוע ביד' : 'כרגע: ביד. לחצו לאוטומטי מהמכות'; b.firstChild.classList.toggle('on', sim.bgManual == null); };
+  paintBg();
+}
 function shout(sec, mult) { sim.manual = false; sim.fullAt = null; sim.mult = mult; sim.shoutUntil = sim.t + sec; }
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -561,12 +621,20 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // params the sliders use (so the effect tabs show the new values), snapping to other handles so one effect can end where
 // another starts. The strip under the rows is the bar fill, with the current fill as a moving cursor.
 let tlCursor = null;
+// meta.axis (Yarden 6.12: the timing tab of every stage): { max, ticks, fmt, at(sim, inp), help }. The default is the SHOUT bar fill, 0..1 in %.
+// Punch effects use power 0..100, the K.O. / flash use seconds since the punch, COOLDOWN seconds since it began. Param values are in axis units.
+const AXIS0 = { max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'מלאות הבר', at: (s) => s.energy };
+const axisOf = (name) => {   // meta.axis: an object (above), or the older form: a string label (+ meta.axisValue(sim)) on the 0..1 axis
+  const m = protos[name]?.mod.meta, a = m?.axis;
+  return typeof a === 'string' ? { ...AXIS0, label: a, at: (s) => m.axisValue?.(s) ?? s.energy } : { ...AXIS0, ...(a || {}) };
+};
+const axisAt = (inp) => axisOf(stage.id).at(sim, inp) ?? 0;
 function timeline(box, name, defs) {
-  const rows = protos[name].mod.meta.timeline, def = Object.fromEntries(defs.map((d) => [d.key, d]));
+  const rows = protos[name].mod.meta.timeline, def = Object.fromEntries(defs.map((d) => [d.key, d])), AX = axisOf(name), AMAX = AX.max, F = AX.fmt;
   const get = () => paramsOf(name);
   const set = (k, v) => { const s = store.get(`swlab:p:${name}`) || {}; s[k] = v; store.set(`swlab:p:${name}`, s); };
   const wrap = document.createElement('div'); wrap.className = 'tl'; box.append(wrap);
-  const help = document.createElement('p'); help.className = 'muted'; help.textContent = `קו לבן = התחלה וסוף (תופסים מלמעלה). עיגול ● = שיא (תופסים מלמטה). ידית נצמדת לקצה של אפקט אחר כשהיא קרובה. שורה כתומה = פועלת עכשיו. הפס התחתון: ${protos[name].mod.meta.axis || 'מלאות הבר'}.`;
+  const help = document.createElement('p'); help.className = 'muted'; help.textContent = `קו לבן = התחלה וסוף (תופסים מלמעלה). עיגול ● = שיא (תופסים מלמטה). ידית נצמדת לקצה של אפקט אחר כשהיא קרובה. שורה כתומה = פועלת עכשיו. הפס התחתון: ${AX.label}.${AX.help ? ` ${AX.help}` : ''}`;
   wrap.append(help);
   const guide = document.createElement('div'); guide.className = 'tl-guide'; guide.hidden = true;
   const area = document.createElement('div'); area.className = 'tl-area'; wrap.append(area); area.append(guide);
@@ -574,11 +642,11 @@ function timeline(box, name, defs) {
   const draw = () => {
     const p = get();
     for (const r of rows) {
-      const on = r.on ? p[r.on] > 0 : true, a = r.point ? 1 : p[r.from], b = r.point || !r.to ? 1 : p[r.to];
+      const on = r.on ? p[r.on] > 0 : true, a = r.point ? AMAX : r.from ? p[r.from] : 0, b = r.point || !r.to ? AMAX : p[r.to];
       r.el.classList.toggle('off', !on);
-      r.bar.style.left = `${a * 100}%`; r.bar.style.width = `${Math.max(0, b - a) * 100}%`; r.bar.style.transform = a > 0.98 ? 'translateX(-6px)' : '';
-      r.val.textContent = r.point ? 'בבר מלא' : `${Math.round(a * 100)}–${Math.round(b * 100)}%${r.peak ? ` · שיא ${Math.round(p[r.peak] * 100)}%` : ''}`;
-      for (const h of r.hs) h.el.style.left = `${p[h.key] * 100}%`;
+      r.bar.style.left = `${(a / AMAX) * 100}%`; r.bar.style.width = `${(Math.max(0, b - a) / AMAX) * 100}%`; r.bar.style.transform = a / AMAX > 0.98 ? 'translateX(-6px)' : '';
+      r.val.textContent = r.point ? (AX.pointText || 'בבר מלא') : `${F(a)}–${F(b)}${r.peak ? ` · שיא ${F(p[r.peak])}` : ''}`;
+      for (const h of r.hs) h.el.style.left = `${(p[h.key] / AMAX) * 100}%`;
     }
   };
   for (const r of rows) {
@@ -590,24 +658,24 @@ function timeline(box, name, defs) {
     row.append(lab, track); area.append(row);
     Object.assign(r, { el: row, bar, val, hs: [] });
     if (r.point) continue;
-    for (const [key, kind] of [[r.from, 'from'], ...(r.to ? [[r.to, 'to']] : []), ...(r.peak ? [[r.peak, 'peak']] : [])]) {
+    for (const [key, kind] of [...(r.from ? [[r.from, 'from']] : []), ...(r.to ? [[r.to, 'to']] : []), ...(r.peak ? [[r.peak, 'peak']] : [])]) {
       const h = document.createElement('div'); h.className = `tl-h ${kind}`; track.append(h);
       const hd = { key, kind, el: h, row: r }; r.hs.push(hd); handles.push(hd);
       h.addEventListener('pointerdown', (e) => {
         e.preventDefault(); h.setPointerCapture(e.pointerId);
         const move = (ev) => {
           const rect = track.getBoundingClientRect(), d = def[key];
-          let v = clamp((ev.clientX - rect.left) / rect.width, d.min, d.max);
+          let v = clamp(((ev.clientX - rect.left) / rect.width) * AMAX, d.min, d.max);
           // snap to other rows' handles within 1.5 % of the bar
           let snap = null;
-          for (const o of handles) if (o.row !== r) { const ov = get()[o.key]; if (Math.abs(ov - v) < 0.015) { v = ov; snap = ov; } }
+          for (const o of handles) if (o.row !== r) { const ov = get()[o.key]; if (Math.abs(ov - v) < 0.015 * AMAX) { v = ov; snap = ov; } }
           if (snap == null) v = Math.round(v / d.step) * d.step;
           const p = get();
-          if (kind === 'from') v = Math.min(v, p[r.peak] ?? 1, p[r.to] ?? 1);
-          if (kind === 'to') v = Math.max(v, p[r.peak] ?? 0, p[r.from]);
-          if (kind === 'peak') v = clamp(v, p[r.from], p[r.to]);
-          set(key, +v.toFixed(3));
-          guide.hidden = false; guide.style.left = `calc((100% - var(--tl-lab)) * ${v})`; guide.classList.toggle('snap', snap != null);
+          if (kind === 'from') v = Math.min(v, p[r.peak] ?? AMAX, p[r.to] ?? AMAX);
+          if (kind === 'to') v = Math.max(v, p[r.peak] ?? 0, p[r.from] ?? 0);
+          if (kind === 'peak') v = clamp(v, p[r.from] ?? 0, p[r.to] ?? AMAX);
+          set(key, +v.toFixed(AMAX > 5 ? 2 : 3));
+          guide.hidden = false; guide.style.left = `calc((100% - var(--tl-lab)) * ${v / AMAX})`; guide.classList.toggle('snap', snap != null);
           draw();
         };
         const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); guide.hidden = true; };
@@ -617,16 +685,16 @@ function timeline(box, name, defs) {
   }
   // the bar fill under the rows
   const row = document.createElement('div'); row.className = 'tl-row';
-  const lab = document.createElement('div'); lab.className = 'tl-label'; lab.textContent = protos[name].mod.meta.axis || 'מלאות הבר';
+  const lab = document.createElement('div'); lab.className = 'tl-label'; lab.textContent = AX.label;
   const track = document.createElement('div'); track.className = 'tl-track tl-fill';
   const cur = document.createElement('div'); cur.className = 'tl-cur'; track.append(cur);
-  for (const t of [0, 25, 50, 75, 100]) { const m = document.createElement('span'); m.className = 'tl-tick'; m.style.left = `${t}%`; m.textContent = `${t}%`; track.append(m); }
+  for (const t of AX.ticks) { const m = document.createElement('span'); m.className = 'tl-tick'; m.style.left = `${(t / AMAX) * 100}%`; m.textContent = F(t); track.append(m); }
   row.append(lab, track); area.append(row);
   tlCursor = (x) => {
     if (!cur.isConnected) { tlCursor = null; return; }
-    cur.style.left = `${x * 100}%`;
+    cur.style.left = `${(clamp(x, 0, AMAX) / AMAX) * 100}%`;
     const p = get();   // light up the rows whose effect runs at the current fill
-    for (const r of rows) { const a = r.point ? 0.999 : p[r.from], b = r.point || !r.to ? 1 : p[r.to]; r.el.classList.toggle('live', (r.on ? p[r.on] > 0 : true) && x >= a && x <= b); }
+    for (const r of rows) { const a = r.point ? AMAX * 0.999 : r.from ? p[r.from] : 0, b = r.point || !r.to ? AMAX : p[r.to]; r.el.classList.toggle('live', (r.on ? p[r.on] > 0 : true) && x >= a && x <= b); }
   };
   draw();
 }
@@ -637,6 +705,8 @@ function buildParams() {
   $('fxFile').textContent = `effects/${name}.js`;
   $('stageTitle').textContent = protos[name]?.mod.meta?.title || stage.label;
   $('stageNote').textContent = protos[name]?.mod.meta?.note || '';
+  let bn = $('stageBtns'); if (!bn) { bn = document.createElement('p'); bn.id = 'stageBtns'; bn.className = 'muted'; $('stageNote').after(bn); }
+  bn.textContent = protos[name]?.mod.meta?.buttons || ''; bn.hidden = !bn.textContent;
   const groups = [...new Set(defs.map((d) => d.group).filter(Boolean))];
   let pick = store.get(`swlab:pg:${name}`) || 'הכול';
   if (pick !== 'הכול' && pick !== 'תזמון' && !groups.includes(pick)) pick = 'הכול';
@@ -720,12 +790,16 @@ function loop(now) {
   acc += now - last; last = now;
   if (acc < 1000 / FPS - 1 || !sim) return;
   const dt = Math.min(0.1, acc / 1000); acc = 0;
+  frame(sim.paused ? 0 : dt, true);
+}
+/** One frame: the model, both sides, and (show) the canvases, the timeline cursor and the strip. `show` false = a replay step (seekTo). */
+function frame(dt, show) {
   try {
     stepModel(dt);
-    audioTick();
-    tlCursor?.(protos[stage.id]?.mod.meta?.axisValue?.(sim) ?? sim.energy);
-    meterUI();
+    if (show) audioTick();
+    if (show) meterUI();
     const inp = inputsNow(dt); lastInp = inp;
+    if (show) { tlCursor?.(axisAt(inp)); seekTick?.(); }
     const m = protos[stage.id]?.mod, k = m?.meta?.strips ?? 1;
     inp.cols = k; // the rig's column count: effects with meta.strips know which column they draw (inp.col) and how far it is from the bag
     const a = current.render(sim.t, inp);
@@ -738,6 +812,7 @@ function loop(now) {
     if (k > 1 && (fold || view === 'cols')) for (let i = 1; i < k; i++) colBytes[i] = renderCol(m, inp, i, b);
     let strip = b;
     if (fold) { strip = new Uint8Array(b); for (let i = 1; i < k; i++) { const c = colBytes[i]; for (let j = 0; j < strip.length; j++) if (c[j] > strip[j]) strip[j] = c[j]; } }
+    if (!show) return;
     draw(cv.current, a, pipes.current); draw(cv.proto, view === 'cols' && k > 1 ? b : strip, pipes.proto);
     drawMore(m, colBytes);
     if (held && ws?.readyState === 1 && ws.bufferedAmount < 8 * N * 3) ws.send(side === 'current' ? a : strip);
