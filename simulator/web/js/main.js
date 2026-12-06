@@ -1379,6 +1379,8 @@ function frame(tms) {
     ambience.update(st, info.energyPercentage, st === S.Fight && info.timeSinceLastActivitySec != null ? (info.inactivityRemainingSec ?? Math.max(0, (BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 12 : cfg.fight_inactivity_timeout_sec) - info.timeSinceLastActivitySec)) : null);
     if (stopped && !BRAIN && !R) for (const c of rig.cols) c.fill(0); // Stop installation: the strip stays dark (black frames, so WLED does not fall back to its own effect)
     drawStrips();
+    // SHOUT from the brain renderer: the strip is its column 0, as the brain drives a home strip (live.js LiveLink.column)
+    if (live) live.column = !BRAIN && !R && !pvl && !bpv && !sandbox() && brainLeds.mode === 'shout' ? 0 : null;
     if (!BRAIN && !R) live?.frame(rig, tms);
     if (tms - lastPanel > 66) { lastPanel = tms; updatePanels(info); }
   } catch (err) {

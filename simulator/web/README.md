@@ -46,7 +46,9 @@ Stop the brain first: BLE allows one central, and two writers fight over the str
   WebSocket at ~30 fps. **Strip layout** (Live panel, saved per browser; the engine's setting when a PC engine runs,
   `strip {layout}` from a remote): **One column (whole strip)**, the default, is the home setup (one 180-LED strip =
   one venue column): every strip LED is the brightest of that height across all the columns (`live.js stripFrame`),
-  so the SHOUT bar fills the strip once and a punch on any column still shows; Serpentine does not apply. Remotes show
+  so a punch on any column still shows; Serpentine does not apply. In SHOUT the strip is the brain renderer's column 0
+  alone, as the brain drives a home strip: the five columns have their own seeded flicker, arcs and sparks, and their
+  per-LED maximum hid every dip (Yarden 6.12, `test/shout_wire_e2e.mjs`). Remotes show
   that one column on each of their four columns. **4 columns**: the columns (the brain's 5 minus the 5th, or 4 in the
   design sandbox) are laid end to end on the strip (column 1 first,
   each base first; the sim draws 180 LEDs per column by default, like a real column: one 3 m strip at

@@ -56,16 +56,17 @@ export function maxColumn(rig) {
 /**
  * The rig as a strip frame of `count` LEDs (RGB bytes into `out`).
  * `layout` one (default): one column over the whole strip, base first: every LED is the brightest
- * of that height across the rig's columns (so a punch on any column still shows; the SHOUT bar is the
- * same on every column), resampled to `count`. `serpentine` does not apply.
+ * of that height across the rig's columns (so a punch on any column still shows), resampled to `count`.
+ * `serpentine` does not apply. With `column` set (SHOUT, see LiveLink.column) the strip is that one column
+ * instead: the brain drives a single strip as column 0 alone.
  * `layout` four: the first four columns (the bridge's layout; a 5-column brain rig drops its 5th) end
  * to end, column 1 first, each base-first (`serpentine`: every other column runs top-down); leftover
  * LEDs stay dark.
  */
-export function stripFrame(rig, count, serpentine, out, layout = DEFAULT_STRIP_LAYOUT) {
+export function stripFrame(rig, count, serpentine, out, layout = DEFAULT_STRIP_LAYOUT, column = null) {
   out.fill(0);
   if (stripLayout(layout) === 'one') {
-    resampleColumn(maxColumn(rig), rig.n, count, out, 0);
+    resampleColumn(column != null && rig.cols[column] ? rig.cols[column] : maxColumn(rig), rig.n, count, out, 0);
     return out;
   }
   // The bridge's strip layout is COLUMNS (4) wide (simulator/live/layout.py PAGE_COLUMNS); a 5-column
@@ -103,6 +104,10 @@ export class LiveLink {
     this.onPunch = onPunch; this.onStatus = onStatus; this.onFrame = onFrame; this.onMessage = onMessage; this.log = log;
     this.ws = null; this.status = null; this.connected = false;
     this.enabled = true; this.serpentine = false; this.layout = DEFAULT_STRIP_LAYOUT;
+    // `one` layout: null = the max over the rig's columns; a column index = that column alone (main.js sets 0 while the
+    // brain renderer draws SHOUT: its five columns have their own seeded flicker, arcs and sparks, and their max hid every
+    // dip; the brain drives a home strip as column 0 alone; Yarden 6.12, test/shout_wire_e2e.mjs)
+    this.column = null;
     this.count = 180; this.buf = new Uint8Array(this.count * 3);
     this.lastSent = 0; this.minInterval = 1000 / 35; this.sent = 0;
     this.connect();
@@ -163,13 +168,13 @@ export class LiveLink {
     const skip = tms - this.lastSent < this.minInterval || this.ws.bufferedAmount > 4 * this.buf.length;
     if (skip) {
       if (!this.held || this.held.length !== this.buf.length) { this.held = new Uint8Array(this.buf.length); this.tmp = new Uint8Array(this.buf.length); this.heldN = 0; }
-      stripFrame(rig, this.count, this.serpentine, this.tmp, this.layout);
+      stripFrame(rig, this.count, this.serpentine, this.tmp, this.layout, this.column);
       for (let i = 0; i < this.tmp.length; i++) if (this.tmp[i] > this.held[i]) this.held[i] = this.tmp[i];
       this.heldN = (this.heldN || 0) + 1;
       return;
     }
     this.lastSent = tms;
-    stripFrame(rig, this.count, this.serpentine, this.buf, this.layout);
+    stripFrame(rig, this.count, this.serpentine, this.buf, this.layout, this.column);
     if (this.heldN) { for (let i = 0; i < this.buf.length; i++) if (this.held[i] > this.buf[i]) this.buf[i] = this.held[i]; this.held.fill(0); this.heldN = 0; }
     this.ws.send(this.buf);
     this.sent++;
