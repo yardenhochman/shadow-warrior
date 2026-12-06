@@ -52,6 +52,24 @@ bar 0..1), `level` (the voice meter), `shouts`, `punches` (`{id, t, power, inten
 duty levels so the dither cannot break a solid line. `sub(name, t, out)` renders another proto (`punch.js` composes `fight`, `rise`, `flash`).
 Shared helpers are in `fxlib.js` (hsv, scene colours, the rise timing).
 
+Param fields (Yarden 6.12, the lab is used on a phone): `label` is "Hebrew name (technical_name)" (the parenthesis is drawn small);
+`help` is one visible line under the slider; `more` / `moreList` open from a tap on ⓘ; `names` (array or object) prints a name next to
+the value (FIGHT beat_dance 0..6); `when(params)` dims a param that does not matter for the current values. The same words for the
+engine tunables the A side reads, the beat_dance modes and the scenes' contents are in `info.js` (read from beatlayer.js, fight_fx.rs,
+presets/*.rs, not guessed).
+
+Columns: `meta.strips = 5` makes the "all columns" view available; each column renders with its own `inp.col`, `inp.cols`, `inp.state`
+(`name#<col+1>`) and the common `inp.shared`. `meta.fold = 'max'` (the FIGHT stages) makes the A/B view and the strip the lab sends
+the brightest of the columns, as the engine does (live.js maxColumn). Per column as in brain-rs: the rise, its timing segment and the
+explosion start `bagDistance(col, cols) x 80 ms` late (`fxlib.js`, layout.rs: 1, .5, 0, .5, 1); the flash is the same on all columns;
+the beat dance draws all columns in one `BeatLayer` that column 0 advances.
+
+Song player (stages with a song): play/pause, a seek slider that is also the start point, jump to a song section, a loop of N seconds
+from the start point and a speaker-delay slider. Once used, the beat time the effects get is `audio.currentTime` minus the delay,
+read every frame (no separate timer); the mp3 is `/music/<file>` from the bridge (needs HTTP Range for seeking). Scenes: the panel
+under the strips lists a scene's colours, palette and speeds; its shout / rise colours can be overridden for the B side (kept in
+localStorage, `swlab:sceneov`; A is the Rust preset and does not change).
+
 Saving the file applies it within a second (polled, re-imported), with no wasm build or service restart. A new stage needs a row in `STAGES` (`lab.js`)
 and, for its current side, a case in `current.js`.
 

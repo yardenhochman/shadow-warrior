@@ -4,7 +4,8 @@
 // README.md in this folder: how to run it, add an effect, and port a proto to brain-rs/led.
 import { StripPipe, toBytes } from './pipeline.js';
 import { Current } from './current.js';
-import { SCENES } from './fxlib.js';
+import { SCENES, hsv, riseColour } from './fxlib.js';
+import { BEAT_MODES, CFG_INFO, CFG_BY_STAGE, SCENE_INFO, SHARED_COLOURS } from './info.js';
 import { defaults } from '../js/config.js';
 import { scorePunch, energyCurveGain } from '../js/scoring.js';
 
@@ -115,18 +116,21 @@ function inputsNow(dt) {
   const coolDur = Math.max(1, cfg.cooldown_duration_sec ?? 30);
   const inp = {
     n: N, dt, t: sim.t, elapsed: sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, shouts: sim.shouts, punches: sim.punches,
-    beat: { grid: songFile ? grids[songFile] : null, t: sim.t - sim.beatT0 }, progress: Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / coolDur),
+    beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: Math.min(1, ((sim.t - sim.coolT0) * sim.coolSpeed) / coolDur),
     scene, pipe: snapPipe, cfg,
   };
-  inp.sub = (name, t, out, opts = {}) => {
-    const m = protos[name]?.mod; if (!m) return null;
-    const si = { ...inp, p: paramsOf(name), state: (states[name] ??= {}) };
-    if (opts.probe && m.colour) return m.colour(t, si);
-    m.render(t, si, out || new Float32Array(N * 3));
-    return null;
-  };
+  inp.sub = makeSub(inp, 0);
   return inp;
 }
+// A sub-effect (punch.js composes fight, rise, flash) runs on the caller's column with that column's own state
+// (`name#<col+1>`, as drawMore keys the stage's own columns) and the shared one (`name@shared`).
+const makeSub = (inp, col) => (name, t, out, opts = {}) => {
+  const m = protos[name]?.mod; if (!m) return null;
+  const si = { ...inp, col, sub: makeSub(inp, col), p: paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
+  if (opts.probe && m.colour) return m.colour(t, si);
+  m.render(t, si, out || new Float32Array(N * 3));
+  return null;
+};
 
 // ---------------------------------------------------------------- drawing
 const cv = { current: $('cvA'), proto: $('cvB') };
@@ -156,7 +160,7 @@ function connect() {
     if (m.type === 'status') { status = m; setBus(m.wled); setHeld(!!m.lab?.mine); showStrip(); }
     else if (m.type === 'lab') { setHeld(!!m.held); if (m.error) say(`הפס: ${m.error}`); else say(m.held ? 'הפס אצל המעבדה (המשחק מושהה)' : 'הפס חזר למשחק'); }
     else if (m.type === 'punch' && $('bagIn').checked && stage.kind !== 'standby') punch(Number(m.power) || 50);
-    else if (m.type === 'engine_state' && m.cfg) { cfg = { ...defaults(), ...m.cfg }; if (m.ctl) ctl = m.ctl; }
+    else if (m.type === 'engine_state' && m.cfg) { cfg = { ...defaults(), ...m.cfg }; if (m.ctl) ctl = m.ctl; punchRefresh?.(); }
   };
 }
 function setHeld(on) {
@@ -180,13 +184,31 @@ window.addEventListener('pagehide', release);
 
 // ---------------------------------------------------------------- UI
 // Colour param: swatches (colours already used in the game + recommended ones) plus a free picker.
-function colorPick(parent, { label, def, value }, onInput) {
+// "שם בעברית (technical_name)": the Hebrew name big, the trailing parenthesis small (it is the key / English name the code uses)
+function labelEl(label) {
+  const s = document.createElement('span'); s.className = 'ptitle';
+  const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(label || '');
+  if (!m) { s.textContent = label; return s; }
+  s.append(m[1]); const t = document.createElement('small'); t.className = 'tech'; t.textContent = `(${m[2]})`; s.append(' ', t); return s;
+}
+// One line of explanation under a param (always visible: the lab is used on a phone, no hover), plus an optional ⓘ that opens `more` / `moreList`.
+function helpBlock(w, d) {
+  if (d.help) { const h = document.createElement('p'); h.className = 'hint'; h.textContent = d.help; w.append(h); }
+  const more = d.moreList ? d.moreList : d.more ? [d.more] : null;
+  if (!more) return;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'info'; b.textContent = 'ⓘ'; b.title = 'עוד הסבר'; b.setAttribute('aria-expanded', 'false');
+  const box = document.createElement('ul'); box.className = 'moreinfo'; box.hidden = true;
+  for (const line of more) { const li = document.createElement('li'); li.textContent = line; box.append(li); }
+  b.onclick = (e) => { e.preventDefault(); box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); };
+  w.querySelector('.ptitle')?.after(b); w.append(box);
+}
+function colorPick(parent, { label, def, value, help, more, moreList }, onInput) {
   const w = document.createElement('div'); w.className = 'cpick';
   const head = document.createElement('div'); head.className = 'cphead';
-  const name = document.createElement('span'); name.textContent = label;
+  const name = labelEl(label);
   const free = document.createElement('input'); free.type = 'color'; free.value = value ?? def;
   const hex = document.createElement('output'); hex.textContent = free.value;
-  head.append(name, hex, free); w.append(head);
+  head.append(name, hex, free); w.append(head); helpBlock(w, { help, more, moreList });
   const set = (c) => { free.value = c; hex.textContent = c; for (const b of w.querySelectorAll('.sw')) b.classList.toggle('on', b.dataset.c === c); onInput(c); };
   free.oninput = () => set(free.value);
   for (const [title, list] of PALETTE) {
@@ -214,13 +236,15 @@ const PALETTE = [
     ['#ff3000', 'אדום-כתום לוהט'], ['#7dff00', 'ירוק רעלי'], ['#000000', 'שחור (כבוי)'],
   ]],
 ];
-function slider(parent, { key, label, min, max, step, def, value }, onInput, id) {
-  const w = document.createElement('label'); w.className = 'slider';
-  const s = document.createElement('span'); s.textContent = label;
-  const o = document.createElement('output'); o.textContent = String(value ?? def);
-  const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = value ?? def; if (id) i.id = id;
-  i.oninput = () => { o.textContent = i.value; onInput(Number(i.value)); };
-  w.append(s, o, i); parent.append(w); return i;
+function slider(parent, { key, label, min, max, step, def, value, names, help, more, moreList }, onInput, id) {
+  const w = document.createElement('div'); w.className = 'slider';
+  const s = labelEl(label);
+  const o = document.createElement('output');
+  const show = (v) => { const nm = Array.isArray(names) ? names[v] : names?.[v]; o.textContent = nm != null ? `${v} · ${nm}` : String(v); };
+  show(value ?? def);
+  const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = value ?? def; if (id) i.id = id; i.setAttribute('aria-label', label);
+  i.oninput = () => { show(Number(i.value)); onInput(Number(i.value)); };
+  w.append(s, o, i); helpBlock(w, { help, more, moreList }); parent.append(w); return i;
 }
 function buttons(parent, list) {
   const d = document.createElement('div'); d.className = 'btns';
@@ -231,7 +255,7 @@ function select(parent, label, options, value, onChange) {
   const l = document.createElement('label'); l.className = 'row'; l.textContent = label;
   const s = document.createElement('select');
   for (const [v, t] of options) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.append(o); }
-  s.value = value; s.onchange = () => onChange(s.value); l.append(s); parent.append(l);
+  s.value = value; s.onchange = () => onChange(s.value); l.append(s); parent.append(l); return s;
 }
 
 // What Yarden set per stage (bar fill, meter, auto punch, cooldown progress) survives a page refresh.
@@ -248,10 +272,191 @@ function restoreInputs() {
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
   if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = -o.progress * d; }
 }
+// ---------------------------------------------------------------- song playback (Yarden 6.12): see the dance against the music
+// With the player used (audioDriven), the beat time the effects see is derived from the audio element's clock every frame
+// (audio.currentTime minus the speaker delay), so the dance cannot drift from the sound; paused = the dance holds that moment.
+// Never used = the old free-running beat time (sim.t - beatT0). The mp3 is the one the beat grid belongs to: /music/<file>,
+// served by the bridge (repo root, with HTTP Range, so seeking works).
+const au = new Audio(); au.preload = 'metadata';
+let audioDriven = false, songStart = 0, playerUI = null;
+const sp = () => ({ loopOn: false, loopSec: 12, lat: 0, ...(store.get('swlab:songplay') || {}) });
+const saveSp = (k, v) => store.set('swlab:songplay', { ...sp(), [k]: v });
+const fmtT = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+const beatTime = () => (audioDriven && songFile ? Math.max(0, au.currentTime - sp().lat / 1000) : sim.t - sim.beatT0);
+function loadSong() {
+  if (!songFile) { au.pause(); au.removeAttribute('src'); return; }
+  const u = new URL(`/music/${encodeURIComponent(songFile)}`, location.href).href;
+  if (au.src !== u) { au.pause(); au.src = u; songStart = 0; }
+}
+au.addEventListener('error', () => say(`שיר: ${songFile} לא נטען (${au.error?.message || au.error?.code || 'שגיאה'})`));
+au.addEventListener('ended', () => { au.currentTime = songStart; playerUI?.(); });
+/** Per frame: the loop-N-seconds wrap and the player's slider / clock. */
+function audioTick() {
+  if (audioDriven && !au.paused && sp().loopOn && au.currentTime >= songStart + Math.max(1, sp().loopSec)) au.currentTime = songStart;
+  playerUI?.();
+}
+function songPlayer(box) {
+  const w = document.createElement('div'); w.className = 'player';
+  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = 'ניגון השיר'; w.append(h);
+  const grid = () => grids[songFile];
+  const seekMax = () => (Number.isFinite(au.duration) && au.duration > 0 ? au.duration : (grid()?.beats?.at(-1) ?? 60) + 5);
+  const row = buttons(w, [['▶ נגן', async () => {
+    if (!songFile) { say('בחרו שיר קודם'); return; }
+    loadSong();
+    if (!au.paused) { au.pause(); audioDriven = true; return; }
+    audioDriven = true; // the seek slider / play makes the audio the beat clock
+    try { await au.play(); } catch (e) { say(`ניגון נחסם: ${e.message}`); }
+  }, 'songPlay'], ['⏮ לנקודת ההתחלה', () => { if (!songFile) return; loadSong(); audioDriven = true; au.currentTime = songStart; }, 'songStart']]);
+  const time = document.createElement('output'); time.className = 'ptime'; time.id = 'songTime'; w.append(time);
+  const seek = document.createElement('input'); seek.type = 'range'; seek.min = 0; seek.step = 0.1; seek.id = 'songSeek'; seek.setAttribute('aria-label', 'מיקום בשיר'); seek.value = 0;
+  let drag = false;
+  const toSeek = () => { if (!songFile) return; loadSong(); audioDriven = true; songStart = Number(seek.value); au.currentTime = songStart; };
+  seek.oninput = () => { drag = true; toSeek(); };
+  seek.onchange = () => { drag = false; };
+  w.append(seek);
+  const secs = grid()?.sections || [];
+  if (secs.length) select(w, 'קפיצה לחלק בשיר', [['', '— בחרו —'], ...secs.map((t, i) => [String(t), `חלק ${i + 1} · ${fmtT(t)}`])], '', (v) => { if (v === '') return; seek.value = v; toSeek(); });
+  const lp = document.createElement('div'); lp.className = 'row gap';
+  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'songLoop'; cb.checked = sp().loopOn; cb.onchange = () => saveSp('loopOn', cb.checked);
+  const lab = document.createElement('label'); lab.append(cb, ' לולאה של ');
+  const num = document.createElement('input'); num.type = 'number'; num.id = 'songLoopSec'; num.min = 1; num.max = 300; num.step = 1; num.value = sp().loopSec; num.style.width = '4.5em';
+  num.onchange = () => saveSp('loopSec', Math.max(1, Number(num.value) || 12));
+  lab.append(num, ' שניות מנקודת ההתחלה'); lp.append(lab); w.append(lp);
+  slider(w, { label: 'השהיית הרמקול (latency)', min: 0, max: 400, step: 10, def: 0, value: sp().lat, help: 'רמקול בלוטות׳ מנגן באיחור (בערך 150-250ms). הזיזו עד שהאורות יושבים על הצליל: האורות יתאחרו בהתאם.' }, (v) => saveSp('lat', v));
+  const free = buttons(w, [['בלי מוזיקה (ריצה חופשית)', () => { au.pause(); audioDriven = false; sim.beatT0 = sim.t; }]]);
+  const hint = document.createElement('p'); hint.className = 'hint';
+  hint.textContent = 'הריקוד נגזר מהשעון של הנגן (לא מטיימר נפרד), לכן אין סחיפה. הסליידר הוא גם נקודת ההתחלה: משם הלולאה חוזרת, ו"לנקודת ההתחלה" קופץ אליה. בטלפון הניגון מתחיל רק בלחיצה.';
+  w.append(hint); box.append(w);
+  playerUI = () => {
+    const play = row.querySelector('#songPlay'), on = !au.paused && audioDriven;
+    play.textContent = on ? '⏸ השהה' : '▶ נגן'; play.classList.toggle('on', on);
+    seek.max = seekMax();
+    if (!drag) seek.value = audioDriven ? Math.min(au.currentTime, seek.max) : songStart;
+    time.textContent = !songFile ? 'אין שיר' : audioDriven ? `${fmtT(au.currentTime)} / ${fmtT(seekMax())}${au.readyState < 3 && !au.paused ? ' · טוען…' : ''}` : `לא מנגן · ${fmtT(0)}`;
+    free.firstChild.disabled = !audioDriven;
+  };
+  playerUI();
+}
+
+// ---------------------------------------------------------------- punch buttons (Yarden 6.12: "it's unclear what 30 55 80 95 mean")
+// A punch has a power 0-100 (how hard the bag was hit); scorePunch turns it into the look: plain below festive_from_power,
+// more festive step by step up to strong_punch_power, a "strong punch" from there. Both thresholds are live tunables (cfg).
+const strongAt = () => cfg.strong_punch_power ?? 75, festiveAt = () => cfg.festive_from_power ?? 40;
+const punchTag = (pw) => (pw >= strongAt() ? (pw >= 90 ? 'חזקה מאוד' : 'חזקה') : pw >= festiveAt() ? 'בינונית' : 'חלשה');
+const punchHintText = () => `עוצמת המכה היא מספר מ-0 עד 100: כמה חזק פגעו בשק. מתחת ל-${festiveAt()} המכה רגילה (הבזק, עלייה, ירידה). מ-${festiveAt()} היא נעשית חגיגית בהדרגה (הדהוד, ניצוצות, צבע שנע לחזק). מ-${strongAt()} היא "מכה חזקה" (צבע חזק, הבזק כמעט לבן).`;
+let punchRefresh = null;
+function punchInputs(box) {
+  const wrap = document.createElement('div'); wrap.className = 'punchbox'; box.append(wrap);
+  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = 'מכה בעוצמה:'; wrap.append(h);
+  const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
+  const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
+  const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
+  const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
+  mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
+  const auto = buttons(wrap, [['', () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); }]]);
+  const sel = select(wrap, 'עוצמת המכה האוטומטית', POW.map((v) => [String(v), label(v)]), String(sim.autoPower), (v) => { sim.autoPower = Number(v); saveIn('autoPower', sim.autoPower); paint(); });
+  const paint = () => {
+    hint.textContent = `עוצמה 0–100. מ-${festiveAt()} המכה חגיגית בהדרגה, מ-${strongAt()} היא "מכה חזקה".`; more.textContent = punchHintText();
+    [...row.children].forEach((b, i) => { b.textContent = label(POW[i]); });
+    [...sel.options].forEach((o) => { o.textContent = label(Number(o.value)); });
+    auto.firstChild.textContent = `מכה אוטומטית כל שנייה (בעוצמה ${sim.autoPower}): ${sim.auto ? 'פועל' : 'כבוי'}`;
+    auto.firstChild.classList.toggle('on', sim.auto);
+  };
+  punchRefresh = paint; paint();
+  if (stage.kind === 'ko') buttons(wrap, [['K.O.! (מכה בעוצמה 95)', () => punch(95)]]);
+}
+
+// ---------------------------------------------------------------- what the A (current) side reads from the engine, per stage
+function aSideInfo(box) {
+  const keys = CFG_BY_STAGE[stage.id]; if (!keys) return;
+  const d = document.createElement('details'); d.className = 'aside';
+  const sm = document.createElement('summary'); sm.textContent = 'צד A (המשחק): מה הוא קורא מהמנוע'; d.append(sm);
+  const note = document.createElement('p'); note.className = 'hint'; note.textContent = 'לצד A אין פרמטרים במעבדה: הוא מצייר כמו המשחק עם הערכים האלה (נקראים מהמנוע החי, אחרת מ-picks.json). משנים אותם בלשונית Controls של הסימולטור.'; d.append(note);
+  for (const k of keys) {
+    const info = CFG_INFO[k]; if (!info) continue;
+    const r = document.createElement('div'); r.className = 'arow';
+    const t = document.createElement('span'); t.className = 'ptitle'; t.append(info.he, ' '); const tech = document.createElement('small'); tech.className = 'tech'; tech.textContent = `(${k})`; t.append(tech);
+    const v = document.createElement('output'); v.textContent = cfg[k] == null ? '—' : info.fmt(cfg[k]);
+    const h = document.createElement('p'); h.className = 'hint'; h.textContent = info.help;
+    r.append(t, v, h); d.append(r);
+  }
+  box.append(d);
+}
+
+// ---------------------------------------------------------------- scenes: what a scene holds, read from presets/*.rs and fight_fx.rs (info.js)
+const toHex = (c) => `#${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')}`;
+const fromHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const SCENE_ORIG = Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.shout]));
+/** Per-scene colour overrides (shout, rise) kept in localStorage; they change the B (proto) side only: A draws the Rust preset. */
+function applySceneOverrides() {
+  const ov = store.get('swlab:sceneov') || {};
+  for (const id of Object.keys(SCENES)) { SCENES[id].shout = /^#[0-9a-f]{6}$/i.test(ov[id]?.shout ?? '') ? fromHex(ov[id].shout) : SCENE_ORIG[id]; SCENES[id].rise = /^#[0-9a-f]{6}$/i.test(ov[id]?.rise ?? '') ? fromHex(ov[id].rise) : undefined; }
+}
+function swatchRow(parent, c, name, help, sub) {
+  const r = document.createElement('div'); r.className = 'srow';
+  const sw = document.createElement('span'); sw.className = 'sw2'; sw.style.background = c;
+  const t = document.createElement('span'); t.className = 'ptitle'; t.append(name, ' '); const hx = document.createElement('small'); hx.className = 'tech'; hx.textContent = sub ?? c; t.append(hx);
+  r.append(sw, t); if (help) { const h = document.createElement('p'); h.className = 'hint'; h.textContent = help; r.append(h); }
+  parent.append(r); return r;
+}
+function sceneInfo(box) {
+  const info = SCENE_INFO[scene], sc = SCENES[scene]; if (!info || !sc) return;
+  const d = document.createElement('details'); d.className = 'scenebox'; d.open = store.get('swlab:sceneOpen') !== false;
+  d.ontoggle = () => store.set('swlab:sceneOpen', d.open);
+  const sm = document.createElement('summary'); sm.textContent = `מה יש בסצנה: ${sc.label}`; d.append(sm);
+  const p0 = document.createElement('p'); p0.className = 'hint'; p0.textContent = `${info.he} סצנה = ערכת צבעים ואפקטים; במשחק היא נבחרת בתחילת כל שלב, וכאן מקבעים אחת. הצבעים כאן הם מה שמצד B משתמש בו.`; d.append(p0);
+  const ov = store.get('swlab:sceneov') || {}, mine = ov[scene] || {};
+  const colour = (title, cur, help, key) => {
+    const r = swatchRow(d, toHex(cur), title, help);
+    const inp = document.createElement('input'); inp.type = 'color'; inp.value = toHex(cur); inp.title = 'שנה (צד B בלבד)';
+    const rs = document.createElement('button'); rs.type = 'button'; rs.textContent = 'איפוס'; rs.hidden = !mine[key];
+    inp.onchange = () => { const o = store.get('swlab:sceneov') || {}; o[scene] = { ...(o[scene] || {}), [key]: inp.value }; store.set('swlab:sceneov', o); applySceneOverrides(); for (const k of Object.keys(states)) if (k.startsWith('fight')) states[k] = {}; buildInputs(); };
+    rs.onclick = () => { const o = store.get('swlab:sceneov') || {}; if (o[scene]) { delete o[scene][key]; store.set('swlab:sceneov', o); } applySceneOverrides(); buildInputs(); };
+    r.querySelector('.ptitle').after(inp, rs);
+  };
+  colour('צבע צעקה (SHOUT)', sc.shout, 'צבע המיכל/הבר בשלב SHOUT. אפשר לשנות כאן (צד B בלבד, נשמר).', 'shout');
+  colour('צבע עלייה וריקוד (FIGHT)', riseColour(scene), sc.accent == null ? 'ענבר קבוע [1, .55, .08]: הסצנה הקלאסית בלי גוון משלה. הצבע של עמוד האור העולה אחרי מכה, ושל הריקוד כשאין לו צבע אחר. אפשר לשנות (צד B בלבד).' : `הגוון הראשון של הסצנה (${sc.accent}°, רוויה 85%, בהירות מלאה): הצבע של עמוד האור העולה אחרי מכה ושל הריקוד. אפשר לשנות (צד B בלבד).`, 'rise');
+  if (info.accents.length) {
+    const g = document.createElement('div'); g.className = 'srow';
+    const t = document.createElement('span'); t.className = 'ptitle'; t.textContent = 'גוונים של הסצנה'; g.append(t);
+    const sws = document.createElement('div'); sws.className = 'swstrip';
+    for (const h of info.accents) { const b = document.createElement('span'); b.className = 'sw3'; b.style.background = toHex(hsv(h, 0.85, 1)); b.title = `${h}°`; const l = document.createElement('small'); l.textContent = `${h}°`; b.append(l); sws.append(b); }
+    const h = document.createElement('p'); h.className = 'hint'; h.textContent = 'הגוונים (hsv) שהסצנה מסובבת ביניהם באפקטי המכה של הגלריה ובשאר המצבים; הראשון הוא צבע העלייה.'; g.append(sws, h); d.append(g);
+  }
+  if (info.palette) {
+    const g = document.createElement('div'); g.className = 'srow';
+    const t = document.createElement('span'); t.className = 'ptitle'; t.textContent = `פלטת האווירה: ${info.paletteName}`; g.append(t);
+    const bar = document.createElement('div'); bar.className = 'palbar'; bar.style.background = `linear-gradient(to right, ${info.palette.join(', ')})`; g.append(bar);
+    const h = document.createElement('p'); h.className = 'hint'; h.textContent = `מדרג ${info.palette.length} צבעים מחשוך עד בהיר שבו הסצנה מציירת את המיכל ואת האווירה (${info.palette.join(' ')}).`; g.append(h); d.append(g);
+  }
+  const sp = document.createElement('div'); sp.className = 'srow';
+  const st = document.createElement('span'); st.className = 'ptitle'; st.textContent = 'מהירויות (זהות בכל הסצנות)'; sp.append(st);
+  const ul = document.createElement('ul'); ul.className = 'moreinfo';
+  for (const x of ['הבזק מכה: 0.13 שניות על כל הפס (punch_flash_ms)', 'עלייה: 0.30 שניות במכה חלשה עד 0.16 במכה חזקה מאוד; הירידה באותו זמן', 'גובה העלייה: 15% מהפס במכה חלשה עד 95% בחזקה מאוד', `פס התזמון יורד מהראש ל-LED 0 ב-${cfg.timing_fall_sec ?? 1} שניות (timing_fall_sec)`, 'עמודה רחוקה מהשק מתחילה עד 80ms אחרי הפנימית']) { const li = document.createElement('li'); li.textContent = x; ul.append(li); }
+  sp.append(ul); d.append(sp);
+  const sh = document.createElement('details'); sh.className = 'shared';
+  const ss = document.createElement('summary'); ss.textContent = 'צבעים משותפים לכל הסצנות'; sh.append(ss);
+  for (const c of SHARED_COLOURS) swatchRow(sh, c.c, c.name, c.help);
+  d.append(sh);
+  if (info.effects) {
+    const ef = document.createElement('details'); ef.className = 'shared';
+    const es = document.createElement('summary'); es.textContent = 'אפקטי המכה של הסצנה (גלריה)'; ef.append(es);
+    const n = document.createElement('p'); n.className = 'hint'; n.textContent = 'במשחק כל מכה היא הבזק + עלייה + ירידה. האפקטים האלה רק בגלריית האפקטים: קלה (ג׳אב), בינונית (הוק), חזקה, וצעקה.'; ef.append(n);
+    for (const [k, he] of [['jab', 'קלה'], ['hook', 'בינונית'], ['heavy', 'חזקה']]) { const li = document.createElement('p'); li.className = 'hint'; li.textContent = `${he}: ${info.effects[k].join(' · ')}`; ef.append(li); }
+    const li = document.createElement('p'); li.className = 'hint'; li.textContent = `צעקה: ${info.effects.shout}`; ef.append(li);
+    d.append(ef);
+  }
+  box.append(d);
+}
+
 function buildInputs() {
-  const box = $('inputs'); box.textContent = ''; const o = ins();
-  if (stage.scene) select(box, 'סצנה', Object.entries(SCENES).map(([k, v]) => [k, v.label]), scene, (v) => { scene = v; store.set('swlab:scene', v); resetSim(); });
-  if (stage.song) select(box, 'שיר (גריד ביט)', [['', '— ללא —'], ...Object.keys(grids).map((f) => [f, f.replace(/\.mp3$/, '')])], songFile || '', (v) => { songFile = v || null; store.set('swlab:song', songFile); sim.beatT0 = sim.t; });
+  const box = $('inputs'); box.textContent = ''; $('extras').textContent = ''; const o = ins(); // `extras`: the wide panels (player, scene) under the strips
+  if (stage.scene) { select(box, 'סצנה', Object.entries(SCENES).map(([k, v]) => [k, v.label]), scene, (v) => { scene = v; store.set('swlab:scene', v); resetSim(); buildInputs(); }); }
+  if (stage.song) {
+    select(box, 'שיר (גריד ביט)', [['', '— ללא —'], ...Object.keys(grids).map((f) => [f, f.replace(/\.mp3$/, '')])], songFile || '', (v) => { songFile = v || null; store.set('swlab:song', songFile); sim.beatT0 = sim.t; au.pause(); audioDriven = false; loadSong(); buildInputs(); });
+    songPlayer($('extras'));
+  } else playerUI = null;
+  if (stage.scene) sceneInfo($('extras'));
   if (stage.kind === 'standby') buttons(box, [['התחל נשימה מחדש', () => { sim.elapsed0 = sim.t; }]]);
   if (stage.kind === 'shout') {
     slider(box, { label: 'מילוי הבר', min: 0, max: 1, step: 0.01, def: 0, value: o.energy ?? 0 }, (v) => { sim.manual = true; sim.energy = v; sim.fullAt = null; saveIn('energy', v); }, 'in-energy');
@@ -263,13 +468,7 @@ function buildInputs() {
       ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],
     ]);
   }
-  if (stage.kind === 'punch' || stage.kind === 'ko') {
-    buttons(box, [[' 30', () => punch(30)], [' 55', () => punch(55)], [' 80', () => punch(80)], [' 95', () => punch(95)]]);
-    const auto = buttons(box, [[`מכה כל שנייה: ${sim.auto ? 'פועל' : 'כבוי'}`, () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); auto.firstChild.textContent = `מכה כל שנייה: ${sim.auto ? 'פועל' : 'כבוי'}`; auto.firstChild.classList.toggle('on', sim.auto); sim.nextAuto = sim.t; }]]);
-    select(box, 'עוצמה אוטומטית', [['30', '30'], ['55', '55'], ['80', '80'], ['95', '95']], String(sim.autoPower), (v) => { sim.autoPower = Number(v); saveIn('autoPower', sim.autoPower); });
-    auto.firstChild.classList.toggle('on', sim.auto);
-  }
-  if (stage.kind === 'ko') buttons(box, [['K.O.!', () => punch(95)]]);
+  if (stage.kind === 'punch' || stage.kind === 'ko') punchInputs(box);
   if (stage.kind === 'cooldown') {
     buttons(box, [['התחל מחדש', () => { sim.coolT0 = sim.t; sim.elapsed0 = sim.t; }], ['×1', () => { rebase(1); }], ['×5', () => { rebase(5); }]]);
     slider(box, { label: 'התקדמות', min: 0, max: 1, step: 0.01, def: 0, value: o.progress ?? 0 }, (v) => { const d = Math.max(1, cfg.cooldown_duration_sec ?? 30); sim.coolT0 = sim.t - (v * d) / sim.coolSpeed; saveIn('progress', v); });
@@ -375,8 +574,12 @@ function buildParams() {
   }
   if (pick === 'תזמון') { timeline(box, name, defs); return; }
   let group = null;
-  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; const imp = d.onPick?.(paramsOf(name)); const changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(name)[k] !== x); Object.assign(s, imp || {}); store.set(`swlab:p:${name}`, s); if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); } }); }
-  if (!defs.length) box.textContent = 'This effect declares no params.';
+  const dimmable = []; // params that only matter for some values of another one (d.when(params)): dimmed, not hidden
+  const refreshWhen = () => { const pv = paramsOf(name); for (const [el, d] of dimmable) { el.classList.toggle('dim', !d.when(pv)); el.title = d.when(pv) ? '' : 'לא פעיל בהגדרה הנוכחית'; } };
+  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; const imp = d.onPick?.(paramsOf(name)); const changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(name)[k] !== x); Object.assign(s, imp || {}); store.set(`swlab:p:${name}`, s); refreshWhen(); if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); } }); if (d.when) dimmable.push([box.lastElementChild, d]); }
+  refreshWhen();
+  if (!defs.length) box.textContent = 'לאפקט הזה אין פרמטרים.';
+  aSideInfo(box);
 }
 $('resetParams').onclick = () => { store.set(`swlab:p:${stage.id}`, {}); buildParams(); };
 $('copyParams').onclick = async () => { const j = JSON.stringify({ effect: stage.id, params: paramsOf(stage.id) }); try { await navigator.clipboard.writeText(j); say('הועתק'); } catch { say(j); } };
@@ -393,6 +596,7 @@ function buildTabs() {
 }
 async function selectStage(id) {
   stage = STAGES.find((s) => s.id === id) || STAGES[0];
+  if (!stage.song) { au.pause(); audioDriven = false; }
   if (location.hash.slice(1) !== stage.id) history.replaceState(null, '', `#${stage.id}`);
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.id === stage.id);
   try { for (const n of DEPS[stage.id] || [stage.id]) await loadProto(n); } catch (e) { say(`effects/${stage.id}.js: ${e.message}`); }
@@ -407,7 +611,17 @@ const moreCv = [];
 // View: 'ab' = A and B side by side; 'cols' = B on all the rig's columns (A hidden), for effects with meta.strips > 1.
 let view = store.get('swlab:view') || 'ab';
 for (const b of document.querySelectorAll('.vseg')) b.onclick = () => { view = b.dataset.view; store.set('swlab:view', view); };
-function drawMore(m, inp, b) {
+// Column i (1..k-1) of an effect with meta.strips > 1, as bytes: its own render with its own state, or column 1's bytes when the
+// effect's `stripVar` param is 0 (SHOUT: same picture on every column).
+function renderCol(m, inp, i, b) {
+  const p = paramsOf(stage.id);
+  if (p.stripVar === 0) return b;
+  const o = new Float32Array(N * 3);
+  try { m.render(sim.t, { ...inp, col: i, sub: makeSub(inp, i), shared: (states[`${stage.id}@shared`] ??= {}), p, state: (states[`${stage.id}#${i + 1}`] ??= {}) }, o); } catch { /* shown for column 1 */ }
+  return toBytes(o);
+}
+// Draw the extra columns (colBytes[1..k-1], rendered by the loop) under the main strip in the "all columns" view.
+function drawMore(m, colBytes) {
   const box = $('moreStrips'), k = (m?.meta?.strips ?? 1) - 1, cols = k >= 1 && view === 'cols';
   $('viewRow').hidden = k < 1;
   for (const x of document.querySelectorAll('.vseg')) x.classList.toggle('on', x.dataset.view === (cols ? 'cols' : 'ab'));
@@ -418,20 +632,11 @@ function drawMore(m, inp, b) {
   const row = box.querySelector('.row');
   while (moreCv.length < k) { const f = document.createElement('figure'), c = document.createElement('canvas'); c.width = 60; c.height = 600; const cap = document.createElement('figcaption'); cap.textContent = `${moreCv.length + 2}`; f.append(c, cap); row.append(f); moreCv.push(c); }
   moreCv.forEach((c, i) => { c.parentElement.hidden = i >= k; });
-  const p = paramsOf(stage.id);
-  for (let i = 0; i < k; i++) {
-    let bytes = b;
-    if (p.stripVar !== 0) {
-      const o = new Float32Array(N * 3);
-      try { m.render(sim.t, { ...inp, col: i + 1, shared: (states[`${stage.id}@shared`] ??= {}), p, state: (states[`${stage.id}#${i + 2}`] ??= {}) }, o); } catch { /* shown for column 1 */ }
-      bytes = toBytes(o);
-    }
-    draw(moreCv[i], bytes, pipes.proto);
-  }
+  for (let i = 0; i < k; i++) if (colBytes[i + 1]) draw(moreCv[i], colBytes[i + 1], pipes.proto);
 }
 
 // ---------------------------------------------------------------- the loop
-let last = performance.now(), acc = 0, frames = 0;
+let last = performance.now(), acc = 0, frames = 0, lastInp = null; // lastInp: the newest frame's inputs (tests read inp.beat.t)
 function loop(now) {
   requestAnimationFrame(loop);
   acc += now - last; last = now;
@@ -439,25 +644,35 @@ function loop(now) {
   const dt = Math.min(0.1, acc / 1000); acc = 0;
   try {
     stepModel(dt);
+    audioTick();
     tlCursor?.(sim.energy);
-    const inp = inputsNow(dt);
+    const inp = inputsNow(dt); lastInp = inp;
+    const m = protos[stage.id]?.mod, k = m?.meta?.strips ?? 1;
+    inp.cols = k; // the rig's column count: effects with meta.strips know which column they draw (inp.col) and how far it is from the bag
     const a = current.render(sim.t, inp);
-    const out = new Float32Array(N * 3), m = protos[stage.id]?.mod;
+    const out = new Float32Array(N * 3);
     if (m) { try { m.render(sim.t, { ...inp, col: 0, shared: (states[`${stage.id}@shared`] ??= {}), p: paramsOf(stage.id), state: (states[stage.id] ??= {}) }, out); } catch (e) { if (frames % 60 === 0) say(`proto error: ${e.message}`); } }
     const b = toBytes(out);
-    draw(cv.current, a, pipes.current); draw(cv.proto, b, pipes.proto);
-    drawMore(m, inp, b);
-    if (held && ws?.readyState === 1 && ws.bufferedAmount < 8 * N * 3) ws.send(side === 'current' ? a : b);
+    // The other columns: always for meta.fold 'max' (the strip the game drives is the brightest of its columns, live.js maxColumn),
+    // else only in the "all columns" view.
+    const fold = m?.meta?.fold === 'max' && k > 1, colBytes = [b];
+    if (k > 1 && (fold || view === 'cols')) for (let i = 1; i < k; i++) colBytes[i] = renderCol(m, inp, i, b);
+    let strip = b;
+    if (fold) { strip = new Uint8Array(b); for (let i = 1; i < k; i++) { const c = colBytes[i]; for (let j = 0; j < strip.length; j++) if (c[j] > strip[j]) strip[j] = c[j]; } }
+    draw(cv.current, a, pipes.current); draw(cv.proto, view === 'cols' && k > 1 ? b : strip, pipes.proto);
+    drawMore(m, colBytes);
+    if (held && ws?.readyState === 1 && ws.bufferedAmount < 8 * N * 3) ws.send(side === 'current' ? a : strip);
     frames++;
   } catch (e) { if (frames++ % 60 === 0) { say(`render error: ${e.message}`); console.error(e); } }
 }
 
-window.lab = { punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
+window.lab = { audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
 
 const src = await loadCfg();
 try { const r = await fetch('/music/beats.json', { cache: 'no-store' }); if (r.ok) grids = await r.json(); } catch { /* no grids */ }
 if (!songFile || !grids[songFile]) songFile = Object.keys(grids)[0] || null;
-buildTabs(); markSide(); connect();
+loadSong();
+applySceneOverrides(); buildTabs(); markSide(); connect();
 for (const id of ['asStrip', 'bagIn']) { const v = store.get(`swlab:${id}`); if (typeof v === 'boolean') $(id).checked = v; $(id).addEventListener('change', () => store.set(`swlab:${id}`, $(id).checked)); }
 await selectStage(location.hash.slice(1) || store.get('swlab:stage') || '');
 say(`tunables: ${src}${current.error ? ` · wasm failed: ${current.error}` : ''}`);
