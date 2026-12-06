@@ -8,6 +8,9 @@
     "light.idle": false,
     "sound.heart": false
   },
+  "prefs": {
+    "musicOnly": true
+  },
   "str": {
     "light.beat": 0.7
   },
