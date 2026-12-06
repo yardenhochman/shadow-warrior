@@ -221,5 +221,5 @@ export const FIGHT_STARTS = [
   { id: 'blast', name: 'Explosion (bullet-time hit)', dur: 2.6, hit: 0.0, rough: true,
     desc: 'Just the bullet-time heavy impact, loud: no backwards swell, no tail. The full shout meter detonates: a half-speed Cinematic Boom heavy, a sub drop, a blast of pressure and falling debris.',
     leds: 'Everything at full white on the blast, then a fast fade into fight colours with flickering embers for the debris.',
-    loud: true, build: (c, dest, t0) => blast(c, dest, t0) },
+    loud: true, build: (c, dest, t0) => blast(c, dest, t0), prepare: (c) => blastHit(c.sampleRate) },
 ];

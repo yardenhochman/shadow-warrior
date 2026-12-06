@@ -190,6 +190,13 @@ impl ShoutFxParams {
         }
     }
 
+    /// Seconds from the start of the end sequence to its fireball's first frame (after the blackouts), `None` without
+    /// an end sequence (`blast` 0): where the fight-start sound's hit belongs.
+    pub fn fire_at(&self) -> Option<f32> {
+        let p = self.clamped();
+        (p.blast > 0.0).then(|| p.blink_sec())
+    }
+
     fn blink_sec(&self) -> f32 {
         if self.blink_n > 0.0 {
             self.blink_n / self.blink_hz.min(MAX_STRIP_FLASH_HZ)

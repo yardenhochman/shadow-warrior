@@ -609,3 +609,17 @@ pub fn shout_end_sec(keys: Vec<String>, values: Vec<String>, lab_look: bool) -> 
     }
     p.end_sec()
 }
+
+/// Seconds from the start of the end sequence to its fireball's first frame (after the blackouts), for the same params as
+/// [`shout_end_sec`]; negative with the older look or without an end sequence (`blast` 0).
+#[wasm_bindgen]
+pub fn shout_fire_sec(keys: Vec<String>, values: Vec<String>, lab_look: bool) -> f32 {
+    if !lab_look {
+        return -1.0;
+    }
+    let mut p = ShoutFxParams::default();
+    for (k, v) in keys.iter().zip(values.iter()) {
+        set_param(&mut p, k, v);
+    }
+    p.fire_at().unwrap_or(-1.0)
+}

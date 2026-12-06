@@ -255,7 +255,9 @@ async function fightStart(round, tF) {
   const l = log.at(-1);
   check(mx(log.slice(-10), 'music') > AUDIBLE && l.playing && !l.paused, `round ${round}: fight music plays (${l.file}, RMS ${f4(mx(log.slice(-10), 'music'))})`);
   check(!l.candidate && !l.jukebox && !l.isolated, `round ${round}: an arena track, not the jukebox (candidate ${l.candidate}, jukebox ${l.jukebox}, isolated ${l.isolated})`);
-  check(mx(log, 'open') > AUDIBLE, `round ${round}: the fight-start sound (open bus peak ${f4(mx(log, 'open'))})`);
+  // the fight-start sound hits on the end sequence's fireball (after the blackouts), before FIGHT, and not again at FIGHT entry
+  const endSec = await page.evaluate(() => window.sim.brainLeds.shoutEndSec()), seqLog = await logSince(tF - endSec * 1000 - 300, tF - 300);
+  check(mx(seqLog, 'open') > AUDIBLE, `round ${round}: the fight-start sound with the end sequence's fireball (open bus peak ${f4(mx(seqLog, 'open'))} before FIGHT)`);
   const peak = fr.length ? Math.max(...fr.map((f) => f.lit)) : 0;
   check(peak > 0.6, `round ${round}: the fight-start explosion lights the strip (peak ${(100 * peak).toFixed(0)} % lit in the first 1.5 s)`);
   return l.file;

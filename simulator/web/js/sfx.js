@@ -11,8 +11,10 @@ export const IMPACT_CHOICES = [{ id: 'current', name: 'Punch: original' }, { id:
 export const OPEN_CHOICES = [
   { id: 'current', name: 'Arena opening (original)' },
   ...['blast', 'bellcrowd', 'bell3', 'rustbell', 'pipe', 'alarm', 'blownbell', 'drum'].map((id) => FIGHT_STARTS.find((f) => f.id === id)).filter(Boolean)
-    .map((f) => ({ id: f.id, name: f.rough ? `${f.name} (rough)` : f.name, build: f.build, loud: f.loud })),
+    .map((f) => ({ id: f.id, name: f.rough ? `${f.name} (rough)` : f.name, build: f.build, loud: f.loud, hit: f.hit, prepare: f.prepare })),
 ];
+/** Seconds from a fight-start sound's start to its hit (the moment it lands on the light): 'current' ARENA_HIT, the others their 'hit'. */
+export const openHitSec = (id) => { const o = OPEN_CHOICES.find((c) => c.id === id); return o?.build ? Number(o.hit) || 0 : ARENA_HIT; };
 // Mixer (Yarden 21.11): every game sound has its own channel with on/off and a volume.
 // 100 % = the levels approved on 20.11; the slider goes to 150 %. 'loud' channels skip the 0.7 master.
 export const MIX_CHANNELS = [
@@ -55,6 +57,8 @@ export class Sfx {
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      // the blast's hit is rendered offline once: done now, so the first explosion after a start is not late
+      for (const o of OPEN_CHOICES) o.prepare?.(this.ctx)?.catch?.((e) => console.warn(`fight-start sound ${o.id} not prepared: ${e?.message || e}`));
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
     return this.ctx;
@@ -69,6 +73,7 @@ export class Sfx {
   /** Stop installation: close (or reopen) the output gate; a 20 ms ramp, no click. */
   setStopped(on) {
     this.stopped = !!on;
+    if (this.stopped) this.cancelOpen();
     if (!this.gate) return;
     const t = this.ctx.currentTime, g = this.gate.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(this.stopped ? 0 : 1, t + 0.02);
   }
@@ -158,16 +163,43 @@ export class Sfx {
     }
   }
 
-  /** FIGHT starts: the arena opens (riser -> impact at ARENA_HIT s, synced with the LED burst). Once per fight start. */
-  arenaOpen() {
-    if (!this.enabled || !this.ctx) return;
+  /** The AudioContext time heard at `perfMs` (a performance.now() time), through the output timestamp when there is one. */
+  ctxTimeAt(perfMs) {
+    const c = this.ctx, ts = c.getOutputTimestamp?.();
+    return ts && ts.performanceTime > 0 ? ts.contextTime + (perfMs - ts.performanceTime) / 1000 : c.currentTime + (perfMs - performance.now()) / 1000;
+  }
+
+  /**
+   * The arena opens: the fight-start sound, once per fight start. `hitAt` (performance.now() ms): its hit lands then (the
+   * SHOUT end sequence's fireball); else it starts now. Returns { hitIn, hitPerf, latencyMs } (hitIn: ms of
+   * context time from now to the hit) or null when it does not play.
+   */
+  arenaOpen(hitAt = null) {
+    if (!this.enabled || !this.ctx) return null;
     const now = performance.now();
-    if (this.lastOpen && now - this.lastOpen < 1500) return;
+    if (this.lastOpen && now - this.lastOpen < 1500) return null;
     this.lastOpen = now;
-    const pick = OPEN_CHOICES.find((o) => o.id === this.openId);
+    const pick = OPEN_CHOICES.find((o) => o.id === this.openId), hit = openHitSec(this.openId), c = this.ctx;
+    const t0 = Math.max(c.currentTime + 0.01, hitAt == null ? 0 : this.ctxTimeAt(hitAt) - hit);
+    // one gain per cue, so a cue scheduled ahead can be silenced before it plays (cancelOpen)
+    const cue = c.createGain(); this.openCue = { g: cue, hitAt: t0 + hit };
     // 'loud' starts skip the master volume (0.7) so the blast lands at full scale over the music
-    if (pick && pick.build) pick.build(this.ctx, this.bus('open', pick.loud), this.ctx.currentTime + 0.01);
-    else buildArenaOpen(this.ctx, this.bus('open'), this.ctx.currentTime + 0.01, this.noise);
+    if (pick && pick.build) { cue.connect(this.bus('open', pick.loud)); pick.build(c, cue, t0); }
+    else { cue.connect(this.bus('open')); buildArenaOpen(c, cue, t0, this.noise); }
+    // hitPerf: when the hit is heard, as a performance.now() time; latencyMs: the output latency that mapping used (0 = none reported)
+    const ts = c.getOutputTimestamp?.(), mapped = !!ts && ts.performanceTime > 0;
+    const hitPerf = mapped ? ts.performanceTime + (t0 + hit - ts.contextTime) * 1000 : performance.now() + (t0 + hit - c.currentTime) * 1000;
+    const latencyMs = mapped ? (c.currentTime - ts.contextTime) * 1000 + (performance.now() - ts.performanceTime) : 0;
+    return { hitIn: (t0 + hit - c.currentTime) * 1000, hitPerf, latencyMs };
+  }
+
+  /** Silence a fight-start sound whose hit has not played yet (its fireball did not come). True if there was one. */
+  cancelOpen() {
+    const q = this.openCue;
+    if (!q || !this.ctx || this.ctx.currentTime >= q.hitAt) return false;
+    q.g.gain.setValueAtTime(0, this.ctx.currentTime); q.g.disconnect();
+    this.openCue = null; this.lastOpen = 0;
+    return true;
   }
 
   /** Play a recorded voice line (mp3/wav URL) over everything, through the master bus. */

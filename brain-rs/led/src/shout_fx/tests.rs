@@ -143,7 +143,14 @@ fn phase_boundaries() {
     assert_eq!(end_phase(&p, b + 1.46), Some(EndPhase::Fireworks));
     assert_eq!(end_phase(&p, p.end_sec() + 0.01), None);
     assert_eq!(end_phase(&ShoutFxParams { blast: 0.0, ..p.clone() }, 0.1), None);
-    assert_eq!(ShoutFxParams { blast: 0.0, ..p }.end_sec(), 0.5);
+    assert_eq!(ShoutFxParams { blast: 0.0, ..p.clone() }.end_sec(), 0.5);
+    // the fight-start sound's hit lands on the fireball's first frame: right after the blackouts
+    let f = p.fire_at().unwrap();
+    assert!((f - b).abs() < 1e-6, "{f}");
+    assert_eq!(end_phase(&p, f - 0.001), Some(EndPhase::Blink));
+    assert_eq!(end_phase(&p, f), Some(EndPhase::Fireball));
+    assert_eq!(ShoutFxParams { blink_n: 0.0, ..p.clone() }.fire_at(), Some(0.0));
+    assert_eq!(ShoutFxParams { blast: 0.0, ..p }.fire_at(), None);
 }
 
 /// Any slider combination, extremes included, gives bytes from a finite colour (no NaN through `as u8`) and never panics.

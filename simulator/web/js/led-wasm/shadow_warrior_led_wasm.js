@@ -1103,6 +1103,31 @@ export function shout_end_sec(keys, values, lab_look) {
 }
 
 /**
+ * Seconds from the start of the end sequence to its fireball's first frame (after the blackouts), for the same params as
+ * [`shout_end_sec`]; negative with the older look or without an end sequence (`blast` 0).
+ * @param {string[]} keys
+ * @param {string[]} values
+ * @param {boolean} lab_look
+ * @returns {number}
+ */
+export function shout_fire_sec(keys, values, lab_look) {
+    const val3 = +lab_look;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayJsValueToWasm0(values, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__externref_drop_slice(ptr1, len1); wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        throw e;
+    }
+    const ret = wasm.shout_fire_sec(ptr0, len0, ptr1, len1, val3);
+    return ret;
+}
+
+/**
  * The SHOUT lab look's params as `key=value` (Yarden's tuned defaults; colours `#rrggbb`), in the lab's order.
  * @returns {string[]}
  */

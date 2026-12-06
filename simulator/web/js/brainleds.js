@@ -19,7 +19,7 @@
 // (architecture_tests::sim_led_defaults_match_the_brain) keeps them equal to config.rs; the
 // `arena.*` ones are not read here (the live tunables are) and test/scoring.mjs checks that the
 // config.js tunable defaults equal them.
-import init, { shout_fx_defaults, shout_end_sec, LedRenderer, MomentRenderer, CooldownRenderer, StandbyRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
+import init, { shout_fx_defaults, shout_end_sec, shout_fire_sec, LedRenderer, MomentRenderer, CooldownRenderer, StandbyRenderer, PresetPicker, preset_names, preset_label, moment_name, accent_ids, accent_info, base_looks, meter_beat_targets, BackgroundEnvelope } from './led-wasm/shadow_warrior_led_wasm.js';
 import { PunchRoles, catalogue, DEFAULT_BASE } from './punch_fx.js';
 import { ArenaState } from './state_machine.js';
 import { FRAME_SECS } from './audio_frontend.js';
@@ -225,6 +225,11 @@ export class BrainLeds {
 
   /** Seconds from a full SHOUT bar to FIGHT: the lab look's end sequence (the brain's LedConfig::shout_end_sec), 0 with the older look. */
   shoutEndSec() { if (wasmError) return 0; const [ks, vs] = this.shoutFxPairs(); return shout_end_sec(ks, vs, this.labLook()); }
+  /** Seconds from the start of the end sequence to the fireball's first frame (after the blackouts): where the fight-start
+   *  sound's hit belongs; negative without an end sequence (older look, `blast` 0). */
+  shoutFireSec() { if (wasmError) return -1; const [ks, vs] = this.shoutFxPairs(); return shout_fire_sec(ks, vs, this.labLook()); }
+  /** Seconds into the SHOUT end sequence on the strip (column 0, the one the strip shows); negative while it does not play. */
+  shoutEndAge() { return this.r && this.mode === 'shout' ? this.r.shout_end_age(0) : -1; }
 
   /** The gallery roles changed (Controls gallery, picks Revert, an engine command): the base look follows now. */
   updateRoles() { if (this.r) this.r.set_base_look(this.fx.base); }

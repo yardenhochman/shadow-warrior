@@ -553,6 +553,21 @@ synthesised drum loop in its place.
 - **Fight start**: the full bar opens the arena: the columns suck in, then explode into
   the fire 0.35 s later, with a screen ring and a synthesised riser, sub boom, gong, war
   drums and crowd swell on the same beat.
+- **Fight-start sound and the SHOUT end sequence** (Yarden 6.12: the explosion was heard ~4 s after the strip showed
+  it): with the lab SHOUT look the full bar plays the end sequence (blackouts, fireball, mushroom, fireworks, ~4.7 s)
+  before FIGHT. The moment the renderer starts it (`LedRenderer::shout_end_age`), main.js schedules the fight-start sound
+  (header picker, default *Explosion* `blast`) on the AudioContext clock (`ctx.getOutputTimestamp`) so its hit lands on
+  the fireball's first frame: the renderer's own `shout_fire_sec` (the blackouts' length) minus the sound's hit offset
+  (`sfx.openHitSec`: 0 for `blast` and the bells, `ARENA_HIT` 0.35 s for the original arena opening). FIGHT entry then
+  plays it no second time. Leaving SHOUT before the hit (reset, presence gone, Stop) silences the cued sound; a jump
+  straight to FIGHT, a look without an end sequence (older look, `blast` 0) and brain mode play it at FIGHT entry as
+  before. The blast's hit buffer is rendered when the AudioContext is made, so the first explosion after an engine start
+  is not late. The engine journal logs per run id: `SHOUT end sequence started ... fireball in N ms; explosion sound
+  'blast' heard in N ms (output latency N ms, ...)`, `fireball on the strip N ms into the end sequence (N ms after the
+  explosion's hit is heard)` and what FIGHT entry did. A cue that could not play at the full bar (sound off then) plays at
+  FIGHT entry. At FIGHT entry the strip still flashes the fight-start burst (Controls `light.fightstart`) after the
+  fireworks. Test: `test/shout_blast_sound_e2e.mjs` (hit within 100 ms of the first fireball frame sent to the bridge,
+  first and second explosion, once per bar-full, cut-short cases).
 
 ### brain-rs bugs found while porting (sim fixes are on by default)
 

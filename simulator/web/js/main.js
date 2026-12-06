@@ -208,7 +208,7 @@ bus.subscribe((e) => {
 // start / stop, with a run id (page boot + fight number), so a game can be followed afterwards (5.12: the cooldown music case
 // could not be read back from the journal).
 const BOOT_ID = Math.random().toString(36).slice(2, 6);
-let fightNo = 0, fadeStopRun = null;
+let fightNo = 0, fadeStopRun = null, openCue = null;
 const runId = () => `${BOOT_ID}.${fightNo}`;
 /** Why the game cannot start, fade or stop its music now: a jukebox song from the Music view (focus_music.js), else null. */
 const musicHeld = () => { try { return musicView?.jukebox ? 'jukebox song' : null; } catch { return null; } };
@@ -217,6 +217,10 @@ function gameLog(msg) { console.log(`[game] run ${runId()} ${msg}`); }
 
 function onStateEnter(to, from) {
   if (to === S.Fight) fightNo++;
+  // the explosion cued on the end sequence's fireball (openCueFrame) belongs to this WARMING only; leaving it any other way
+  // (reset, Stop, presence gone) silences it if it has not hit yet
+  const cued = openCue; openCue = null;
+  if (to !== S.Fight && cued && sfx.cancelOpen()) gameLog(`explosion sound cancelled before its hit (${from} -> ${to})`);
   // SHOUT / FIGHT belong to the arena: a jukebox song left on (Music view, 5.12: the fight then had no music) ends here
   if (to === S.Warming || to === S.Fight) { try { musicView?.release(`arena ${to}`); } catch { /* before the Music view exists */ } }
   const wasPlaying = sfx.musicPlaying;
@@ -229,7 +233,11 @@ function onStateEnter(to, from) {
     scene.showBanner('FIGHT!', 'punch the shadow');
     // Full bar -> FIGHT: one arena-opening moment (LED burst, screen ring, sound), synced on the impact.
     if (lightOn('light.fightstart') && strength('light.fightstart') > 0) { rig.fightStart(); brainLeds.open(rig.n); fxWin = { until: performance.now() / 1000 + 2.4, s: strength('light.fightstart') }; }
-    scene.fightOpen(); sfx.arenaOpen();
+    scene.fightOpen();
+    // the explosion already sounded with the end sequence's fireball: not again; FIGHT came before its hit (a jump): now
+    // (also when the cue could not play then: sound off at the full bar, or an 'open' preview just before it)
+    if (!cued || !cued.played || sfx.cancelOpen()) { const o = sfx.arenaOpen(); gameLog(`explosion sound '${sfx.openId}' at FIGHT entry${o ? `, hit in ${o.hitIn.toFixed(0)} ms` : ': not played (sound off or just played)'}`); }
+    else gameLog(`explosion sound: played with the fireball ${(performance.now() - cued.hitPerf).toFixed(0)} ms ago, not again at FIGHT entry`);
   } else if (to === S.Cooldown) {
     const endReason = BRAIN ? game.endReason : arena.lastEndReason;
     const punches = BRAIN ? game.punches : arena.currentSessionPunches, maxPower = BRAIN ? game.maxPower : arena.currentSessionMaxPower;
@@ -1319,6 +1327,27 @@ function updateBrainPanels(info) {
   $('effectLabel').textContent = `${st}: ${live?.status?.brain?.realtime ? 'brain realtime (UDP)' : `WLED effect${eff ? ` "${eff}"` : ''}`} - ${brainFrame.source === 'brain' ? 'frames from the brain' : brainFrame.source === 'wled' ? 'frames from the WLED live view' : 'no frames (no live view)'}`;
 }
 
+// The SHOUT end sequence's explosion (Yarden 6.12: the sound came after the light): once the renderer starts the end sequence
+// for a full bar, the fight-start sound is scheduled so its hit lands on the fireball's first frame (after the blackouts),
+// from the renderer's own timing. openCue (declared with fightNo): { start, fireAt, shown } (performance.now() ms) until the
+// state changes; null = none cued.
+function openCueFrame() {
+  const age = sm.currentState === S.Warming && arena.finishing ? brainLeds.shoutEndAge() : -1;
+  if (age < 0) return;
+  const t = performance.now();
+  if (!openCue) {
+    const fire = brainLeds.shoutFireSec();
+    if (fire < 0) return;
+    openCue = { start: t - age * 1000, fireAt: t + (fire - age) * 1000, shown: false, played: false, hitPerf: 0 };
+    const o = sfx.arenaOpen(openCue.fireAt);
+    if (o) { openCue.played = true; openCue.hitPerf = o.hitPerf; }
+    gameLog(`SHOUT end sequence started (bar full); fireball in ${((fire - age) * 1000).toFixed(0)} ms; explosion sound '${sfx.openId}' ${o ? `heard in ${(o.hitPerf - t).toFixed(0)} ms (output latency ${o.latencyMs.toFixed(0)} ms, scheduled ${o.hitIn.toFixed(0)} ms ahead)` : 'not played now (sound off or just played): it plays at FIGHT entry'}`);
+  } else if (!openCue.shown && age >= brainLeds.shoutFireSec()) {
+    openCue.shown = true;
+    gameLog(`fireball on the strip ${(t - openCue.start).toFixed(0)} ms into the end sequence${openCue.played ? ` (${(t - openCue.hitPerf).toFixed(0)} ms after the explosion's hit is heard)` : ''}`);
+  }
+}
+
 // ------------------------------------------------------------------ main loop
 let lastT = performance.now(), lastPanel = 0;
 function frame(tms) {
@@ -1378,6 +1407,7 @@ function frame(tms) {
         if (sbE != null ? !brainLeds.standbyFrame(rig, sbE) : cdP == null || !brainLeds.cooldownFrame(rig, cdP, cdP * (pvl ? pvl.sec : coolTotal))) rig.renderBrainWled(shown, t, dt * 60);
       }
     }
+    if (!BRAIN && !R && !pvl && !bpv) openCueFrame();
     if (fxWin) { if (t >= fxWin.until) fxWin = null; else if (!R) scaleColumns(rig.cols, fxWin.s); } // sandbox fight-start / victory strength
     // Controls: idle glow / cooldown fire blanked or scaled on request (the strip mirrors rig.cols, so it follows)
     const lampK = !pvl && !bpv && (((st === S.Idle || st === S.Suspended) && !lightOn('light.idle')) || (st === S.Cooldown && !lightOn('light.cooldown'))) ? 0
