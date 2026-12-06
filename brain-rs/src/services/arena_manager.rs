@@ -331,7 +331,7 @@ impl ArenaManager {
         match state {
             ArenaState::Shout => {
                 let u = self.bars.lock().unwrap().add_shout(&cfg, points);
-                self.publish_energy(u.value, cfg.energy_bar_size);
+                self.publish_energy(u.value, cfg.shout_bar_size);
                 if u.filled {
                     self.event_bus.publish(Event::EnergyFull);
                 }
@@ -364,7 +364,7 @@ impl ArenaManager {
             (bars.shout(), bars.add_talk(&cfg, points))
         };
         if u.value != before {
-            self.publish_energy(u.value, cfg.energy_bar_size);
+            self.publish_energy(u.value, cfg.shout_bar_size);
         }
         if u.filled {
             self.event_bus.publish(Event::EnergyFull);
@@ -397,7 +397,7 @@ impl ArenaManager {
             let cfg = self.config.read().await.clone();
             if cfg.punch_starts_fight {
                 warn!("Punch (power {:.0}) in SHOUT starts the fight: emergency switch arena.punch_starts_fight is on", power);
-                self.publish_energy(cfg.energy_bar_size, cfg.energy_bar_size);
+                self.publish_energy(cfg.shout_bar_size, cfg.shout_bar_size);
                 self.event_bus.publish(Event::EnergyFull);
             }
             return;
@@ -502,7 +502,7 @@ impl ArenaManager {
                         (before, bars.decay_shout(&cfg, TICK))
                     };
                     if after != before {
-                        self.publish_energy(after, cfg.energy_bar_size);
+                        self.publish_energy(after, cfg.shout_bar_size);
                     }
                 } else if state == ArenaState::Fight {
                     // rounds: from round 2 the shadow heals (the FIGHT bar drains) after 1 s without a punch
@@ -589,7 +589,7 @@ impl ArenaManager {
                 (bars.shout(), bars.fight(), bars.fills(), bars.fight_size(&config))
             };
             // the FIGHT bar grows each round (rounds get harder)
-            let max = if current_state == ArenaState::Fight { fight_size } else { config.energy_bar_size };
+            let max = if current_state == ArenaState::Fight { fight_size } else { config.shout_bar_size };
             let active = if current_state == ArenaState::Shout { shout } else { fight };
             info.energy = Some(active);
             info.max_energy = Some(max);
@@ -695,7 +695,7 @@ impl StateHook for ArenaStateHook {
                 // The SHOUT bar starts empty (and the LED energy bar with it).
                 m.bars.lock().unwrap().enter_shout();
                 m.finishing.store(false, std::sync::atomic::Ordering::SeqCst);
-                let size = m.config.read().await.energy_bar_size;
+                let size = m.config.read().await.shout_bar_size;
                 m.event_bus.publish(Event::energy_changed(0.0, size));
                 *m.last_activity_at.write().await = Utc::now();
             }
@@ -703,7 +703,7 @@ impl StateHook for ArenaStateHook {
                 let now = Utc::now();
                 // The FIGHT bar is separate and starts at 0: nothing is carried over.
                 m.bars.lock().unwrap().enter_fight();
-                let size = m.config.read().await.energy_bar_size;
+                let size = m.config.read().await.fight_bar_size;
                 m.event_bus.publish(Event::energy_changed(0.0, size));
                 *m.fight_started_at.write().await = Some(now);
                 *m.last_punch_at.lock().unwrap() = None;
@@ -822,7 +822,8 @@ mod tests {
     #[tokio::test]
     async fn a_full_bar_starts_the_fight_after_the_end_sequence() {
         let r = rig(|c| {
-            c.arena.energy_bar_size = 100.0;
+            c.arena.shout_bar_size = 100.0;
+            c.arena.fight_bar_size = 100.0;
             c.arena.energy_decay_per_sec = 1000.0;
             c.arena.shout_drain_grace_sec = 0.0;
             c.led.shout_fx = serde_json::json!({ "blinkN": 2, "blinkHz": 2.5, "fireSec": 0.2, "mushSec": 0.2, "fwSec": 0.2 })
@@ -849,7 +850,7 @@ mod tests {
         assert_eq!(seen, [0.0, 100.0, 0.0], "no drain during the end sequence");
 
         // a SHOUT that ends during the end sequence gets no FIGHT
-        let r = rig(|c| c.arena.energy_bar_size = 100.0).await;
+        let r = rig(|c| { c.arena.shout_bar_size = 100.0; c.arena.fight_bar_size = 100.0; }).await;
         present(&r.bus, true);
         assert!(wait_state(&r.sm, ArenaState::Shout).await);
         r.bus.publish(Event::shout_detected(1.0, 1.0, 80.0));
@@ -1014,7 +1015,7 @@ mod tests {
     /// in SHOUT adds nothing to the bar and never starts the FIGHT.
     #[tokio::test]
     async fn punches_never_start_a_fight() {
-        let r = rig(|c| c.arena.energy_bar_size = 200.0).await;
+        let r = rig(|c| { c.arena.shout_bar_size = 200.0; c.arena.fight_bar_size = 200.0; }).await;
         present(&r.bus, true);
         assert!(wait_state(&r.sm, ArenaState::Shout).await);
         for _ in 0..50 {
@@ -1028,7 +1029,7 @@ mod tests {
     /// Shouts fill the SHOUT bar; a full bar starts the FIGHT.
     #[tokio::test]
     async fn shouts_fill_the_bar_and_start_the_fight() {
-        let r = rig(|c| c.arena.energy_bar_size = 200.0).await;
+        let r = rig(|c| { c.arena.shout_bar_size = 200.0; c.arena.fight_bar_size = 200.0; }).await;
         present(&r.bus, true);
         assert!(wait_state(&r.sm, ArenaState::Shout).await);
         for _ in 0..10 {
@@ -1546,14 +1547,14 @@ mod tests {
         assert!(st.modified.is_empty());
         assert_eq!(st.values["punch_points"], serde_json::json!(33.333332));
 
-        arena.tuning(upd(serde_json::json!({"fight_duration_sec": 90, "energy_bar_size": 500.0}))).await.unwrap();
+        arena.tuning(upd(serde_json::json!({"fight_duration_sec": 90, "shout_bar_size": 500.0}))).await.unwrap();
         let st = arena.tuning(TuningOp::Save).await.unwrap();
         assert!(st.modified.is_empty(), "saved values are the new reset target");
         drop(arena);
         drop(db);
         let db2 = DatabaseManager::new(&url).await.unwrap();
         let cfg = db2.config().load_config().await.unwrap();
-        assert_eq!((cfg.arena.fight_duration_sec, cfg.arena.energy_bar_size), (90, 500.0));
+        assert_eq!((cfg.arena.fight_duration_sec, cfg.arena.shout_bar_size), (90, 500.0));
         let h = db2.config().history(3).await.unwrap();
         assert_eq!((h[0].key.as_str(), h[0].source.as_str()), ("arena", "tuning"));
         std::fs::remove_file(&p).ok();

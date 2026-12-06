@@ -15,7 +15,12 @@ arena:
   punch_starts_fight: false        # EMERGENCY switch, manual only: a dead microphone -> a punch in SHOUT starts the fight, no red light (docs/GAME.md)
 
   # Scoring (docs/GAME.md). Also tunable live from the dashboard ("Game scoring & timing").
-  energy_bar_size: 1000            # points, both bars (SHOUT bar full starts the fight, FIGHT bar full plays the explosion)
+  # SHOUT difficulty (dashboard group "SHOUT difficulty", with the seconds-to-fill readout under it): shout_bar_size,
+  # shout_points_per_sec, energy_curve, energy_top_from / energy_top_cost, shout_drain_grace_sec, energy_decay_per_sec, talk_*.
+  # FIGHT difficulty: fight_bar_size, punch_points, punch_strong_max_mult, punch_ref_power, round_hp_growth / round_regen_per_sec,
+  # fight_decay_per_sec.
+  shout_bar_size: 1000             # SHOUT bar points: full starts the fight (defaults: ~13.4 s of continuous normal shouting)
+  fight_bar_size: 1000             # FIGHT bar points in round 1: full is a knock-out (30 normal punches)
   energy_decay_per_sec: 200        # SHOUT bar only, only in silence: a full bar empties in 5 s; the FIGHT bar never decays
   shout_drain_grace_sec: 0.7       # quiet seconds since the last detected shout before the SHOUT bar starts to drain
   energy_top_from: 0.9             # SHOUT bar top segment: from this fraction of the bar shout points count 1/energy_top_cost
@@ -36,8 +41,9 @@ arena:
   timing_fall_sec: 1               # after each punch a light segment falls down the strip in this time
   timing_window_sec: 0.2           # a punch landing within +/- this of the segment reaching the end gets the bonus
   timing_max_mult: 1.5             # bonus multiplier on that punch's score and flash at best timing (1 = off), linear to 1 at the window edge
-  # (old keys warming_energy_threshold / energy_decay_rate are still read as energy_bar_size / energy_decay_per_sec
-  # when they differ from the old defaults 100 / 0.5; shout_energy_multiplier is ignored)
+  # (old keys: energy_bar_size, one size for both bars until 6.12, fills shout_bar_size / fight_bar_size where those are at
+  # their default; warming_energy_threshold / energy_decay_rate are read as energy_bar_size / energy_decay_per_sec when they
+  # differ from the old defaults 100 / 0.5; shout_energy_multiplier is ignored)
 
 ble:
   auto_connect: true

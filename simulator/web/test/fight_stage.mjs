@@ -196,12 +196,12 @@ t('COOLDOWN: strip brightness only falls over 30 s; the arena is IDLE at 30 s an
 // ---- 6. energy curve ----
 t('energy curve: the first quarter fills faster than the last; a normal shout fills in about 13.4 s', 'a curve that is right for shouts but applied to punches too (the FIGHT bar is not covered here)', () => {
   const c = defaults();
-  const timeTo = (db, level) => { const b = new Bars(); let tt = 0; while (b.shout < level * c.energy_bar_size && tt < 60) { b.addShout(c, shoutPoints(c, 0.01, db)); tt += 0.01; } return tt; };
+  const timeTo = (db, level) => { const b = new Bars(); let tt = 0; while (b.shout < level * c.shout_bar_size && tt < 60) { b.addShout(c, shoutPoints(c, 0.01, db)); tt += 0.01; } return tt; };
   const q1 = timeTo(30, 0.25), q4 = timeTo(30, 1) - timeTo(30, 0.75);
   assert.ok(q1 < q4, `first quarter ${q1.toFixed(2)} s vs last ${q4.toFixed(2)} s`);
   const full30 = timeTo(30, 1), full65 = timeTo(65, 1);
   assert.ok(full30 > 12.8 && full30 < 14, `average shout fills in ${full30.toFixed(2)} s (the top 10 % at 3x the cost, 6.12)`);
-  const pct = (db, secs) => { const b = new Bars(); for (let tt = 0; tt < secs - 1e-9; tt += 0.01) b.addShout(c, shoutPoints(c, 0.01, db)); return Math.round(100 * b.shout / c.energy_bar_size); };
+  const pct = (db, secs) => { const b = new Bars(); for (let tt = 0; tt < secs - 1e-9; tt += 0.01) b.addShout(c, shoutPoints(c, 0.01, db)); return Math.round(100 * b.shout / c.shout_bar_size); };
   console.log(`      fill: 30 dB ${full30.toFixed(2)} s, 65 dB ${full65.toFixed(2)} s; % at 2.5/5/7.5 s: 30 dB ${[2.5, 5, 7.5].map((s) => pct(30, s))}, 65 dB ${[2.5, 5, 7.5].map((s) => pct(65, s))}; quarter 1 ${q1.toFixed(2)} s, quarter 4 ${q4.toFixed(2)} s`);
   // drain stays linear
   const b = new Bars(); b.shout = 600; b.quietSec = 5; b.decayShout(c, 0.5); assert.equal(b.shout, 500);
@@ -275,7 +275,7 @@ function talkRig(db, secs, tweak = () => {}) {
   return { arena, bus, sm, step, c, get now() { return now; } };
 }
 t('talk fill: 28 dB for 6 s lands above 5 % and never past 15 %; 15 dB does nothing; shouts go on past the cap', 'ShoutLevel dropping out in real hardware (the stream is ideal here; the brain test sends it at 31 Hz)', () => {
-  const pct = (r) => 100 * r.arena.bars.shout / r.c.energy_bar_size;
+  const pct = (r) => 100 * r.arena.bars.shout / r.c.shout_bar_size;
   const r = talkRig(28, 6); assert.ok(pct(r) > 5 && pct(r) <= 15, `after 6 s ${pct(r)}`);
   let hi = 0; for (let k = 0; k < 10 * 62; k++) { r.step(28); hi = Math.max(hi, pct(r)); }
   assert.ok(hi <= 15.0001 && pct(r) > 13, `held at the cap: max ${hi}, now ${pct(r)}`);
@@ -292,7 +292,7 @@ t('talk fill: 28 dB for 6 s lands above 5 % and never past 15 %; 15 dB does noth
 t('drain: a full SHOUT bar holds 0.7 s after the last shout, then empties in 5 s (WARMING, 100 ms decay ticks)', 'a drain that also runs during a long shout detection (only the time after the last ShoutDetected is simulated)', () => {
   const { sm, arena, bus, advance, c } = (() => { const r = simRig(); return { ...r, c: defaults() }; })();
   assert.equal(sm.currentState, S.Warming);
-  arena.bars.shout = c.energy_bar_size - 1; // one point short of FIGHT
+  arena.bars.shout = c.shout_bar_size - 1; // one point short of FIGHT
   bus.publish({ type: 'ShoutDetected', intensity: 0.01, duration_sec: 0.0001, level_db: -30, db_above_floor: 30 }); // resets the grace, adds ~0
   const full = arena.bars.shout; let tStart = null, tEmpty = null;
   for (let k = 1; k <= 80; k++) { advance(0.1); if (tStart == null && arena.bars.shout < full - 1e-6) tStart = k / 10; if (tEmpty == null && arena.bars.shout <= 0) tEmpty = k / 10; }
@@ -308,7 +308,7 @@ t('drain: a full SHOUT bar holds 0.7 s after the last shout, then empties in 5 s
 t('talk fill: 25, 30 and 34 dB of talk for 30 s all stop at 15 % (35 dB measured too)', 'talk loud enough to be detected as a shout (that goes through ShoutDetected, not handleTalk)', () => {
   const rows = [25, 30, 34, 35].map((db) => {
     const r = talkRig(db, 0); let hi = 0, tCap = null;
-    for (let k = 1; k <= 30 * 62; k++) { r.step(db); const p = 100 * r.arena.bars.shout / r.c.energy_bar_size; hi = Math.max(hi, p); if (tCap == null && p >= 14.99) tCap = k / 62; }
+    for (let k = 1; k <= 30 * 62; k++) { r.step(db); const p = 100 * r.arena.bars.shout / r.c.shout_bar_size; hi = Math.max(hi, p); if (tCap == null && p >= 14.99) tCap = k / 62; }
     assert.ok(hi <= 15 + 1e-6, `${db} dB: max ${hi}`);
     return `${db} dB cap ${hi.toFixed(1)} % at ${tCap?.toFixed(1)} s`;
   });

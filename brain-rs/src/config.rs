@@ -517,9 +517,10 @@ pub(crate) fn default_standby_brightness() -> u8 {
 /// Game scoring and timing (docs/GAME.md, Scoring / Fight / Tunables). Every numeric key is
 /// live-tunable from the dashboard (services/tuning.rs, services/arena_tuning.rs) and saved in the `arena` section.
 ///
-/// The pre-0da keys ([`ARENA_LEGACY_KEYS`]) are handled when `Config` loads (`arena_with_legacy_keys`):
-/// `warming_energy_threshold` and `energy_decay_rate` are read as aliases of `energy_bar_size` /
-/// `energy_decay_per_sec`, but only when they differ from their old defaults (100 and 0.5, which
+/// Older keys ([`ARENA_LEGACY_KEYS`]) are handled when `Config` loads (`arena_with_legacy_keys`):
+/// `energy_bar_size` (one size for both bars, until 6.12) fills `shout_bar_size` and `fight_bar_size` where those are
+/// absent (stored databases hold it); the pre-0da `warming_energy_threshold` and `energy_decay_rate` are read as aliases of
+/// `energy_bar_size` / `energy_decay_per_sec`, but only when they differ from their old defaults (100 and 0.5, which
 /// every seeded database stores and which would silently shrink the new 1000-point bar).
 /// `shout_energy_multiplier` has no equivalent (points per event, not per second) and is ignored,
 /// as is `warming_timeout_sec` and any other unknown key. Deserializing an `ArenaConfig` directly
@@ -530,8 +531,11 @@ pub struct ArenaConfig {
     /// A device fault (WLED/station down, audio input or bag lost) must last this many
     /// seconds before the arena goes OFF with the error light (0 = immediately).
     pub fault_grace_sec: u64,
-    /// Size of both energy bars, points.
-    pub energy_bar_size: f32,
+    /// SHOUT difficulty: points the SHOUT bar needs to fill (and start the fight). With the defaults about 13 s of
+    /// continuous normal shouting (`scoring::shout_fill_secs`; the dashboard shows it under "SHOUT difficulty").
+    pub shout_bar_size: f32,
+    /// FIGHT difficulty: points of the round-1 FIGHT bar (a full bar is a knock-out); later rounds grow by `round_hp_growth`.
+    pub fight_bar_size: f32,
     /// SHOUT bar only: points lost per second once the quiet grace has passed (200 = a full bar empties in 5 s). The FIGHT bar never decays.
     pub energy_decay_per_sec: f32,
     /// SHOUT bar drain starts only after this many quiet seconds since the last detected shout;
@@ -603,7 +607,8 @@ impl Default for ArenaConfig {
     fn default() -> Self {
         Self {
             fault_grace_sec: default_fault_grace_sec(),
-            energy_bar_size: 1000.0,
+            shout_bar_size: 1000.0,
+            fight_bar_size: 1000.0,
             energy_decay_per_sec: 200.0,
             shout_drain_grace_sec: 0.7,
             energy_curve: 0.35,
@@ -636,36 +641,46 @@ impl Default for ArenaConfig {
     }
 }
 
-/// Pre-0da keys that may still sit in a stored `arena` section. `warming_energy_threshold` and
+/// Older keys that may still sit in a stored `arena` section. `energy_bar_size`, `warming_energy_threshold` and
 /// `energy_decay_rate` are migrated, the other two are ignored (see [`ArenaConfig`]). Listed in
 /// one place for the tuning store, which drops them on save (`services/arena_tuning.rs`);
 /// `legacy_arena_keys_are_migrated_or_ignored` pins what each one does.
 pub const ARENA_LEGACY_KEYS: &[&str] =
-    &["warming_energy_threshold", "energy_decay_rate", "shout_energy_multiplier", "warming_timeout_sec"];
+    &["energy_bar_size", "warming_energy_threshold", "energy_decay_rate", "shout_energy_multiplier", "warming_timeout_sec"];
 
-/// `ArenaConfig` plus the two migrated legacy keys.
+/// `ArenaConfig` plus the migrated legacy keys.
 #[derive(Deserialize)]
 struct ArenaConfigWithLegacy {
     #[serde(flatten)]
     current: ArenaConfig,
+    energy_bar_size: Option<f32>,
     warming_energy_threshold: Option<f32>,
     energy_decay_rate: Option<f32>,
 }
 
-/// `Config.arena` loader: a legacy key only counts when the new key is absent (still at its
-/// default) and the legacy value is not the old default.
+/// `Config.arena` loader. A legacy key only counts where the new key is still at its default (the loader cannot tell an
+/// absent key from one at its default: the defaults are merged in first). `energy_bar_size` (or the pre-0da
+/// `warming_energy_threshold` when it is not its old default 100) fills `shout_bar_size` / `fight_bar_size`;
+/// `energy_decay_rate` (when not its old default 0.5) fills `energy_decay_per_sec`. The tuning store drops the legacy keys
+/// on save, so after the first save from the dashboard only the new keys remain.
 fn arena_with_legacy_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ArenaConfig, D::Error> {
     let raw = ArenaConfigWithLegacy::deserialize(d)?;
     let defaults = ArenaConfig::default();
-    let legacy = |new: f32, new_default: f32, old: Option<f32>, old_default: f32| match old {
-        Some(v) if new == new_default && v != old_default && v > 0.0 => v,
-        _ => new,
-    };
     let mut arena = raw.current;
-    arena.energy_bar_size =
-        legacy(arena.energy_bar_size, defaults.energy_bar_size, raw.warming_energy_threshold, 100.0);
-    arena.energy_decay_per_sec =
-        legacy(arena.energy_decay_per_sec, defaults.energy_decay_per_sec, raw.energy_decay_rate, 0.5);
+    let old_size = raw.energy_bar_size.filter(|v| v.is_finite() && *v > 0.0)
+        .or(raw.warming_energy_threshold.filter(|v| v.is_finite() && *v > 0.0 && *v != 100.0));
+    if let Some(size) = old_size {
+        if arena.shout_bar_size == defaults.shout_bar_size {
+            arena.shout_bar_size = size;
+        }
+        if arena.fight_bar_size == defaults.fight_bar_size {
+            arena.fight_bar_size = size;
+        }
+    }
+    arena.energy_decay_per_sec = match raw.energy_decay_rate {
+        Some(v) if arena.energy_decay_per_sec == defaults.energy_decay_per_sec && v != 0.5 && v > 0.0 => v,
+        _ => arena.energy_decay_per_sec,
+    };
     Ok(arena)
 }
 
@@ -1424,30 +1439,49 @@ mod load_tests {
     #[test]
     fn arena_defaults_and_legacy_aliases() {
         let d = ArenaConfig::default();
-        assert_eq!((d.energy_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 200.0, 100.0));
+        assert_eq!((d.shout_bar_size, d.fight_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 1000.0, 200.0, 100.0));
         assert_eq!((d.shout_strong_max_mult, d.punch_strong_max_mult, d.punch_ref_power), (2.0, 5.0, 20.0));
         assert!((d.punch_points - 33.333).abs() < 0.01);
         assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 12, 30));
 
         // The old seeded defaults must not shrink the new bar.
         let cfg = load("arena:\n  warming_energy_threshold: 100.0\n  energy_decay_rate: 0.5\n  shout_energy_multiplier: 10.0\n  fight_duration_sec: 120\n").unwrap();
-        assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (1000.0, 200.0));
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size, cfg.arena.energy_decay_per_sec), (1000.0, 1000.0, 200.0));
         assert_eq!(cfg.arena.fight_duration_sec, 120);
         // A customised old key still counts, a new key wins over it.
         let cfg = load("arena:\n  warming_energy_threshold: 400.0\n  energy_decay_rate: 2.0\n").unwrap();
-        assert_eq!((cfg.arena.energy_bar_size, cfg.arena.energy_decay_per_sec), (400.0, 2.0));
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size, cfg.arena.energy_decay_per_sec), (400.0, 400.0, 2.0));
         let cfg = load("arena:\n  warming_energy_threshold: 400.0\n  energy_bar_size: 800.0\n").unwrap();
-        assert_eq!(cfg.arena.energy_bar_size, 800.0);
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size), (800.0, 800.0));
+    }
+
+    /// 6.12: the shared `energy_bar_size` (still in stored databases) fills both per-stage sizes where they are absent (at
+    /// their default); a customised per-stage size wins.
+    #[test]
+    fn energy_bar_size_fills_the_missing_stage_sizes() {
+        let cfg = load("arena:\n  energy_bar_size: 1500\n").unwrap();
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size), (1500.0, 1500.0));
+        let cfg = load("arena:\n  energy_bar_size: 1500\n  shout_bar_size: 800\n").unwrap();
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size), (800.0, 1500.0));
+        let cfg = load("arena:\n  energy_bar_size: 1500\n  shout_bar_size: 700\n  fight_bar_size: 2000\n").unwrap();
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size), (700.0, 2000.0));
+        let cfg = load("arena:\n  shout_bar_size: 700\n").unwrap();
+        assert_eq!((cfg.arena.shout_bar_size, cfg.arena.fight_bar_size), (700.0, 1000.0));
+        // the database store hands the section over as JSON
+        let a: Config = serde_json::from_value(serde_json::json!({"arena": {"energy_bar_size": 600.0, "fight_bar_size": 900.0}})).unwrap();
+        assert_eq!((a.arena.shout_bar_size, a.arena.fight_bar_size), (600.0, 900.0));
     }
 
     /// `ARENA_LEGACY_KEYS` (dropped from the tuning store on save) is exactly the set the loader
-    /// knows: two keys are migrated into a current key, the rest are accepted and ignored.
+    /// knows: three keys are migrated into current keys, the rest are accepted and ignored.
     #[test]
     fn legacy_arena_keys_are_migrated_or_ignored() {
-        let migrated = [("warming_energy_threshold", "energy_bar_size"), ("energy_decay_rate", "energy_decay_per_sec")];
+        let migrated = [("energy_bar_size", "shout_bar_size"), ("energy_bar_size", "fight_bar_size"),
+            ("warming_energy_threshold", "shout_bar_size"), ("energy_decay_rate", "energy_decay_per_sec")];
         let ignored = ["shout_energy_multiplier", "warming_timeout_sec"];
         let mut known: Vec<&str> = migrated.iter().map(|(old, _)| *old).chain(ignored).collect();
         known.sort_unstable();
+        known.dedup();
         let mut listed = ARENA_LEGACY_KEYS.to_vec();
         listed.sort_unstable();
         assert_eq!(listed, known);

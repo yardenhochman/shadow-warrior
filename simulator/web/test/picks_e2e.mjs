@@ -76,24 +76,24 @@ try {
   check(b && b.chip === 'picks saved', `the panel header says the picks are saved (${b?.chip})`);
   await r.evaluate(() => {
     const c = (o) => window.sim.remote.cmd(o);
-    c({ cmd: 'tunable', key: 'energy_bar_size', value: 1500 }); c({ cmd: 'tunable', key: 'beat_flash_mix', value: 0.8 });
+    c({ cmd: 'tunable', key: 'shout_bar_size', value: 1500 }); c({ cmd: 'tunable', key: 'beat_flash_mix', value: 0.8 });
     c({ cmd: 'controls', state: { 'sound.heart': false } }); c({ cmd: 'strength', id: 'light.beat', value: 0.7 }); c({ cmd: 'volume', id: 'wind', value: 0.9 });
   });
   b = await until(async () => { const x = await bar(r); return x.dot && /5 unsaved/.test(x.line) ? x : null; });
   check(!!b, `five changes show as unsaved in the bar and the panel header (${(await bar(r)).line})`);
-  check(b && b.list.some((l) => l.includes('energy_bar_size')) && b.list.some((l) => l.includes('light.beat')), 'the change list names them');
+  check(b && b.list.some((l) => l.includes('shout_bar_size')) && b.list.some((l) => l.includes('light.beat')), 'the change list names them');
   await r.click('#controlsRoot .picksSave');
   b = await until(async () => { const x = await bar(r); return !x.dot && /All saved/.test(x.line) ? x : null; }, 12000);
   check(!!b, `after Save the dot clears: ${(await bar(r)).line}`);
   const saved = readPicks();
-  const want = { cfg: { beat_dance: 5, beat_flash_mix: 0.8, energy_bar_size: 1500 }, ctl: { 'light.idle': false, 'sound.heart': false }, str: { 'light.beat': 0.7 }, vol: { wind: 0.9 } };
+  const want = { cfg: { beat_dance: 5, beat_flash_mix: 0.8, shout_bar_size: 1500 }, ctl: { 'light.idle': false, 'sound.heart': false }, str: { 'light.beat': 0.7 }, vol: { wind: 0.9 } };
   const flat = (o) => JSON.stringify(o, Object.keys(o).sort());
-  check(saved && saved.cfg?.beat_dance === 5 && saved.cfg.beat_flash_mix === 0.8 && saved.cfg.energy_bar_size === 1500, `picks.json holds the tunables: ${JSON.stringify(saved?.cfg)}`);
+  check(saved && saved.cfg?.beat_dance === 5 && saved.cfg.beat_flash_mix === 0.8 && saved.cfg.shout_bar_size === 1500, `picks.json holds the tunables: ${JSON.stringify(saved?.cfg)}`);
   check(saved?.ctl?.['sound.heart'] === false && saved.ctl['light.idle'] === false && saved.str?.['light.beat'] === 0.7 && saved.vol?.wind === 0.9, 'picks.json holds the switches, strength and volume');
   check(saved && !('fightOpen' in (saved.prefs || {})), 'only differences from the code defaults are kept (fightOpen blast is the default, dropped)');
-  check(b && b.list.some((l) => l.startsWith('saved:') && l.includes('energy_bar_size')), 'the bar lists what changed against the previous picks');
+  check(b && b.list.some((l) => l.startsWith('saved:') && l.includes('shout_bar_size')), 'the bar lists what changed against the previous picks');
   const y = readFileSync(YAML, 'utf8');
-  check(/^  energy_bar_size: 1500\.0\s+# my pick \(default 1000\)/m.test(y), 'config.yaml: the brain key is written with a marker');
+  check(/^  shout_bar_size: 1500\.0\s+# my pick \(default 1000\)/m.test(y), 'config.yaml: the brain key is written with a marker');
   check(/shout_drain_grace_sec: 0\.7 +# quiet seconds/.test(y) && y.includes('# Scoring (docs/GAME.md)'), 'config.yaml: other values and comments untouched');
   check(!/beat_flash_mix/.test(y), 'config.yaml: sim-only keys are not exported');
 
@@ -105,14 +105,14 @@ try {
   check(!!(await until(async () => readPicks()?.prefs?.musicOnly === true, 12000)), `Save keeps Music only in picks.json (${JSON.stringify(readPicks()?.prefs)})`);
 
   // ---- unsaved again, then revert
-  await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'tunable', key: 'beat_dance', value: 3 }); window.sim.remote.cmd({ cmd: 'tunable', key: 'energy_bar_size', value: 1000 }); });
+  await r.evaluate(() => { window.sim.remote.cmd({ cmd: 'tunable', key: 'beat_dance', value: 3 }); window.sim.remote.cmd({ cmd: 'tunable', key: 'shout_bar_size', value: 1000 }); });
   b = await until(async () => { const x = await bar(r); return x.dot && /2 unsaved/.test(x.line) ? x : null; });
   check(!!b, `a change of a saved value shows as unsaved (${(await bar(r)).line})`);
   await r.click('#controlsRoot .picksRevert');
   b = await until(async () => { const x = await bar(r); return !x.dot ? x : null; });
   st = await engineState();
-  check(!!b && st.cfg.beat_dance === 5 && st.cfg.energy_bar_size === 1500, `Revert puts the engine back: beat_dance ${st.cfg.beat_dance}, energy_bar_size ${st.cfg.energy_bar_size}`);
-  // reverting a key that is a default in the picks (energy_bar_size 1000 saved? no: back to default when removed from the picks)
+  check(!!b && st.cfg.beat_dance === 5 && st.cfg.shout_bar_size === 1500, `Revert puts the engine back: beat_dance ${st.cfg.beat_dance}, shout_bar_size ${st.cfg.shout_bar_size}`);
+  // reverting a key that is a default in the picks (shout_bar_size 1000 saved? no: back to default when removed from the picks)
   await r.evaluate(() => window.sim.remote.cmd({ cmd: 'strength', id: 'light.shout', value: 0.4 }));
   await until(async () => (await bar(r)).dot);
   await r.click('#controlsRoot .picksRevert');
@@ -123,7 +123,7 @@ try {
   await stopEngine(eng);
   eng = await startEngine();
   st = await engineState();
-  check(st.cfg.energy_bar_size === 1500 && st.cfg.beat_dance === 5 && st.cfg.beat_flash_mix === 0.8, `new engine profile: tunables from the picks (${st.cfg.energy_bar_size}, ${st.cfg.beat_dance}, ${st.cfg.beat_flash_mix})`);
+  check(st.cfg.shout_bar_size === 1500 && st.cfg.beat_dance === 5 && st.cfg.beat_flash_mix === 0.8, `new engine profile: tunables from the picks (${st.cfg.shout_bar_size}, ${st.cfg.beat_dance}, ${st.cfg.beat_flash_mix})`);
   check(st.ctl['sound.heart'] === false && st.ctl['light.idle'] === false && st.str['light.beat'] === 0.7 && st.mix.wind.vol === 0.9, 'new engine profile: switches, strength and volume from the picks');
   check(st.picks.dirtyN === 0, 'new engine profile: nothing unsaved');
   check(st.music.musicOnly === true, 'new engine profile: Music only from the picks');
@@ -132,7 +132,7 @@ try {
   // ---- local page (no engine): starts from the picks, saves from its own button, ?picks=0 ignores the file
   const l = await open(PAGE, 'local');
   await l.evaluate(() => { document.getElementById('sec-controls').open = true; });
-  check(await l.evaluate(() => window.sim.cfg.energy_bar_size === 1500 && !window.sim.remote?.active), 'local page starts from the picks');
+  check(await l.evaluate(() => window.sim.cfg.shout_bar_size === 1500 && !window.sim.remote?.active), 'local page starts from the picks');
   b = await until(async () => { const x = await bar(l); return x.line ? x : null; });
   check(b && !b.dot && /All saved/.test(b.line), `local bar: all saved (${b?.line})`);
   const tunSet = await l.evaluate(() => { const el = document.getElementById('t_shout_points_per_sec'); if (!el) return false; el.value = '150'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; });
@@ -144,7 +144,7 @@ try {
   check(!!(await until(async () => readPicks()?.cfg?.shout_points_per_sec === 150)), 'local save writes picks.json');
   await l.context().close();
   const p0 = await open(`${PAGE}&picks=0`, 'picks0');
-  check(await p0.evaluate(() => window.sim.cfg.energy_bar_size === 1000), '?picks=0 starts from the code defaults');
+  check(await p0.evaluate(() => window.sim.cfg.shout_bar_size === 1000), '?picks=0 starts from the code defaults');
   await p0.context().close();
 } catch (e) {
   problems.push(`test crashed: ${e?.stack || e}`);

@@ -64,6 +64,10 @@ pub trait Tunable: Clone + Send + Sync + 'static {
     fn builtin_defaults() -> Self;
     /// Restore cross-key invariants (e.g. `hi >= lo + 1`) after an update.
     fn constrain(&mut self);
+    /// Read-only figures derived from the values, keyed by param group (the dashboard shows each under its group).
+    fn readouts(&self) -> Map<String, Value> {
+        Map::new()
+    }
 }
 
 /// Descriptor row. `param!(f32|u32|u64, field, group, label, min, max, step, unit, help)` or
@@ -131,11 +135,14 @@ pub struct TuningState<C: Tunable> {
     pub params: &'static [Param<C>],
     /// Keys whose current value differs from the default (the reset target).
     pub modified: Vec<&'static str>,
+    /// [`Tunable::readouts`] of the current values (absent when the section has none).
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub readouts: Map<String, Value>,
 }
 
 pub fn state<C: Tunable>(cfg: &C, defaults: &C) -> TuningState<C> {
     let modified = C::params().iter().filter(|p| (p.get)(cfg) != (p.get)(defaults)).map(|p| p.key).collect();
-    TuningState { values: values(cfg), defaults: values(defaults), params: C::params(), modified }
+    TuningState { values: values(cfg), defaults: values(defaults), params: C::params(), modified, readouts: cfg.readouts() }
 }
 
 fn as_number<C: Tunable>(key: &str, v: &Value) -> Result<f64, String> {

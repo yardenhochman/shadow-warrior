@@ -3,10 +3,10 @@
 //! Pure and synchronous: the arena manager owns one [`Bars`] and feeds it events; nothing here
 //! touches the event bus, so every rule is unit-testable.
 //!
-//! * SHOUT bar: filled by shouts (`shout_points_per_sec` x shout seconds x [`shout_modifier`]),
+//! * SHOUT bar (`shout_bar_size` points): filled by shouts (`shout_points_per_sec` x shout seconds x [`shout_modifier`]),
 //!   loses `energy_decay_per_sec` (only after `shout_drain_grace_sec` of silence), full starts the FIGHT.
 //! * FIGHT bar: its own bar, starts at 0 on entering FIGHT, filled by punches ([`punch_points`])
-//!   and shouts, never decays; on reaching `energy_bar_size` it resets to 0 and counts a fill.
+//!   and shouts, never decays; on reaching its size (`fight_bar_size`, growing each round) it resets to 0 and counts a fill.
 //! * Nothing is carried over between the bars or between rounds.
 
 use crate::config::ArenaConfig;
@@ -152,7 +152,7 @@ pub struct BarUpdate {
 }
 
 /// Both bars. Values are points; the size comes from the live config on every call, so a tuned
-/// `energy_bar_size` applies immediately (a smaller size clamps the current value).
+/// `shout_bar_size` / `fight_bar_size` applies immediately (a smaller size clamps the current value).
 #[derive(Debug, Clone, Default)]
 pub struct Bars {
     shout: f32,
@@ -191,7 +191,7 @@ impl Bars {
 
     /// Add points to the SHOUT bar (clamped to the size). `filled` once it is full.
     pub fn add_shout(&mut self, cfg: &ArenaConfig, points: f32) -> BarUpdate {
-        let size = cfg.energy_bar_size.max(1.0);
+        let size = cfg.shout_bar_size.max(1.0);
         if points.is_finite() && points > 0.0 {
             self.shout += points * energy_curve_gain(cfg, self.shout / size);
             self.quiet_sec = 0.0;
@@ -204,7 +204,7 @@ impl Bars {
     /// `talk_fill_cap` of the bar, with no curve gain; while the bar is at or below the cap, talk also resets the
     /// drain grace so continuous talk holds it there. Above the cap (after shouts) it does nothing.
     pub fn add_talk(&mut self, cfg: &ArenaConfig, points: f32) -> BarUpdate {
-        let size = cfg.energy_bar_size.max(1.0);
+        let size = cfg.shout_bar_size.max(1.0);
         let cap = cfg.talk_fill_cap.clamp(0.0, 1.0) * size;
         if self.shout <= cap {
             if points.is_finite() && points > 0.0 {
@@ -249,10 +249,10 @@ impl Bars {
         self.fills + 1
     }
 
-    /// FIGHT bar size this round (rounds get harder, docs/GAME.md "Rounds"): `energy_bar_size x (1 + round_hp_growth)^(round - 1)`.
+    /// FIGHT bar size this round (rounds get harder, docs/GAME.md "Rounds"): `fight_bar_size x (1 + round_hp_growth)^(round - 1)`.
     pub fn fight_size(&self, cfg: &ArenaConfig) -> f32 {
         let g = if cfg.round_hp_growth.is_finite() { cfg.round_hp_growth.max(0.0) } else { 0.0 };
-        (cfg.energy_bar_size.max(1.0) * (1.0 + g).powi(self.fills.min(64) as i32)).min(1.0e9)
+        (cfg.fight_bar_size.max(1.0) * (1.0 + g).powi(self.fills.min(64) as i32)).min(1.0e9)
     }
 
     /// The FIGHT bar drains `fight_decay_per_sec` points per second from round 1, plus from round 2 the shadow heals
@@ -273,6 +273,57 @@ impl Bars {
 
 /// Rounds: the shadow heals only after this many seconds without a punch (the simulator's 1 s).
 pub const REGEN_AFTER_SEC: f32 = 1.0;
+
+/// SHOUT difficulty: seconds of continuous shouting at loudness multiplier `mult` (1 = a normal shout,
+/// `shout_strong_max_mult` = the loudest) to fill the SHOUT bar from empty, by the engine's rule ([`Bars::add_shout`]:
+/// `d(bar)/dt = shout_points_per_sec x mult x` [`energy_curve_gain`]). Closed form: the gain is linear in the bar level
+/// below the top segment and divided by its cost above, so the time is `size / (pps x mult) x` the integral of
+/// `1 / gain`. Without drain (shouting never pauses), without talk fill. `None` when shouting adds nothing.
+pub fn shout_fill_secs(cfg: &ArenaConfig, mult: f32) -> Option<f32> {
+    let rate = cfg.shout_points_per_sec * mult;
+    if !(rate > 0.0) || !rate.is_finite() {
+        return None;
+    }
+    let k = if cfg.energy_curve.is_finite() { cfg.energy_curve.clamp(0.0, 0.8) } else { 0.0 } as f64;
+    // integral of 1 / (1 + k - 2 k x) from a to b
+    let inv = |a: f64, b: f64| if k < 1e-6 { b - a } else { ((1.0 + k - 2.0 * k * a) / (1.0 + k - 2.0 * k * b)).ln() / (2.0 * k) };
+    let from = top_from(cfg) as f64;
+    let levels = inv(0.0, from) + top_cost(cfg) as f64 * inv(from, 1.0);
+    Some((cfg.shout_bar_size.max(1.0) as f64 / rate as f64 * levels) as f32)
+}
+
+/// FIGHT difficulty: punches to fill the FIGHT bar in `round` (1, 2, ...) at punch modifier `mult` (1 = a normal punch,
+/// `punch_strong_max_mult` = the hardest), no timing bonus and no healing or decay. `None` when a punch adds nothing.
+pub fn punches_per_round(cfg: &ArenaConfig, round: u32, mult: f32) -> Option<u32> {
+    let pts = cfg.punch_points * mult;
+    if !(pts > 0.0) || !pts.is_finite() {
+        return None;
+    }
+    let bars = Bars { fills: round.saturating_sub(1), ..Bars::default() };
+    Some(((bars.fight_size(cfg) - FULL_EPS) / pts).ceil().max(1.0) as u32)
+}
+
+/// The dashboard's difficulty readouts (docs/GAME.md "Difficulty"), keyed by tuning group: `shout_difficulty` (seconds of
+/// continuous normal / loudest shouting to fill) and `fight_difficulty` (normal / strong punches in rounds 1 to 3).
+pub fn difficulty_readouts(cfg: &ArenaConfig) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::json;
+    let loud = cfg.shout_strong_max_mult.max(1.0);
+    let (normal, loudest) = (shout_fill_secs(cfg, 1.0), shout_fill_secs(cfg, loud));
+    let secs = |s: Option<f32>| s.map_or("never".to_string(), |s| format!("{s:.1} s"));
+    let shout_text = format!("≈ {} of continuous normal shouting to fill ({} at the loudest)", secs(normal), secs(loudest));
+    let strong = cfg.punch_strong_max_mult.max(1.0);
+    let rounds: Vec<(Option<u32>, Option<u32>)> = (1..=3).map(|r| (punches_per_round(cfg, r, 1.0), punches_per_round(cfg, r, strong))).collect();
+    let n = |p: Option<u32>| p.map_or("never".to_string(), |p| p.to_string());
+    let fight_text = format!(
+        "≈ {} normal / {} strong punches per round (round 2: {} / {}, round 3: {} / {})",
+        n(rounds[0].0), n(rounds[0].1), n(rounds[1].0), n(rounds[1].1), n(rounds[2].0), n(rounds[2].1)
+    );
+    let mut m = serde_json::Map::new();
+    m.insert("shout_difficulty".into(), json!({ "text": shout_text, "normal_sec": normal, "loudest_sec": loudest }));
+    m.insert("fight_difficulty".into(), json!({ "text": fight_text,
+        "normal_punches": rounds.iter().map(|r| r.0).collect::<Vec<_>>(), "strong_punches": rounds.iter().map(|r| r.1).collect::<Vec<_>>() }));
+    m
+}
 
 #[cfg(test)]
 mod tests {
@@ -352,12 +403,83 @@ mod tests {
     fn shout_secs(c: &ArenaConfig, lo: f32, hi: f32) -> f32 {
         let mut b = Bars::default();
         let (mut t, mut at_lo) = (0.0f32, None);
-        while b.shout() < hi * c.energy_bar_size {
-            if at_lo.is_none() && b.shout() >= lo * c.energy_bar_size { at_lo = Some(t); }
+        while b.shout() < hi * c.shout_bar_size {
+            if at_lo.is_none() && b.shout() >= lo * c.shout_bar_size { at_lo = Some(t); }
             b.add_shout(c, shout_points(c, 0.01, 30.0));
             t += 0.01;
         }
         t - at_lo.unwrap_or(0.0)
+    }
+
+    /// Seconds the engine's own fill step ([`Bars::add_shout`] every 10 ms, the way the detector feeds it) takes to report
+    /// the SHOUT bar full at loudness multiplier `mult`.
+    fn engine_fill_secs(c: &ArenaConfig, mult: f32) -> f32 {
+        let mut b = Bars::default();
+        let mut t = 0.0f64;
+        while !b.add_shout(c, c.shout_points_per_sec * 0.01 * mult).filled {
+            t += 0.01;
+            assert!(t < 1e4, "never fills");
+        }
+        (t + 0.01) as f32
+    }
+
+    /// The dashboard's "SHOUT difficulty" readout is the engine's fill time: the closed form against the stepped bar, at
+    /// the defaults, top cost 1 and 2, curve 0, a big bar, the loudest multiplier and odd mixes.
+    #[test]
+    fn shout_fill_secs_matches_the_engine_fill_step() {
+        let d = ArenaConfig::default();
+        let cases = [
+            d.clone(),
+            ArenaConfig { energy_top_cost: 1.0, ..d.clone() },
+            ArenaConfig { energy_top_cost: 2.0, ..d.clone() },
+            ArenaConfig { energy_curve: 0.0, ..d.clone() },
+            ArenaConfig { shout_bar_size: 2500.0, energy_curve: 0.8, energy_top_from: 0.5, energy_top_cost: 10.0, ..d.clone() },
+            ArenaConfig { shout_points_per_sec: 37.0, energy_curve: 0.2, energy_top_from: 1.0, ..d.clone() },
+        ];
+        for c in &cases {
+            for mult in [1.0, c.shout_strong_max_mult] {
+                let (want, got) = (engine_fill_secs(c, mult), shout_fill_secs(c, mult).unwrap());
+                assert!((got - want).abs() <= 0.02 + 0.002 * want, "{got:.3} s vs engine {want:.3} s ({mult}x) {c:?}");
+            }
+        }
+        assert_eq!(shout_fill_secs(&ArenaConfig { shout_points_per_sec: 0.0, ..d }, 1.0), None);
+    }
+
+    /// FIGHT readout: punches per round against the engine's `add_fight`, rounds 1-3, normal and strong.
+    #[test]
+    fn punches_per_round_matches_add_fight() {
+        let d = ArenaConfig::default();
+        for c in [d.clone(), ArenaConfig { fight_bar_size: 1700.0, punch_points: 41.0, round_hp_growth: 0.55, ..d.clone() }] {
+            let mut b = Bars::default();
+            b.enter_fight();
+            for round in 1..=3 {
+                for mult in [1.0, c.punch_strong_max_mult] {
+                    let mut probe = b.clone();
+                    let mut n = 1;
+                    while !probe.add_fight(&c, c.punch_points * mult).filled { n += 1; }
+                    assert_eq!(punches_per_round(&c, round, mult), Some(n), "round {round} {mult}x");
+                }
+                while !b.add_fight(&c, c.punch_points).filled {}
+            }
+        }
+        // the defaults: 30 normal / 6 strong punches in round 1
+        assert_eq!((punches_per_round(&d, 1, 1.0), punches_per_round(&d, 1, 5.0)), (Some(30), Some(6)));
+        let r = difficulty_readouts(&d);
+        // the same texts simulator/web/test/scoring.mjs pins for scoring.js difficultyText
+        assert_eq!(r["shout_difficulty"]["text"], "≈ 13.4 s of continuous normal shouting to fill (6.7 s at the loudest)");
+        assert_eq!(r["fight_difficulty"]["text"], "≈ 30 normal / 6 strong punches per round (round 2: 39 / 8, round 3: 51 / 11)");
+    }
+
+    /// The two stages have their own sizes: a bigger FIGHT bar leaves the SHOUT fill alone and the other way round.
+    #[test]
+    fn shout_and_fight_bar_sizes_are_separate() {
+        let c = ArenaConfig { shout_bar_size: 500.0, fight_bar_size: 2000.0, round_hp_growth: 0.0, ..cfg() };
+        let mut b = Bars::default();
+        assert!(b.add_shout(&c, 500.0).filled);
+        b.enter_fight();
+        assert!(!b.add_fight(&c, 1999.0).filled);
+        assert!(b.add_fight(&c, 1.0).filled);
+        assert_eq!(b.fight_size(&c), 2000.0);
     }
 
     /// Yarden 6.12: the last stretch costs more. From `energy_top_from` the points count 1 / `energy_top_cost`: with the
@@ -576,7 +698,8 @@ mod tests {
         let mut c = cfg();
         let mut b = Bars::default();
         b.add_shout(&c, 800.0);
-        c.energy_bar_size = 500.0;
+        c.shout_bar_size = 500.0;
+        c.fight_bar_size = 500.0;
         let u = b.add_shout(&c, 0.0);
         assert!(u.filled && u.value == 500.0, "shrinking clamps the bar and fills it");
     }
@@ -685,7 +808,7 @@ mod tests {
         for &bar in &[0.0, -10.0, 1.0, 1000.0, f32::NAN] {
             for &growth in &weird {
                 for &regen in &weird {
-                    let c = ArenaConfig { energy_bar_size: bar, round_hp_growth: growth, round_regen_per_sec: regen, ..ArenaConfig::default() };
+                    let c = ArenaConfig { fight_bar_size: bar, round_hp_growth: growth, round_regen_per_sec: regen, ..ArenaConfig::default() };
                     let mut b = Bars::default();
                     b.enter_fight();
                     for (k, &p) in points.iter().cycle().take(60).enumerate() {

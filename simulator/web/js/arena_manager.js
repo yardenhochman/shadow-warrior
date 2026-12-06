@@ -73,7 +73,7 @@ export class ArenaManager {
   }
 
   /** EnergyChanged: the active bar (SHOUT bar in WARMING, FIGHT bar in FIGHT). */
-  publishEnergy(value) { this.eventBus.publish({ type: 'EnergyChanged', energy: value, max: this.config.energy_bar_size }); }
+  publishEnergy(value) { this.eventBus.publish({ type: 'EnergyChanged', energy: value, max: this.stateMachine.currentState === ArenaState.Fight ? this.config.fight_bar_size : this.config.shout_bar_size }); }
 
   /** handle_shout: WARMING fills the SHOUT bar; FIGHT adds the same points to the FIGHT bar and counts as activity. */
   handleShout(durationSec, dbAboveFloor) {
@@ -194,7 +194,7 @@ export class ArenaManager {
     // Both bars, and the active one (SHOUT bar in WARMING, FIGHT bar in FIGHT) as `energy`.
     if (s === ArenaState.Warming || s === ArenaState.Fight) {
       info.energy = s === ArenaState.Fight ? this.bars.fight : this.bars.shout;
-      info.maxEnergy = this.config.energy_bar_size;
+      info.maxEnergy = s === ArenaState.Fight ? this.config.fight_bar_size : this.config.shout_bar_size;
       info.energyPercentage = info.energy / info.maxEnergy;
       info.shoutEnergy = this.bars.shout; info.fightEnergy = this.bars.fight; info.fightBarFills = this.bars.fills;
     }

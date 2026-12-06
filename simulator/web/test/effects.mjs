@@ -90,8 +90,8 @@ const filmstrip = (mode, preset) => page.evaluate(async ([mode, preset]) => {
   // a fresh entry into the state, so the scene starts clean
   for (const st of S === 'FIGHT' ? ['COOLDOWN', 'IDLE', 'WARMING', 'FIGHT'] : ['COOLDOWN', 'IDLE', 'WARMING']) { try { sim.sm.transition(st); } catch { /* not allowed from here */ } }
   if (sim.state !== S) return { err: `state ${sim.state}, want ${S}` };
-  // the LEDs show the SHOUT bar / energy_bar_size; EnergyFull is ignored meanwhile so shouts never start the FIGHT
-  const bar = mode === 'shout' ? sim.arena.bars : null, full = sim.cfg.energy_bar_size;
+  // the LEDs show the SHOUT bar / shout_bar_size; EnergyFull is ignored meanwhile so shouts never start the FIGHT
+  const bar = mode === 'shout' ? sim.arena.bars : null, full = sim.cfg.shout_bar_size;
   if (bar) sim.arena.handleEnergyFull = () => {};
   const secs = mode === 'shout' ? 9 : 7.5, rows = [], t0 = performance.now(), fired = new Set();
   const punches = [[0.5, 25], [1.5, 60], [2.5, 95], [4.0, 30], [4.3, 65], [4.6, 95], [4.9, 95], [5.2, 50], [5.5, 100]];
@@ -277,7 +277,7 @@ await page.addStyleTag({ content: '.topbar { position: static !important; }' });
 const grab = async (label) => { await page.evaluate(() => window.scrollTo(0, 0)); shots.push({ label, b64: (await (await page.$('#scene')).screenshot()).toString('base64') }); };
 await page.evaluate(() => window.sim.setSensor(true));
 await page.waitForFunction(() => window.sim.state === 'WARMING', null, { timeout: 8000 });
-await page.evaluate(() => { const a = window.sim.arena; a.bars.shout = a.config.energy_bar_size - 0.1; });
+await page.evaluate(() => { const a = window.sim.arena; a.bars.shout = a.config.shout_bar_size - 0.1; });
 await page.evaluate(() => window.sim.shoutFor(450));
 await page.waitForFunction(() => window.sim.state === 'FIGHT', null, { timeout: 8000 });
 await sleep(1500);

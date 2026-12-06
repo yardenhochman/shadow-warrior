@@ -1634,6 +1634,7 @@ class Tuner {
         s.values = data.values;
         if (data.defaults) s.defaults = data.defaults;
         s.modified = data.modified;
+        s.readouts = data.readouts || {};
         const root = this.root();
         if (rebuild || !root.querySelector('.tune-row')) this.build(root);
         this.sync([]);
@@ -1651,6 +1652,12 @@ class Tuner {
             h.textContent = title;
             box.appendChild(h);
             for (const p of ps) box.appendChild(this.row(p));
+            // a derived figure for the whole group (e.g. "about 13 s of shouting to fill"), from the server's readouts
+            const ro = document.createElement('div');
+            ro.className = 'tune-readout';
+            ro.dataset.group = gid;
+            ro.setAttribute('aria-live', 'polite');
+            box.appendChild(ro);
             root.appendChild(box);
         }
     }
@@ -1698,6 +1705,11 @@ class Tuner {
             // Do not fight the user while they drag or type.
             if (f || document.activeElement !== range) range.value = v;
             if (f || document.activeElement !== num) num.value = v;
+        }
+        for (const ro of this.root().querySelectorAll('.tune-readout')) {
+            const r = (this.s.readouts || {})[ro.dataset.group];
+            ro.textContent = r ? r.text : '';
+            ro.hidden = !r;
         }
         $(this.c.dirtyId).hidden = this.s.modified.length === 0;
     }
@@ -1903,7 +1915,9 @@ const arenaTune = { params: [], values: {}, modified: [] };
 const arenaTuner = new Tuner({
     name: 'Game tuning', base: '/api/arena/tuning', state: arenaTune, ids: ['ar_', 'an_'],
     rootId: 'arenaTuneGroups', dirtyId: 'arenaTuneDirty', errId: 'arenaTuneError', okId: 'arenaTuneOk',
-    groups: [['bars', 'Energy bars'], ['shout', 'Shout points'], ['punch', 'Punch points'], ['timing', 'Fight and cooldown']],
+    // SHOUT / FIGHT difficulty first, each with the server's live readout (scoring::difficulty_readouts) under it
+    groups: [['shout_difficulty', 'SHOUT difficulty'], ['fight_difficulty', 'FIGHT difficulty'], ['shout', 'Shout loudness'],
+        ['punch', 'Punch tiers and timing bonus'], ['timing', 'Fight and cooldown']],
     resetOk: 'Reset to the saved values.',
 });
 

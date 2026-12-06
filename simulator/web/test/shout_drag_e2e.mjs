@@ -111,7 +111,7 @@ try {
     await page.screenshot({ path: `${OUT}/drag-desktop.png` });
     await sleep(HOLD_S * 1000 - 700);
     const heldMs = await page.evaluate((t0) => performance.now() - t0, tHeld0);
-    const filled = await page.evaluate(() => ({ state: window.sim.state, e: window.sim.info.shoutEnergy ?? window.sim.info.energy, max: window.sim.cfg.energy_bar_size, fights: window.sim.info.fightBarFills }));
+    const filled = await page.evaluate(() => ({ state: window.sim.state, e: window.sim.info.shoutEnergy ?? window.sim.info.energy, max: window.sim.cfg.shout_bar_size, fights: window.sim.info.fightBarFills }));
     await page.mouse.up();
     const tUp = await until(() => page.evaluate(() => window.__up), 2000);
     await sleep(500);
@@ -125,7 +125,7 @@ try {
     check(secs >= 0.9 * win, `(b) continuous: ${secs.toFixed(1)} s of shout counted in the last ${win.toFixed(1)} s of the hold (${(100 * secs / win).toFixed(0)} %)`);
     let maxGap = 0; for (let i = 1; i < evs.length; i++) maxGap = Math.max(maxGap, evs[i].t - evs[i - 1].t - evs[i].dur * 1000);
     check(maxGap < 250, `(b) no dropout between detections: largest gap ${maxGap.toFixed(0)} ms`);
-    const fillS = Math.round(80 / 1) && (await page.evaluate(() => { const c = window.sim.cfg; return c.energy_bar_size; }));
+    const fillS = Math.round(80 / 1) && (await page.evaluate(() => { const c = window.sim.cfg; return c.shout_bar_size; }));
     check(filled.state !== 'WARMING' || filled.e >= 0.95 * filled.max, `bar filled during the ${(heldMs / 1000).toFixed(1)} s hold (state ${filled.state}, SHOUT bar ${Number(filled.e).toFixed(0)}/${filled.max})`);
     // (c) ONE steady synth shout while held (no recorded clip, no restarts), stopped on release; audio continuous; silent after
     const gOn = r.gate.filter((g) => g.on), gOff = r.gate.filter((g) => !g.on);
@@ -147,7 +147,7 @@ try {
     const lo = await page.evaluate(() => ({ tip: document.getElementById('shoutDragTip').textContent, db: window.sim.cfg.synth_shout_db }));
     check(lo.db === 20 && /^20 dB above background · below/.test(lo.tip), `drag down 200 px: ${lo.db} dB, "${lo.tip}"`);
     await page.mouse.up(); await sleep(300);
-    check(tipText({ shout_margin_db: 30, shout_points_per_sec: 10, energy_bar_size: 100, shout_strong_ref_db: 40, shout_strong_full_db: 60 }, 50, 47.4).endsWith('measured 47 dB'), 'tipText appends the measured dB');
+    check(tipText({ shout_margin_db: 30, shout_points_per_sec: 10, shout_bar_size: 100, shout_strong_ref_db: 40, shout_strong_full_db: 60 }, 50, 47.4).endsWith('measured 47 dB'), 'tipText appends the measured dB');
 
     // a lost pointerup (window blur / tab hidden) cannot leave the clip playing
     await page.evaluate(() => { window.__gate.length = 0; });

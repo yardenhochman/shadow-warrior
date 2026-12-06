@@ -69,7 +69,7 @@ t('each demo counts, measures near its target and moves the bar by the points th
     const { target, stats, bar } = r[d.id];
     assert.ok(stats.counted, `${d.id} did not count: ${JSON.stringify(stats)}`);
     near(stats.db, target, 1.5, `${d.id} measured vs target`);
-    near(bar, Math.min(stats.points, cfg.energy_bar_size), 1, `${d.id} bar`);
+    near(bar, Math.min(stats.points, cfg.shout_bar_size), 1, `${d.id} bar`);
   }
   assert.ok(r.counts.stats.db < r.average.stats.db && r.average.stats.db < r.strong.stats.db, 'levels increase');
   assert.ok(r.counts.stats.db >= cfg.shout_margin_db, 'just counts is above the detector threshold');

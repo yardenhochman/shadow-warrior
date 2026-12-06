@@ -50,7 +50,7 @@ never seen are not a fault. `GET /api/state` shows `arena.off_reason` (`error`, 
 Scoring and the two energy bars (bead `0da`, `services/scoring.rs`) are in; effect presets (`dgl`) and the SHOUT meter
 threshold (`c67`) are still to come.
 
-**Scoring** (`docs/GAME.md`): both bars are `energy_bar_size` (1000) points.
+**Scoring** (`docs/GAME.md`): the SHOUT bar is `shout_bar_size` (1000) points, the round-1 FIGHT bar `fight_bar_size` (1000).
 - SHOUT bar: every `ShoutDetected` adds `shout_points_per_sec` (100) x its seconds x a loudness modifier. The modifier
   is 1x up to `shout_strong_ref_db` (30 dB over the noise floor, the detector margin) and rises linearly to
   `shout_strong_max_mult` (2x) at `shout_strong_full_db` (65 dB); the loudness is the mean dB over the floor of the
@@ -111,7 +111,8 @@ server:
   port: 8000
 
 arena:
-  energy_bar_size: 1000
+  shout_bar_size: 1000
+  fight_bar_size: 1000
   energy_decay_per_sec: 200
   shout_drain_grace_sec: 0.7
   shout_points_per_sec: 100
@@ -351,11 +352,12 @@ To compare two microphones (e.g. station I2S ICS-43434 vs BOMGE U202 + cardioid)
 
 ### Control API
 - `GET /api/arena/tuning` - live values, defaults and descriptors of the scoring / timing keys of the `arena` section
-  (`energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_max_mult`, `shout_strong_ref_db`,
+  (`shout_bar_size`, `fight_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_max_mult`, `shout_strong_ref_db`,
   `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`, `punch_ref_power`, `fight_duration_sec`,
   `fight_inactivity_timeout_sec`, `cooldown_duration_sec`); `POST` a partial `{key: value}` (validated, clamped, applied
   to the next shout / punch); `POST /api/arena/tuning/reset` (back to the saved values), `POST /api/arena/tuning/save`
   (writes the `arena` section through the ConfigStore, same as `/api/audio/tuning/save`). Old config keys
+  `energy_bar_size` (until 6.12) fills `shout_bar_size` / `fight_bar_size` where those are at their default;
   `warming_energy_threshold` / `energy_decay_rate` are read as `energy_bar_size` / `energy_decay_per_sec` only when they
   differ from the old defaults (100 / 0.5); `shout_energy_multiplier` is ignored; saving drops them.
   `GET/POST /api/arena/config` now only carries the shout detector and punch detector tunables. In a POST the shout

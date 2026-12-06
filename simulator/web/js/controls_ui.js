@@ -4,6 +4,7 @@ import {
   GROUPS, ITEMS, TAGS, PRESETS, presetState, activePreset, groupItems, groupStatus, setGroup, solo, isSolo,
   matches, saveState, allOn, drainText, STRENGTH_IDS, STRENGTH_MAX, gateNote, tunableShown,
 } from './controls.js';
+import { difficultyText } from './scoring.js';
 
 const OPEN_KEY = 'sw-sim-controls-open-v1';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -180,11 +181,13 @@ export function initControls(opts) {
     feat.append(el('div', 'ctlFeatTitle', 'SHOUT bar drain'));
     const tr = opts.tunRow('energy_decay_per_sec', { name: 'Energy drain while waiting: how fast the SHOUT bar empties once you stop shouting', help: 'The SHOUT bar leaks this many points every second during warming up. Higher = it empties faster, so people must keep shouting.' });
     const read = el('div', 'ctlDrain'); read.id = 'drainReadout';
-    feat.append(tr, read);
+    // SHOUT difficulty: the same readout as the brain dashboard (scoring.js difficultyText = scoring.rs difficulty_readouts)
+    const diff = el('div', 'ctlDrain'); diff.id = 'shoutDifficulty';
+    feat.append(tr, read, diff);
     tuneBody.append(feat);
     records.push({ node: feat, gid: 'tuning', rec: { name: 'Energy drain while waiting SHOUT bar empties', desc: drainT.help, tags: ['tuning', 'shout'], extra: 'energy_decay_per_sec drain slow fast leak' } });
-    const upd = () => { read.textContent = drainText(cfg.energy_bar_size, cfg.energy_decay_per_sec, cfg.time_scale); };
-    opts.onTunable = (k) => { if (['energy_bar_size', 'energy_decay_per_sec', 'time_scale'].includes(k)) upd(); };
+    const upd = () => { read.textContent = drainText(cfg.shout_bar_size, cfg.energy_decay_per_sec, cfg.time_scale); diff.textContent = `SHOUT difficulty: ${difficultyText(cfg).shout}`; };
+    opts.onTunable = (k) => { if (['shout_bar_size', 'energy_decay_per_sec', 'time_scale', 'shout_points_per_sec', 'energy_curve', 'energy_top_from', 'energy_top_cost', 'shout_strong_max_mult'].includes(k)) upd(); };
     upd();
   }
   const hold = $('tunHold');

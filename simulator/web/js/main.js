@@ -712,7 +712,7 @@ function updateBrainNowPlaying(st) {
   if (err) rows.push(npRow('LEDS', 'brain', 'renderer did not load', String(err.message || err), '', 'amb'));
   else if (b.mo) rows.push(npRow(st, 'brain', b.momentLabel(), `preset moment${b.pin ? ' (pinned)' : ''}: sim and PC engine only, the brain shows its WLED look here`, 'brain renderer (wasm)', 'amb'));
   else if (b.mode) {
-    const ai = arena.getStateInfo(), bar = b.mode === 'fight' ? `FIGHT bar ${(ai.fightEnergy ?? 0).toFixed(0)} / ${cfg.energy_bar_size} (full: next preset), fills ${ai.fightBarFills ?? 0}` : 'energy = the SHOUT bar';
+    const ai = arena.getStateInfo(), bar = b.mode === 'fight' ? `FIGHT bar ${(ai.fightEnergy ?? 0).toFixed(0)} / ${cfg.fight_bar_size} (full: next preset), fills ${ai.fightBarFills ?? 0}` : 'energy = the SHOUT bar';
     rows.push(npRow(b.mode.toUpperCase(), 'brain', `${presetLabel(b.preset)}${b.pin ? ' (pinned)' : ''}`, `${bar}, shout meter ${b.meter.toFixed(2)}`, 'brain renderer (wasm)', 'amb'));
   } else rows.push(npRow(st, 'brain', EFFECT_LABELS.brain[st] || 'dark', 'what the brain asks WLED for (approximated)', '', 'amb'));
   const lv = document.createElement('div'); lv.className = 'npLevel';
@@ -1083,7 +1083,7 @@ function updateShoutLoud() {
   $('shoutLoudVal').textContent = `${db} dB`;
   $('shoutLoudRate').textContent = db < cfg.shout_margin_db
     ? `below ${cfg.shout_margin_db} dB: does not count as a shout`
-    : `x${mod.toFixed(2)}: ${Math.round(pps)} pts/s, bar full in ${(cfg.energy_bar_size / Math.max(pps, 1e-6)).toFixed(1)} s of shouting`;
+    : `x${mod.toFixed(2)}: ${Math.round(pps)} pts/s, bar full in ${(cfg.shout_bar_size / Math.max(pps, 1e-6)).toFixed(1)} s of shouting`;
 }
 $('shoutLoud').oninput = () => tunEls.synth_shout_db.set($('shoutLoud').value, $('shoutLoud'));
 updateShoutLoud();

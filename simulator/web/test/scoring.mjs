@@ -9,7 +9,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { TUNABLES, defaults, exportYaml } from '../js/config.js';
-import { energyCurveGain, Bars, shoutModifier, shoutPoints, punchModifier, punchPoints, punchPulseIntensity } from '../js/scoring.js';
+import { energyCurveGain, Bars, shoutFillSecs, punchesPerRound, difficultyText, shoutModifier, shoutPoints, punchModifier, punchPoints, punchPulseIntensity } from '../js/scoring.js';
 import { EventBus } from '../js/events.js';
 import { StateMachine, ArenaState as S } from '../js/state_machine.js';
 import { ArenaManager } from '../js/arena_manager.js';
@@ -21,7 +21,7 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} ${a} vs ${b}`);
 const cfg = () => ({ ...defaults(), energy_curve: 0, energy_top_cost: 1 }); // linear SHOUT fill: the older checks count exact points (the curve is tested below)
-const KEYS = ['energy_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power', 'energy_curve', 'strong_punch_power', 'timing_fall_sec', 'timing_window_sec', 'timing_max_mult'];
+const KEYS = ['shout_bar_size', 'fight_bar_size', 'energy_decay_per_sec', 'shout_drain_grace_sec', 'shout_points_per_sec', 'shout_strong_max_mult', 'shout_strong_ref_db', 'shout_strong_full_db', 'punch_points', 'punch_strong_max_mult', 'punch_ref_power', 'energy_curve', 'strong_punch_power', 'timing_fall_sec', 'timing_window_sec', 'timing_max_mult'];
 
 // ---- defaults: one key, one unit, one default on both sides
 t('scoring tunables = brain-rs/config.yaml arena: (same keys and defaults, section arena)', () => {
@@ -34,7 +34,7 @@ t('scoring tunables = brain-rs/config.yaml arena: (same keys and defaults, secti
     assert.ok(tun && tun.section === 'arena', `${k} is an arena tunable`);
     assert.equal(tun.def, Number(m[1]), k);
   }
-  for (const old of ['warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate', 'energy_gain_start', 'energy_gain_end']) {
+  for (const old of ['energy_bar_size', 'warming_energy_threshold', 'shout_energy_multiplier', 'energy_decay_rate', 'energy_gain_start', 'energy_gain_end']) {
     assert.ok(!TUNABLES.some((x) => x.key === old), `old key ${old} is gone`);
   }
 });
@@ -48,7 +48,7 @@ t('scoring tunables = BRAIN_DEFAULTS in brainleds.js (checked against config.rs 
     near(d[m[1]], Number(m[2]), 1e-4 * Math.max(1, Math.abs(d[m[1]])), m[1]);
     seen++;
   }
-  assert.equal(seen, 9, 'all BRAIN_DEFAULTS arena keys');
+  assert.equal(seen, 10, 'all BRAIN_DEFAULTS arena keys');
 });
 t('shout meter tunables = BRAIN_DEFAULTS (the brain test checks those against config.rs); export under audio: / led:', () => {
   const js = readFileSync(join(here, '../js/brainleds.js'), 'utf8');
@@ -133,7 +133,7 @@ t('scoring.rs bars_are_not_carried_over', () => {
   assert.deepEqual([b.shout, b.fight, b.fills], [0, 0, 0]);
 });
 t('scoring.rs a_tuned_bar_size_applies_at_once', () => {
-  const c = cfg(), b = new Bars(); b.addShout(c, 800); c.energy_bar_size = 500;
+  const c = cfg(), b = new Bars(); b.addShout(c, 800); c.shout_bar_size = 500;
   const u = b.addShout(c, 0); assert.ok(u.filled && u.value === 500);
 });
 
@@ -248,7 +248,7 @@ console.log(`\n${n} scoring tests passed`);
 t('scoring.rs the_top_segment_costs_more_points_and_nothing_below_it_changes (Yarden 6.12)', () => {
   const d = defaults();
   assert.deepEqual([d.energy_top_from, d.energy_top_cost], [0.9, 3]);
-  const secs = (c, lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.energy_bar_size) { if (at == null && b.shout >= lo * c.energy_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
+  const secs = (c, lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.shout_bar_size) { if (at == null && b.shout >= lo * c.shout_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
   const off = { ...d, energy_top_cost: 1 };
   near(secs(d, 0, 0.89), secs(off, 0, 0.89), 0.02, 'below the top');
   near(secs(d, 0.9, 1 - 1e-4) / secs(off, 0.9, 1 - 1e-4), 3, 0.1, 'top 10 %: 3x');
@@ -258,7 +258,7 @@ t('scoring.rs the_top_segment_costs_more_points_and_nothing_below_it_changes (Ya
   assert.ok(energyCurveGain({ ...d, energy_curve: 0, energy_top_cost: 50 }, 0.99) >= 0.1, 'cost clamped to 10');
 });
 t('arena_manager.rs a_full_bar_starts_the_fight_after_the_end_sequence', () => {
-  const r = rig((c) => { c.energy_bar_size = 100; c.energy_decay_per_sec = 1000; c.shout_drain_grace_sec = 0; });
+  const r = rig((c) => { c.shout_bar_size = 100; c.fight_bar_size = 100; c.energy_decay_per_sec = 1000; c.shout_drain_grace_sec = 0; });
   r.arena.endSec = () => 1.4;
   r.shout(1, 80);
   assert.equal(r.sm.currentState, S.Warming, 'full, the end sequence plays');
@@ -268,7 +268,7 @@ t('arena_manager.rs a_full_bar_starts_the_fight_after_the_end_sequence', () => {
   r.advance(0.11); assert.equal(r.sm.currentState, S.Fight, 'FIGHT after 1.4 s');
   assert.equal(r.events.filter((e) => e.type === 'EnergyFull').length, 1);
   // a WARMING left meanwhile gets no FIGHT; the next WARMING starts unfrozen
-  const q = rig((c) => { c.energy_bar_size = 100; }); q.arena.endSec = () => 1;
+  const q = rig((c) => { c.shout_bar_size = 100; c.fight_bar_size = 100; }); q.arena.endSec = () => 1;
   q.shout(1, 80); q.advance(0.2); q.sm.transition(S.Idle); q.sm.transition(S.Warming); q.advance(2);
   assert.equal(q.sm.currentState, S.Warming, 'the timer only ends the WARMING it was started in');
   q.shout(0.3, 30); assert.ok(q.arena.getStateInfo().energy > 0, 'the new WARMING counts shouts');
@@ -276,11 +276,33 @@ t('arena_manager.rs a_full_bar_starts_the_fight_after_the_end_sequence', () => {
 t('SHOUT bar fill curve (arena.energy_curve 0.35): early shouts count more, the whole bar still takes about 10 s', () => {
   const c = { ...cfg(), energy_curve: 0.35 };
   assert.equal(energyCurveGain(c, 0), 1.35); near(energyCurveGain(c, 1), 0.65, 1e-9); near(energyCurveGain(c, 0.5), 1, 1e-9);
-  const timeTo = (lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.energy_bar_size - 1e-6) { if (at == null && b.shout >= lo * c.energy_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
+  const timeTo = (lo, hi) => { const b = new Bars(); let t = 0, at = null; while (b.shout < hi * c.shout_bar_size - 1e-6) { if (at == null && b.shout >= lo * c.shout_bar_size) at = t; b.addShout(c, shoutPoints(c, 0.01, 30)); t += 0.01; } return t - (at ?? 0); };
   const first = timeTo(0, 0.25), last = timeTo(0.75, 1), total = timeTo(0, 1);
   assert.ok(first < last * 0.6, `first quarter ${first.toFixed(2)} s vs last ${last.toFixed(2)} s`);
   assert.ok(total > 9.5 && total < 11, `average shout: ${total.toFixed(2)} s`);
   const b = new Bars(); b.addShout({ ...c, energy_curve: 0 }, 100); assert.equal(b.shout, 100, '0 = linear');
   // the drain stays linear
   const d = new Bars(); d.shout = 500; d.decayShout({ ...c, energy_decay_per_sec: 100, shout_drain_grace_sec: 0 }, 1); assert.equal(d.shout, 400);
+});
+
+// ---- difficulty readouts (scoring.rs shout_fill_secs / punches_per_round / difficulty_readouts)
+t('difficulty: shoutFillSecs = the bar\'s own fill step; punchesPerRound = addFight; texts = the brain dashboard\'s', () => {
+  const d = defaults();
+  const step = (c, mult) => { const b = new Bars(); let t = 0; while (!b.addShout(c, c.shout_points_per_sec * 0.01 * mult).filled) { t += 0.01; assert.ok(t < 1e4); } return t + 0.01; };
+  for (const c of [d, { ...d, energy_top_cost: 1 }, { ...d, energy_top_cost: 2 }, { ...d, energy_curve: 0 },
+    { ...d, shout_bar_size: 2500, energy_curve: 0.8, energy_top_from: 0.5, energy_top_cost: 10 }, { ...d, shout_points_per_sec: 37, energy_curve: 0.2, energy_top_from: 1 }]) {
+    for (const mult of [1, c.shout_strong_max_mult]) { const want = step(c, mult), got = shoutFillSecs(c, mult); near(got, want, 0.02 + 0.002 * want, `fill ${mult}x ${JSON.stringify(c).length}`); }
+  }
+  assert.equal(shoutFillSecs({ ...d, shout_points_per_sec: 0 }), null);
+  for (const c of [d, { ...d, fight_bar_size: 1700, punch_points: 41 }]) for (const mult of [1, c.punch_strong_max_mult]) {
+    const b = new Bars(); let n = 1; while (!b.addFight(c, c.punch_points * mult).filled) n++;
+    assert.equal(punchesPerRound(c, 1, mult), n, `round 1 at ${mult}x`);
+  }
+  // the brain's texts at the defaults (scoring.rs punches_per_round_matches_add_fight pins the same strings)
+  const r = difficultyText(d);
+  assert.equal(r.shout, '≈ 13.4 s of continuous normal shouting to fill (6.7 s at the loudest)');
+  assert.equal(r.fight, '≈ 30 normal / 6 strong punches per round (round 2: 39 / 8, round 3: 51 / 11)');
+  // the separate stage sizes: a bigger FIGHT bar leaves the SHOUT time alone
+  near(shoutFillSecs({ ...d, fight_bar_size: 5000 }), shoutFillSecs(d), 1e-9);
+  near(shoutFillSecs({ ...d, shout_bar_size: 500 }), shoutFillSecs(d) / 2, 1e-9);
 });

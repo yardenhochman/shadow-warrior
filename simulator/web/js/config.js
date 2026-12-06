@@ -18,9 +18,12 @@ export const SECTIONS = {
 export const TUNABLES = [
   // arena (brain-rs/src/config.rs ArenaConfig)
   // Scoring (brain-rs/src/services/scoring.rs, docs/GAME.md): same keys, units and defaults as config.yaml `arena:`.
-  { section: 'arena', key: 'energy_bar_size', def: 1000.0, min: 100, max: 5000, step: 50, name: 'Energy bar size', unit: 'pts',
-    help: 'Points that fill a bar. A full SHOUT bar starts the fight; a full FIGHT bar changes the light show.',
-    more: 'Both bars have this size. In the warming-up (SHOUT) phase shouting fills the SHOUT bar and the fight starts the moment it is full. In the fight, punches and shouts fill a separate FIGHT bar that starts at 0; when it is full it resets to 0 and the LEDs cut to another effect preset (the fight goes on). With the defaults about 10 s of normal shouting or 5 s of very loud shouting fill the SHOUT bar, and 30 normal punches fill the FIGHT bar.' },
+  { section: 'arena', key: 'shout_bar_size', def: 1000.0, min: 100, max: 10000, step: 50, name: 'SHOUT bar size', unit: 'pts',
+    help: 'SHOUT difficulty: points the SHOUT bar needs before the fight starts. Bigger = longer shouting. The readout under "SHOUT bar drain" shows the seconds it takes.',
+    more: 'The brain config key arena.shout_bar_size (until 6.12 one energy_bar_size for both bars; a stored energy_bar_size still fills both sizes). With the defaults about 13.4 s of continuous normal shouting fill it: ~9 s to 90 %, then the top 10 % costs 3x (energy_top_from / energy_top_cost). The other SHOUT difficulty knobs: points per shout-second, fill curve, top segment, drain grace, drain, talk fill.' },
+  { section: 'arena', key: 'fight_bar_size', def: 1000.0, min: 100, max: 10000, step: 50, name: 'FIGHT bar size', unit: 'pts',
+    help: 'FIGHT difficulty: points of the FIGHT bar (round 1 on the brain). When it is full it resets to 0 and the LEDs cut to another effect preset. 30 normal punches fill 1000.',
+    more: 'The brain config key arena.fight_bar_size. In the fight, punches and shouts fill the FIGHT bar from 0; on the brain each full bar is a knock-out and the next round\'s bar grows by round_hp_growth. The simulator\'s shadow health (shadow_hp) is its own knock-out.' },
   { section: 'arena', key: 'energy_decay_per_sec', def: 200.0, min: 0, max: 1000, step: 5, name: 'SHOUT bar drain', unit: 'pts/s',
     help: 'Points the SHOUT bar loses every second once it has been quiet for the drain grace. 200 = a full bar empties in 5 s. The FIGHT bar never drains.',
     more: 'The SHOUT bar leaks (checked every 0.1 s), never below zero, but only in silence: nothing drains while people are shouting and for "SHOUT drain grace" seconds after the last detected shout. After that it empties fast: at the default 200 pts/s a full bar (1000) is gone in 5 s, so players must keep shouting rather than shout once and wait. 0 = the bar never leaks.' },

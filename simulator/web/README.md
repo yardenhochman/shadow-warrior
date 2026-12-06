@@ -293,7 +293,7 @@ One panel for every audible or visible layer, to isolate effects one at a time (
 - **Game tuning** starts with *SHOUT bar drain* (`energy_decay_per_sec`: how fast the SHOUT
   bar empties after you stop shouting) with a live "full bar empties in N s" readout (default 1000 / 200 =
   5 s, after the `shout_drain_grace_sec` 0.7 s of silence; nothing drains while shouting). The scoring tunables are the brain's `arena:` keys with the same names, units and defaults
-  (`energy_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_ref_db`,
+  (`shout_bar_size`, `fight_bar_size`, `energy_decay_per_sec`, `shout_points_per_sec`, `shout_strong_ref_db`,
   `shout_strong_full_db`, `shout_strong_max_mult`, `punch_points`, `punch_strong_max_mult`,
   `punch_ref_power`); **Export YAML** writes them under `arena:` for `brain-rs/config.yaml`. Defaults:
   about 10 s of continuous shouting at or below 30 dB over the floor, 6.7 s at 47.5 dB or 5 s at 65 dB fill the SHOUT bar

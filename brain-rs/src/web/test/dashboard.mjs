@@ -196,6 +196,25 @@ try {
   await page.unroute('**/api/audio/tuning/save');
 
   outage = true;
+  // Game tuning: the SHOUT / FIGHT difficulty readouts under their groups follow a live edit (scoring::difficulty_readouts)
+  {
+    const ro = (g) => page.locator(`#arenaTuneGroups .tune-readout[data-group="${g}"]`);
+    await page.waitForFunction(() => /s of continuous normal shouting/.test(document.querySelector('#arenaTuneGroups .tune-readout[data-group="shout_difficulty"]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+    const before = await ro('shout_difficulty').textContent(), fight = await ro('fight_difficulty').textContent();
+    check(/^≈ 13\.\d s of continuous normal shouting to fill \(\d+\.\d s at the loudest\)$/.test(before), `SHOUT difficulty readout at the defaults: "${before}"`);
+    check(/^≈ 30 normal \/ 6 strong punches per round/.test(fight), `FIGHT difficulty readout at the defaults: "${fight}"`);
+    const groups = await page.evaluate(() => [...document.querySelectorAll('#arenaTuneGroups .config-group h3')].map((h) => h.textContent));
+    check(groups[0] === 'SHOUT difficulty' && groups[1] === 'FIGHT difficulty', `difficulty groups first: ${groups.join(', ')}`);
+    await page.evaluate(() => { const n = document.getElementById('an_shout_bar_size'); n.value = '500'; n.dispatchEvent(new Event('change')); });
+    await page.waitForFunction((b) => { const t = document.querySelector('#arenaTuneGroups .tune-readout[data-group="shout_difficulty"]')?.textContent; return t && t !== b; }, before, { timeout: 5000 }).catch(() => {});
+    const after = await ro('shout_difficulty').textContent();
+    const n0 = parseFloat(before.slice(2)), n1 = parseFloat(after.slice(2));
+    check(Math.abs(n1 - n0 / 2) < 0.15, `halving the SHOUT bar size halves the readout live: "${after}"`);
+    await shot('5-difficulty-readout');
+    await page.evaluate(() => { const n = document.getElementById('an_shout_bar_size'); n.value = '1000'; n.dispatchEvent(new Event('change')); });
+    await page.waitForFunction((b) => document.querySelector('#arenaTuneGroups .tune-readout[data-group="shout_difficulty"]')?.textContent === b, before, { timeout: 5000 }).catch(() => {});
+  }
+
   // failing tuning edit: reverted, row marked failed, Save must not report success
   await page.route('**/api/audio/tuning', async (r) => {
     if (r.request().method() === 'POST') await r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":false,"error":"value rejected (test)"}' });

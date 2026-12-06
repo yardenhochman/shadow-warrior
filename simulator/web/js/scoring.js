@@ -5,7 +5,7 @@
 // * SHOUT bar: shout_points_per_sec x shout seconds x shoutModifier, loses energy_decay_per_sec only after shout_drain_grace_sec of silence,
 //   full starts the FIGHT.
 // * FIGHT bar: starts at 0 in FIGHT, filled by punches and shouts, never decays; on reaching
-//   energy_bar_size it resets to 0 (surplus dropped) and counts a fill.
+//   fight_bar_size it resets to 0 (surplus dropped) and counts a fill. The SHOUT bar's size is shout_bar_size.
 // The brain does this in f32; JS uses doubles, so results can differ in the last float digits only.
 
 const clamp01 = (x) => (Number.isFinite(x) ? Math.min(Math.max(x, 0), 1) : 0);
@@ -111,7 +111,7 @@ export class Bars {
 
   /** Add points to the SHOUT bar (clamped to the size). `filled` once it is full. */
   addShout(cfg, points) {
-    const size = Math.max(cfg.energy_bar_size, 1);
+    const size = Math.max(cfg.shout_bar_size, 1);
     if (Number.isFinite(points) && points > 0) { this.shout += points * energyCurveGain(cfg, this.shout / size); this.quietSec = 0; }
     this.shout = Math.min(this.shout, size);
     return { value: this.shout, filled: this.shout + FULL_EPS >= size, fills: 0 };
@@ -120,7 +120,7 @@ export class Bars {
   /** SHOUT bar decay over dtSec: only after shout_drain_grace_sec of quiet since the last shout points, then energy_decay_per_sec (a tick crossing the grace end drains only its later part); returns the new value. */
   /** Talk fill: up to `talk_fill_cap` of the bar, no curve; at or below the cap it also resets the drain grace (holds the bar there); above it nothing. */
   addTalk(cfg, points) {
-    const size = Math.max(cfg.energy_bar_size, 1), cap = clamp01(cfg.talk_fill_cap) * size;
+    const size = Math.max(cfg.shout_bar_size, 1), cap = clamp01(cfg.talk_fill_cap) * size;
     if (this.shout <= cap) {
       if (Number.isFinite(points) && points > 0) this.shout = Math.min(this.shout + points, cap);
       if (cap > 0) this.quietSec = 0;
@@ -139,7 +139,7 @@ export class Bars {
 
   /** Add points to the FIGHT bar; on reaching the size it resets to 0 and the fill count goes up. */
   addFight(cfg, points) {
-    const size = Math.max(cfg.energy_bar_size, 1);
+    const size = Math.max(cfg.fight_bar_size, 1);
     if (Number.isFinite(points) && points > 0) this.fight += points;
     if (this.fight + FULL_EPS >= size) {
       this.fight = 0; this.fills += 1;
@@ -147,4 +147,38 @@ export class Bars {
     }
     return { value: this.fight, filled: false, fills: this.fills };
   }
+}
+
+/**
+ * SHOUT difficulty (scoring.rs shout_fill_secs): seconds of continuous shouting at loudness multiplier `mult` (1 = normal,
+ * shout_strong_max_mult = the loudest) to fill the SHOUT bar from empty: shout_bar_size / (pps x mult) x the integral of
+ * 1 / energyCurveGain over the bar (linear below the top segment, divided by its cost above). No drain, no talk fill.
+ * null when shouting adds nothing.
+ */
+export function shoutFillSecs(cfg, mult = 1) {
+  const rate = cfg.shout_points_per_sec * mult;
+  if (!(rate > 0) || !Number.isFinite(rate)) return null;
+  const k = Number.isFinite(cfg.energy_curve) ? Math.min(Math.max(cfg.energy_curve, 0), 0.8) : 0;
+  const inv = (a, b) => (k < 1e-6 ? b - a : Math.log((1 + k - 2 * k * a) / (1 + k - 2 * k * b)) / (2 * k));
+  const from = topFrom(cfg);
+  return (Math.max(cfg.shout_bar_size, 1) / rate) * (inv(0, from) + topCost(cfg) * inv(from, 1));
+}
+
+/** FIGHT difficulty (scoring.rs punches_per_round): punches at modifier `mult` to fill the round's FIGHT bar (fight_bar_size x (1 + round_hp_growth)^(round - 1)), no timing bonus, no healing. */
+export function punchesPerRound(cfg, round = 1, mult = 1) {
+  const pts = cfg.punch_points * mult;
+  if (!(pts > 0) || !Number.isFinite(pts)) return null;
+  const g = Number.isFinite(cfg.round_hp_growth) ? Math.max(cfg.round_hp_growth, 0) : 0;
+  const size = Math.min(Math.max(cfg.fight_bar_size, 1) * (1 + g) ** Math.min(round - 1, 64), 1e9);
+  return Math.max(1, Math.ceil((size - FULL_EPS) / pts));
+}
+
+/** The difficulty readouts, the same text as the brain dashboard's (scoring.rs difficulty_readouts). */
+export function difficultyText(cfg) {
+  const secs = (s) => (s == null ? 'never' : `${s.toFixed(1)} s`), n = (p) => (p == null ? 'never' : String(p));
+  const strong = Math.max(cfg.punch_strong_max_mult, 1), r = [1, 2, 3].map((k) => [punchesPerRound(cfg, k, 1), punchesPerRound(cfg, k, strong)]);
+  return {
+    shout: `≈ ${secs(shoutFillSecs(cfg, 1))} of continuous normal shouting to fill (${secs(shoutFillSecs(cfg, Math.max(cfg.shout_strong_max_mult, 1)))} at the loudest)`,
+    fight: `≈ ${n(r[0][0])} normal / ${n(r[0][1])} strong punches per round (round 2: ${n(r[1][0])} / ${n(r[1][1])}, round 3: ${n(r[2][0])} / ${n(r[2][1])})`,
+  };
 }

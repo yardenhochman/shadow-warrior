@@ -75,7 +75,7 @@ export function fillStats(cfg, dets, heldS) {
   let curveSlow = 0; for (let i = 0; i < 400; i++) curveSlow += 1 / energyCurveGain(cfg, (i + 0.5) / 400) / 400;
   return {
     counted: true, detections: dets.length, held_s: heldS, shout_s: shoutS, db, mod, pts_per_sec: pps,
-    secs_to_fill: pps > 0 ? cfg.energy_bar_size / pps * curveSlow : null,
+    secs_to_fill: pps > 0 ? cfg.shout_bar_size / pps * curveSlow : null,
     points,
   };
 }

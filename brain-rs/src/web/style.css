@@ -1123,6 +1123,7 @@ body {
 .tune-num { width: 7.5rem; flex: none; }
 .tune-row input[type=range] { width: 100%; min-height: 32px; }
 .tune-help { color: var(--text-secondary); font-size: 0.8rem; }
+.tune-readout { margin-top: 0.5rem; padding: 0.4rem 0.6rem; border-left: 3px solid var(--primary); font-weight: 600; font-size: 0.9rem; }
 @media (min-width: 900px) {
     .tune-live { position: sticky; top: 0; z-index: 5; }
 }

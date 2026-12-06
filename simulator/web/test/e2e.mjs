@@ -44,7 +44,7 @@ for (const [w, h, tag] of [[1280, 800, 'desktop'], [390, 844, 'mobile']]) {
   const shoutBtn = await page.$('#shoutBtn');
   const box = await shoutBtn.boundingBox();
   const holdShout = async (ms) => { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await sleep(ms); await page.mouse.up(); };
-  // Brain scoring (energy_bar_size 1000, 100 pts per shout-second, drain 5/s): the button's ~24 dB shout
+  // Brain scoring (shout_bar_size 1000, 100 pts per shout-second, drain 5/s): the button's ~24 dB shout
   // scores 1x, so about 10.5 s of shouting, about 16 holds of 0.7 s (~51 detections), fill the SHOUT bar.
   let holds = 0;
   while ((await page.evaluate(() => window.sim.info.energyPercentage || 0)) < 0.45) { await holdShout(700); holds++; await sleep(100); }

@@ -46,7 +46,8 @@ fn plug(name: &str, ip: &str, on_states: &[&str]) -> TasmotaPlug {
 async fn station(wled: &str, uv: &str, lights: &str) -> Station {
     let mut config = Config::default();
     config.led.shout_fx = crate::services::arena_manager::short_end_sequence_for_tests(); // FIGHT 0.3 s after a full bar
-    config.arena.energy_bar_size = 100.0;
+    config.arena.shout_bar_size = 100.0;
+    config.arena.fight_bar_size = 100.0;
     config.arena.shout_points_per_sec = 150.0; // a full-intensity 0.5 s shout (2x) fills the bar, a weak one (1.2x) does not
     config.arena.energy_decay_per_sec = 0.0;
     config.arena.energy_curve = 0.0;

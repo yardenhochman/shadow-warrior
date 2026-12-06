@@ -18,7 +18,7 @@ export const dbFromDrag = (startDb, dyUpPx) => clamp(Math.round(startDb + dyUpPx
 export function fillSecs(cfg, db) {
   if (db < cfg.shout_margin_db) return null;
   const pps = cfg.shout_points_per_sec * shoutModifier(cfg, db);
-  return cfg.energy_bar_size / Math.max(pps, 1e-6);
+  return cfg.shout_bar_size / Math.max(pps, 1e-6);
 }
 /**
  * The readout text. `measured` = the detector's dB above the floor (NaN/null when unknown). `ear` = {calibrated, dba, capped}

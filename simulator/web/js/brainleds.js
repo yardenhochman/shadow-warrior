@@ -30,7 +30,8 @@ import { defaults } from './config.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
-  'arena.energy_bar_size': 1000,
+  'arena.shout_bar_size': 1000,
+  'arena.fight_bar_size': 1000,
   'arena.shout_drain_grace_sec': 0.7,
   'arena.shout_points_per_sec': 100,
   'arena.shout_strong_ref_db': 30,

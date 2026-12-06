@@ -305,14 +305,44 @@ One energy bar, **1000 points**.
 
 ## Tunables
 
-All go in the SQLite config store (`arena` section: `energy_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
+All go in the SQLite config store (`arena` section: `shout_bar_size`, `fight_bar_size`, `energy_decay_per_sec`, `shout_drain_grace_sec`, `shout_points_per_sec`,
 `shout_strong_max_mult`, `shout_strong_ref_db`, `shout_strong_full_db`, `punch_points`, `punch_strong_max_mult`,
 `punch_ref_power`, `energy_curve`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`, `strong_punch_power`, `timing_fall_sec`, `timing_window_sec`, `timing_max_mult`, `fight_duration_sec`, `fight_inactivity_timeout_sec`, `fight_inactivity_warn_sec`, `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec`, `cooldown_duration_sec`; `punch_starts_fight` is config only) and the dashboard
 tuning UI, like the shout tuning. Changes apply to the next shout or punch; Save writes them to the database.
 
+### Difficulty
+
+The dashboard's "Game scoring & timing" starts with two groups, each with a live readout under it computed by the engine's
+own formulas (`scoring.rs` `difficulty_readouts`; the simulator's `scoring.js` `difficultyText`, same text; both tested
+against the bars' fill step):
+
+- **SHOUT difficulty**: `shout_bar_size`, `shout_points_per_sec`, `energy_curve`, `energy_top_from`, `energy_top_cost`,
+  `shout_drain_grace_sec`, `energy_decay_per_sec`, `talk_fill_min_db`, `talk_points_per_sec`, `talk_fill_cap`. Readout:
+  "≈ N s of continuous normal shouting to fill (M s at the loudest)", i.e. `shout_bar_size / (shout_points_per_sec x mult) x`
+  the integral of 1 / fill gain over the bar, no pauses, no talk fill. Loudness itself (`shout_strong_*`) is the
+  "Shout loudness" group.
+- **FIGHT difficulty**: `fight_bar_size`, `punch_points`, `punch_strong_max_mult`, `punch_ref_power`, `round_hp_growth`,
+  `round_regen_per_sec`, `fight_decay_per_sec`. Readout: "≈ N normal / M strong punches per round" for rounds 1-3 (no
+  timing bonus, no healing).
+
+| Settings | SHOUT, continuous normal shouting (loudest) |
+|----------|---------------------------------------------|
+| defaults (curve 0.35, top 10 % at cost 3) | 13.4 s (6.7 s): ~9.0 s to 90 %, ~4.4 s for the top 10 % |
+| `energy_top_cost` 2 | 11.9 s (6.0 s) |
+| `energy_top_cost` 1 (no top segment) | 10.4 s (5.2 s) |
+| `energy_curve` 0 | 12.0 s (6.0 s) |
+| `energy_curve` 0 and `energy_top_cost` 1 | 10.0 s (5.0 s) |
+
+FIGHT at the defaults: 30 normal / 6 strong punches in round 1, 39 / 8 in round 2, 51 / 11 in round 3. Real shouters pause
+to breathe and the bar drains after `shout_drain_grace_sec` (0.7 s), so a real fill takes longer than the readout.
+
+Until 6.12 one `energy_bar_size` sized both bars; a stored `energy_bar_size` still fills `shout_bar_size` and
+`fight_bar_size` where those are at their default, and the dashboard's Save drops it.
+
 | Tunable | Default | Note |
 |---------|---------|------|
-| energy bar size | 1000 | both bars |
+| SHOUT bar size | 1000 | points to start the fight (≈ 13.4 s of continuous normal shouting) |
+| FIGHT bar size | 1000 | round-1 FIGHT bar (30 normal punches); grows by `round_hp_growth` per round |
 | energy decay | 200 pts/s | SHOUT bar only, only in silence; FIGHT bar has none |
 | shout drain grace | 0.7 s | quiet time after the last detected shout before the drain starts |
 | shout points per shout-second | 100 **(initial)** | |
