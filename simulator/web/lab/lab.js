@@ -93,15 +93,21 @@ function stepModel(dt) {
   sim.t += dt;
   if (stage.kind === 'shout' && !sim.manual) {
     const shouting = sim.t < sim.shoutUntil;
-    if (sim.fullAt != null) { if (sim.t - sim.fullAt > 2.5) { sim.fullAt = null; sim.energy = 0; sim.shoutUntil = -1; } } // in the game FIGHT starts here
+    // Proto (Yarden 6.12): the bar stops at `holdAt` (99 %) and reaches 100 % only after `finishSec` of continuous shouting
+    // there (a pause longer than the drain grace restarts the count); then the end sequence plays out and FIGHT starts.
+    const g = gameOf(), endSec = protos[stage.id]?.mod.endSec?.(paramsOf(stage.id)) ?? 2.5;
+    if (sim.fullAt != null) { if (sim.t - sim.fullAt > endSec) { sim.fullAt = null; sim.energy = 0; sim.shoutUntil = -1; sim.holdT = 0; } } // in the game FIGHT starts here
     else if (shouting) {
       sim.quiet = 0;
-      sim.energy = Math.min(1, sim.energy + (cfg.shout_points_per_sec ?? 100) * sim.mult * gain(sim.energy) * dt / (cfg.energy_bar_size ?? 1000));
+      const cap = g.holdOn ? g.holdAt : 1;
+      sim.energy = Math.min(cap, sim.energy + (cfg.shout_points_per_sec ?? 100) * sim.mult * gain(sim.energy) * dt / (cfg.energy_bar_size ?? 1000));
+      if (g.holdOn && sim.energy >= cap - 1e-6) { sim.holdT = (sim.holdT ?? 0) + dt; if (sim.holdT >= g.finishSec) sim.energy = 1; }
       sim.level = 0.55 + 0.25 * Math.sin(sim.t * 9) ** 2;
       if (!sim.lastDet || sim.t - sim.lastDet > 0.3) { sim.lastDet = sim.t; sim.shouts.push({ id: ++sim.id, intensity: 0.7 + 0.3 * (sim.mult - 1) }); if (sim.shouts.length > 8) sim.shouts.shift(); }
       if (sim.energy >= 0.999) { sim.energy = 1; sim.fullAt = sim.t; }
     } else {
       sim.quiet += dt; sim.level = Math.max(0, sim.level - dt * 4);
+      if (sim.quiet > (cfg.shout_drain_grace_sec ?? 0.7)) sim.holdT = 0;
       if (sim.quiet > (cfg.shout_drain_grace_sec ?? 0.7)) sim.energy = Math.max(0, sim.energy - (cfg.energy_decay_per_sec ?? 200) * dt / (cfg.energy_bar_size ?? 1000));
     }
     const el = $('in-energy'); if (el && document.activeElement !== el) { el.value = sim.energy; el.parentElement.querySelector('output').textContent = sim.energy.toFixed(2); }
@@ -234,6 +240,8 @@ function select(parent, label, options, value, onChange) {
 // What Yarden set per stage (bar fill, meter, auto punch, cooldown progress) survives a page refresh.
 const insKey = () => `swlab:in:${stage.id}`, ins = () => store.get(insKey()) || {};
 const saveIn = (k, v) => { const o = ins(); o[k] = v; store.set(insKey(), o); };
+const gameOf = () => ({ holdOn: 1, holdAt: 0.99, finishSec: 3, ...(store.get('swlab:game') || {}) });
+const saveGame = (k, v) => store.set('swlab:game', { ...gameOf(), [k]: v });
 function restoreInputs() {
   const o = ins();
   if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; }
@@ -248,6 +256,9 @@ function buildInputs() {
   if (stage.kind === 'standby') buttons(box, [['התחל נשימה מחדש', () => { sim.elapsed0 = sim.t; }]]);
   if (stage.kind === 'shout') {
     slider(box, { label: 'מילוי הבר', min: 0, max: 1, step: 0.01, def: 0, value: o.energy ?? 0 }, (v) => { sim.manual = true; sim.energy = v; sim.fullAt = null; saveIn('energy', v); }, 'in-energy');
+    const g = gameOf();
+    slider(box, { label: 'משחקיות: הבר נעצר ב- (1 = בלי עצירה)', min: 0.9, max: 1, step: 0.005, def: 0.99, value: g.holdOn ? g.holdAt : 1 }, (v) => { saveGame('holdAt', Math.min(v, 0.999)); saveGame('holdOn', v < 1 ? 1 : 0); });
+    slider(box, { label: 'משחקיות: שניות צעקה רצופה שם כדי לסיים', min: 0.5, max: 10, step: 0.5, def: 3, value: g.finishSec }, (v) => saveGame('finishSec', v));
     slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: o.level ?? 0 }, (v) => { sim.level = v; saveIn('level', v); });
     buttons(box, [
       ['צעקה 1 ש׳', () => shout(1, 1)], ['צעקה 3 ש׳', () => shout(3, 1)], ['צעקה חזקה עד הסוף', () => shout(30, 2)], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }],

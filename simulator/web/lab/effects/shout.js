@@ -131,6 +131,9 @@ function cycColour(cols, u, hard) {
   return [lerp(a[0], b[0], e), lerp(a[1], b[1], e), lerp(a[2], b[2], e)];
 }
 
+/** Seconds the end sequence lasts (the lab waits this long before FIGHT would start). */
+export function endSec(p) { return p.blast > 0 ? (p.blinkN > 0 ? p.blinkN / Math.min(3, p.blinkHz) : 0) + p.fireSec + p.mushSec + p.fwSec : 0.5; }
+
 export function render(t, inp, out) {
   const p = inp.p, s = inp.state, n = inp.n, dt = Math.max(0, inp.dt);
   const x = clamp(Number.isFinite(inp.energy) ? inp.energy : 0, 0, 1);
