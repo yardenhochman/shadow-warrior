@@ -51,7 +51,7 @@ async function loadProto(name, force = false) {
 const states = {};
 const paramsOf = (name) => {
   const defs = protos[name]?.mod.params || [], saved = store.get(`swlab:p:${name}`) || {}, out = {};
-  for (const d of defs) out[d.key] = Number.isFinite(saved[d.key]) ? saved[d.key] : d.def;
+  for (const d of defs) out[d.key] = d.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(saved[d.key] ?? '') ? saved[d.key] : d.def) : Number.isFinite(saved[d.key]) ? saved[d.key] : d.def;
   return out;
 };
 let watchBusy = false;
@@ -176,6 +176,41 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', release);
 
 // ---------------------------------------------------------------- UI
+// Colour param: swatches (colours already used in the game + recommended ones) plus a free picker.
+function colorPick(parent, { label, def, value }, onInput) {
+  const w = document.createElement('div'); w.className = 'cpick';
+  const head = document.createElement('div'); head.className = 'cphead';
+  const name = document.createElement('span'); name.textContent = label;
+  const free = document.createElement('input'); free.type = 'color'; free.value = value ?? def;
+  const hex = document.createElement('output'); hex.textContent = free.value;
+  head.append(name, hex, free); w.append(head);
+  const set = (c) => { free.value = c; hex.textContent = c; for (const b of w.querySelectorAll('.sw')) b.classList.toggle('on', b.dataset.c === c); onInput(c); };
+  free.oninput = () => set(free.value);
+  for (const [title, list] of PALETTE) {
+    const t = document.createElement('div'); t.className = 'cptitle'; t.textContent = title; w.append(t);
+    const row = document.createElement('div'); row.className = 'swrow';
+    for (const [c, n] of list) {
+      const b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c; b.title = n; b.style.background = c;
+      b.classList.toggle('on', c === free.value);
+      const l = document.createElement('span'); l.textContent = n; b.append(l);
+      b.onclick = () => set(c); row.append(b);
+    }
+    w.append(row);
+  }
+  parent.append(w);
+}
+const PALETTE = [
+  ['בשימוש במשחק', [
+    ['#ff6b00', 'Inferno צעקה'], ['#1f4dff', 'Storm צעקה'], ['#ff149e', 'Neon צעקה'], ['#80adff', 'Ice צעקה'],
+    ['#40ff14', 'Retro צעקה'], ['#ff3800', 'Classic צעקה'], ['#ff0000', 'נשימת המתנה'], ['#ffcc00', 'צהוב צינון'],
+    ['#ffd500', 'צהוב מילוי (50)'], ['#bfd9ff', 'חשמל כחלחל'], ['#ff8c14', 'ענבר מכה'], ['#ffffff', 'לבן פיצוץ'],
+  ]],
+  ['מומלצים לחשמל ואנרגיה', [
+    ['#fff200', 'צהוב לימון'], ['#ffb000', 'ענבר חם'], ['#fff1c1', 'לבן חם'], ['#e0f4ff', 'לבן קר'],
+    ['#00e5ff', 'ציאן חשמלי'], ['#3d7bff', 'כחול ברק'], ['#8a3dff', 'סגול פלזמה'], ['#ff00c8', 'מג׳נטה'],
+    ['#ff3000', 'אדום-כתום לוהט'], ['#7dff00', 'ירוק רעלי'],
+  ]],
+];
 function slider(parent, { key, label, min, max, step, def, value }, onInput, id) {
   const w = document.createElement('label'); w.className = 'slider';
   const s = document.createElement('span'); s.textContent = label;
@@ -241,7 +276,7 @@ function buildParams() {
     box.append(bar);
   }
   let group = null;
-  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } slider(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); }); }
+  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); }); }
   if (!defs.length) box.textContent = 'This effect declares no params.';
 }
 $('resetParams').onclick = () => { store.set(`swlab:p:${stage.id}`, {}); buildParams(); };

@@ -4,13 +4,14 @@
 // Iteration 2 (Yarden in the lab): no colour cycling at the end; less colour (lower whitening);
 // the flicker starts around 1/3, slow, and speeds up and deepens especially in the last fifth;
 // electricity from 1/2. `flickStyle` and `elecStyle` choose between alternative looks (0 = off).
-import { SCENES, clamp, hsv } from '../fxlib.js';
+import { SCENES, clamp } from '../fxlib.js';
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 
 export const meta = { title: 'SHOUT מיכל טעינה', note: 'הפרמטרים מקובצים לפי אפקט: מילוי, הבהוב, חשמל, פיצוץ.' };
 export const params = [
   { group: 'צבע', key: 'useScene', label: 'צבע הסצנה (1) או צבע משלי (0)', min: 0, max: 1, step: 1, def: 0 },
-  { group: 'צבע', key: 'hue', label: 'גוון (0 אדום, 30 כתום, 50 צהוב, 120 ירוק, 210 כחול, 300 ורוד)', min: 0, max: 360, step: 1, def: 50 },
-  { group: 'צבע', key: 'sat', label: 'רוויה', min: 0, max: 1, step: 0.01, def: 1 },
+  { group: 'צבע', key: 'fillColor', type: 'color', label: 'צבע המילוי', def: '#ffd500' },
+  { group: 'צבע', key: 'elecColor', type: 'color', label: 'צבע החשמל', def: '#bfd9ff' },
   { group: 'מילוי', key: 'whiten', label: 'הלבנה בבר מלא', min: 0, max: 1, step: 0.01, def: 0.42 },
   { group: 'מילוי', key: 'lo', label: 'בהירות הקו בהתחלה', min: 0.2, max: 1, step: 0.01, def: 0.8 },
   { group: 'מילוי', key: 'hi', label: 'בהירות הקו בבר מלא', min: 0.2, max: 1, step: 0.01, def: 1.0 },
@@ -31,7 +32,6 @@ export const params = [
   { group: 'ברק עולה (סגנון 3)', key: 'boltRate', label: 'כמה ברקים בשנייה בבר מלא', min: 0.2, max: 10, step: 0.1, def: 1.5 },
   { group: 'ברק עולה (סגנון 3)', key: 'boltSpeed', label: 'מהירות עלייה (נורות בשנייה)', min: 10, max: 400, step: 5, def: 90 },
   { group: 'ברק עולה (סגנון 3)', key: 'boltTail', label: 'אורך הזנב (נורות)', min: 2, max: 60, step: 1, def: 14 },
-  { group: 'חשמל', key: 'elecBlue', label: 'גוון כחול', min: 0, max: 1, step: 0.05, def: 1 },
   { group: 'פיצוץ בסוף', key: 'blast', label: 'משך (שניות, 0 כבוי)', min: 0, max: 5, step: 0.1, def: 1.2 },
 ];
 
@@ -51,7 +51,7 @@ function flick(p, x) {
 export function render(t, inp, out) {
   const p = inp.p, s = inp.state, n = inp.n, dt = Math.max(0, inp.dt);
   const x = clamp(Number.isFinite(inp.energy) ? inp.energy : 0, 0, 1);
-  const c = p.useScene ? (SCENES[inp.scene]?.shout ?? SCENES.inferno.shout) : hsv(p.hue, p.sat, 1);
+  const c = p.useScene ? (SCENES[inp.scene]?.shout ?? SCENES.inferno.shout) : hexRgb(p.fillColor);
   s.arcs ??= [];
   if (s.blastAge != null) { s.blastAge += dt; if (s.blastAge >= s.blastSec) s.blastAge = null; }
   if (x >= 0.999 && !s.fired) { s.fired = true; s.blastSec = p.blast; s.blastAge = p.blast > 0 ? 0 : null; }
@@ -73,7 +73,7 @@ export function render(t, inp, out) {
   } else s.ph = 0;
 
   // Electricity: bright white/blue-white events inside the fill, more often as the bar rises.
-  const ec = [lerp(1, 0.75, p.elecBlue), lerp(1, 0.85, p.elecBlue), 1];
+  const ec = hexRgb(p.elecColor);
   if (p.elecStyle > 0 && x >= p.elecAt && lit > 4) {
     const k = (x - p.elecAt) / Math.max(1e-3, 1 - p.elecAt);
     if (p.elecStyle === 3) {

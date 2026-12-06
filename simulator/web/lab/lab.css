@@ -51,3 +51,13 @@ select { font: inherit; color: var(--fg); background: var(--card); border: 1px s
 .ptabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; position: sticky; top: 0; background: var(--card); padding: 4px 0; z-index: 1; }
 .ptabs button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; }
 .ptabs button.on { background: var(--line); font-weight: 600; }
+.cpick { margin: 8px 0 12px; }
+.cphead { display: flex; align-items: center; gap: 8px; unicode-bidi: plaintext; }
+.cphead span { flex: 1; }
+.cphead output { font-family: monospace; font-size: 12px; opacity: .8; }
+.cphead input[type=color] { width: 44px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 0; }
+.cptitle { font-size: 12px; opacity: .7; margin: 8px 0 4px; unicode-bidi: plaintext; }
+.swrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.sw { position: relative; height: 44px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; padding: 0; overflow: hidden; }
+.sw span { position: absolute; inset: auto 0 0 0; font-size: 9px; line-height: 1.2; padding: 2px; background: rgba(0,0,0,.55); color: #fff; unicode-bidi: plaintext; }
+.sw.on { border-color: var(--fg, #fff); box-shadow: 0 0 0 2px var(--card); }
