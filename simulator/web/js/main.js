@@ -323,6 +323,7 @@ initShoutDrag({ btn: shoutBtn, cfg, pad: () => padUi, enabled: () => !BRAIN,
 // Shout pad: a synthesized voice to the speakers and, through the real front-end, into the detector
 // (in brain mode: sound plus an approximate POST /api/arena/shout, the brain has its own mic).
 padUi = initShoutPad({ $, ensureCtx: () => sfx.ensure(), feats, cfg, log, isBrain: BRAIN, brainClient: () => brain, prefs, savePrefs, remote: () => remote, spl,
+  voiceLevel: () => sfx.level('shout'), // the held SHOUT button's voice is a Shout sound: silent while that channel is off (Yarden 6.12)
   onCfg: (key, v) => remote?.local('prefs', key, v), // Speaker volume / Detector level offset: the engine's on a remote
   // a loudness demo needs the SHOUT bar to listen: from IDLE / COOLDOWN go to WARMING first (the Plan's "stay" hold is unaffected)
   prepare: () => { if (!BRAIN && !remote?.active && sm.currentState !== S.Warming && sm.currentState !== S.Fight) jumpTo('WARMING'); } });

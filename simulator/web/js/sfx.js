@@ -19,7 +19,7 @@ export const MIX_CHANNELS = [
   { id: 'music', name: 'Fight music', group: 'Music', note: 'Playlist (or the synth loop)' },
   { id: 'punch', name: 'Punch', group: 'Fight' },
   { id: 'open', name: 'Fight start', group: 'Fight' },
-  { id: 'shout', name: 'Shout chime', group: 'Fight' },
+  { id: 'shout', name: 'Shout sounds', group: 'Fight', note: 'Chime + the held SHOUT voice' },
   { id: 'defeat', name: 'Defeat stinger', group: 'Fight', note: 'Game ends with no K.O.' },
   { id: 'wind', name: 'Night wind', group: 'Ambience', note: 'IDLE, nobody here' },
   { id: 'heart', name: 'Heartbeat', group: 'Ambience', note: 'FIGHT about to time out (fading)' },

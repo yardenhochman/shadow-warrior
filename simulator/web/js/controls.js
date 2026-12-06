@@ -43,7 +43,7 @@ export const GROUPS = [
  * `preview2`: a second ▶ preview button { id, name, title } (main.js LIGHT_PREVIEWS[id]).
  */
 export const ITEMS = [
-  { id: 'sound.shout', group: 'reactions', name: 'Shout chime', desc: 'The chime that plays on every detected shout. Off by default (Yarden 5.12: nobody could tell what it was); turn it on to hear it.', tags: ['sound', 'shout'], mixId: 'shout', defaultOff: true },
+  { id: 'sound.shout', group: 'reactions', name: 'Shout sounds', desc: 'The chime that plays on every detected shout, and the voice a held SHOUT button (or the Shout pad) plays through the PC speakers. Off by default (Yarden 5.12: nobody could tell what the chime was; 6.12: the held-shout voice is annoying); the shout still counts when off, and the loudness demos still play.', tags: ['sound', 'shout'], mixId: 'shout', defaultOff: true },
   { id: 'light.shout', group: 'reactions', name: 'Shout flash on the LEDs (SHOUT bar kick, FIGHT teal ripple)', desc: 'What the LED columns show when a shout is detected: a kick on the SHOUT bar, a teal ripple in the fight.', tags: ['lights', 'shout'] },
   { id: 'sound.punch', group: 'reactions', name: 'Punch sound', desc: 'The thump or crack of every punch.', tags: ['sound', 'punch'], mixId: 'punch', select: 'impactSel' },
   { id: 'light.punch', group: 'reactions', name: 'Punch response (FIGHT master)', desc: 'Master switch of every punch light in FIGHT: with it off a punch shows nothing, whatever the items below say. The presets\' own random punch effects (blip, slash, thunder...) are retired: each punch is the flash, rise and fall below. Strength slider = how bright punch lights and screen flashes are.', tags: ['lights', 'punch'], slider: 'hit_fx_intensity' },

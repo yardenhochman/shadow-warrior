@@ -26,7 +26,7 @@ export const PAD_LOST_MS = 500;   // engine: no update for this long = the remot
 const PAD_STATE_KEEP_MS = 2000;   // engine: keep reporting the detector reading this long after a remote shout
 const METER_HOLD_FRAMES = 6;      // readout = the loudest of the last ~100 ms of frames (a steady number)
 
-export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null, prepare = () => {}, spl = null, onCfg = () => {} }) {
+export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClient, prefs, savePrefs, remote = () => null, prepare = () => {}, spl = null, onCfg = () => {}, voiceLevel = () => 1 }) {
   const pad = $('padArea'), mark = $('padMark');
   const state = { tone: prefs.padTone && TONES[prefs.padTone] ? prefs.padTone : 'AH', speaker: prefs.padSpeaker ?? 0.6, offsetDb: prefs.padOffsetDb ?? 0 };
   const records = [];
@@ -48,6 +48,9 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
   /** Set the speaker gain for hold `h` (calibrated: the plan; else the Speaker volume slider) and note what the ear gets in h.ear. */
   function earApply(h) {
     if (!engine || isBrain) return;
+    // The voice a held SHOUT button / the pad plays through the PC speakers follows the Shout sounds channel (off by default, Yarden 6.12:
+    // "the annoying shout sound is back"); a loudness demo plays anyway. The detector path (det -> tap) is not affected.
+    engine.out.gain.value = h.demo ? 1 : voiceLevel();
     const cal = spl?.cal;
     if (!cal || (h.clip && !h.src)) { engine.spk.gain.value = state.speaker; h.ear = { calibrated: false }; return; }
     const n = earN(h);
@@ -73,10 +76,11 @@ export function initShoutPad({ $, ensureCtx, feats, cfg, log, isBrain, brainClie
       const spk = ctx.createGain(); spk.gain.value = state.speaker;      // speaker volume
       const det = ctx.createGain(); det.gain.value = lin(state.offsetDb); // detector level offset
       const tap = ctx.createGain();                                      // what the front-end hears
-      node.connect(spk, 0); spk.connect(ctx.swOut || ctx.destination); // swOut: the Stop installation gate (sfx.js)
+      const out = ctx.createGain(); out.gain.value = isBrain ? 1 : voiceLevel(); // the Shout sounds channel (earApply); spk stays the volume/calibration gain
+      node.connect(spk, 0); spk.connect(out); out.connect(ctx.swOut || ctx.destination); // swOut: the Stop installation gate (sfx.js)
       node.connect(det, 0); det.connect(tap);
       node.connect(tap, 1);                                              // quiet-room bed, detector path only
-      engine = { ctx, node, spk, det, tap, tapOn: false };
+      engine = { ctx, node, spk, out, det, tap, tapOn: false };
       return engine;
     })();
     return enginePromise;
