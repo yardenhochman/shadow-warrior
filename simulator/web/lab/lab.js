@@ -335,7 +335,12 @@ function timeline(box, name, defs) {
   const cur = document.createElement('div'); cur.className = 'tl-cur'; track.append(cur);
   for (const t of [0, 25, 50, 75, 100]) { const m = document.createElement('span'); m.className = 'tl-tick'; m.style.left = `${t}%`; m.textContent = `${t}%`; track.append(m); }
   row.append(lab, track); area.append(row);
-  tlCursor = (x) => { if (!cur.isConnected) { tlCursor = null; return; } cur.style.left = `${x * 100}%`; };
+  tlCursor = (x) => {
+    if (!cur.isConnected) { tlCursor = null; return; }
+    cur.style.left = `${x * 100}%`;
+    const p = get();   // light up the rows whose effect runs at the current fill
+    for (const r of rows) { const a = r.point ? 0.999 : p[r.from], b = r.point || !r.to ? 1 : p[r.to]; r.el.classList.toggle('live', (r.on ? p[r.on] > 0 : true) && x >= a && x <= b); }
+  };
   draw();
 }
 

@@ -90,3 +90,5 @@ select { font: inherit; color: var(--fg); background: var(--card); border: 1px s
 .more.inline canvas { width: 44px; height: min(68vh, 640px); }
 @media (max-width: 520px) { .more.inline canvas { width: 26px; height: 58vh; } .more.inline, .more.inline .row { gap: 5px; } }
 figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
+.tl-row.live .tl-label { color: var(--acc); font-weight: 600; }
+.tl-row.live .tl-bar { opacity: 1; box-shadow: 0 0 0 2px var(--acc); }
