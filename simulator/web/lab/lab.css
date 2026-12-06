@@ -48,3 +48,6 @@ select { font: inherit; color: var(--fg); background: var(--card); border: 1px s
 
 .pgroup { margin: 14px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; unicode-bidi: plaintext; }
 .pgroup:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.ptabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; position: sticky; top: 0; background: var(--card); padding: 4px 0; z-index: 1; }
+.ptabs button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; }
+.ptabs button.on { background: var(--line); font-weight: 600; }

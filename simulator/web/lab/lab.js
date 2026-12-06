@@ -228,8 +228,20 @@ function buildParams() {
   $('fxFile').textContent = `effects/${name}.js`;
   $('stageTitle').textContent = protos[name]?.mod.meta?.title || stage.label;
   $('stageNote').textContent = protos[name]?.mod.meta?.note || '';
+  const groups = [...new Set(defs.map((d) => d.group).filter(Boolean))];
+  let pick = store.get(`swlab:pg:${name}`) || 'הכול';
+  if (pick !== 'הכול' && !groups.includes(pick)) pick = 'הכול';
+  if (groups.length > 1) {
+    const bar = document.createElement('div'); bar.className = 'ptabs';
+    for (const g of ['הכול', ...groups]) {
+      const b = document.createElement('button'); b.textContent = g; b.classList.toggle('on', g === pick);
+      b.onclick = () => { store.set(`swlab:pg:${name}`, g); buildParams(); };
+      bar.append(b);
+    }
+    box.append(bar);
+  }
   let group = null;
-  for (const d of defs) { if (d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } slider(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); }); }
+  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } slider(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; store.set(`swlab:p:${name}`, s); }); }
   if (!defs.length) box.textContent = 'This effect declares no params.';
 }
 $('resetParams').onclick = () => { store.set(`swlab:p:${stage.id}`, {}); buildParams(); };
