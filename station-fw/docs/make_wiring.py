@@ -107,14 +107,14 @@ text(rails["GND"] + 16, 580, "star GND pad", 10, "middle", GRN)
 # ---- 3V3 filter: devkit 3V3 -> R3 -> VMIC rail ----------------------------------------
 y = left["3V3"]
 poly([(ex0 - 12, y), (404, y)], PWR)
-resistor_h(350, y, "R3", "50 ohm")
+resistor_h(350, y, "R3", "47 ohm")
 poly([(360, y), (140, y)], PWR)
 dot(140, y, PWR)
 cap(320, y, -1, "C1", "10 uF", -1)
 dot(320, y, PWR)
 cap(270, y, -1, "C2", "100 nF", -1)
 dot(270, y, PWR)
-text(330, 190, "mic supply RC filter (50 ohm + 10 uF), fc ~ 300 Hz", 10, "middle", GRN)
+text(330, 190, "mic supply RC filter (47 ohm + 10 uF), fc ~ 340 Hz", 10, "middle", GRN)
 
 # ---- I2S signals from devkit -----------------------------------------------------------
 for pin, rail, val, ref in (("GPIO33", "DOUT", None, None), ("GPIO25", "LRCL", None, None), ("GPIO26", "BCLK", None, None)):
