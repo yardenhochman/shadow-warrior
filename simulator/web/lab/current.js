@@ -9,6 +9,7 @@ import { scorePunch } from '../js/scoring.js';
 import { stripFrame } from '../js/live.js';
 import { OutputSmoother } from '../js/led-wasm/shadow_warrior_led_wasm.js';
 import { beatStyle, BEAT_STYLE } from '../js/beatlayer.js';
+import { shoutDb } from './shoutdb.js';
 
 const FIGHTISH = new Set(['fight', 'punch', 'rise', 'flash', 'fullstrip', 'ko']);
 
@@ -54,7 +55,9 @@ export class Current {
     else if (this.stage === 'cooldown') { bl.lastFightPreset = this.scene || 'classic'; bl.cooldownFrame(rig, inp.progress, inp.elapsed); }
     else if (this.stage === 'shout') {
       for (const s of inp.shouts) if (s.id > this.shoutSeen) { this.shoutSeen = s.id; bl.shout({ intensity: s.intensity }); }
-      if (bl.r) { bl.r.shout_level(Math.max(0, Math.min(1, inp.level))); }
+      // the dB the game gives shout_level is what lifts the white head (the shout multiplier is the scoring's modifier of that dB):
+      // the lab's input is the multiplier, so hand the renderer the dB that scoring maps back to it (the inverse of ShoutScoring::modifier)
+      if (bl.r) bl.r.shout_level(Math.max(0, Math.min(1, inp.level)), shoutDb(cfg, inp.mult));
       bl.render(dt, rig, inp.energy, 1);
     } else {
       if (inp.beat?.grid && !bl.beatGrids.lab) { bl.beatGrids = { lab: inp.beat.grid }; bl.beatFile = undefined; }

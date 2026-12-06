@@ -2,7 +2,9 @@
 // lit height, the festive sparks, and the timing segment; the strong punch's sparks (the game seeds them with an accent id the lab does not have) are
 // compared away from their zone.    node simulator/web/lab/test/rise_check.mjs
 import { wasm } from './wasm_node.mjs';
-import * as fx from '../effects/rise.js';
+import * as fxNew from '../effects/rise.js';
+import { oldLookWasm, pinOlderLook } from './oldlook.mjs';
+const fx = oldLookWasm('rise', fxNew);   // 7.12: the lab's defaults are the game's new look; this check compares the game's OLDER look (set_punch_param, pinOlderLook) with the lab at the same numbers
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 const w = await wasm(), cfg = defaults();
@@ -19,7 +21,7 @@ function fire(r, power, fall = 1) {
 }
 /** punches: [[frame, power]]; compares frames 1..frames; `mask(k, i, pu)` false = skip the LED */
 function run(label, punches, frames, over = {}, { sparksOff = false, skipAbove = null, bag = 0 } = {}) {
-  const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(0, false, over.flashMs ?? 130); r.render(DT);
+  const r = pinOlderLook(new w.LedRenderer(1, N, 'fight', 'inferno')); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(0, false, over.flashMs ?? 130); r.render(DT);
   const p = { ...D, look: 1, ...over }; const state = {}, pus = [];
   let worst = 0, off = 0, total = 0, lit = 0, tf = Math.fround(Math.fround(DT) + Math.fround(DT));   // the renderer's own clock is a running f32 sum of dt (one warm-up frame before frame 1)
   for (let k = 1; k <= frames; k++) {

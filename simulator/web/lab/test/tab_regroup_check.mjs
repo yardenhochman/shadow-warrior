@@ -23,6 +23,7 @@ import * as FX from '../fightfx.js';
 import { LAYERS, layerDefs } from '../punchlayers.js';
 import { STAGES, LEGACY, resolveStage, STAGE_OVERRIDES, SECTIONS, itemDefs, DEPS } from '../tabs.js';
 import { StripPipe } from '../pipeline.js';
+import { oldLook, OLD as OLDVAL } from './oldlook.mjs';
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 
@@ -41,6 +42,9 @@ try {
   O = { fx: await import(join(b, 'fightfx.js')), mods: Object.fromEntries(await Promise.all(['fight', 'punch', 'rise', 'flash', 'tierfx', 'fullstrip', 'ko'].map(async (n) => [n, await import(join(b, `effects/${n}.js`))]))) };
 } catch (e) { check(false, `could not load the old version ${OLD} from git: ${e.message}`); }
 const NEWM = { fight: FIGHT, punch: PUNCH, rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX, fullstrip: FULL, dance: DANCE };
+// 7.12: the lab's defaults of flash / rise / the effects table became the game's values (Yarden's 6.12 look), the old tree's are the old ones. The frame
+// comparisons run the new files at the OLD defaults (oldlook.mjs: same code, old values); section 2 below checks the moved defaults on their own.
+const NEWF = { ...NEWM, fight: oldLook('fight', FIGHT), rise: oldLook('rise', RISE), flash: oldLook('flash', FLASH) };
 
 // ---------------------------------------------------------------- the lab's harness (lab.js frame / makeSub / paramsOf), the same for both trees
 const DT = 1 / 30, N = 180, COLS = 5, cfg = defaults();
@@ -79,34 +83,37 @@ if (O) {
   const om = O.mods;
   for (const [label, over, park, scene] of [['defaults, fill from the punches', {}, null, 'inferno'], ['tuned (dance style, 3 effects, flash / rise colours, duck), fill parked 0.7, storm', TUNED, 0.7, 'storm']]) {
     const base = { over, park, scene };
-    const A = frames(om, O.fx, 'fight', base), B = frames(NEWM, FX, 'fight', { ...base, forced: ov('fight') });
+    const A = frames(om, O.fx, 'fight', base), B = frames(NEWF, FX, 'fight', { ...base, forced: ov('fight') });
     let d = cmp(A, B); check(!d && lit(A) > 40, `FIGHT יחד = old FIGHT with "show the punch" on: ${label} (${A.length} frames x 5 columns, ${lit(A)} lit)${d ? `: ${d}` : ''}`);
-    const A2 = frames(om, O.fx, 'punch', { ...base, over: { ...over, punch: { ...over.punch, dance: 0 } } }), B2 = frames(NEWM, FX, 'punch', { ...base, forced: ov('punch') });
+    const A2 = frames(om, O.fx, 'punch', { ...base, over: { ...over, punch: { ...over.punch, dance: 0 } } }), B2 = frames(NEWF, FX, 'punch', { ...base, forced: ov('punch') });
     d = cmp(A2, B2); check(!d && lit(A2) > 40, `מכה = old full-punch tab with the dance off: ${label} (${lit(A2)} lit)${d ? `: ${d}` : ''}`);
-    const A3 = frames(om, O.fx, 'punch', { ...base, over: { ...over, punch: { ...over.punch, dance: 1, flash: 0, rise: 0, tier: 0 } } }), B3 = frames(NEWM, FX, 'dance', { ...base, forced: ov('dance') });
+    const A3 = frames(om, O.fx, 'punch', { ...base, over: { ...over, punch: { ...over.punch, dance: 1, flash: 0, rise: 0, tier: 0 } } }), B3 = frames(NEWF, FX, 'dance', { ...base, forced: ov('dance') });
     d = cmp(A3, B3); check(!d && lit(A3) > 40, `ריקוד (growth 0) = old full-punch tab with the punch layers off: ${label} (${lit(A3)} lit)${d ? `: ${d}` : ''}`);
   }
   // the tab with the dance off is dark without a punch, and the dance tab draws no punch layer
-  const dark = frames(NEWM, FX, 'punch', { forced: ov('punch'), script: [], nFrames: 60 });
+  const dark = frames(NEWF, FX, 'punch', { forced: ov('punch'), script: [], nFrames: 60 });
   check(dark.every((fr) => fr.every((c) => c.every((v) => v === 0))), 'מכה: with no punch the strip is dark (no dance behind the punch)');
-  const dn = frames(NEWM, FX, 'dance', { forced: ov('dance'), script: [{ t: 0.1, power: 95 }], nFrames: 12, over: { punch: { duck: 1 } } }), fullDance = frames(NEWM, FX, 'fight', { forced: { ...ov('fight'), punch: { dance: 1, flash: 0, rise: 0, tier: 0 } }, script: [{ t: 0.1, power: 95 }], nFrames: 12, over: { punch: { duck: 1 } } });
+  const dn = frames(NEWF, FX, 'dance', { forced: ov('dance'), script: [{ t: 0.1, power: 95 }], nFrames: 12, over: { punch: { duck: 1 } } }), fullDance = frames(NEWF, FX, 'fight', { forced: { ...ov('fight'), punch: { dance: 1, flash: 0, rise: 0, tier: 0 } }, script: [{ t: 0.1, power: 95 }], nFrames: 12, over: { punch: { duck: 1 } } });
   check(cmp(dn, fullDance) === null && dn.slice(5).every((fr) => fr.every((c) => c.every((v) => v <= 1))), 'ריקוד: a punch of 95 draws neither the flash nor the rise (the frames are the dance alone)');
-  const withPunch = frames(NEWM, FX, 'fight', { forced: ov('fight'), script: [{ t: 0.1, power: 95 }], nFrames: 12 });
+  const withPunch = frames(NEWF, FX, 'fight', { forced: ov('fight'), script: [{ t: 0.1, power: 95 }], nFrames: 12 });
   check(cmp(dn, withPunch) !== null, 'harness sensitivity: FIGHT יחד with the same punch differs from the dance alone');
   // growth 1 (fullstrip) = the old full-strip tab at the level the follower parks (no punches, so no duck)
   const lvl = 0.6, bg = lvl * lvl * (3 - 2 * lvl);
-  const F0 = frames(om, O.fx, 'fullstrip', { script: [], nFrames: 90, extra: () => ({ bgManual: bg }) }), F1 = frames(NEWM, FX, 'dance', { script: [], nFrames: 90, park: lvl, over: { dance: { growth: 1 } }, forced: ov('dance') });
+  const F0 = frames(om, O.fx, 'fullstrip', { script: [], nFrames: 90, extra: () => ({ bgManual: bg }) }), F1 = frames(NEWF, FX, 'dance', { script: [], nFrames: 90, park: lvl, over: { dance: { growth: 1 } }, forced: ov('dance') });
   const d1 = cmp(F0, F1); check(!d1 && lit(F0) > 20, `ריקוד growth 1 = old מילוי הפס at the same level (${lit(F0)} lit)${d1 ? `: ${d1}` : ''}`);
-  const F2 = frames(NEWM, FX, 'dance', { script: SCRIPT, nFrames: 120, over: { dance: { growth: 1 } }, forced: ov('dance') }), F3 = frames(NEWM, FX, 'dance', { script: SCRIPT, nFrames: 120, over: { dance: { growth: 1 }, punch: { duck: 1 } }, forced: ov('dance') });
+  const F2 = frames(NEWF, FX, 'dance', { script: SCRIPT, nFrames: 120, over: { dance: { growth: 1 } }, forced: ov('dance') }), F3 = frames(NEWF, FX, 'dance', { script: SCRIPT, nFrames: 120, over: { dance: { growth: 1 }, punch: { duck: 1 } }, forced: ov('dance') });
   check(cmp(F2, F3) !== null, 'ריקוד growth 1: the duck param dims the dance while a punch plays');
   // the harness can fail
-  const T = frames(NEWM, FX, 'fight', { forced: ov('fight'), over: { flash: { strongColor: '#00ff40' } } }), A = frames(om, O.fx, 'fight', {});
+  const T = frames(NEWF, FX, 'fight', { forced: ov('fight'), over: { flash: { strongColor: '#00ff40' } } }), A = frames(om, O.fx, 'fight', {});
   check(cmp(A, T) !== null, 'harness sensitivity: a changed flash colour makes the frames differ from the old ones');
 
   // ------------------------------------------------------------ 2. nothing is lost
   for (const n of ['fight', 'punch', 'rise', 'flash', 'fullstrip']) {
-    const o = om[n].params, nw = NEWM[n].params, miss = o.filter((d) => { const q = nw.find((x) => x.key === d.key); return !q || q.min !== d.min || q.max !== d.max || q.def !== d.def || q.type !== d.type; });
+    const o = om[n].params, nw = NEWM[n].params, miss = o.filter((d) => { const q = nw.find((x) => x.key === d.key); return !q || q.min !== d.min || q.max !== d.max || (q.def !== d.def && !(d.key in (OLDVAL[n] || {}))) || q.type !== d.type; });
     check(miss.length === 0, `${n}.js: every old param keeps its key, range and default (stored values stay valid)${miss.length ? `: ${miss.map((d) => d.key).join(',')}` : ''}`);
+    // the defaults that moved on 7.12 to the game's values: oldlook.mjs holds the old value (it must equal the old tree's) and today's differs from it
+    const moved = Object.keys(OLDVAL[n] || {}).filter((k) => nw.some((x) => x.key === k));
+    if (moved.length) { const wrong = moved.filter((k) => { const od = o.find((x) => x.key === k), nd = nw.find((x) => x.key === k); return !od || od.def !== OLDVAL[n][k] || nd.def === od.def; }); check(wrong.length === 0, `${n}.js: ${moved.length} defaults moved to the game's values on 7.12 (${moved.join(',')}); the old ones in oldlook.mjs equal the old tree's${wrong.length ? `; WRONG: ${wrong.join(',')}` : ''}`); }
   }
 }
 {

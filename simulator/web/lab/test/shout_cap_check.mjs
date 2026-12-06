@@ -1,7 +1,9 @@
 // Check of the SHOUT flying white edge ("a hat in the wind", effects/shout.js, group "הקצה הלבן עף (עוצמת הצעקה)"): the EXISTING head LED lifts.
 // off = the frames of today; on at the quiet shout = bit-identical to off; louder = exactly the head's pixel moved up, the fill top without white,
 // no extra white, monotonic, max lift, clamped at the strip end, 5 columns equal, hidden in the end sequence, rise / fall times.    node simulator/web/lab/test/shout_cap_check.mjs
-import * as fx from '../effects/shout.js';
+import * as fxNew from '../effects/shout.js';
+import { oldLook } from './oldlook.mjs';
+const fx = oldLook('shout', fxNew);   // the cap, whitening and flicker at their pre-7.12 lab defaults (off): the lab defaults are Yarden's values now, the checks below start from "off"
 let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
 const N = 180, DT = 1 / 30, CFG = { shout_strong_max_mult: 2 };

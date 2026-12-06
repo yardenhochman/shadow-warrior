@@ -1,7 +1,9 @@
 // Frame-for-frame check of effects/flash.js (B, JS) against the game's wasm build (A): the impact flash and the echoes of fight_fx.rs for punches of
 // every kind (plain, festive, strong), compared on the LEDs above any rise or spark (the A strip also draws the rise).    node simulator/web/lab/test/flash_check.mjs
 import { wasm } from './wasm_node.mjs';
-import * as fx from '../effects/flash.js';
+import * as fxNew from '../effects/flash.js';
+import { oldLookWasm, pinOlderLook } from './oldlook.mjs';
+const fx = oldLookWasm('flash', fxNew);   // 7.12: the lab's defaults are the game's new look; this check compares the game's OLDER look (set_punch_param, pinOlderLook) with the lab at the same numbers
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 const w = await wasm(), cfg = defaults();
@@ -19,7 +21,7 @@ function fire(r, power) {
 /** A with the echoes (A1) and without (A0, strong_echoes 0) run the same punch; takeover frames are compared whole, the others as the echo light = A1 - A0
  *  (the rise and its sparks are in both, so they drop out), on the bytes A1 has not clipped. */
 function compare(power, over = {}, echoStyle = [1, 120], label = '') {
-  const mk = (echoes) => { const r = new w.LedRenderer(1, N, 'fight', scene); r.set_fx_levels(1, 1, 0, 1, 0); r.set_fight_fx(echoes, false, over.ms ?? 130); r.set_echo_style(echoStyle[0], echoStyle[1]); r.render(DT); return r; };
+  const mk = (echoes) => { const r = pinOlderLook(new w.LedRenderer(1, N, 'fight', scene)); r.set_fx_levels(1, 1, 0, 1, 0); r.set_fight_fx(echoes, false, over.ms ?? 130); r.set_echo_style(echoStyle[0], echoStyle[1]); r.render(DT); return r; };
   const r1 = mk(over.echoes ?? 3), r0 = mk(0); const sc = fire(r1, power); fire(r0, power);
   const p = { ...D, ...over }, pu = { id: 1, t: 0, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive };
   let worst = 0, off = 0, total = 0, lit = 0, take = 0;

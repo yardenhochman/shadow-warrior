@@ -14,12 +14,14 @@ import * as TIERFX from '../effects/tierfx.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, layerTimelineRows, STRONG_KEYS } from '../punchlayers.js';
 import { FightState, fxRowsOf } from '../fightfx.js';
 import { StripPipe } from '../pipeline.js';
+import { oldLook } from './oldlook.mjs';
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 
 let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
-const MODS = { fight: FIGHT, punch: PUNCH, rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX }, modOf = (fx) => MODS[fx];
+// the flash / rise / fight files at their pre-7.12 lab defaults (oldlook.mjs): these checks look for the magenta strong colour and an all-off table
+const MODS = { fight: oldLook('fight', FIGHT), punch: PUNCH, rise: oldLook('rise', RISE), ring: RING, flash: oldLook('flash', FLASH), tierfx: TIERFX }, modOf = (fx) => MODS[fx];
 const cfg = defaults(), N = 180, DT = 1 / 30, COLS = 5;
 
 // ---------------------------------------------------------------- 1. the rows
@@ -38,7 +40,7 @@ const cfg = defaults(), N = 180, DT = 1 / 30, COLS = 5;
   check(LAYERS.filter((L) => L !== strong).every((L) => layerDefs(L, modOf).every((d) => layerWrites(L, d.key).join() === L.fx)), 'every other row writes only its own file');
   check(layerDefs(strong, modOf).map((d) => d.key).join() === STRONG_KEYS.join(), 'the strong colour row shows on/off, colour, strong-from, festive-from and curve');
   check(layerDefs(strong, modOf).find((d) => d.key === 'strongColor').type === 'color' && strong.note.includes('וורוד'), 'the strong colour is a colour picker and the row carries the pink/purple note');
-  const P = { flash: Object.fromEntries(FLASH.params.map((d) => [d.key, d.def])), rise: Object.fromEntries(RISE.params.map((d) => [d.key, d.def])), ring: Object.fromEntries(RING.params.map((d) => [d.key, d.def])) };
+  const P = { flash: Object.fromEntries(MODS.flash.params.map((d) => [d.key, d.def])), rise: Object.fromEntries(MODS.rise.params.map((d) => [d.key, d.def])), ring: Object.fromEntries(RING.params.map((d) => [d.key, d.def])) };
   const S = LAYERS.map((L) => summaryOf(L, P, '#ff4d14'));
   check(S.every((s) => s.text && s.chips.length && s.chips.every((c) => /^#[0-9a-f]{6}$/i.test(c))), 'every summary line has text and valid colour swatches at the defaults');
   check(summaryOf(strong, P, '#ff4d14').chips.join() === '#ff26d9' && summaryOf(strong, { ...P, flash: { ...P.flash, strongColor: '#00ff00' } }, '#ff4d14').chips.length === 2, 'the strong colour summary shows the magenta, and flags a flash value that drifted apart');

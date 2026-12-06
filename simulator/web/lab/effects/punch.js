@@ -58,7 +58,11 @@ export function render(t, inp, out) {
   const p = inp.p, last = inp.punches[inp.punches.length - 1], fl = inp.paramsOf?.('flash') ?? {}, rp = inp.paramsOf?.('rise') ?? {};
   const doFlash = p.flash >= 1 && inRange(last, p.flashFrom, p.flashTo), doRise = p.rise >= 1 && inRange(last, p.riseFrom, p.riseTo);
   const fc = doFlash ? inp.sub('flash', t, out, { probe: true }) : null;
-  if (fc) { for (let i = 0; i < inp.n; i++) { out[i * 3] = fc[0]; out[i * 3 + 1] = fc[1]; out[i * 3 + 2] = fc[2]; } inp.sub('rise', t, null); inp.sub('ring', t, null); inp.sub('fight', t, null); return; }
+  if (fc) { for (let i = 0; i < inp.n; i++) { out[i * 3] = fc[0]; out[i * 3 + 1] = fc[1]; out[i * 3 + 2] = fc[2]; } inp.sub('rise', t, null); inp.sub('ring', t, null); inp.sub('fight', t, null);
+    // the table's effects keep their clock under the takeover too (the game's accent layer runs every frame and only the output is replaced): called first
+    // after the flash, the heat ring took its start (punch time + flash + rise top) from the first frame it saw and began 130 ms late
+    if (!(inp.opts?.accents === 0 || p.tier < 1)) inp.sub('tierfx', t, null);
+    return; }
   if (p.dance >= 1) {
     let duck = duckAt(t, last, p, fl);
     const tmp = new Float32Array(out.length);

@@ -22,15 +22,17 @@ import * as PUNCH from '../effects/punch.js';
 import * as RISE from '../effects/rise.js';
 import * as FLASH from '../effects/flash.js';
 import * as TIERFX from '../effects/tierfx.js';
+import { oldLook } from './oldlook.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), lab = join(here, '..'), OLD = 'ce6ea84';
 let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
 const KEYS = EFFECTS.map((e) => e.key), k = (key, f) => `x_${key}_${f}`;
-const on = (...keys) => Object.fromEntries(keys.map((x) => [k(x, 'on'), 1]));
+// the heat ring is on by default since 7.12 (the game's table); the rows below start from "all off" as these checks were written
+const on = (...keys) => ({ x_heat_on: 0, ...Object.fromEntries(keys.map((x) => [k(x, 'on'), 1])) });
 /** A state with the given param overrides (a partial `p` as the lab's paramsOf would give), the dance fill parked at `at.full`. */
 function state(p = {}, at = {}) {
-  const s = new FightState({}, {}); s.setStyle({}, {}, { rows: fxRowsOf(p), maxExtra: maxExtraOf(p), park: { fillOn: at.full != null, fill: at.full ?? 0 } });
+  const s = new FightState({}, {}); s.setStyle({}, {}, { rows: fxRowsOf({ x_heat_on: 0, ...p }), maxExtra: maxExtraOf(p), park: { fillOn: at.full != null, fill: at.full ?? 0 } });
   s.advance(0); return s;
 }
 const fired = (s, power) => s.punch(power, { intensity: power }).map((a) => a.fx);
@@ -39,8 +41,12 @@ const fired = (s, power) => s.punch(power, { intensity: power }).map((a) => a.fx
 {
   let any = 0;
   for (const full of [0, 0.5, 1]) for (let pw = 0; pw <= 100; pw += 5) any += fired(state({}, { full }), pw).length;
-  check(any === 0, 'defaults: nothing extra fires at any power or fill');
-  check(fxRowsOf({}).every((r) => !r.on) && fxRowsOf({}).length === 9, 'defaults: all 9 rows off');
+  check(any === 0, 'rows all off: nothing extra fires at any power or fill');
+  // the defaults since 7.12 are the game's table (fight_table.rs): the heat ring on for power 75+ at any dance fill, the other 8 rows off
+  const dRows = fxRowsOf({}), stateDef = (full) => { const st = new FightState({}, {}); st.setStyle({}, {}, { rows: dRows, maxExtra: maxExtraOf({}), park: { fillOn: true, fill: full } }); st.advance(0); return st; };
+  check(dRows.length === 9 && dRows.filter((r) => r.on).map((r) => r.key).join() === 'heat' && dRows.find((r) => r.key === 'heat').pFrom === 75, 'defaults: only the heat ring row is on (power from 75), the other 8 rows off');
+  const heatOnly = [0, 0.5, 1].every((full) => [...Array(21).keys()].every((i) => { const pw = i * 5, f = fired(stateDef(full), pw); return pw >= 75 ? f.join() === 'heat' : f.length === 0; }));
+  check(heatOnly, 'defaults: the heat ring fires at power 75+ at any fill, nothing else fires at any power');
   // the lab fills a param's default from the param definition; fxRowsOf({}) must say the same (a drifting default would show only in the UI)
   const defs = Object.fromEntries(fxTableParams('g').map((d) => [d.key, d.def]));
   check(JSON.stringify(fxRowsOf(defs)) === JSON.stringify(fxRowsOf({})) && maxExtraOf(defs) === 1, 'defaults: the params\' defaults equal fxRowsOf({}) (max extra 1)');
@@ -207,7 +213,7 @@ if (OLDTREE) {
   // the follower: old ActivityMeter (max tier 1) vs FightState, every frame, parked and not
   for (const park of [false, true]) {
     const o = new O.ActivityMeter(style, { ...O.METER_CONSTS, ...noHeat, fillManual: park, fillLevel: 0.37 }), n = new FightState({ fullSec: style.fullSec, fullDrainSec: style.fullDrainSec, fullMinLit: style.fullMinLit }, O.METER_CONSTS);
-    n.setStyle({ fullSec: style.fullSec, fullDrainSec: style.fullDrainSec, fullMinLit: style.fullMinLit }, O.METER_CONSTS, { park: { fillOn: park, fill: 0.37 } });
+    n.setStyle({ fullSec: style.fullSec, fullDrainSec: style.fullDrainSec, fullMinLit: style.fullMinLit }, O.METER_CONSTS, { rows: fxRowsOf({ x_heat_on: 0 }), park: { fillOn: park, fill: 0.37 } });
     let idx = 0, diff = null, maxBg = 0;
     for (let f = 0; f < 30 * 24 && !diff; f++) {
       const t = f * DT;
@@ -224,7 +230,7 @@ if (OLDTREE) {
   const grid = JSON.parse(readFileSync(join(lab, '../../../music/beats.json'), 'utf8'));
   const song = grid[Object.keys(grid)[0]], cfg = defaults();
   const tree = (T) => ({ fight: T.fight, punch: T.punch, rise: T.rise, flash: T.flash, tierfx: T.tierfx });
-  const NEW = tree({ fight: FIGHT, punch: PUNCH, rise: RISE, flash: FLASH, tierfx: TIERFX }), OLDM = tree(OLDTREE);
+  const NEW = tree({ fight: oldLook('fight', FIGHT), punch: PUNCH, rise: oldLook('rise', RISE), flash: oldLook('flash', FLASH), tierfx: TIERFX }), OLDM = tree(OLDTREE);   // the new files at the pre-7.12 lab defaults (oldlook.mjs): the old tree has those
   /** Runs a stage ('fight' / 'punch') on a module set with a fight object; returns every frame's 5 columns. */
   function frames(mods, stage, over, mkFight, advanceFight, punchFight, scene, nFrames) {
     let r = 12345; const realRandom = Math.random; Math.random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -247,7 +253,7 @@ if (OLDTREE) {
     } finally { Math.random = realRandom; }
   }
   const oldFight = (fillManual) => () => new O.ActivityMeter(style, { ...O.METER_CONSTS, ...noHeat, fillManual, fillLevel: 0.5 });
-  const newFight = (fillManual) => () => { const s = new FightState(); s.setStyle({ fullSec: style.fullSec, fullDrainSec: style.fullDrainSec, fullMinLit: style.fullMinLit }, O.METER_CONSTS, { rows: fxRowsOf({}), maxExtra: 1, park: { fillOn: fillManual, fill: 0.5 } }); return s; };
+  const newFight = (fillManual) => () => { const s = new FightState(); s.setStyle({ fullSec: style.fullSec, fullDrainSec: style.fullDrainSec, fullMinLit: style.fullMinLit }, O.METER_CONSTS, { rows: fxRowsOf({ x_heat_on: 0 }), maxExtra: 1, park: { fillOn: fillManual, fill: 0.5 } }); return s; };
   const cmp = (a, b) => { for (let f = 0; f < a.length; f++) for (let c = 0; c < a[f].length; c++) for (let i = 0; i < a[f][c].length; i++) if (a[f][c][i] !== b[f][c][i]) return `frame ${f} col ${c} led ${i / 3 | 0}: ${a[f][c][i]} vs ${b[f][c][i]}`; return null; };
   let litFrames = 0;
   for (const [stage, over, park, scene, label] of [['fight', {}, false, 'inferno', 'FIGHT tab (dance + punch), fill from the punches'], ['fight', {}, true, 'storm', 'FIGHT tab, fill parked, storm scene'], ['fight', { fight: { showPunch: 0 } }, false, 'inferno', 'FIGHT tab, the dance alone'], ['punch', {}, false, 'neon_dojo', 'whole-punch tab']]) {

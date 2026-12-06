@@ -42,8 +42,8 @@ export function sceneCols(key, scene) {
 }
 
 // ---------------------------------------------------------------- the rows (settings)
-/** Row defaults: all off; power from the game's own weakest punch for that effect, the other ranges open, every punch, brightness 1, scene colour. */
-export const ROW_DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.key, { on: 0, pFrom: e.power, pTo: 100, fFrom: 0, fTo: 1, every: 1, gain: 1, colMode: 0, cols: e.cols.map(() => null) }]));
+/** Row defaults: as the game since 6.12 (fight_table.rs): the heat ring on, the other rows off; power from the game's own weakest punch for that effect, the other ranges open, every punch, brightness 1, scene colour. */
+export const ROW_DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.key, { on: e.key === 'heat' ? 1 : 0, pFrom: e.power, pTo: 100, fFrom: 0, fTo: 1, every: 1, gain: 1, colMode: 0, cols: e.cols.map(() => null) }]));
 export const MAX_EXTRA_DEFAULT = 1;
 export const COL_MODES = ['צבע הסצנה', 'צבעי המשחק', 'בחירה ידנית'];
 const kk = (k, f) => `x_${k}_${f}`;
@@ -72,7 +72,7 @@ export function fxTableParams(G) {
   for (const e of EFFECTS) {
     const n = e.name, d = ROW_DEFAULTS[e.key], k = (f) => kk(e.key, f), T = { group: G, table: true, fx: e.key };
     out.push(
-      { ...T, key: k('on'), label: `${n}: פעיל`, min: 0, max: 1, step: 1, def: 0, names: ON, help: `${e.help} כבוי = לא מופיע בכלל (ברירת המחדל: הכול כבוי, מדליקים אחד אחד).` },
+      { ...T, key: k('on'), label: `${n}: פעיל`, min: 0, max: 1, step: 1, def: d.on, names: ON, help: `${e.help} כבוי = לא מופיע בכלל (ברירת המחדל כמו במשחק: טבעת החום דולקת, השאר כבויים, מדליקים אחד אחד).` },
       { ...T, key: k('pFrom'), label: `${n}: מעוצמת מכה`, min: 0, max: 100, step: 1, def: d.pFrom, help: 'המכה החלשה ביותר שיכולה להפעיל אותו (0..100, כמו כפתורי המכה). הגבול כלול.' },
       { ...T, key: k('pTo'), label: `${n}: עד עוצמת מכה`, min: 0, max: 100, step: 1, def: d.pTo, help: 'המכה החזקה ביותר שיכולה להפעיל אותו. 100 = בלי גבול. הגבול כלול.' },
       { ...T, key: k('fFrom'), label: `${n}: ממילוי ריקוד`, min: 0, max: 1, step: 0.01, def: d.fFrom, help: 'כמה הריקוד ממלא את הפס ברגע שהמכה נוחתת (0..1, הפס "מילוי הריקוד"). הגבול כלול.' },

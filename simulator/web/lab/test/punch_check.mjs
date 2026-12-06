@@ -3,8 +3,10 @@
 // duck and the layer switches.    node simulator/web/lab/test/punch_check.mjs
 import { wasm } from './wasm_node.mjs';
 import * as punch from '../effects/punch.js';
-import * as flash from '../effects/flash.js';
-import * as rise from '../effects/rise.js';
+import * as flashNew from '../effects/flash.js';
+import * as riseNew from '../effects/rise.js';
+import { oldLookWasm, pinOlderLook } from './oldlook.mjs';
+const flash = oldLookWasm('flash', flashNew), rise = oldLookWasm('rise', riseNew);   // 7.12: the game's OLDER look (pinOlderLook) against the lab at the same numbers
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 const w = await wasm(), cfg = defaults();
@@ -25,7 +27,7 @@ function fire(r, power) {
   return sc;
 }
 function run(label, power, { strong = false } = {}) {
-  const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120); r.render(DT);
+  const r = pinOlderLook(new w.LedRenderer(1, N, 'fight', 'inferno')); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120); r.render(DT);
   const h = harness(); let tf = Math.fround(Math.fround(DT) + Math.fround(DT)), pu = null, worst = 0, off = 0, total = 0, lit = 0, take = 0;
   for (let k = 1; k <= 60; k++) {
     if (k === 2) { const sc = fire(r, power); pu = { id: 1, t: tf, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive }; }
