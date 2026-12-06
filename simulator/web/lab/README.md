@@ -1,0 +1,81 @@
+# LED effects lab
+
+Iterate on one strip stage at a time in plain JS, see it on the real strip, then port the result to `brain-rs/led` (Yarden 6.12:
+"quick and dirty first, then implement properly").
+
+## Run
+
+- Live: `https://yarden-omarchy.tailca6b5d.ts.net:19400/simulator/web/lab/index.html` (served by the 8091 bridge, like the phone panel).
+- Local: any bridge serves it at `/simulator/web/lab/index.html`; `#rise`, `#shout` etc. open a stage.
+
+Each tab is one stage: STANDBY breath, SHOUT fill, FIGHT beat dance, the whole punch, rise/fall, full-strip fill, punch
+flash, COOLDOWN drain, K.O. Two strip previews sit side by side, LED 0 at the bottom:
+
+- **A · current**: today's look from the engine's own code (`js/brainleds.js` on the wasm build of `brain-rs/led`,
+  `js/beatlayer.js`), with the engine's live tunables (`GET /live/engine`, else `picks.json`). It is cut to one strip the
+  way the engine does it: SHOUT uses column 0, FIGHT the brightest of five columns, and the `out_release_ms` envelope runs in FIGHT only.
+- **B · proto**: `effects/<stage>.js`.
+
+"As on the strip" runs both through the bridge's pipeline (`pipeline.js`: brightness 0.7, gamma 2.2, WLED bus brightness from
+the bridge status (37 at home), sigma-delta dither, LIT_FLOOR), so the preview shows the strip's few duty levels and its
+dither noise. Inputs per stage: SHOUT has a bar slider, a voice level and simulated shouts (the 1.7 → 0.65 fill-speed curve,
+drain after the grace). The punch stages have the 30/55/80/95 buttons, a punch every second, a song's beat grid
+(`music/beats.json`, no audio) and the real bag's punches. COOLDOWN has restart, ×1/×5 and a progress scrub.
+
+## Take over the strip
+
+**השתלט על הפס** sends the chosen side (A or B) to the real strip through the bridge, with the same gamma and dither as the game.
+The bridge then:
+
+- drops the engine's frames from WLED (they still reach the remotes);
+- tells the engine `lab_hold`, a lease renewed every second that the engine drops by itself 4 s after the last renewal. While held, the
+  engine ignores shouts, talk fill and punches, and refuses FIGHT (transition, jump, force). Its state, timers, music and Stop
+  installation keep running unchanged.
+- refuses a take while the game is in FIGHT or COOLDOWN, or when the engine is too old to hold.
+
+**שחרר** (Release), closing or hiding the tab, or 3 s without a lab frame (bridge watchdog) give the strip back. The engine's
+next frame goes out at once because it never stops rendering. Protocol: `simulator/live/README.md` (`lab_take`, `lab_release`).
+
+## Add or change an effect
+
+`effects/<stage>.js` exports:
+
+```js
+export const meta = { title: 'Shown on the tab', note: 'one line' };
+export const params = [{ key: 'level', label: 'Brightness', min: 0, max: 1, step: 0.01, def: 0.8 }]; // sliders, kept per phone
+export function render(t, inp, out) { /* out: Float32Array(180 * 3), RGB 0..1, LED 0 first, zeroed */ }
+```
+
+`inp` has `n`, `dt`, `t`, `elapsed`, `p` (the param values), `state` (your object, reset on stage change or reload), `energy` (the SHOUT
+bar 0..1), `level` (the voice meter), `shouts`, `punches` (`{id, t, power, intensity, strong, festive}`, newest last), `beat`
+(`{grid, t}`), `progress` (COOLDOWN 0..1), `scene`, `cfg` (the engine tunables), and `pipe`. `pipe.snap(rgb)` moves a colour to whole
+duty levels so the dither cannot break a solid line. `sub(name, t, out)` renders another proto (`punch.js` composes `fight`, `rise`, `flash`).
+Shared helpers are in `fxlib.js` (hsv, scene colours, the rise timing).
+
+Saving the file applies it within a second (polled, re-imported), with no wasm build or service restart. A new stage needs a row in `STAGES` (`lab.js`)
+and, for its current side, a case in `current.js`.
+
+Seeds (6.12): `standby.js` and `cooldown.js` are exact ports. `shout.js` is the charging tank from branch `shoutfill-rust`
+(`shout_tank.rs`), which is not on main yet, so A still shows the old SHOUT. `rise.js` keeps the current motion as one solid
+snapped run. `flash.js` is the impact flash without echoes. `fight.js` is `beatlayer.js` itself on one column. `fullstrip.js` is a
+sketch of `meter.rs` Full strip, not a byte port. `ko.js` is the explosion, because the strip has no K.O. light today.
+
+## Port a proto to brain-rs/led
+
+1. **Renderer**: write the look in `brain-rs/led/src` (a layer in `layers/` or a function like `standby.rs`) as a pure function of
+   its inputs and time. Turn each param that stays tunable into a `led.*` config key (brain `config.rs` default, `BRAIN_DEFAULTS` in
+   `js/brainleds.js`, a tunable in `js/config.js`).
+2. **Parity**: give `led-wasm/src/lib.rs` what the sim needs, and feed it from `js/brainleds.js` the way the brain's
+   `wled_manager` does. Then check the lab's A side against B at the same params: the strips should match.
+3. **Goldens**: add or update the golden test in the crate (e.g. `standby.rs` `golden_hash`, `testdata/*_golden.txt`) and
+   `simulator/web/test/led_parity.mjs`. Run `just check` in `brain-rs/`.
+4. **wasm**: `just wasm` in `brain-rs/` rebuilds `simulator/web/js/led-wasm/`.
+5. **SOURCES.sha256**: `simulator/web/js/led-wasm/SOURCES.sha256` records the crate sources the wasm was built from; the wasm
+   build updates it, and `led_parity.mjs` fails on a stale build. Commit the wasm, the JS glue and SOURCES.sha256 together.
+6. Restart `sw-sim-engine` only while the arena is IDLE (or a quiet WARMING), never in SHOUT, FIGHT or COOLDOWN.
+
+## Test
+
+`simulator/web/test/lab_takeover_e2e.mjs` runs on its own bridge with a fake WLED. The command is in its header; add `--bus-bri 37` on the bridge
+so it dithers like the home strip. It covers takeover, release, a closed tab, a silent tab, no fight while held, a take
+refused in FIGHT and Stop installation unchanged. It also writes the wire bytes of the rise at 30 and 95 as PNGs: time down, LED 0 left.

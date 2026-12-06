@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="he" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shadow Warrior LED lab</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>LED lab</b> <span id="conn" class="pill">…</span></div>
+  <div class="take">
+    <button id="take" class="big">השתלט על הפס</button>
+    <span id="stripState" class="muted">הפס: המשחק</span>
+  </div>
+</header>
+<nav id="tabs" class="tabs" aria-label="stages"></nav>
+<main>
+  <section class="stage">
+    <div class="ab" role="radiogroup" aria-label="A/B">
+      <button id="sideA" class="seg" data-side="current">A · current (Rust)</button>
+      <button id="sideB" class="seg" data-side="proto">B · proto (JS)</button>
+    </div>
+    <div class="strips">
+      <figure><canvas id="cvA" width="80" height="900"></canvas><figcaption>A current</figcaption></figure>
+      <figure><canvas id="cvB" width="80" height="900"></canvas><figcaption>B proto</figcaption></figure>
+      <div class="side">
+        <h2 id="stageTitle">…</h2>
+        <p id="stageNote" class="muted"></p>
+        <div id="inputs" class="inputs"></div>
+        <label class="row"><input type="checkbox" id="asStrip" checked> As on the strip: gamma + dither, bus <span id="busBri">37</span></label>
+        <label class="row"><input type="checkbox" id="bagIn" checked> Real bag punches</label>
+        <p id="fileState" class="muted mono"></p>
+      </div>
+    </div>
+  </section>
+  <section class="params">
+    <h3>פרמטרים (<span id="fxFile" class="mono"></span>)</h3>
+    <div id="params"></div>
+    <div class="row gap"><button id="resetParams">ברירת מחדל</button><button id="copyParams">העתק ערכים</button><button id="reloadFx">טען מחדש</button></div>
+  </section>
+  <p id="msg" class="msg" role="status"></p>
+</main>
+<script type="module" src="lab.js"></script>
+</body>
+</html>

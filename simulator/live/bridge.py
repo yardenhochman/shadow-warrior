@@ -83,6 +83,11 @@ THRESHOLD_UUID = "6e400005-b5a3-f393-e0a9-e50e24dcca9e"
 FIGHT_MODE_UUID = "6e400006-b5a3-f393-e0a9-e50e24dcca9e"
 
 DNRGB_MAX = 489
+# LED lab takeover (Hub._lab_take): the lab loses the strip after this long without a frame; the engine's hold is renewed this often
+# (the engine drops it 4 s after the last renewal, js/main.js LAB_HOLD_MS); no takeover while the game plays these states.
+LAB_TIMEOUT_S = 3.0
+LAB_RENEW_S = 1.0
+LAB_BUSY_STATES = ("FIGHT", "COOLDOWN")
 log = logging.getLogger("bridge")
 
 
@@ -107,6 +112,7 @@ class Wled:
     def __init__(self, host, brightness, gamma, timeout_s=2, leds=180, dither_mode="spatial"):
         self.dither_mode = dither_mode  # "spatial" (default, 6.12): fixed per-LED thresholds, no shimmer; "temporal": sigma-delta over frames
         self.host = host  # None: no strip, frames are dropped
+        self.brightness, self.gamma = brightness, gamma
         self.addr = (socket.gethostbyname(host), WLED_UDP_PORT) if host else None
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
@@ -279,7 +285,8 @@ class Wled:
     def status(self):
         streaming = time.monotonic() - self.last_frame_at < 1.0
         return {"host": self.host, "leds": self.count, "streaming": streaming,
-                "fps": round(self.fps, 1) if streaming else 0, "frames": self.frames}
+                "fps": round(self.fps, 1) if streaming else 0, "frames": self.frames,
+                "bus_bri": self.bri, "brightness": self.brightness, "gamma": self.gamma}
 
 
 class Bag:
@@ -672,6 +679,17 @@ class Hub:
         self.by_id = {}
         self.next_id = 0
         self.stale_warned = set()
+        # LED lab (simulator/web/lab, Yarden 6.12): a page connected with ?role=lab may take the strip over ("lab_take"). While it
+        # holds it, its binary frames go to WLED (same brightness, gamma and dither) and the engine's are only relayed to the remotes;
+        # the engine is told to hold the game (cmd lab_hold, a lease renewed every LAB_RENEW_S, which the engine drops by itself 4 s
+        # after the last renewal) so no fight starts. "lab_release", the lab tab closing or LAB_TIMEOUT_S without a lab frame give the
+        # strip back: the engine's next frame (it never stops rendering) goes out again.
+        self.labs = set()
+        self.lab = None
+        self.lab_since = 0.0
+        self.lab_seen = 0.0
+        self.lab_renewed = 0.0
+        self.lab_frames = 0
 
     def status(self):
         off = {"state": "disabled", "detail": "the brain holds the bag" if self.brain else "--no-ble", "fight": False, "punches": 0}
@@ -680,7 +698,9 @@ class Hub:
               "engine": {"connected": self.engine is not None,
                          "for_s": round(time.monotonic() - self.engine_since, 1) if self.engine is not None else 0,
                          "owns_strip": self.engine is not None and self.owner is self.engine,
-                         "remotes": len(self.clients) - (self.engine is not None), "cmds": self.cmds, "cmd_errors": self.cmd_errors}}
+                         "remotes": len(self.clients) - (self.engine is not None), "cmds": self.cmds, "cmd_errors": self.cmd_errors},
+              "lab": {"held": self.lab is not None, "for_s": round(time.monotonic() - self.lab_since, 1) if self.lab is not None else 0,
+                      "frames": self.lab_frames, "tabs": len(self.labs)}}
         if self.brain:
             st["brain"] = self.brain.status()
             st["wled"]["streaming"] = self.brain.realtime() and bool(self.wled.host or self.brain.layout)
@@ -692,7 +712,7 @@ class Hub:
     def broadcast(self, msg):
         for ws in list(self.clients):
             if not ws.closed:
-                m = dict(msg, owner=ws is self.owner, you_engine=ws is self.engine) if msg.get("type") == "status" else msg
+                m = dict(msg, owner=ws is self.owner, you_engine=ws is self.engine, lab=dict(msg["lab"], mine=ws is self.lab)) if msg.get("type") == "status" else msg
                 asyncio.ensure_future(ws.send_str(json.dumps(m)))
 
     def broadcast_status(self):
@@ -737,7 +757,9 @@ class Hub:
             log.warning("page sent a non-JSON text message (%d bytes), ignored", len(data))
             return
         kind = m.get("type")
-        if kind == "take":  # "drive the strip from this tab"
+        if kind in ("lab_take", "lab_release"):
+            self._lab_take(ws) if kind == "lab_take" else self._lab_release(ws, "released by the lab")
+        elif kind == "take":  # "drive the strip from this tab"
             if self.engine is not None and ws is not self.engine:
                 self._send_json(ws, {"type": "cmd_result", "ok": False, "cmd": "take", "error": "the PC engine owns the strip"})
                 return
@@ -782,6 +804,66 @@ class Hub:
             m["from"] = self.ids.get(ws)
             asyncio.ensure_future(self._forward_cmd(ws, json.dumps(m), what))
 
+    # ---- LED lab takeover
+    def _lab_hold(self, on):
+        """Tell the engine to hold the game (no shouts, punches or FIGHT) or to let it go. Renewed every LAB_RENEW_S while held."""
+        eng = self.engine
+        self.lab_renewed = time.monotonic()
+        if eng is None or eng.closed:
+            return
+        asyncio.ensure_future(self._forward_cmd(None, json.dumps({"type": "cmd", "cmd": "lab_hold", "on": bool(on), "from": None}), "lab_hold"))
+
+    def _lab_take(self, ws):
+        def no(why):
+            log.warning("lab take from page %s refused: %s", self.ids.get(ws), why)
+            self._send_json(ws, {"type": "lab", "held": ws is self.lab, "error": why})
+        if self.brain:
+            return no("brain mode: the brain owns the strip")
+        if ws not in self.labs:
+            return no("only the lab page (?role=lab) can take the strip")
+        if self.lab is not None and self.lab is not ws and not self.lab.closed:
+            return no("another lab tab holds the strip")
+        if self.engine is not None:
+            arena = (self.engine_state.get("arena") or {}).get("currentState")
+            if arena in LAB_BUSY_STATES:
+                return no(f"the game is in {arena}: wait until it is over")
+            if "lab" not in self.engine_state:
+                return no("the engine is an old version without the lab hold: restart sw-sim-engine")
+        if self.lab is ws:
+            self._send_json(ws, {"type": "lab", "held": True})
+            return
+        now = time.monotonic()
+        self.lab, self.lab_since, self.lab_seen = ws, now, now
+        self._lab_hold(True)
+        log.info("lab page %s took the strip over (engine %s, game %s); the game is held", self.ids.get(ws),
+                 "connected" if self.engine is not None else "absent", (self.engine_state.get("arena") or {}).get("currentState"))
+        self._send_json(ws, {"type": "lab", "held": True})
+        self.broadcast_status()
+
+    def _lab_release(self, ws, why):
+        if self.lab is None or (ws is not None and ws is not self.lab):
+            if ws is not None:
+                self._send_json(ws, {"type": "lab", "held": False})
+            return
+        lab, self.lab = self.lab, None
+        self._lab_hold(False)
+        log.info("lab page %s gave the strip back after %.0f s (%s, %d lab frames); the engine drives it again",
+                 self.ids.get(lab), time.monotonic() - self.lab_since, why, self.lab_frames)
+        self._send_json(lab, {"type": "lab", "held": False})
+        self.broadcast_status()
+
+    async def lab_loop(self):
+        """Watchdog: a lab that stopped sending frames (a hidden or crashed tab) loses the strip; the engine's hold is renewed."""
+        while True:
+            await asyncio.sleep(0.25)
+            if self.lab is None:
+                continue
+            now = time.monotonic()
+            if self.lab.closed or now - self.lab_seen > LAB_TIMEOUT_S:
+                self._lab_release(None, f"no lab frame for {now - self.lab_seen:.1f} s")
+            elif now - self.lab_renewed >= LAB_RENEW_S:
+                self._lab_hold(True)
+
     async def _forward_cmd(self, src, data, what):
         eng = self.engine
         try:
@@ -789,13 +871,17 @@ class Hub:
         except Exception as e:  # noqa: BLE001
             self.cmd_errors += 1
             log.error("command %s relay to the engine failed: %s", what, e)
-            self._send_json(src, {"type": "cmd_result", "ok": False, "cmd": what, "error": f"relay failed: {e}"})
+            if src is not None:
+                self._send_json(src, {"type": "cmd_result", "ok": False, "cmd": what, "error": f"relay failed: {e}"})
 
     async def ws(self, request):
         ws = web.WebSocketResponse(heartbeat=10, max_msg_size=1 << 20)
         await ws.prepare(request)
         is_engine = request.query.get("role") == "engine" and not self.brain
+        is_lab = request.query.get("role") == "lab"
         self.clients.add(ws)
+        if is_lab:
+            self.labs.add(ws)
         self.joined[ws] = time.monotonic()
         try:
             self.proto[ws] = int(request.query["proto"]) if "proto" in request.query else None
@@ -810,7 +896,7 @@ class Hub:
             self.engine, self.engine_since, self.engine_state = ws, time.monotonic(), {}
             self.owner = ws
             log.info("engine connected from %s: it drives the strip, other pages are remotes", request.remote)
-        elif self.engine is None:
+        elif self.engine is None and not is_lab:  # a lab page never drives the strip by connecting (only by lab_take)
             self.owner = ws
         self._update_fight()
         log.info("page %s connected (%d, protocol %s)", self.ids[ws], len(self.clients), self.proto[ws])
@@ -820,14 +906,22 @@ class Hub:
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.BINARY:
-                    if ws is self.owner and not self.brain:
+                    if ws is self.lab:
+                        self.lab_seen = time.monotonic()
+                        self.lab_frames += 1
                         self.wled.send(msg.data)
+                    elif ws is self.owner and not self.brain:
+                        if self.lab is None:
+                            self.wled.send(msg.data)
                         if ws is self.engine:
                             self.relay_frame(msg.data)
                 elif msg.type == WSMsgType.TEXT:
                     self._on_text(ws, msg.data)
         finally:
             self.clients.discard(ws)
+            self.labs.discard(ws)
+            if self.lab is ws:
+                self._lab_release(None, f"the lab tab disconnected (close code {ws.close_code})")
             self.joined.pop(ws, None)
             self.proto.pop(ws, None)
             self.by_id.pop(self.ids.pop(ws, None), None)
@@ -837,9 +931,9 @@ class Hub:
                 log.warning("engine disconnected after %.0f s (close code %s); the newest page drives the strip until it is back",
                             time.monotonic() - self.engine_since, ws.close_code)
                 self.engine, self.engine_state = None, {}
-                self.owner = max(self.joined, key=self.joined.get, default=None)
+                self.owner = max((w for w in self.joined if w not in self.labs), key=self.joined.get, default=None)
             elif self.owner is ws:
-                self.owner = next(iter(self.clients), None)
+                self.owner = next((w for w in self.clients if w not in self.labs), None)
             self._update_fight()
             self.broadcast_status()
             log.info("page disconnected (%d)", len(self.clients))
@@ -1127,6 +1221,7 @@ async def main():
     ap.add_argument("--gamma", type=float, default=2.2, help="screen sRGB -> LED duty (1 = raw)")
     ap.add_argument("--no-picks-commit", action="store_true", help="\"Save my picks\" writes picks.json but does not git commit it (tests)")
     ap.add_argument("--dither", choices=["temporal", "spatial"], default="spatial", help="dim-colour dithering: spatial (fixed per-LED thresholds: no shimmer; default since 6.12) or temporal (sigma-delta over frames)")
+    ap.add_argument("--bus-bri", type=int, help="WLED bus brightness to dither for when the controller cannot be asked (tests with a fake WLED: 37 = the home strip)")
     ap.add_argument("--no-ble", action="store_true", help="do not connect to the punching bag")
     ap.add_argument("--threshold", type=float, default=2.0, help="bag punch threshold, m/s^2 (brain-rs config.yaml)")
     ap.add_argument("--alpha", type=float, default=0.8, help="bag EMA alpha (brain-rs config.yaml)")
@@ -1148,6 +1243,8 @@ async def main():
     wled = Wled(a.wled, a.brightness, a.gamma, leds=a.leds, dither_mode=a.dither)
     log.info("WLED %s: %s dither, brightness %.2f, gamma %.1f", a.wled or "(none)", a.dither, a.brightness, a.gamma)
     wled.probe()
+    if a.bus_bri is not None and wled.bri == 255:  # the fake WLED of a test does not answer /json: dither as for the real strip
+        wled.bri = max(1, min(255, a.bus_bri))
     brain_mode = bool(a.brain)
     # Brain mode: the brain is the bag's BLE central (one central only).
     if layout:
@@ -1188,6 +1285,7 @@ async def main():
              "brain" if brain_mode else "off" if a.no_ble else "on")
 
     tasks.append(asyncio.create_task(hub.status_loop()))
+    tasks.append(asyncio.create_task(hub.lab_loop()))
     if hub.bag:
         tasks.append(asyncio.create_task(hub.bag.run()))
     stop = asyncio.Event()

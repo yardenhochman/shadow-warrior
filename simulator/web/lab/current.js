@@ -1,0 +1,64 @@
+// The lab's "current" side: today's look for each stage, rendered by the same code the PC engine runs (js/brainleds.js on the
+// brain-rs/led wasm build, js/beatlayer.js) with the engine's live tunables, then cut to one strip the way the engine does
+// (live.js stripFrame: SHOUT = column 0, FIGHT = brightest of the five columns, then the out_release_ms envelope in FIGHT only).
+// What differs from the engine: the inputs are the lab's (sliders, punch buttons, a beat grid without audio), the Controls
+// strengths are 1, and K.O. has no dedicated light (the knock-out punch at 95 over the fight).
+import { BrainLeds, brainLedError } from '../js/brainleds.js';
+import { ArenaState } from '../js/state_machine.js';
+import { scorePunch } from '../js/scoring.js';
+import { stripFrame } from '../js/live.js';
+import { OutputSmoother } from '../js/led-wasm/shadow_warrior_led_wasm.js';
+import { beatStyle, BEAT_STYLE } from '../js/beatlayer.js';
+
+const FIGHTISH = new Set(['fight', 'punch', 'rise', 'flash', 'fullstrip', 'ko']);
+
+export class Current {
+  /** stage: a lab stage id; cfg: live tunables (config.js keys); ctl: engine Controls state or null; scene: preset name. */
+  constructor(stage, cfg, ctl, scene) {
+    this.stage = stage; this.cfg = cfg; this.ctl = ctl || {}; this.scene = scene;
+    this.n = 180;
+    this.rig = { n: this.n, cols: Array.from({ length: 5 }, () => new Float32Array(this.n * 3)) };
+    this.buf = new Uint8Array(this.n * 3);
+    this.bl = new BrainLeds(cfg);
+    this.bl.pin = scene || null;
+    this.seen = -1; this.shoutSeen = -1; this.smoother = null;
+    const c = cfg;
+    if (FIGHTISH.has(stage)) {
+      this.bl.enter(ArenaState.Fight, this.n);
+      const on = (k) => this.ctl[k] !== false;
+      this.bl.beatOn = on('light.beat') && c.beat_dance >= 1 && (stage === 'fight' || stage === 'punch' || stage === 'fullstrip' || stage === 'ko');
+      this.bl.beat.s = { ...beatStyle(['', '', 'stronger', 'subtler', 'flash', 'mix', 'smooth'][c.beat_dance] || ''), mixFlash: c.beat_flash_mix, smoothness: c.beat_smooth, danceHat: BEAT_STYLE.danceHat * (c.hat_sparkle ?? 1) };
+      this.bl.beat.drums = on('light.drums') ? (c.drum_hits ?? 0) : 0;
+    } else if (stage === 'shout') this.bl.enter(ArenaState.Warming, this.n);
+  }
+
+  get error() { return brainLedError(); }
+
+  /** One frame at lab time t (inputs as the protos get them) -> screen bytes for the strip (LED 0 first). */
+  render(t, inp) {
+    const { bl, rig, cfg } = this;
+    const dt = Math.min(0.25, Math.max(0, inp.dt));
+    let column = 0, smooth = false;
+    if (this.stage === 'standby') bl.standbyFrame(rig, inp.elapsed);
+    else if (this.stage === 'cooldown') { bl.lastFightPreset = this.scene || 'classic'; bl.cooldownFrame(rig, inp.progress, inp.elapsed); }
+    else if (this.stage === 'shout') {
+      for (const s of inp.shouts) if (s.id > this.shoutSeen) { this.shoutSeen = s.id; bl.shout({ intensity: s.intensity }); }
+      if (bl.r) { bl.r.shout_level(Math.max(0, Math.min(1, inp.level))); }
+      bl.render(dt, rig, inp.energy, 1);
+    } else {
+      if (inp.beat?.grid && !bl.beatGrids.lab) { bl.beatGrids = { lab: inp.beat.grid }; bl.beatFile = undefined; }
+      bl.music = () => (inp.beat?.grid ? { file: 'lab', t: inp.beat.t } : null);
+      for (const p of inp.punches) if (p.id > this.seen) { this.seen = p.id; bl.punch(p.power, scorePunch(cfg, p.power, 1)); }
+      bl.render(dt, rig, 0, 1);
+      column = null; smooth = true;
+    }
+    stripFrame(rig, this.n, false, this.buf, 'one', column);
+    if (smooth && ((cfg.out_release_ms ?? 0) > 0 || (cfg.out_floor ?? 0) > 0)) {
+      if (!this.smoother) this.smoother = new OutputSmoother(cfg.out_release_ms ?? 0, Math.round(cfg.out_floor ?? 0));
+      this.buf.set(this.smoother.apply(this.buf, Math.max(0.001, dt)));
+    }
+    return this.buf;
+  }
+
+  free() { try { this.bl.r?.free(); this.bl.sb?.r.free(); this.bl.cd?.r.free(); this.smoother?.free?.(); } catch { /* gone */ } }
+}

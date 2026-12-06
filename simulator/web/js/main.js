@@ -57,6 +57,9 @@ let mixForSave = null; // set by the Music view: the mixer without its temporary
 // Remote mode (remote.js) shows the PC engine's settings: this page's own are restored afterwards, never overwritten.
 let remote = null, engine = null;
 let force = null; // js/force.js: keep the game in one state (null in brain mode)
+const LAB_HOLD_MS = 4000; // the LED lab hold lease (setLabHold below; the bridge renews it every second)
+let labHoldUntil = 0, labWas = false, labSaid = -1e9;
+const labHeld = () => performance.now() < labHoldUntil;
 let ui = null; // js/side.js: the controls panel (engine header, Force, sections)
 const savePrefs = () => { if (remote?.active) return; try { localStorage.setItem(PREFS_KEY, JSON.stringify(mixForSave && prefs.mix ? { ...prefs, mix: mixForSave() } : prefs)); } catch { /* not kept */ } };
 
@@ -249,11 +252,12 @@ const feats = new FeatureSource((f) => {
   lastFeat = f;
   brainLeds.meterFrame(f, sm.currentState, feats.playbackActive);
   // talk fill: every front-end frame (synthetic, mic or the SHOUT button / pad drag) passes here, so the drag in 20-30 dB moves the bar too
-  if (!BRAIN) arena.handleTalk(brainLeds.meter, f.db_above_floor, FRAME_SECS);
+  if (!BRAIN && !labHeld()) arena.handleTalk(brainLeds.meter, f.db_above_floor, FRAME_SECS); // the LED lab holds the game: the bar stays
   const d = detector.push(f, cfg);
   padUi?.onFrame(f, detector, d);
   presence.onFrame(f);
-  if (d) bus.publish({ type: 'ShoutDetected', ...d });
+  if (d && labHeld()) { if (performance.now() - labSaid > 5000) { labSaid = performance.now(); log('ShoutDetected ignored: the LED lab holds the strip', 'ignored'); } }
+  else if (d) bus.publish({ type: 'ShoutDetected', ...d });
 });
 feats.synthDb = cfg.synth_shout_db;
 
@@ -374,6 +378,7 @@ let pendingHit = null;
 const KIOSK = new URLSearchParams(location.search).has('kiosk');
 function punch(power, info) {
   if (stopped && !remote?.active) { log('Punch ignored: installation stopped (press Start)', 'ignored'); return; }
+  if (labHeld() && !remote?.active) { log('Punch ignored: the LED lab holds the strip', 'ignored'); return; }
   sfx.ensure();
   power = Math.max(1, Math.min(100, power));
   if (remote?.active) { remote.cmd({ cmd: 'punch', power: Math.round(power) }); return; } // the PC engine counts it
@@ -1457,6 +1462,23 @@ if (force) { // while stopped no state change but OFF happens: presence, punches
   const forceTransition = sm.transition.bind(sm);
   sm.transition = (to) => (stopped && to !== S.Suspended ? false : forceTransition(to));
 }
+// LED lab hold (simulator/web/lab, Yarden 6.12): while the lab drives the real strip the bridge holds the engine's game (cmd lab_hold, a lease
+// renewed every second, dropped LAB_HOLD_MS after the last renewal, so a lost bridge or lab never leaves it held). Held: shouts, talk fill and
+// punches are ignored and nothing enters FIGHT; everything else (state, music, timers, Stop installation) runs on, and the engine keeps rendering.
+if (!BRAIN) {
+  const labTransition = sm.transition.bind(sm);
+  sm.transition = (to) => {
+    if (to === S.Fight && labHeld()) { log('FIGHT refused: the LED lab holds the strip', 'ignored'); console.log(`[game] run ${runId()} FIGHT refused: the LED lab holds the strip`); return false; }
+    return labTransition(to);
+  };
+  setInterval(() => { if (labWas && !labHeld()) { labWas = false; console.log(`[game] run ${runId()} LED lab hold ended (lease lapsed): the game runs normally`); log('LED lab hold ended', 'state'); } }, 500);
+}
+function setLabHold(on) {
+  const was = labHeld();
+  labHoldUntil = on ? performance.now() + LAB_HOLD_MS : 0;
+  if (on && !was) { labWas = true; console.log(`[game] run ${runId()} LED lab holds the strip in ${sm.currentState}: no shouts, punches or FIGHT until it lets go`); log('LED lab holds the strip: the game is held', 'state'); }
+  if (!on && was) { labWas = false; console.log(`[game] run ${runId()} LED lab let go: the game runs normally`); log('LED lab let go: the game runs normally', 'state'); }
+}
 /** Stop installation / Start (Yarden 5.12). On a remote it commands the engine (the button already shows the new state). */
 function setStopped(on) {
   on = !!on;
@@ -1571,8 +1593,8 @@ if (ENGINE_REQUESTED && live) {
     setStrength: (id, v) => { ctlStr[id] = Math.max(0, Math.min(2, v)); saveStrengths(ctlStr); applyControls(ctlState, true); ctlUi.refresh(); },
     setVolume: (id, v) => { sfx.setMix(id, { vol: Math.max(0, Math.min(MIX_MAX, v)) }); saveMix(); ctlUi.refresh(); },
     arena: arenaSnapshot,
-    preview: (m) => runPreview(m), det: detSnapshot, force: () => force.status(), setForce: (m) => { if (stopped && m.state) throw new Error('the installation is stopped (press Start)'); force.set(m.state, { token: m.token ?? null, lease: true }); },
-    stopped: () => stopped, stop: (on) => setStopped(on),
+    preview: (m) => runPreview(m), det: detSnapshot, force: () => force.status(), setForce: (m) => { if (stopped && m.state) throw new Error('the installation is stopped (press Start)'); if (labHeld() && m.state === S.Fight) throw new Error('the LED lab holds the strip'); force.set(m.state, { token: m.token ?? null, lease: true }); },
+    stopped: () => stopped, stop: (on) => setStopped(on), labHold: (on) => setLabHold(on), labHeld,
     prefs: prefValues, setPref: (k, v, o) => { if (!PREF_KEYS.includes(k)) throw new Error(`unknown setting ${k}`); setPref(k, v, o); },
     preset: (m) => presetSel.engineCmd(m), leds: () => brainLeds.status(),
     fx: () => brainLeds.fx.status(), fxTest, fxRole: setFxRole,

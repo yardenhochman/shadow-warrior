@@ -121,10 +121,13 @@ export function initEngine(api) {
     // a remote's loudness demo button (js/shout_demo.js): the engine plays a ~3 s shout at the target level; the result is engine_state.pad.demo
     // loudness calibration from a remote (js/spl_cal.js): set / clear / reference noise (keep-alive every second)
     splCal: (m) => { if (!api.spl) throw new Error('no loudness calibration on the engine'); api.spl.engineCmd(m, elog); },
+    // the LED lab (simulator/web/lab) holds the strip: {on} from the bridge (not a page), renewed every second; main.js drops it 4 s after the
+    // last renewal by itself. While held no shout, punch or force starts a fight (main.js labHeld); engine_state.lab is the result
+    lab_hold: (m) => { if (!api.labHold) throw new Error('no lab hold on the engine'); api.labHold(!!m.on); },
     padDemo: (m) => { if (!pad) throw new Error('no shout pad on the engine'); if (!['counts', 'average', 'strong'].includes(m.kind)) throw new Error(`bad demo ${m.kind}`); pad.demo(m.kind); },
   };
   // pad: streamed ~25 per second, engine_state.pad reports the result (below); splCal: the reference keep-alive comes every second, its state goes out with the next regular publish
-  const QUIET = new Set(['pad', 'splCal']);
+  const QUIET = new Set(['pad', 'splCal', 'lab_hold']);
   const failSaid = new Map(); // command failure -> when it was last logged
   function onMessage(m) {
     if (m.type !== 'cmd') return;
@@ -153,6 +156,7 @@ export function initEngine(api) {
       prefs: api.prefs?.() ?? null,
       force: api.force?.() ?? null,
       stopped: !!api.stopped?.(),
+      lab: !!api.labHeld?.(),
       fx: api.fx?.() ?? null,
       det: api.det?.() ?? null,
       picks: api.picks?.status() ?? null,

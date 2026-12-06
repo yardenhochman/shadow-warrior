@@ -606,6 +606,9 @@ To keep your values for good (profile wipe, new machine, the station), press **S
 `simulator/web/picks.json` and the brain keys in `brain-rs/config.yaml` and commits them locally. See
 `simulator/live/README.md`, "My picks".
 
+To work on one strip stage at a time (a new look in plain JS, A/B against today's look, live on the real strip), use the
+**LED lab**: `simulator/web/lab/index.html` on the same bridge ([lab/README.md](lab/README.md)).
+
 ## Fight music
 
 The FIGHT state plays the installation's playlist (`music/playlist.tsv`: Doom,
