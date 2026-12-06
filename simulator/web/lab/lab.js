@@ -21,7 +21,7 @@ const STAGES = [
   { id: 'punch', label: 'מכה מלאה', kind: 'punch', scene: true, song: true, meter: true, drive: true },
   { id: 'rise', label: 'עמוד עלייה', kind: 'punch', scene: true, drive: true },
   { id: 'fullstrip', label: 'מילוי הפס', kind: 'punch', scene: true, song: true, drive: true, bg: true },
-  { id: 'flash', label: 'הבזק והדהוד', kind: 'punch', drive: true },
+  { id: 'flash', label: 'הבזק והדהוד', kind: 'punch', scene: true, drive: true },
   { id: 'cooldown', label: 'COOLDOWN ריקון', kind: 'cooldown' },
   { id: 'ko', label: 'פיצוץ K.O.', kind: 'ko', scene: true, song: true, drive: true },
 ];
