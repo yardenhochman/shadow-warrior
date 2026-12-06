@@ -1,0 +1,118 @@
+"""Shared settings of the LED lab (simulator/web/lab): one JSON file on the PC, so the phone and the PC show the same values.
+
+The lab keeps its settings under `swlab:*` keys (per-effect params `swlab:p:<effect>`, stage, scene, song, view, inputs ...). They used to live
+in each browser's localStorage and drifted apart (6.12: Yarden's SHOUT values were gone from one browser). The bridge now holds them:
+
+    GET  /lab/state              -> {"version": N, "state": {key: value}}
+    GET  /lab/state?since=N      -> {"version": N, "unchanged": true} when nothing changed since N, else the same as the full read
+    PUT|POST /lab/state          {"key": "swlab:p:shout", "value": {...}}   (value null deletes the key)
+                                 or {"set": {key: value-or-null, ...}} for several keys at once (the first-run upload from localStorage)
+                                 -> {"ok": true, "version": N, "changed": [keys]}; a write that changes nothing keeps the version
+
+The version only grows when a value really changes, so a page that polls ?since= never sees its own echo as news. Writes are validated
+(key `swlab:` + <= 120 chars of [A-Za-z0-9:_.-], value <= 64 KiB of JSON, <= 400 keys, file <= 1 MiB), applied to a copy, written atomically
+(tmp + rename) and only then become the live state; a failed write is logged and refused, nothing changes.
+"""
+import json
+import logging
+import os
+import re
+import threading
+from pathlib import Path
+
+log = logging.getLogger("bridge.lab_state")
+
+PREFIX = "swlab:"
+KEY_RE = re.compile(r"^swlab:[A-Za-z0-9:_.\-]{1,120}$")
+MAX_VALUE = 64 * 1024
+MAX_KEYS = 400
+MAX_TOTAL = 1024 * 1024
+
+
+class LabStateError(ValueError):
+    pass
+
+
+def _size(v):
+    return len(json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+class LabState:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.version = 0
+        self.state = {}
+        try:
+            d = json.loads(self.path.read_text())
+            st = d["state"]
+            if not isinstance(st, dict):
+                raise ValueError("state is not an object")
+            self.state = {k: v for k, v in st.items() if KEY_RE.match(k)}
+            self.version = int(d.get("version", 0))
+            log.info("lab state: %d keys, version %d from %s", len(self.state), self.version, self.path)
+        except FileNotFoundError:
+            log.info("lab state: %s does not exist yet; starting empty", self.path)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            # keep the unreadable file for a person to look at, never overwrite it silently
+            bad = self.path.with_name(self.path.name + ".corrupt")
+            log.error("lab state: cannot read %s (%s); moving it to %s and starting empty", self.path, e, bad)
+            try:
+                os.replace(self.path, bad)
+            except OSError as e2:
+                log.error("lab state: could not move the unreadable file aside either (%s)", e2)
+
+    def read(self, since=None):
+        with self.lock:
+            if since is not None and since == self.version:
+                return {"version": self.version, "unchanged": True}
+            return {"version": self.version, "state": dict(self.state)}
+
+    def apply(self, items, who="?"):
+        """items: {key: value-or-None}. Returns (version, changed keys). Raises LabStateError (bad input) or OSError (not written)."""
+        if not isinstance(items, dict) or not items:
+            raise LabStateError("nothing to set")
+        for k, v in items.items():
+            if not isinstance(k, str) or not KEY_RE.match(k):
+                raise LabStateError(f"bad key {str(k)[:60]!r}: keys are swlab:<name> (letters, digits, : _ . -)")
+            if v is not None and _size(v) > MAX_VALUE:
+                raise LabStateError(f"value of {k} is over {MAX_VALUE} bytes")
+        with self.lock:
+            new = dict(self.state)
+            changed = []
+            for k, v in items.items():
+                if v is None:
+                    if k in new:
+                        del new[k]
+                        changed.append(k)
+                elif new.get(k, _MISSING) != v or type(new.get(k)) is not type(v):
+                    new[k] = v
+                    changed.append(k)
+            if not changed:
+                return self.version, []
+            if len(new) > MAX_KEYS:
+                raise LabStateError(f"over {MAX_KEYS} keys")
+            if _size(new) > MAX_TOTAL:
+                raise LabStateError(f"state would be over {MAX_TOTAL} bytes")
+            version = self.version + 1
+            self._write(version, new)  # OSError: nothing changed
+            self.version, self.state = version, new
+        log.info("lab state: %s set %s -> version %d", who, ",".join(changed)[:200], version)
+        return version, changed
+
+    def _write(self, version, state):
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp, "w") as f:
+                json.dump({"version": version, "state": state}, f, indent=1, sort_keys=True, ensure_ascii=False)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        except OSError as e:
+            log.error("lab state: writing %s failed (%s); the change is refused and the state stays at version %d", self.path, e, self.version)
+            raise
+
+
+_MISSING = object()

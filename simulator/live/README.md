@@ -115,6 +115,8 @@ Yarden's choices survive a wiped profile, a new machine or the station sim, they
 
 While the engine is in Music only (`music.musicOnly`), every page shows a banner in the panel header with **Turn Music only off** (`musiconly {on: false}`). Closing a remote's Music section, or the page, stops a song it started (`stop`), so the game gets its music back.
 
+`GET /lab/state[?since=N]` and `PUT|POST /lab/state {key, value}` / `{set: {...}}` are the LED lab's shared settings (`lab_state.py`, 6.12): every `swlab:*` value the lab used to keep in each browser's localStorage, so the phone and the PC show the same ones. The file is `<state dir>/lab-state.json` (`--state-dir` / `$SW_BRIDGE_STATE_DIR`, default `~/.local/state/sw-bridge`, outside the repo), written atomically; `version` grows only when a value changes, and `?since=<version>` answers `{unchanged: true}` when nothing is newer (the lab polls it every 2 s). Keys must be `swlab:<name>`, values at most 64 KiB, the file 1 MiB. Test: `uv run simulator/live/test_lab_state.py`.
+
 `POST /live/picks` is the picks save (above); `engine_state.picks` carries `{n, dirtyN, dirty, saved}`. `GET /live/engine` returns the merged engine state, or 404 without an engine. `GET /live/status` has the
 `engine` block.
 

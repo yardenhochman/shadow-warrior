@@ -66,6 +66,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layout import Layout, LayoutError, apply_packet  # noqa: E402
 import picks as picks_store  # noqa: E402
+import lab_state  # noqa: E402
 import music_schedule  # noqa: E402
 
 import aiohttp
@@ -676,6 +677,7 @@ class Hub:
         self.relay_busy = set()  # remotes with a frame still being written (dropped, not queued)
         self.joined = {}  # ws -> connect time, to hand the strip to the newest page when the engine leaves
         self.cmds = 0
+        self.lab_state = None  # lab_state.LabState, set by main() (the LED lab's shared settings, /lab/state)
         self.cmd_errors = 0
         # Remote protocol (5.12): every page says its version in the ws URL (?proto=N, js/live.js REMOTE_PROTO). Commands from a
         # page whose version differs from the engine's are refused with "reload this page": a stale Plan page kept isolating
@@ -1177,6 +1179,33 @@ def make_app(hub):
                 return web.json_response({"ok": False, "error": f"save failed: {e}"}, status=500)
         return web.json_response(res)
 
+    async def lab_state_route(req):
+        # The LED lab's shared settings (lab_state.py): GET [?since=N], PUT|POST {key, value} or {set: {...}}.
+        st = hub.lab_state
+        if st is None:
+            return web.json_response({"error": "lab state is off"}, status=404)
+        if req.method == "GET":
+            since = req.query.get("since")
+            try:
+                since = int(since) if since is not None else None
+            except ValueError:
+                return web.json_response({"ok": False, "error": "since must be an integer"}, status=400)
+            return web.json_response(st.read(since))
+        if req.method not in ("PUT", "POST"):
+            return web.json_response({"ok": False, "error": "GET, PUT or POST"}, status=405)
+        try:
+            body = await req.json()
+            if not isinstance(body, dict):
+                raise ValueError("body must be an object")
+            items = body["set"] if "set" in body else {body["key"]: body.get("value")}
+            version, changed = await asyncio.to_thread(st.apply, items, str(body.get("who", req.remote))[:20])
+        except (ValueError, KeyError, TypeError) as e:  # LabStateError is a ValueError
+            log.warning("lab state: refused a write from %s: %s", req.remote, e)
+            return web.json_response({"ok": False, "error": f"bad request: {e!r}"[:300]}, status=400)
+        except OSError as e:
+            return web.json_response({"ok": False, "error": f"could not save: {e}"}, status=500)
+        return web.json_response({"ok": True, "version": version, "changed": changed})
+
     async def no_cache(request, handler):
         resp = await handler(request)
         if not resp.prepared:
@@ -1194,6 +1223,7 @@ def make_app(hub):
     app.router.add_route("*", "/live/music-candidates", music_candidates)
     app.router.add_route("*", "/live/picks", picks)
     app.router.add_route("*", "/live/music-schedule", music_schedule_route)
+    app.router.add_route("*", "/lab/state", lab_state_route)
     if hub.brain:
         app.router.add_route("*", "/json/{path:.*}", hub.brain.wled_json)
         app.router.add_route("*", "/json", hub.brain.wled_json)
@@ -1225,6 +1255,8 @@ async def main():
     ap.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 to open it from a phone)")
     ap.add_argument("--brightness", type=float, default=0.7, help="0..1 master scale (WLED ABL still applies)")
     ap.add_argument("--gamma", type=float, default=2.2, help="screen sRGB -> LED duty (1 = raw)")
+    ap.add_argument("--state-dir", default=os.environ.get("SW_BRIDGE_STATE_DIR") or f"{os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state'}/sw-bridge",
+                    help="where the bridge keeps its own state (lab-state.json: the LED lab's shared settings); default ~/.local/state/sw-bridge")
     ap.add_argument("--no-picks-commit", action="store_true", help="\"Save my picks\" writes picks.json but does not git commit it (tests)")
     ap.add_argument("--dither", choices=["temporal", "spatial"], default="spatial", help="dim-colour dithering: spatial (fixed per-LED thresholds: no shimmer; default since 6.12) or temporal (sigma-delta over frames)")
     ap.add_argument("--bus-bri", type=int, help="WLED bus brightness to dither for when the controller cannot be asked (tests with a fake WLED: 37 = the home strip)")
@@ -1258,6 +1290,7 @@ async def main():
             log.warning("%s", w)
     hub = Hub(wled, None if (a.no_ble or brain_mode) else (a.threshold, a.alpha), a.brain, layout)
     hub.picks_commit = not a.no_picks_commit
+    hub.lab_state = lab_state.LabState(Path(a.state_dir) / "lab-state.json")
     loop = asyncio.get_running_loop()
     tasks = []
     if hub.brain:

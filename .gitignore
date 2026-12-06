@@ -54,3 +54,6 @@ sounds/voice-bank/clips/
 # Local ctags index and recorded shout clips (brain-rs)
 brain-rs/tags
 brain-rs/clips/
+
+# LED lab shared settings, if --state-dir points into the repo
+lab-state.json*
