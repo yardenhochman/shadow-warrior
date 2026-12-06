@@ -41,16 +41,32 @@ function switchCtl(it, c) {
   const b = btn('swt', '', null); b.setAttribute('role', 'switch'); b.setAttribute('aria-label', it.d.label); if (c.id) b.id = c.id;
   el('span', 'knob', b);
   b.onclick = () => c.commit(it, c.val(it) > 0 ? 0 : 1);
-  return { el: b, sync: (v) => { b.setAttribute('aria-checked', String(v > 0)); b.classList.toggle('on', v > 0); } };
+  const sync = (v) => { b.setAttribute('aria-checked', String(v > 0)); b.classList.toggle('on', v > 0); };
+  if (!it.names || it.ui.on) return { el: b, sync };
+  // a two-name choice (my own colour / the scene's ...) is a switch that names its state next to it
+  const w = el('div', 'swn'), t = el('span', 'swstate'); w.append(b, t);
+  return { el: w, sync: (v) => { sync(v); t.textContent = it.names[v > 0 ? 1 : 0] ?? ''; } };
+}
+/** Typed text of a number box: a plain number commits (clamped, snapped by `commit`), anything else puts the stored value back. Enter commits and keeps the focus in the box. */
+function typed(n, it, c, commit, shown) {
+  const apply = () => { const v = fromShown(n.value, it.ui, it.d); if (v == null) n.value = shown(); else commit(v); };
+  n.onchange = apply;
+  n.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); n.value = shown(); n.select(); } };
 }
 function segCtl(it, c) {
   const w = el('div', 'segc'); w.setAttribute('role', 'radiogroup'); w.setAttribute('aria-label', it.d.label); if (c.id) w.id = c.id;
   const bs = it.names.map((n, i) => { const b = btn('segb', n, w); b.setAttribute('role', 'radio'); b.dataset.v = String(it.d.min + i * it.d.step); b.onclick = () => c.commit(it, it.d.min + i * it.d.step); return b; });
-  return { el: w, sync: (v) => bs.forEach((b) => { const on = Math.abs(Number(b.dataset.v) - v) < 1e-9; b.setAttribute('aria-checked', String(on)); b.classList.toggle('on', on); }) };
+  // radiogroup pattern: only the chosen one is a tab stop, the arrows move and choose
+  w.onkeydown = (e) => {
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+    e.preventDefault(); const i = bs.indexOf(document.activeElement); if (i < 0) return;
+    const j = (i + d + bs.length) % bs.length; c.commit(it, it.d.min + j * it.d.step); bs[j].focus();
+  };
+  return { el: w, sync: (v) => { let any = false; bs.forEach((b) => { const on = Math.abs(Number(b.dataset.v) - v) < 1e-9; any ||= on; b.setAttribute('aria-checked', String(on)); b.classList.toggle('on', on); b.tabIndex = on ? 0 : -1; }); if (!any) bs[0].tabIndex = 0; } };
 }
 function selCtl(it, c) {
   const s = el('select', 'sel'); s.setAttribute('aria-label', it.d.label); if (c.id) s.id = c.id;
-  it.names.forEach((n, i) => { const o = el('option', null, s, `${i} · ${n}`); o.value = String(it.d.min + i * it.d.step); });
+  it.names.forEach((n, i) => { const o = el('option', null, s, n); o.value = String(it.d.min + i * it.d.step); });
   s.onchange = () => c.commit(it, Number(s.value));
   return { el: s, sync: (v) => { s.value = String(v); } };
 }
@@ -58,8 +74,7 @@ function selCtl(it, c) {
 function numBox(it, c, parent) {
   const w = el('span', 'numbox', parent), n = el('input', 'num', w); n.type = 'text'; n.inputMode = 'decimal'; n.setAttribute('aria-label', `${it.d.label}: ערך`);
   if (it.ui.unit) el('span', 'unit', w, it.ui.unit);
-  n.onchange = () => { const v = fromShown(n.value.replace(/[^\d.\-]/g, ''), it.ui, it.d); if (v == null) n.value = toShown(c.val(it), it.ui, it.d); else c.commit(it, v); };
-  n.onkeydown = (e) => { if (e.key === 'Enter') n.blur(); };
+  typed(n, it, c, (v) => c.commit(it, v), () => toShown(c.val(it), it.ui, it.d));
   return { w, n, sync: (v) => { if (document.activeElement !== n) n.value = toShown(v, it.ui, it.d); } };
 }
 function sliderCtl(it, c) {
@@ -75,7 +90,7 @@ function stepCtl(it, c) {
   if (it.ui.unit) el('span', 'unit', w, it.ui.unit);
   const go = (v) => c.commit(it, Math.min(it.d.max, Math.max(it.d.min, v)));
   m.onclick = () => go(c.val(it) - it.d.step); p.onclick = () => go(c.val(it) + it.d.step);
-  n.onchange = () => { const v = fromShown(n.value.replace(/[^\d.\-]/g, ''), it.ui, it.d); if (v == null) n.value = c.val(it); else go(v); };
+  typed(n, it, c, go, () => String(c.val(it)));
   return { el: w, sync: (v) => { if (document.activeElement !== n) n.value = v; m.disabled = v <= it.d.min; p.disabled = v >= it.d.max; } };
 }
 /** ONE range control for a pair of keys (from .. to): two thumbs on one track; the thumb you push past the other one moves it along. */
@@ -95,7 +110,7 @@ function dualCtl(a, b, c) {
     c.commit(it, v);
   };
   rl.oninput = () => move(lo, Number(rl.value)); rh.oninput = () => move(hi, Number(rh.value));
-  for (const [it, nb] of [[lo, nl], [hi, nh]]) nb.n.onchange = () => { const v = fromShown(nb.n.value.replace(/[^\d.\-]/g, ''), it.ui, it.d); if (v == null) nb.n.value = toShown(c.val(it), it.ui, it.d); else move(it, v); };
+  for (const [it, nb] of [[lo, nl], [hi, nh]]) typed(nb.n, it, c, (v) => move(it, v), () => toShown(c.val(it), it.ui, it.d));
   return { el: w, items: [lo, hi], sync: () => {
     const a1 = c.val(lo), b1 = c.val(hi);
     rl.value = a1; rh.value = b1; nl.sync(a1); nh.sync(b1);
@@ -145,14 +160,15 @@ function paramRow(it, ctx, pairItem) {
     if (more.length) { const ul = el('ul', null, helpEl); for (const t of more) el('li', null, ul, t); }
     ib.onclick = () => { helpEl.hidden = !helpEl.hidden; ib.setAttribute('aria-expanded', String(!helpEl.hidden)); ib.classList.toggle('on', !helpEl.hidden); };
   }
-  const rs = btn('prst', '↺', head, 'חזרה לברירת המחדל'); rs.hidden = true;
+  const defTxt = !pairItem && it.ui.type !== 'col' ? ` (${it.ui.type === 'seg' || it.ui.type === 'sel' || (it.ui.type === 'sw' && it.names) ? it.names?.[Math.round((it.d.def - it.d.min) / it.d.step)] ?? it.d.def : it.ui.type === 'sw' ? (it.d.def > 0 ? 'דולק' : 'כבוי') : showText(it.d.def, it.ui, it.d)})` : '';
+  const rs = btn('prst', '↺', head, `חזרה לברירת המחדל${defTxt}`); rs.hidden = true;
   rs.onclick = () => { for (const x of items) ctx.commit(x, x.d.def, true); ctx.after(); };
   const body = el('div', 'pctl', row); body.append(ctl.el);
   const sync = () => {
     if (pairItem) ctl.sync(); else ctl.sync(ctx.val(it));
     const ch = items.some((x) => differs(ctx.val(x), x.d)); row.classList.toggle('chg', ch); rs.hidden = !ch;
     const p = ctx.acc.get(it.fx);
-    row.hidden = !items.every((x) => !x.d.when || x.d.when(p));
+    row.hidden = !items.every((x) => (!x.d.when || x.d.when(p)) && (!x.show || x.show(ctx.acc)));
   };
   return { el: row, sync, items, ctl };
 }
@@ -217,6 +233,7 @@ export function card(spec) {
     if (onCtl) onCtl.sync(ctx.val(onIt));
     for (const r of rows) r.sync();
     for (const g of grpEls) g.hidden = ![...g.querySelectorAll('.prm')].some((r) => !r.hidden && !r.classList.contains('nomatch'));
+    root.classList.toggle('allhid', !items.some((x) => !x.show || x.show(acc)));   // a card none of whose params matters now (the full-strip detail while the dance grows "like the game")
     const n = items.filter((x) => differs(ctx.val(x), x.d)).length;
     badge.hidden = !n; badge.textContent = `${n} שונו`; badge.title = `${n} פרמטרים שונים מברירת המחדל`; resetAll.hidden = !n;
     root.classList.toggle('isoff', !!onIt && !(ctx.val(onIt) > 0)); root.classList.toggle('hasdiff', n > 0);
@@ -242,7 +259,7 @@ function autoSummary(items, ctx) {
     } else if (x.ui.type === 'seg' || x.ui.type === 'sel') modes.push(x.names[Math.round((v - x.d.min) / x.d.step)] ?? '');
   }
   const parts = [...ranges.slice(0, 2), ...modes.slice(0, ranges.length ? 1 : 2)];
-  if (!parts.length) { const s = items.find((x) => !x.ui.on && (x.ui.type === 'slider' || x.ui.type === 'step')); if (s) parts.push(`${s.name} ${LRI}${showText(ctx.val(s), s.ui, s.d)}${PDI}`); }
+  if (!parts.length) for (const s of items.filter((x) => !x.ui.on && (x.ui.type === 'slider' || x.ui.type === 'step')).slice(0, 2)) parts.push(`${s.name} ${LRI}${showText(ctx.val(s), s.ui, s.d)}${PDI}`);
   return { text: parts.filter(Boolean).join(' · '), chips };
 }
 
@@ -260,7 +277,11 @@ export function filterCards(root, q) {
     const tm = !q || (c.dataset.s || '').includes(q); let any = false;
     for (const r of c.querySelectorAll('.prm')) { const m = !q || tm || r.dataset.s.includes(q); r.classList.toggle('nomatch', !m); if (m) any = true; }
     for (const g of c.querySelectorAll('.pgrp')) g.hidden = ![...g.querySelectorAll('.prm')].some((r) => !r.hidden && !r.classList.contains('nomatch'));
-    const vis = tm || any; c.hidden = !vis; c.classList.toggle('qopen', !!q && vis); if (vis) shown++;
+    const vis = tm || any; c.hidden = !vis; c.classList.toggle('qopen', !!q && vis); if (vis && !c.classList.contains('allhid')) shown++;
   }
+  let m = root.querySelector('.pnomatch');
+  if (!m) { m = el('p', 'pnomatch'); m.setAttribute('role', 'status'); root.append(m); }
+  root.classList.toggle('nomatchall', !!q && !shown);
+  m.hidden = !(q && !shown); m.textContent = q ? `לא נמצא פרמטר ל-"${q}"` : '';
   return shown;
 }

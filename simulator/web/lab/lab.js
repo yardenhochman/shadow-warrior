@@ -13,7 +13,7 @@ import { FightState, rustMeterCfgOf, fxRowsOf, maxExtraOf, colsOf, COL_MODES } f
 import { EFFECTS } from './tierset.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS, SHAPES, shapeOf, shapeWrites } from './punchlayers.js';
 import { card, row, itemOf, filterCards } from './paramctl.js';
-import { STAGES, DEPS, STAGE_OVERRIDES, SECTIONS, FILES_OF, itemDefs, resolveStage } from './tabs.js';
+import { STAGES, DEPS, STAGE_OVERRIDES, SECTIONS, FILES_OF, itemDefs, resolveStage, detailedOn } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
 const N = 180;
@@ -805,9 +805,9 @@ function buildParams() {
   const box = $('params'); box.textContent = ''; syncPad();
   const name = stage.id, sections = SECTIONS[name], tl = tlName(), tlMeta = protos[tl]?.mod.meta;
   const defs = sections ? [] : protos[name]?.mod.params || [], vals = sections ? {} : paramsOf(name);
-  $('fxFile').textContent = sections ? (FILES_OF[name] || []).map((f) => `${f}.js`).join(' · ') || `effects/${name}.js` : `effects/${name}.js`;
+  $('fxFile').title = sections ? (FILES_OF[name] || []).map((f) => `${f}.js`).join(' · ') || `effects/${name}.js` : `effects/${name}.js`;   // the files stay a tooltip, not the heading
   $('stageTitle').textContent = protos[name]?.mod.meta?.title || stage.label;
-  $('stageNote').textContent = protos[name]?.mod.meta?.note || '';
+  stageNote(protos[name]?.mod.meta?.note || '');
   let bn = $('stageBtns'); if (!bn) { bn = document.createElement('p'); bn.id = 'stageBtns'; bn.className = 'muted'; $('stageNote').after(bn); }
   bn.textContent = protos[name]?.mod.meta?.buttons || ''; bn.hidden = !bn.textContent;
   $('resetParams').hidden = $('copyParams').hidden = !!stage.view;   // FIGHT יחד has nothing to reset or copy
@@ -853,7 +853,7 @@ function buildParams() {
       for (const it of sec.items) {
         if (it.custom === 'punchLayers') { flush(); punchLayers(g); continue; }
         if (it.custom === 'fxTable') { flush(); fxTable(g); continue; }
-        for (const d of itemDefs(it, protos[it.fx]?.mod.params || [])) entries.push({ fx: it.fx, d, card: it.card || d.group || stageTitle() });
+        for (const d of itemDefs(it, protos[it.fx]?.mod.params || [])) entries.push({ fx: it.fx, d, card: it.card || d.group || stageTitle(), ...(it.detailed ? { show: detailedOn } : {}) });
       }
       flush();
     }
@@ -869,6 +869,15 @@ function buildParams() {
   q.oninput = () => { searchQ.set(name, q.value); filterCards(box, q.value); };
   filterCards(box, q.value);
   aSideInfo(box);
+}
+/** The tab's note: the first sentence, the rest behind an ⓘ (the note used to be 5-9 lines before the first card). */
+function stageNote(text) {
+  const n = $('stageNote'), i = text.search(/[.!?](\s|$)/), cut = i > 0 && i < text.length - 2 ? i + 1 : text.length;
+  n.textContent = text.slice(0, cut); const more = text.slice(cut).trim(); if (!more) return;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'pinfo'; b.textContent = 'ⓘ'; b.title = 'עוד'; b.setAttribute('aria-expanded', 'false'); b.id = 'noteMore';
+  const rest = document.createElement('span'); rest.id = 'noteRest'; rest.hidden = true; rest.textContent = ` ${more}`;
+  b.onclick = () => { rest.hidden = !rest.hidden; b.setAttribute('aria-expanded', String(!rest.hidden)); b.classList.toggle('on', !rest.hidden); };
+  n.append(' ', b, rest);
 }
 const stageTitle = () => protos[stage.id]?.mod.meta?.title || stage.label;
 let allCards = [], layerHooks = [];

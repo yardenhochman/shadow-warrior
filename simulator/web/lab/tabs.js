@@ -36,6 +36,8 @@ export const STAGE_OVERRIDES = {
 const G_DANCE = 'ריקוד', G_FULL = 'מילוי הריקוד', G_DUCK = 'עמעום הריקוד בזמן המכה', G_FOLLOW = 'מילוי הרקע (מאיפה הרמה באה)';
 /** The param tabs of the tabs that gather params of several files. An item: { fx, groups?, keys?, skip?, skipGroups?, heading? } = that file's params (filtered),
  *  or { custom: 'punchLayers' | 'fxTable' } = a block lab.js draws. A tab without a section list shows its own file's params by group (STANDBY, SHOUT, COOLDOWN). */
+/** Items marked `detailed` matter only while the dance grows with the detailed model (dance.js growth = 1): at 0 the game's growth ignores them. */
+export const detailedOn = (acc) => (acc.get('dance').growth ?? 0) >= 1;
 export const SECTIONS = {
   punch: [
     { name: 'המכה והאפקטים', items: [{ custom: 'punchLayers' }, { custom: 'fxTable' }] },
@@ -44,7 +46,7 @@ export const SECTIONS = {
   ],
   dance: [
     { name: 'סגנון הריקוד', items: [{ fx: 'fight', groups: [G_DANCE], skip: ['showPunch', 'accents'] }, { fx: 'dance' }] },
-    { name: 'גדילה לפס מלא', items: [{ fx: 'fight', groups: [G_FULL] }, { fx: 'fullstrip', skipGroups: [G_FOLLOW], heading: true }] },
+    { name: 'גדילה לפס מלא', items: [{ fx: 'fight', groups: [G_FULL] }, { fx: 'fullstrip', skipGroups: [G_FOLLOW], heading: true, detailed: true }] },
     { name: 'עמעום בזמן מכה', items: [{ fx: 'punch', groups: [G_DUCK] }] },
   ],
   fight: [],

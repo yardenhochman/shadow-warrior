@@ -76,7 +76,7 @@ export const SCENE_INFO = {
     he: 'בלוקים עבים של 8 ביט (12 בעמודה), סריקות ומד כוח.',
     palette: null, paletteName: null,
     accents: [0, 52, 112, 232, 300],
-    effects: { jab: ['Pixel פיקסל', 'Coin hop קפיצת מטבע'], hook: ['Block runner', 'Combo stack'], heavy: ['K.O. FLASH', 'PIXEL BLAST', 'FIREBALL'], shout: '8-bit ping' },
+    effects: { jab: ['Pixel פיקסל', 'Coin hop קפיצת מטבע'], hook: ['Block runner', 'Combo stack'], heavy: ['Colour flash הבזק צבעוני', 'PIXEL BLAST', 'FIREBALL'], shout: '8-bit ping' },
   },
   classic: {
     he: 'המראה הקלאסי בלי סצנה: גחלת כתומה, עלייה ענבר קבועה.',

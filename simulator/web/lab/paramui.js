@@ -20,15 +20,15 @@ export const UI = {
     hue: 'C deg hue', period: 'T s', floor: 'L % dual=peak', peak: 'L % dual=floor', ease: 'T s', snap: 'L sw',
   },
   shout: {
-    useScene: 'C seg', fillColor: 'C col',
+    useScene: 'C sw', fillColor: 'C col',
     whiten: 'L %', whitenFrom: 'W % dual=whitenTo', whitenTo: 'W % dual=whitenFrom', whitenCurve: 'T curve', fullWhite: 'W sw', fullWhiteAt: 'W %',
     lo: 'L %', hi: 'L %', headWhite: 'L %',
     flickStyle: 'L seg', flickerAt: 'W % dual=flickerEnd', flickerEnd: 'W % dual=flickerAt', rampAt: 'W %',
     hzSlow: 'T u:פעמים/שנייה', hzMid: 'T u:פעמים/שנייה', hzFast: 'T u:פעמים/שנייה', depthSlow: 'L %', depthFast: 'L %', flickOffMs: 'T ms',
     flickTo: 'C seg', flickOver: 'L sw', flickColor: 'C col', flickCols: 'C seg', flickC1: 'C col', flickC2: 'C col', flickC3: 'C col',
-    sparkOn: 'W seg', sparkSync: 'L seg', sparkColor: 'C col', sparkAt: 'W % dual=sparkEnd', sparkEnd: 'W % dual=sparkAt', sparkPeakAt: 'W %', sparkCurve: 'T curve',
+    sparkOn: 'W seg', sparkSync: 'L sw', sparkColor: 'C col', sparkAt: 'W % dual=sparkEnd', sparkEnd: 'W % dual=sparkAt', sparkPeakAt: 'W %', sparkCurve: 'T curve',
     sparkRateMin: 'T dual=sparkRate u:ניצוצות/שנייה', sparkRate: 'T dual=sparkRateMin u:ניצוצות/שנייה', sparkLife: 'T s', sparkCrackle: 'T u:פעמים/שנייה',
-    boltOn: 'W sw !', boltSync: 'L seg', boltColor: 'C col', boltAt: 'W % dual=boltEnd', boltEnd: 'W % dual=boltAt', boltPeakAt: 'W %', boltCurve: 'T curve',
+    boltOn: 'W sw !', boltSync: 'L sw', boltColor: 'C col', boltAt: 'W % dual=boltEnd', boltEnd: 'W % dual=boltAt', boltPeakAt: 'W %', boltCurve: 'T curve',
     boltRateMin: 'T dual=boltRate u:ברקים/שנייה', boltRate: 'T dual=boltRateMin u:ברקים/שנייה', boltRandom: 'L %', boltSpeedVar: 'L %', boltSpeed: 'T u:נורות/שנייה', boltTail: 'L led',
     cycMode: 'L seg', cycCount: 'C seg', cycC1: 'C col', cycC2: 'C col', cycC3: 'C col', cycAt: 'W % dual=cycEnd', cycEnd: 'W % dual=cycAt', cycMix: 'C %',
     cycHzMin: 'T dual=cycHz u:מחזורים/שנייה', cycHz: 'T dual=cycHzMin u:מחזורים/שנייה', cycCurve: 'T curve', cycWave: 'L led',
@@ -55,7 +55,7 @@ export const UI = {
     colOn: 'W sw',
     riseOn: 'W sw !', look: 'L seg', level: 'L %', byPower: 'L %', flashMs: 'T ms', speed: 'T x', height: 'L x', startAt: 'L %', snap: 'L sw',
     fromPower: 'W pow dual=toPower', peakPower: 'L pow', toPower: 'W pow dual=fromPower',
-    baseOwn: 'C seg', baseColor: 'C col', strongOn: 'W sw !', strongColor: 'C col', strongFrom: 'W pow dual=festiveFrom', festiveFrom: 'W pow dual=strongFrom', festiveExp: 'C curve',
+    baseOwn: 'C sw', baseColor: 'C col', strongOn: 'W sw !', strongColor: 'C col', strongFrom: 'W pow dual=festiveFrom', festiveFrom: 'W pow dual=strongFrom', festiveExp: 'C curve',
     sparkOn: 'W sw !', sparkFrom: 'W pow', sparkCount: 'L step u:ניצוצות', sparkMin: 'L step u:ניצוצות', sparkSpread: 'L % u:%_מהפס', sparkLife: 'T s', sparkBorn: 'T s',
     sparkDrift: 'T % u:%_מהפס/שנייה', sparkGain: 'L x',
     segment: 'W sw !', segFrom: 'W pow dual=segTo', segTo: 'W pow dual=segFrom', segColor: 'C col', segLevel: 'L %', fall: 'T s', segLen: 'L led', targetOn: 'L sw', targetLevel: 'L %',
@@ -71,13 +71,13 @@ export const UI = {
     hOn: 'W sw !', hFrom: 'W % dual=hTo', hTo: 'W % dual=hFrom', floorT: 'L %', reachT: 'L %', boostReachT: 'L %',
     pumpOn: 'W sw !', pumpFrom: 'W % dual=pumpTo', pumpTo: 'W % dual=pumpFrom', pumpT: 'L %', kickHT: 'L %', lift: 'L x',
     restOn: 'W sw !', restFrom: 'W % dual=restTo', restTo: 'W % dual=restFrom', minLit: 'L %', restMul: 'L %',
-    colOn: 'W sw !', colFrom: 'W % dual=colTo', colTo: 'W % dual=colFrom', zoneTintT: 'C %', fbOwn: 'C seg', fbColor: 'C col',
+    colOn: 'W sw !', colFrom: 'W % dual=colTo', colTo: 'W % dual=colFrom', zoneTintT: 'C %', fbOwn: 'C sw', fbColor: 'C col',
     danceOn: 'W sw !', danceFrom: 'W % dual=danceTo', danceTo: 'W % dual=danceFrom', danceLoT: 'L %', danceBedT: 'L %',
     envOn: 'W sw !', envAttack: 'T s', envRelease: 'T s', envFullAt: 'W %', envMaxRise: 'T u:שינויי_רמה/שנייה',
   },
   cooldown: {
-    light: 'L %', level: 'L %', hue: 'C deg hue', useOwn: 'C seg', ownColor: 'C col', edge: 'L led', drainFrom: 'W s dual=drainTo', drainTo: 'W s dual=drainFrom', ease: 'T s',
-    emberLevel: 'L %', emberTilt: 'L %', emberHue: 'C deg hue', emberSat: 'L %', emberUseOwn: 'C seg', emberColor: 'C col',
+    light: 'L %', level: 'L %', hue: 'C deg hue', useOwn: 'C sw', ownColor: 'C col', edge: 'L led', drainFrom: 'W s dual=drainTo', drainTo: 'W s dual=drainFrom', ease: 'T s',
+    emberLevel: 'L %', emberTilt: 'L %', emberHue: 'C deg hue', emberSat: 'L %', emberUseOwn: 'C sw', emberColor: 'C col',
   },
   ko: {   // not a tab any more (the knock-out is not a game element); kept so its stored params still describe themselves
     withPunch: 'W seg', gain: 'L x', sec: 'T s', bag: 'L %', waitRise: 'W seg', delay: 'T s', whiteOn: 'W sw !', ringOn: 'W sw !', glowOn: 'W sw !', whiteColor: 'C col', glowColor: 'C col',
@@ -145,10 +145,16 @@ const dec = (step, scale) => { const s = Math.abs(step * scale); if (!(s > 0)) r
 export const toShown = (v, ui, d) => { const n = dec(d.step, ui.scale); return Number((v * ui.scale).toFixed(n)); };
 /** The number the person typed (or dragged to) as the stored value: scaled back, clamped to the def's range, snapped to its step. */
 export function fromShown(x, ui, d) {
-  let v = Number(x) / ui.scale; if (!Number.isFinite(v)) return null;
+  const n = typeof x === 'number' ? x : parseTyped(x); if (n == null || !Number.isFinite(n)) return null;
+  let v = n / ui.scale;
   v = Math.min(d.max, Math.max(d.min, v));
   if (d.step > 0) v = d.min + Math.round((v - d.min) / d.step) * d.step;
   return Number(Math.min(d.max, Math.max(d.min, v)).toFixed(6));
+}
+/** What a person typed into a number box, as a number in the shown scale, or null when it is not a plain number (empty, 'abc', '-', '12abc', 'NaN' ...): such text must never commit (it used to become 0 and wipe a tuned value). A trailing % is allowed. */
+export function parseTyped(text) {
+  const m = /^\s*(-?(?:\d+(?:\.\d+)?|\.\d+))\s*%?\s*$/.exec(String(text ?? ''));
+  return m ? Number(m[1]) : null;
 }
 export const showText = (v, ui, d) => `${toShown(v, ui, d)}${ui.unit ? (ui.unit === '%' || ui.unit === '°' || ui.unit === '×' ? ui.unit : ` ${ui.unit}`) : ''}`;
 /** Is a stored value away from its default? (numbers by a tolerance, colours case-insensitively.) */

@@ -57,13 +57,14 @@ async function expectedLayerKeys() {
 }
 const bLit = (page) => page.evaluate(() => { const c = document.getElementById('cvB'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 30) lit++; return lit; });
 const stored = (page, fx, k) => page.evaluate(([fx, k]) => { try { return JSON.parse(localStorage.getItem(`swlab:p:${fx}`) || '{}')[k]; } catch { return undefined; } }, [fx, k]);
-async function open(ctx, id, init) {
+async function open(ctx, id, init, noCards) {
   const page = await ctx.newPage(), errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await page.addInitScript((a) => { try { localStorage.setItem(`swlab:pg:${a.id}`, JSON.stringify(a.pg)); localStorage.setItem('swlab:stage', JSON.stringify(a.id)); } catch { /* none */ } }, { id, pg: 'הכול' });
   if (init) await page.addInitScript(init);
+  if (noCards) await page.addInitScript(() => { window.__nc = true; });
   await page.goto(`${base}#${id}`);
-  try { await page.waitForFunction(() => window.lab?.sim && document.querySelector('#params .pcard'), null, { timeout: 60000 }); } catch (e) { console.log(`load failed for #${id}: msg=${await page.evaluate(() => document.getElementById('msg')?.textContent)} errs=${errs.join(' | ')}`); throw e; }
+  try { await page.waitForFunction(() => window.lab?.sim && (window.__nc || document.querySelector('#params .pcard')), null, { timeout: 60000 }); } catch (e) { console.log(`load failed for #${id}: msg=${await page.evaluate(() => document.getElementById('msg')?.textContent)} errs=${errs.join(' | ')}`); throw e; }
   await sleep(500);
   return { page, errs };
 }
@@ -136,9 +137,31 @@ for (const v of VIEWS) {
     check(Math.abs((await stored(page, 'shout', 'whiten')) - 0.4) < 1e-6, `${tag('shout')}: typing 40 in the % box stores 0.4`);
     await page.fill('#params .prm[data-key=whiten] .num', '900'); await page.press('#params .prm[data-key=whiten] .num', 'Enter'); await sleep(200);
     check((await stored(page, 'shout', 'whiten')) === 1, `${tag('shout')}: a number beyond the range is clamped (900% -> 100%)`);
+    // typed garbage must not touch the stored value (it used to become the minimum)
+    await page.fill('#params .prm[data-key=whiten] .num', '35'); await page.press('#params .prm[data-key=whiten] .num', 'Enter'); await sleep(150);
+    for (const junk of ['abc', '', '  ', '-', '.', 'NaN', 'Infinity', '12abc']) {
+      await page.fill('#params .prm[data-key=whiten] .num', junk); await page.press('#params .prm[data-key=whiten] .num', 'Enter'); await sleep(80);
+      const sv = await stored(page, 'shout', 'whiten'), shown = await page.inputValue('#params .prm[data-key=whiten] .num');
+      check(Math.abs(sv - 0.35) < 1e-6 && shown === '35', `${tag('shout')}: typing ${JSON.stringify(junk)} keeps whiten at 35% (stored ${sv}, shown ${shown})`);
+    }
+    await page.fill('#params .prm[data-key=whiten] .num', '50'); await page.press('#params .prm[data-key=whiten] .num', 'Enter'); await sleep(100);
+    check(await page.evaluate(() => document.activeElement?.classList.contains('num')), `${tag('shout')}: Enter in a number box keeps the focus in the box`);
+    // the dual boxes and a stepper reject garbage too
+    const wf = await stored(page, 'shout', 'whitenFrom');
+    await page.fill('#params .prm[data-keys="whitenFrom whitenTo"] .num', 'zzz'); await page.press('#params .prm[data-keys="whitenFrom whitenTo"] .num', 'Enter'); await sleep(100);
+    check((await stored(page, 'shout', 'whitenFrom')) === wf, `${tag('shout')}: garbage in a dual range's number box changes nothing`);
+    // radio group: arrows move and choose, only the chosen one is a tab stop
+    await page.focus('#params .prm[data-key=flickStyle] [role=radio][aria-checked=true]'); await page.keyboard.press('ArrowRight'); await sleep(120);
+    const fs = await stored(page, 'shout', 'flickStyle'), tabs = await page.$$eval('#params .prm[data-key=flickStyle] [role=radio]', (b) => b.map((x) => x.tabIndex).join());
+    check(fs !== undefined && tabs.split(',').filter((x) => x === '0').length === 1, `${tag('shout')}: ArrowRight chooses the next mode (${fs}) and only one radio is a tab stop (${tabs})`);
+    // search with no match says so
+    await page.fill('#psearch', 'zzzzqq'); await sleep(200);
+    check(await page.evaluate(() => { const m = document.querySelector('#params .pnomatch'); return !!m && !m.hidden && /zzzzqq/.test(m.textContent); }), `${tag('shout')}: a search without a match shows "nothing found"`);
+    await page.fill('#psearch', ''); await sleep(150);
+    check(await page.evaluate(() => document.querySelector('#params .pnomatch').hidden), `${tag('shout')}: ... and it goes away with the search`);
     // card reset
     await page.evaluate(() => { const c = [...document.querySelectorAll('#params .pcard')].find((x) => x.querySelector('.prm[data-key=whiten]')); c.querySelector('.creset').click(); }); await sleep(200);
-    check((await stored(page, 'shout', 'whiten')) === 0 && (await stored(page, 'shout', 'flickStyle')) === 1, `${tag('shout')}: "reset card" resets that card's params only (whiten back to 0, flickStyle in another card stays 1)`);
+    check((await stored(page, 'shout', 'whiten')) === 0 && (await stored(page, 'shout', 'flickStyle')) === fs, `${tag('shout')}: "reset card" resets that card's params only (whiten back to 0, flickStyle in another card stays 1)`);
     // live sync from the other device
     await page.evaluate(() => { const s = window.lab.store.get('swlab:p:shout') || {}; s.whiten = 0.6; s.flickStyle = 3; s.fillColor = '#12ab34'; window.lab.store.set('swlab:p:shout', s); window.lab.applyRemote(['swlab:p:shout']); }); await sleep(400);
     const live = await page.evaluate(() => ({ num: document.querySelector('#params .prm[data-key=whiten] .num').value, on: [...document.querySelectorAll('#params .prm[data-key=flickStyle] [role=radio]')].findIndex((x) => x.getAttribute('aria-checked') === 'true'), hex: document.querySelector('#params .prm[data-key=fillColor] .hex').textContent }));
@@ -182,6 +205,12 @@ for (const v of VIEWS) {
   {
     const { page, errs } = await open(ctx, 'dance');
     await allOpen(page); await sleep(200);
+    const detail = () => page.evaluate(() => [...document.querySelectorAll('#params .pcard')].filter((c) => !c.classList.contains('allhid') && c.querySelector('.prm[data-key=hFrom], .prm[data-keys="hFrom hTo"]')).length);
+    check((await detail()) === 0, `${tag('ריקוד')}: at growth 0 the full-strip detail cards (which the game's growth ignores) are not shown`);
+    await page.click('#params .prm[data-key=growth] [role=radio]:nth-child(2)'); await sleep(250);
+    check((await detail()) >= 1, `${tag('ריקוד')}: choosing "מפורטת" shows them`);
+    await page.click('#params .prm[data-key=growth] [role=radio]:nth-child(1)'); await sleep(250);
+    check((await detail()) === 0, `${tag('ריקוד')}: ... and back to "כמו במשחק" hides them`);
     const opts = await page.$$eval('#params .prm[data-key=mode] select option', (o) => o.length);
     check(opts === 7, `${tag('ריקוד')}: the 7 dance styles are a select (${opts} options)`);
     await page.selectOption('#params .prm[data-key=mode] select', '4'); await sleep(150);
@@ -197,10 +226,20 @@ for (const v of VIEWS) {
     await allOpen(page); await sleep(200);
     const vis = () => page.evaluate(() => { const r = document.querySelector('#params .prm[data-key=hue]'); return !!r && !r.hidden; });
     check((await vis()) === true, `${tag('cooldown')}: the hue shows while "גוון" is chosen`);
-    await page.click('#params .prm[data-key=useOwn] [role=radio]:nth-child(2)'); await sleep(200);
+    check((await page.$$('#params .prm[data-key=useOwn] [role=switch]')).length === 1, `${tag('cooldown')}: the two-name choice "useOwn" is a switch that names its state`);
+    await page.click('#params .prm[data-key=useOwn] [role=switch]'); await sleep(200);
+    check((await page.textContent('#params .prm[data-key=useOwn] .swstate')) === 'צבע משלי', `${tag('cooldown')}: the switch shows the state name`);
     check((await vis()) === false && (await stored(page, 'cooldown', 'useOwn')) === 1, `${tag('cooldown')}: choosing "צבע משלי" hides the hue (it only matters in the other mode)`);
     check((await page.evaluate(() => document.querySelector('#params .prm[data-key=hue] .rng')?.classList.contains('hue'))) === true, `${tag('cooldown')}: the hue slider has the hue-gradient track`);
     await page.close(); check(errs.length === 0, `${tag('cooldown ctl')}: no page errors${errs.length ? ` (${errs[0]})` : ''}`);
+  }
+  // ---------------- no K.O. wording on the retro scene panel; the first card is near the top (the scene/song panels sit under the cards)
+  for (const id of ['punch', 'dance', 'fight']) {
+    const { page, errs } = await open(ctx, id, () => { try { localStorage.setItem('swlab:scene', JSON.stringify('retro_arcade')); } catch { /* none */ } }, id === 'fight');
+    const r = await page.evaluate(() => { const p = document.querySelector('#params .pcard:not(.allhid)') || document.querySelector('#params'); return { top: Math.round(p.getBoundingClientRect().top + scrollY), text: document.body.innerText, ko: /K\.O\./i.test(document.body.innerText) }; });
+    check(!r.ko, `${tag(id)}: no "K.O." wording on screen with the retro scene`);
+    if (id !== 'fight') check(r.top < (v.name === 'phone' ? 1000 : 900), `${tag(id)}: the first param card starts at y=${r.top} (not pushed down by the scene panels)`);
+    await page.close(); check(errs.length === 0, `${tag(id + ' retro')}: no page errors`);
   }
   await ctx.close();
 }

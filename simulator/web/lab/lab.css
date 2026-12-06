@@ -18,7 +18,7 @@ button.on, .seg.on { background: var(--acc); color: #111; border-color: var(--ac
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 6px; scrollbar-width: none; }
 .tabs button { flex: none; min-height: 32px; padding: 3px 11px; font-size: 13px; border-radius: 8px; }
 /* the rail (strips) is pinned left under the sticky header, the params scroll beside it (Yarden 6.12) */
-.layout { display: grid; grid-template-columns: auto minmax(0, 1000px); gap: 14px; padding: 0 16px; justify-content: start; align-items: start; }
+.layout { display: grid; grid-template-columns: auto minmax(0, 1500px); gap: 14px; padding: 0 16px; justify-content: start; align-items: start; }
 .rail { position: sticky; top: var(--hdr); height: calc(100vh - var(--hdr)); height: calc(100dvh - var(--hdr)); padding: 8px 4px 8px 3px; display: flex; }
 .rail .strips { display: flex; gap: 8px; flex: 1; min-height: 0; }
 .rail figure { height: 100%; min-height: 0; }
@@ -100,7 +100,7 @@ figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
 .ptitle { font-size: 14px; unicode-bidi: plaintext; }
 .tech { font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; unicode-bidi: isolate; direction: ltr; }
 .hint { grid-column: 1 / -1; margin: 1px 0 0; font-size: 12px; line-height: 1.35; color: var(--muted); unicode-bidi: plaintext; }
-.info { min-height: 26px; min-width: 26px; padding: 0 6px; border-radius: 99px; font-size: 13px; line-height: 1; }
+.info { min-height: 40px; min-width: 40px; padding: 0 6px; border-radius: 99px; font-size: 13px; line-height: 1; }
 .slider .info { grid-column: 2; justify-self: end; }
 .moreinfo { grid-column: 1 / -1; margin: 4px 0; padding: 6px 22px 6px 8px; background: var(--bg); border-radius: 8px; font-size: 12px; line-height: 1.4; unicode-bidi: plaintext; }
 .moreinfo[hidden] { display: none; }
@@ -108,7 +108,7 @@ figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
 .punchbox { display: flex; flex-direction: column; gap: 6px; }
 .aside, .scenebox, .shared { margin-top: 12px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; unicode-bidi: plaintext; }
 .shared { margin-top: 6px; }
-.aside summary, .scenebox summary, .shared summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+.aside summary, .scenebox summary, .shared summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
 .arow { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin: 8px 0; align-items: baseline; }
 .arow output { color: var(--acc); font-size: 13px; }
 .srow { display: grid; grid-template-columns: auto 1fr auto auto; gap: 2px 8px; align-items: center; margin: 8px 0; }
@@ -198,7 +198,7 @@ figure[hidden], .more[hidden], .ab[hidden] { display: none !important; }
 .psearch { flex: 1 1 100%; min-width: 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); padding: 0 14px; font: inherit; unicode-bidi: plaintext; }
 .psearch:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 .pbtn { flex: 1 1 0; min-height: 40px; padding: 0 14px; border-radius: 12px; font-size: 13px; }
-.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 12px; align-items: start; margin: 0 0 14px; }
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; margin: 0 0 14px; }
 .pcards > .span { grid-column: 1 / -1; }
 .pcards > h5.span { margin: 10px 0 0; font-size: 15px; unicode-bidi: plaintext; }
 .pcards > p.span { margin: 0; }
@@ -262,7 +262,7 @@ button.swt.on { background: none; border: 0; color: inherit; }
 .sel { width: 100%; min-height: 44px; font-size: 14px; border-radius: 12px; padding: 0 10px; direction: rtl; }
 /* slider with an editable number */
 .sldc { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
-.rng { -webkit-appearance: none; appearance: none; flex: 1 1 150px; min-width: 0; height: 40px; margin: 0; background: transparent; cursor: pointer; --p: 0%; }
+.rng { -webkit-appearance: none; appearance: none; flex: 1 1 110px; min-width: 0; height: 40px; margin: 0; background: transparent; cursor: pointer; --p: 0%; }
 .rng::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(to right, var(--acc) var(--p), #34343f var(--p)); }
 .rng::-moz-range-track { height: 6px; border-radius: 99px; background: #34343f; }
 .rng::-moz-range-progress { height: 6px; border-radius: 99px; background: var(--acc); }
@@ -308,4 +308,44 @@ button.swt.on { background: none; border: 0; color: inherit; }
 @media (max-width: 480px) {
   .params { padding: 10px 8px; }
   .prm { padding-inline: 12px; }
+}
+
+/* the param cards come first: the scene / song / diagnostic panels sit under them (they pushed the first card 1900-3000px down on the phone) */
+main { display: flex; flex-direction: column; }
+main > .stage { display: contents; }
+main > .stage > * { order: 0; }
+main > .stage > .extras { order: 2; margin-top: 16px; }
+main > .params { order: 1; }
+main > .msg { order: 3; }
+/* 40px touch targets outside the cards: header, stage inputs, selects, checkboxes */
+.tabs button, .cta button, .top .take .big { min-height: 40px; }
+select, .side select { min-height: 40px; }
+.side input[type=checkbox], .extras input[type=checkbox] { width: 22px; height: 22px; margin: 9px; flex: none; }
+.row:has(> input[type=checkbox]) { min-height: 40px; }
+.extras input[type=number], .side input[type=number] { min-height: 40px; }
+@media (max-width: 700px) { .tabs button, .cta button { min-height: 40px; } }
+/* a two-name choice as a switch that names its state */
+.swn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swstate { font-size: 13px; color: #d4d4de; unicode-bidi: plaintext; direction: rtl; }
+.prm.t-sw:has(.swn) { flex-wrap: wrap; }
+.pnomatch { margin: 18px 4px; padding: 14px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); unicode-bidi: plaintext; }
+.pcard.allhid { display: none; }
+#noteMore { min-width: 40px; min-height: 40px; vertical-align: middle; }
+#noteRest { unicode-bidi: plaintext; }
+#params.nomatchall > :not(.psearchbar):not(.pnomatch):not(.ptabs) { display: none; }
+/* phone: title + note, then the cards; the drive controls (scene, song, punch scrubber, checkboxes) follow them (the header's quick buttons fire punches meanwhile) */
+@media (max-width: 700px) {
+  main > .stage > .side { display: contents; }
+  main > .stage > .side > * { order: 0; }
+  main > .stage > .side > :is(#inputs, label.row, #fileState) { order: 2; }
+  main > .stage > .extras { order: 3; }
+  main > .msg { order: 4; }
+}
+/* desktop: the drive controls (scene, song, punch buttons, diagnostics) in a left column, the cards beside them, so the first card is on the first screen */
+@media (min-width: 1100px) {
+  main { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); column-gap: 16px; align-items: start; grid-auto-rows: min-content; }
+  main > .stage > * { grid-column: 1; }
+  main > .stage > .extras { grid-column: 1; }
+  main > .params { grid-column: 2; grid-row: 1 / span 30; margin-top: 0; order: 0; }
+  main > .msg { grid-column: 1; }
 }
