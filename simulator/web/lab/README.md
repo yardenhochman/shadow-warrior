@@ -66,11 +66,32 @@ bar 0..1), `level` (the voice meter), `mult` (the shout's multiplier now, the ga
 duty levels so the dither cannot break a solid line. `sub(name, t, out)` renders another proto (`punch.js` composes `fight`, `rise`, `flash`).
 Shared helpers are in `fxlib.js` (hsv, scene colours, the rise timing).
 
-Param fields (Yarden 6.12, the lab is used on a phone): `label` is "Hebrew name (technical_name)" (the parenthesis is drawn small);
-`help` is one visible line under the slider; `more` / `moreList` open from a tap on ⓘ; `names` (array or object) prints a name next to
-the value (FIGHT beat_dance 0..6); `when(params)` dims a param that does not matter for the current values. The same words for the
-engine tunables the A side reads, the beat_dance modes and the scenes' contents are in `info.js` (read from beatlayer.js, fight_fx.rs,
-presets/*.rs, not guessed).
+Param fields (Yarden 6.12, the lab is used on a phone): `label` is "Hebrew name" (a trailing "(technical_name)" is drawn small; any other parenthesis goes into the
+help); `help` and `more` / `moreList` open from a tap on ⓘ (never always visible); `names` (array) are the mode names; `when(params)` HIDES a param that does not matter
+for the current values (it stays in the DOM). The same words for the engine tunables the A side reads, the beat_dance modes and the scenes' contents are in
+`info.js` (read from beatlayer.js, fight_fx.rs, presets/*.rs, not guessed).
+
+## Param cards (Yarden 6.12: "hard to read ... group params ... not only sliders")
+
+Every tab's params are cards (`paramctl.js`): header = name, one-line summary (ranges, modes, colour swatches), how many params differ from the default, the on/off switch,
+expand / collapse; inside, the params under the fixed headings מתי (when it enters: ranges, thresholds) / מראה / צבע / תזמון. A search field per tab filters cards and params
+by Hebrew label or key; "פתח הכול / סגור הכול". Desktop: two columns of cards beside the pinned strips; phone: one column, touch targets >= 40px.
+
+How a param is drawn is DECLARED, per key and effect file, in `paramui.js` (`UI`; the effects table's `x_<effect>_<field>` keys by `FX_FIELDS`); `test/param_ui_check.mjs` fails
+when a param has no entry, a switch is not 0/1, the mode names do not match the range, or a pair of keys does not point at each other. An entry is `heading type unit`:
+
+| type | control | stored |
+|---|---|---|
+| `sw` | switch (`!` = the card's own on/off switch in the header) | 0 / 1 |
+| `seg` / `sel` | radio buttons (2-4 modes, names from the def's `names` or `NAMES`) / select (5+) | the mode index (`min + i * step`) |
+| `dual=<key>` | ONE two-thumb range for a from / to pair (pushing past the other thumb moves it) | both keys |
+| `step` | stepper - / n / + | an integer |
+| `col` | swatch that opens the palette (collapsed) | `#rrggbb` |
+| none | slider + an editable number with its unit (`%` shows a 0..1 fraction as 0..100) | a number |
+
+Stored keys and values are unchanged by the cards (same `swlab:p:<file>`), the strong colour card still writes both files, a colour with `onPick` still sets its other params,
+and a value changed on the other device (store.js poll) refreshes the controls in place. Tests: `test/param_ui_e2e.mjs` (every param reachable, each control kind, markers and
+resets, search, live sync, overflow, touch targets, screenshots).
 
 Columns: `meta.strips = 5` makes the "all columns" view available; each column renders with its own `inp.col`, `inp.cols`, `inp.state`
 (`name#<col+1>`) and the common `inp.shared`. `meta.fold = 'max'` (the FIGHT stages) makes the A/B view and the strip the lab sends

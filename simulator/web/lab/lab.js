@@ -12,6 +12,7 @@ import { createStore } from './store.js';
 import { FightState, rustMeterCfgOf, fxRowsOf, maxExtraOf, colsOf, COL_MODES } from './fightfx.js';
 import { EFFECTS } from './tierset.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS } from './punchlayers.js';
+import { card, row, itemOf, filterCards } from './paramctl.js';
 import { STAGES, DEPS, STAGE_OVERRIDES, SECTIONS, FILES_OF, itemDefs, resolveStage } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
@@ -240,40 +241,6 @@ function helpBlock(w, d) {
   b.onclick = (e) => { e.preventDefault(); box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); };
   w.querySelector('.ptitle')?.after(b); w.append(box);
 }
-function colorPick(parent, { label, def, value, help, more, moreList }, onInput) {
-  const w = document.createElement('div'); w.className = 'cpick';
-  const head = document.createElement('div'); head.className = 'cphead';
-  const name = labelEl(label);
-  const free = document.createElement('input'); free.type = 'color'; free.value = value ?? def;
-  const hex = document.createElement('output'); hex.textContent = free.value;
-  head.append(name, hex, free); w.append(head); helpBlock(w, { help, more, moreList });
-  const set = (c) => { free.value = c; hex.textContent = c; for (const b of w.querySelectorAll('.sw')) b.classList.toggle('on', b.dataset.c === c); onInput(c); };
-  free.oninput = () => set(free.value);
-  for (const [title, list] of PALETTE) {
-    const t = document.createElement('div'); t.className = 'cptitle'; t.textContent = title; w.append(t);
-    const row = document.createElement('div'); row.className = 'swrow';
-    for (const [c, n] of list) {
-      const b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c; b.title = n; b.style.background = c;
-      b.classList.toggle('on', c === free.value);
-      const l = document.createElement('span'); l.textContent = n; b.append(l);
-      b.onclick = () => set(c); row.append(b);
-    }
-    w.append(row);
-  }
-  parent.append(w);
-}
-const PALETTE = [
-  ['בשימוש במשחק', [
-    ['#ff6b00', 'Inferno צעקה'], ['#1f4dff', 'Storm צעקה'], ['#ff149e', 'Neon צעקה'], ['#80adff', 'Ice צעקה'],
-    ['#40ff14', 'Retro צעקה'], ['#ff3800', 'Classic צעקה'], ['#ff0000', 'נשימת המתנה'], ['#ffcc00', 'צהוב צינון'],
-    ['#ffd500', 'צהוב מילוי (50)'], ['#bfd9ff', 'חשמל כחלחל'], ['#ff8c14', 'ענבר מכה'], ['#ffffff', 'לבן פיצוץ'],
-  ]],
-  ['מומלצים לחשמל ואנרגיה', [
-    ['#fff200', 'צהוב לימון'], ['#ffb000', 'ענבר חם'], ['#fff1c1', 'לבן חם'], ['#e0f4ff', 'לבן קר'],
-    ['#00e5ff', 'ציאן חשמלי'], ['#3d7bff', 'כחול ברק'], ['#8a3dff', 'סגול פלזמה'], ['#ff00c8', 'מג׳נטה'],
-    ['#ff3000', 'אדום-כתום לוהט'], ['#7dff00', 'ירוק רעלי'], ['#000000', 'שחור (כבוי)'],
-  ]],
-];
 function slider(parent, { key, label, min, max, step, def, value, names, help, more, moreList }, onInput, id) {
   const w = document.createElement('div'); w.className = 'slider';
   const s = labelEl(label);
@@ -487,113 +454,66 @@ function fightUI() {
   const r = current?.meterStatus();
   e.rust.textContent = r ? `Rust (המשחק, מהמכות) פס מלא ${r.background.toFixed(3)} · שלב ${r.tier}` : 'Rust: אין (wasm לא נטען)';
 }
-/** The punch itself in the FIGHT tab (Yarden 6.12): a collapsed row per punch layer (punchlayers.js), above the effects table. The controls ARE the flash / rise
- *  tabs' params (swlab:p:flash / swlab:p:rise, the keys the FIGHT punch reads through paramsOf): nothing is copied, so a change here shows in the dedicated tabs,
- *  the whole-punch tab and on the phone, and the other way round. */
+/** The punch itself in the מכה tab (Yarden 6.12): a card per punch layer (punchlayers.js), above the effects table. The controls ARE the flash / rise
+ *  files' params (swlab:p:flash / swlab:p:rise, the keys the punch reads through paramsOf): nothing is copied, so a change here shows in every other tab and on the phone. */
 function punchLayers(box) {
-  const wrap = mk('div', 'fxtable', box, 'punchLayers');
-  mk('h5', 'subhead', wrap).textContent = 'המכה עצמה';
-  mk('p', 'hint', wrap).textContent = 'כל שכבה של המכה בשורה: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. כל הפרמטרים שלהן כאן, והם נשמרים כמו תמיד (הבזק והדהוד, עמוד עלייה). המכה מצוירת על פס חשוך, בלי הריקוד.';
-  const modOf = (fx) => protos[fx]?.mod, put = (fx, k, v) => { const o = store.get(`swlab:p:${fx}`) || {}; o[k] = v; store.set(`swlab:p:${fx}`, o); };
-  const set = (L, k, v) => { for (const fx of layerWrites(L, k)) put(fx, k, v); };
+  mk('h5', 'subhead span', box).textContent = 'המכה עצמה';
+  mk('p', 'hint span', box).textContent = 'כל שכבה של המכה בכרטיס: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. מדליקים ומכבים בכפתור שבראש הכרטיס, פותחים לכוונון. הערכים נשמרים כמו תמיד (הבזק והדהוד, עמוד עלייה). המכה מצוירת על פס חשוך, בלי הריקוד.';
+  const modOf = (fx) => protos[fx]?.mod;
   const P = () => ({ flash: paramsOf('flash'), rise: paramsOf('rise') });
   const sceneHex = () => toHex(riseColour(scene));
-  const repaints = [];
   for (const L of LAYERS) {
     const defs = layerDefs(L, modOf); if (!defs.length) continue;
-    const det = mk('details', 'fxrow plrow', wrap, `pl-${L.id}`), sm = mk('summary', null, det), body = mk('div', 'fxbody', det);
-    const nm = mk('span', 'fxname', sm); nm.append(L.name);
-    const tog = mk('button', 'fxon', sm); tog.type = 'button'; tog.id = `plon-${L.id}`;
-    const sum = mk('span', 'fxsum', sm);
-    const key = `pl-${L.id}`;
-    det.open = fxOpen.has(key); det.addEventListener('toggle', () => { det[det.open ? 'setAttribute' : 'removeAttribute']('open', ''); if (det.open) fxOpen.add(key); else fxOpen.delete(key); });
-    const dim = [], chips = mk('div', 'fxchips', body); chips.title = 'הצבעים כרגע';
-    const paint = () => {
-      const pv = P(), own = pv[L.fx], on = own[L.on] > 0, S = summaryOf(L, pv, sceneHex());
-      sum.replaceChildren(...S.chips.map((c) => { const i = mk('i', 'chip sm'); i.style.background = c; return i; }), document.createTextNode(S.text));
-      tog.textContent = on ? 'דולק' : 'כבוי'; tog.classList.toggle('on', on); tog.setAttribute('aria-pressed', String(on)); det.classList.toggle('isoff', !on);
-      chips.replaceChildren(...S.chips.map((c) => { const i = mk('i', 'chip'); i.style.background = c; i.title = c; return i; }));
-      for (const [el, d] of dim) { el.classList.toggle('dim', !d.when(own)); el.title = d.when(own) ? '' : 'לא פעיל בהגדרה הנוכחית'; }
-      if (mism) { const diff = STRONG_KEYS.filter((k) => pv.flash[k] !== pv.rise[k]); mism.hidden = !diff.length; mismTxt.textContent = `בהגדרות ההבזק הערכים שונים (${diff.join(', ')}). השורה הזאת מראה את ערכי העלייה.`; }
-    };
-    repaints.push(paint);
-    tog.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); set(L, L.on, P()[L.fx][L.on] > 0 ? 0 : 1); paint(); };
-    if (L.note) mk('p', 'hint plnote', body).textContent = L.note;
-    mk('p', 'hint', body).textContent = L.help;
+    const acc = { get: (fx) => paramsOf(fx), put: (fx, k, v) => { for (const w of layerWrites(L, k)) putParam(w, k, v); }, say: (m) => say(m) };   // the strong colour is written to both files
     let mism = null, mismTxt = null;
-    if (L.mirror) {
-      mism = mk('div', 'plmism', body); mismTxt = mk('span', null, mism);
-      buttons(mism, [['יישר את ההבזק לערכי העלייה', () => { const r = paramsOf('rise'); for (const k of STRONG_KEYS) put('flash', k, r[k]); buildParams(); }, `plsync-${L.id}`]]);
-    }
-    const cols = defs.filter((d) => d.type === 'color'), cd = cols.length ? mk('details', 'fxcols', body, `plc-${L.id}`) : null;
-    if (cd) mk('summary', null, cd).textContent = 'בחירת צבע (בורר צבעים)';
-    const own0 = P()[L.fx];
-    for (const d of defs) {
-      if (d.type === 'color') {
-        colorPick(cd, { ...d, value: own0[d.key] }, (hex) => {
-          set(L, d.key, hex);
-          const imp = d.onPick?.(P()[L.fx]), changed = imp && Object.entries(imp).some(([k, x]) => P()[L.fx][k] !== x);   // picking the rise's own colour switches "my own colour" on
-          for (const [k, x] of Object.entries(imp || {})) set(L, k, x);
-          if (changed) { buildParams(); return; }
-          repaints.forEach((f) => f());
-        }); continue;
-      }
-      slider(body, { ...d, value: own0[d.key] }, (v) => { set(L, d.key, v); repaints.forEach((f) => f()); }, `pls-${L.id}-${d.key}`);
-      if (d.when) dim.push([body.lastElementChild, d]);
-    }
-    if (cd) body.append(cd);   // the colour pickers (collapsed) after the sliders
-    const tr = buttons(body, [['▶ נסה (מכה בעוצמה שנבחרה)', fireNow, `pltry-${L.id}`]]); tr.classList.add('fxtry');
-    paint();
+    const c = card({
+      id: `pl-${L.id}`, onId: `plon-${L.id}`, idPrefix: `pls-${L.id}-`, cls: 'plrow', title: L.name, items: defs.map((d) => ({ fx: L.fx, d })), acc, open: fxOpen, onChange: cardsChanged,
+      summary: () => summaryOf(L, P(), sceneHex()),
+      extraTop: (body) => {
+        if (L.note) mk('p', 'hint plnote', body).textContent = L.note;
+        mk('p', 'hint', body).textContent = L.help;
+        if (L.mirror) {
+          mism = mk('div', 'plmism', body); mismTxt = mk('span', null, mism);
+          buttons(mism, [['יישר את ההבזק לערכי העלייה', () => { const r = paramsOf('rise'); for (const k of STRONG_KEYS) putParam('flash', k, r[k]); buildParams(); }, `plsync-${L.id}`]]);
+        }
+      },
+      extraBottom: (body) => { const tr = buttons(body, [['▶ נסה (מכה בעוצמה שנבחרה)', fireNow, `pltry-${L.id}`]]); tr.classList.add('fxtry'); },
+    });
+    if (L.mirror) layerHooks.push(() => { const pv = P(), diff = STRONG_KEYS.filter((k) => pv.flash[k] !== pv.rise[k]); mism.hidden = !diff.length; mismTxt.textContent = `בהגדרות ההבזק הערכים שונים (${diff.join(', ')}). השורה הזאת מראה את ערכי העלייה.`; });
+    box.append(c.el); allCards.push(c);
   }
+  layerHooks.forEach((f) => f());
 }
-/** The effects table (in the FIGHT tab's params, group אפקטים): a collapsed row per effect; opens to its gates, brightness and colours. */
+/** The effects table (in the מכה tab's params): a card per effect; opens to its gates, brightness and colours. */
 function fxTable(box) {
   const defs = protos.fight.mod.params, by = Object.fromEntries(defs.map((d) => [d.key, d])), get = () => paramsOf('fight');
-  const wrap = mk('div', 'fxtable', box, 'fxTable'); fxRows = [];
-  mk('p', 'hint', wrap).textContent = 'שורה לכל אפקט, הכול כבוי בהתחלה: מדליקים אחד אחד וקובעים איפה הוא נכנס. מכה מפעילה כל שורה דולקת שעוצמתה ומילוי הריקוד שלה בתוך הטווחים (הגבולות כלולים), וכל N-ית כפי שנקבע בשורה. אין סבב נסתר אחר.';
-  const mx = by.maxExtra; slider(wrap, { ...mx, value: get().maxExtra }, (v) => setFx('maxExtra', v), 'in-maxExtra');
-  const short = (d, e) => d.label.slice(e.name.length + 2);
+  fxRows = [];
+  mk('h5', 'subhead span', box).textContent = 'האפקטים הנוספים';
+  mk('p', 'hint span', box).textContent = 'כרטיס לכל אפקט, הכול כבוי בהתחלה: מדליקים אחד אחד וקובעים איפה הוא נכנס. מכה מפעילה כל אפקט דולק שעוצמתה ומילוי הריקוד שלה בתוך הטווחים (הגבולות כלולים), וכל N-ית כפי שנקבע בכרטיס. אין סבב נסתר אחר.';
+  const mx = mk('div', 'pcard plain span', box); mx.append(row(itemOf('fight', by.maxExtra), paramAcc, cardsChanged, 'in-').el);
+  const accF = { get: (fx) => paramsOf(fx), put: putParam };
   EFFECTS.forEach((e, i) => {
-    const k = (f) => `x_${e.key}_${f}`, det = mk('details', 'fxrow', wrap, `fx-${e.key}`), sm = mk('summary', null, det), body = mk('div', 'fxbody', det);
-    const nm = mk('span', 'fxname', sm); nm.append(e.name, ' '); mk('small', null, nm).textContent = e.en;
-    const tog = mk('button', 'fxon', sm); tog.type = 'button'; tog.id = `fxon-${e.key}`;
-    const sum = mk('span', 'fxsum', sm);
-    det.open = fxOpen.has(e.key); det.addEventListener('toggle', () => { det[det.open ? 'setAttribute' : 'removeAttribute']('open', ''); if (det.open) fxOpen.add(e.key); else fxOpen.delete(e.key); });
-    const paint = () => {
-      const p = get(), range = (a, b, lo, hi, fmt) => (p[k(a)] <= lo && p[k(b)] >= hi ? null : `\u2066${fmt(p[k(a)])}–${fmt(p[k(b)])}\u2069`);
-      const pc = (v) => `${Math.round(v * 100)}%`;
-      const parts = [range('pFrom', 'pTo', 0, 100, String) && `עוצמה ${range('pFrom', 'pTo', 0, 100, String)}`, range('fFrom', 'fTo', 0, 1, pc) && `מילוי ${range('fFrom', 'fTo', 0, 1, pc)}`,
-        p[k('every')] > 1 && `כל \u2066${p[k('every')]}\u2069`, p[k('gain')] !== 1 && `בהירות \u2066${p[k('gain')]}\u2069`, COL_MODES[p[k('colMode')]]].filter(Boolean);
-      sum.textContent = parts.join(' · ');
-      const on = p[k('on')] > 0; tog.textContent = on ? 'דולק' : 'כבוי'; tog.classList.toggle('on', on); tog.setAttribute('aria-pressed', String(on)); det.classList.toggle('isoff', !on);
-      chips.replaceChildren(...colsOf(fxRowsOf(p).find((r) => r.key === e.key), scene).map((c, j) => { const s = mk('i', 'chip'); s.style.background = c ?? e.cols[j].def; s.title = e.cols[j].label; return s; }));
-    };
-    tog.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); setFx(k('on'), get()[k('on')] > 0 ? 0 : 1); paint(); };
-    mk('p', 'hint', body).textContent = e.help;
-    const sis = {};
-    const pair = (a, b) => {
-      for (const key of [a, b]) {
-        const d = by[k(key)];
-        sis[key] = slider(body, { ...d, label: short(d, e), value: get()[d.key] }, (v) => {
-          setFx(d.key, v);
-          const other = key === a ? b : a, ov = get()[k(other)];
-          if (key === a ? v > ov : v < ov) { setFx(k(other), v); sis[other].value = v; sis[other].parentElement.querySelector('output').textContent = String(v); }
-          paint();
-        }, `fxs-${e.key}-${key}`);
-      }
-    };
-    pair('pFrom', 'pTo'); pair('fFrom', 'fTo');
-    for (const f of ['every', 'gain', 'colMode']) { const d = by[k(f)]; sis[f] = slider(body, { ...d, label: short(d, e), value: get()[d.key] }, (v) => { setFx(d.key, v); paint(); }, `fxs-${e.key}-${f}`); }
-    const chips = mk('div', 'fxchips', body); chips.title = 'הצבעים כרגע';
-    const cd = mk('details', 'fxcols', body, `fxc-${e.key}`); mk('summary', null, cd).textContent = 'בחירת צבעים ידנית (בורר צבעים)';
-    const orig = buttons(cd, [['חזרה לצבעי המשחק של האפקט', () => { setFx(k('colMode'), 1); for (let j = 0; j < e.cols.length; j++) setFx(k(`C${j + 1}`), e.cols[j].def); sis.colMode.value = 1; sis.colMode.parentElement.querySelector('output').textContent = `1 · ${COL_MODES[1]}`; paint(); }]]);
-    e.cols.forEach((c, j) => { const d = by[k(`C${j + 1}`)]; colorPick(cd, { ...d, label: short(d, e), value: get()[d.key] }, (hex) => { setFx(d.key, hex); setFx(k('colMode'), 2); sis.colMode.value = 2; sis.colMode.parentElement.querySelector('output').textContent = `2 · ${COL_MODES[2]}`; paint(); }); });
-    const tr = buttons(body, [['▶ נסה (מפעיל עכשיו, בלי קשר לטווחים)', () => { const a = sim.fight.fire(e.key, scene); if (a) { sim.paused = false; sim.accents.push({ id: ++sim.accId, t: sim.t, power: sim.drivePower, ...a }); if (sim.accents.length > 16) sim.accents.shift(); } }, `fxtry-${e.key}`]]);
-    tr.classList.add('fxtry');
-    fxRows.push({ el: det, i });
-    paint();
+    const k = (f) => `x_${e.key}_${f}`, short = (d) => d.label.slice(e.name.length + 2), pre = `x_${e.key}_`;
+    const items = defs.filter((d) => d.table && d.key.startsWith(pre)).map((d) => ({ fx: 'fight', d: d.type === 'color' ? { ...d, onPick: () => ({ [k('colMode')]: 2 }) } : d, label: short(d) }));   // picking a colour = "hand-picked"
+    const c = card({
+      id: `fx-${e.key}`, onId: `fxon-${e.key}`, idOf: (it) => `fxs-${e.key}-${it.d.key.slice(pre.length)}`, cls: 'fxrow', title: e.name, tech: e.en, items, acc: accF, open: fxOpen, onChange: cardsChanged,
+      summary: () => {
+        const p = get(), range = (a, b, lo, hi, fmt) => (p[k(a)] <= lo && p[k(b)] >= hi ? null : `⁦${fmt(p[k(a)])}–${fmt(p[k(b)])}⁩`), pc = (v) => `${Math.round(v * 100)}%`;
+        const parts = [range('pFrom', 'pTo', 0, 100, String) && `עוצמה ${range('pFrom', 'pTo', 0, 100, String)}`, range('fFrom', 'fTo', 0, 1, pc) && `מילוי ${range('fFrom', 'fTo', 0, 1, pc)}`,
+          p[k('every')] > 1 && `כל ⁦${p[k('every')]}⁩`, p[k('gain')] !== 1 && `בהירות ⁦${p[k('gain')]}⁩`, COL_MODES[p[k('colMode')]]].filter(Boolean);
+        return { text: parts.join(' · '), chips: colsOf(fxRowsOf(p).find((r) => r.key === e.key), scene).map((x, j) => x ?? e.cols[j].def) };
+      },
+      extraTop: (body) => { mk('p', 'hint', body).textContent = e.help; },
+      extraBottom: (body) => {
+        buttons(body, [['חזרה לצבעי המשחק של האפקט', () => { putParam('fight', k('colMode'), 1); e.cols.forEach((col, j) => putParam('fight', k(`C${j + 1}`), col.def)); cardsChanged(); }]]);
+        const tr = buttons(body, [['▶ נסה (מפעיל עכשיו, בלי קשר לטווחים)', () => { const a = sim.fight.fire(e.key, scene); if (a) { sim.paused = false; sim.accents.push({ id: ++sim.accId, t: sim.t, power: sim.drivePower, ...a }); if (sim.accents.length > 16) sim.accents.shift(); } }, `fxtry-${e.key}`]]);
+        tr.classList.add('fxtry');
+      },
+    });
+    box.append(c.el); allCards.push(c); fxRows.push({ el: c.el, i });
   });
 }
+const cardsChanged = () => { for (const c of allCards) c.refresh(); layerHooks.forEach((f) => f()); };
 
 // ---------------------------------------------------------------- what the A (current) side reads from the engine, per stage
 function aSideInfo(box) {
@@ -860,17 +780,6 @@ function timeline(box, name, defs) {
   draw();
 }
 
-/** One param control of file `fx`: the slider / colour picker that writes swlab:p:<fx>, runs the def's onPick and refreshes the dimmed rows (d.when). */
-function paramRow(box, fx, d, dimmable, refreshWhen) {
-  const defs = protos[fx]?.mod.params || [], vals = paramsOf(fx);
-  (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => {
-    const s = store.get(`swlab:p:${fx}`) || {}; s[d.key] = v;
-    const imp = d.onPick?.(paramsOf(fx)), changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(fx)[k] !== x);
-    Object.assign(s, imp || {}); store.set(`swlab:p:${fx}`, s); refreshWhen();
-    if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); }
-  });
-  if (d.when) dimmable.push([box.lastElementChild, d, fx]);
-}
 /** The params a tab with SECTIONS shows, as [{ fx, d }] (what "ברירת מחדל" resets and "העתק ערכים" copies). */
 function shownDefs() {
   const out = [], modParams = (fx) => protos[fx]?.mod.params || [];
@@ -906,35 +815,55 @@ function buildParams() {
     box.append(bar); padObs.observe(bar);
   }
   if (pick === 'תזמון') { timeline(box, tl, defs); return; }
-  const dimmable = []; // params that only matter for some values of another one (d.when(params)): dimmed, not hidden
-  const refreshWhen = () => { for (const [el, d, fx] of dimmable) { const pv = paramsOf(fx); el.classList.toggle('dim', !d.when(pv)); el.title = d.when(pv) ? '' : 'לא פעיל בהגדרה הנוכחית'; } };
+  allCards = []; layerHooks = [];
+  const bar = mk('div', 'psearchbar', box), q = mk('input', 'psearch', bar, 'psearch'); q.type = 'search'; q.placeholder = 'חיפוש פרמטר (שם בעברית או מפתח)'; q.setAttribute('aria-label', 'חיפוש פרמטר'); q.value = searchQ.get(name) || '';
+  const bo = mk('button', 'pbtn', bar); bo.type = 'button'; bo.textContent = 'פתח הכול'; bo.onclick = () => { for (const c of allCards) c.setOpen(true); };
+  const bc = mk('button', 'pbtn', bar); bc.type = 'button'; bc.textContent = 'סגור הכול'; bc.onclick = () => { for (const c of allCards) c.setOpen(false); };
+  const grid = () => mk('div', 'pcards', box);
+  const addCards = (g, entries) => {
+    const order = new Map();
+    for (const e of entries) { if (!order.has(e.card)) order.set(e.card, []); order.get(e.card).push(e); }
+    for (const [title, list] of order) {
+      const c = card({ id: `pc-${name}-${allCards.length}`, title, items: list, acc: paramAcc, open: fxOpen, onChange: cardsChanged });
+      g.append(c.el); allCards.push(c);
+    }
+  };
   if (stage.view) {
     const p = document.createElement('p'); p.className = 'hint viewnote';
     p.textContent = 'כאן רק רואים: הריקוד, המכה והאפקטים מורכבים כמו במשחק, עם כל מה שכוונן. לכוונון של המכה, הצבע החזק והאפקטים: לשונית "מכה". לכוונון של סגנון הריקוד, הגדילה והעמעום: לשונית "ריקוד".';
-    box.append(p);
+    box.append(p); bar.hidden = true;
   } else if (sections) {
     for (const sec of sections) {
       if (pick !== 'הכול' && sec.name !== pick) continue;
       if (pick === 'הכול') { const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = sec.name; box.append(h); }
       if (sec.note) mk('p', 'hint', box).textContent = sec.note;
+      const g = grid(), entries = [], flush = () => { if (entries.length) addCards(g, entries.splice(0)); };
       for (const it of sec.items) {
-        if (it.custom === 'punchLayers') { punchLayers(box); continue; }
-        if (it.custom === 'fxTable') { mk('h5', 'subhead', box).textContent = 'האפקטים הנוספים'; fxTable(box); continue; }
-        let grp = null;
-        for (const d of itemDefs(it, protos[it.fx]?.mod.params || [])) {
-          if (it.heading && d.group !== grp) { grp = d.group; mk('h5', 'subhead', box).textContent = grp; }
-          paramRow(box, it.fx, d, dimmable, refreshWhen);
-        }
+        if (it.custom === 'punchLayers') { flush(); punchLayers(g); continue; }
+        if (it.custom === 'fxTable') { flush(); fxTable(g); continue; }
+        for (const d of itemDefs(it, protos[it.fx]?.mod.params || [])) entries.push({ fx: it.fx, d, card: it.card || d.group || stageTitle() });
       }
+      flush();
     }
   } else {
-    let group = null, tblDone = false;
-    for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } if (d.table) { if (!tblDone) { tblDone = true; fxTable(box); } continue; } paramRow(box, name, d, dimmable, refreshWhen); }
+    const g = grid(), entries = [];
+    for (const d of defs) if ((pick === 'הכול' || d.group === pick) && !d.table) entries.push({ fx: name, d, card: d.group || stageTitle() });
     if (!defs.length) box.textContent = 'לאפקט הזה אין פרמטרים.';
+    addCards(g, entries);
   }
-  refreshWhen();
+  const nCards = allCards.filter((c) => !c.el.classList.contains('plain')).length;
+  if (nCards <= 2) for (const c of allCards) c.setOpen(true);
+  cardsChanged();
+  q.oninput = () => { searchQ.set(name, q.value); filterCards(box, q.value); };
+  filterCards(box, q.value);
   aSideInfo(box);
 }
+const stageTitle = () => protos[stage.id]?.mod.meta?.title || stage.label;
+let allCards = [], layerHooks = [];
+const searchQ = new Map();   // the search text per tab, kept across rebuilds
+/** Where the cards read and write: the stored params of an effect file (swlab:p:<file>), through paramsOf. */
+const putParam = (fx, k, v) => { const o = store.get(`swlab:p:${fx}`) || {}; o[k] = v; store.set(`swlab:p:${fx}`, o); };
+const paramAcc = { get: (fx) => paramsOf(fx), put: putParam, say: (m) => say(m) };
 $('resetParams').onclick = () => {
   if (!SECTIONS[stage.id]) { store.set(`swlab:p:${stage.id}`, {}); buildParams(); return; }
   for (const fx of new Set(shownDefs().map((x) => x.fx))) { const o = { ...(store.get(`swlab:p:${fx}`) || {}) }; for (const x of shownDefs()) if (x.fx === fx) delete o[x.d.key]; store.set(`swlab:p:${fx}`, o); }   // only what this tab shows: the other tabs' values stay
@@ -1032,7 +961,7 @@ function frame(dt, show) {
   } catch (e) { if (frames++ % 60 === 0) { say(`render error: ${e.message}`); console.error(e); } }
 }
 
-window.lab = { meterA: () => current?.meterStatus(), fightOf: () => sim?.fight, audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
+window.lab = { store, applyRemote: (k) => applyRemote(k), meterA: () => current?.meterStatus(), fightOf: () => sim?.fight, audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
 
 const src = await loadCfg();
 try { const r = await fetch('/music/beats.json', { cache: 'no-store' }); if (r.ok) grids = await r.json(); } catch { /* no grids */ }

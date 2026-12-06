@@ -45,7 +45,7 @@ async function open(ctx, hash, init) {
   return { page, errs };
 }
 const ptabs = (page) => page.evaluate(() => [...document.querySelectorAll('#params > .ptabs:not(.tl-axes) button')].map((b) => b.textContent));
-const labels = (page) => page.evaluate(() => [...document.querySelectorAll('#params input[type=range]')].map((i) => i.getAttribute('aria-label')));
+const labels = (page) => page.evaluate(() => [...document.querySelectorAll('#params .pctl [aria-label], #params .hdrsw')].map((i) => i.getAttribute('aria-label')).filter((l) => !/: (ערך|בחירת צבע|צבע חופשי)$/.test(l)));
 
 for (const v of VIEWS) {
   const ctx = await browser.newContext({ viewport: v.viewport, deviceScaleFactor: v.dpr });
@@ -86,12 +86,12 @@ for (const v of VIEWS) {
     await page.evaluate(() => window.lab.punch(95)); await sleep(100);
     const hit = await bPixels(page);
     check(hit.lit > 0, `${tag('מכה')}: a punch lights the strip (${hit.lit} px)`);
-    await page.evaluate(() => { const d = document.getElementById('pl-rise'); if (!d.open) d.querySelector('summary').click(); }); await sleep(200);
-    const look = await page.evaluate(() => { const i = [...document.querySelectorAll('#pl-rise input[type=range]')].find((x) => /מראה העמוד/.test(x.getAttribute('aria-label') || '')); return i ? [i.id, i.min, i.max] : null; });
-    check(look && look[0] === 'pls-rise-look' && look[2] === '1', `${tag('מכה')}: the rise "look" choice is in the rise row (${look})`);
-    const own = await page.evaluate(() => [...document.querySelectorAll('#pl-rise input[type=range]')].map((x) => x.id));
-    check(own.includes('pls-rise-baseOwn') && (await page.evaluate(() => !!document.querySelector('#plc-rise input[type=color]'))), `${tag('מכה')}: the rise base colour and its own-colour switch are in the rise row`);
-    await page.evaluate(() => { const i = document.querySelector('#plc-rise input[type=color]'); i.value = '#2040ff'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(300);
+    await page.evaluate(() => { const d = document.getElementById('pl-rise'); if (!d.classList.contains('open')) d.querySelector('.ctog').click(); }); await sleep(200);
+    const look = await page.evaluate(() => { const i = document.getElementById('pls-rise-look'); return i ? [i.id, i.getAttribute('role'), i.querySelectorAll('[role=radio]').length] : null; });
+    check(look && look[0] === 'pls-rise-look' && look[1] === 'radiogroup' && look[2] === 2, `${tag('מכה')}: the rise "look" choice is in the rise row (${look})`);
+    const own = await page.evaluate(() => [...document.querySelectorAll('#pl-rise [id]')].map((x) => x.id));
+    check(own.includes('pls-rise-baseOwn') && (await page.evaluate(() => !!document.querySelector('#pl-rise input[type=color]'))), `${tag('מכה')}: the rise base colour and its own-colour switch are in the rise row`);
+    await page.evaluate(() => { const i = document.querySelector('#pl-rise input[type=color]'); i.value = '#2040ff'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(300);
     check((await stored(page, 'rise', 'baseColor')) === '#2040ff' && (await stored(page, 'rise', 'baseOwn')) === 1, `${tag('מכה')}: picking the rise colour stores it and switches "my own colour" on`);
     await page.evaluate(() => { const b = [...document.querySelectorAll('#params .ptabs button')].find((x) => x.textContent === 'הרכבה'); b.click(); }); await sleep(300);
     const lab2 = await labels(page);

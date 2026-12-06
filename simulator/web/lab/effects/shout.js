@@ -110,7 +110,7 @@ export const params = [
   { group: G_CAP, labOnly: true, key: 'capAt', label: 'מופיע מ- (מילוי הבר)', min: 0, max: 1, step: 0.01, def: 0, when: (p) => p.capOn > 0,
     help: 'העפת הקו הלבן פועלת רק כשהבר מלא לפחות כל כך. בפיצוץ בסוף הוא תמיד מוסתר.' },
   { group: G_CAP, labOnly: true, key: 'capEnd', label: 'נעלם ב- (1 = עד הסוף)', min: 0, max: 1, step: 0.01, def: 1, when: (p) => p.capOn > 0 },
-  { group: 'פיצוץ בסוף', key: 'blast', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 2.2 },
+  { group: 'פיצוץ בסוף', key: 'blast', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 1 },
   { group: 'פיצוץ בסוף', key: 'blinkN', label: '1. כמה הבהובים לשחור לפני (0 בלי)', min: 0, max: 6, step: 1, def: 2 },
   { group: 'פיצוץ בסוף', key: 'blinkHz', label: '1. קצב ההבהובים (בשנייה, עד 3)', min: 0.5, max: 3, step: 0.1, def: 2.7 },
   { group: 'פיצוץ בסוף', key: 'blinkOffMs', label: '1. כמה זמן שחור בכל הבהוב (מילישניות)', min: 40, max: 300, step: 10, def: 150 },

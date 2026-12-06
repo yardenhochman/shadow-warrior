@@ -54,21 +54,21 @@ for (const v of VIEWS) {
   page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${base}#punch`);
   await page.waitForFunction(() => document.getElementById('msg')?.textContent.includes('tunables') && window.lab?.sim, null, { timeout: 30000 });
-  await page.waitForSelector('#punchLayers', { timeout: 10000 });
+  await page.waitForSelector('#pl-impact', { timeout: 10000 });
   await sleep(500);
   const shot = (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${tag}-${n}.png`) });
 
   // the section: above the effects table, 8 collapsed rows
   const sec = await page.evaluate(() => {
-    const s = document.getElementById('punchLayers'), t = document.getElementById('fxTable'), rows = [...s.querySelectorAll('.plrow')];
-    return { above: !!(s.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING), n: rows.length, open: rows.filter((r) => r.open).length, names: rows.map((r) => r.querySelector('.fxname').textContent),
-      sums: rows.map((r) => r.querySelector('.fxsum').textContent), chips: rows.map((r) => r.querySelectorAll('.fxsum .chip').length), toggles: rows.map((r) => r.querySelector('.fxon').textContent) };
+    const s = document.getElementById('pl-impact'), t = document.getElementById('fx-heat'), rows = [...document.querySelectorAll('.plrow')];
+    return { above: !!(s.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING), n: rows.length, open: rows.filter((r) => r.classList.contains('open')).length, names: rows.map((r) => r.querySelector('.cname').textContent),
+      sums: rows.map((r) => r.querySelector('.csum').textContent), chips: rows.map((r) => r.querySelectorAll('.csum .chip').length), toggles: rows.map((r) => r.querySelector('.hdrsw').getAttribute('aria-checked')) };
   });
   check(sec.above && sec.n === 8 && sec.open === 0, `${tag}: "המכה עצמה" has 8 collapsed rows above the effects table`);
   check(sec.names.join('|') === 'הבזק פגיעה|הבזק מכה חזקה|הדהודים (מכה חזקה)|הדהודים חגיגיים (מכה בינונית)|עמוד העלייה|הצבע החזק (מג׳נטה)|ניצוצות בראש העלייה|פס תזמון נופל', `${tag}: row names ${sec.names.join(' | ')}`);
-  check(sec.sums.every((s) => s.length > 3) && sec.chips.every((n) => n >= 1) && sec.toggles.every((t) => t === 'דולק'), `${tag}: every row shows a summary line, a swatch and an on toggle`);
+  check(sec.sums.every((s) => s.length > 3) && sec.chips.every((n) => n >= 1) && sec.toggles.every((t) => t === 'true'), `${tag}: every row shows a summary line, a swatch and an on toggle`);
   check(sec.sums[5].includes('הוורוד/סגול'), `${tag}: the strong colour row says it is the pink/purple (collapsed: "${sec.sums[5]}")`);
-  await page.evaluate(() => document.getElementById('punchLayers').scrollIntoView({ block: 'start' }));
+  await page.evaluate(() => document.getElementById('pl-impact').scrollIntoView({ block: 'start' }));
   await sleep(300); await shot('section-collapsed');
 
   // default: a strong punch has magenta
@@ -76,15 +76,15 @@ for (const v of VIEWS) {
   check(base0.pink > 0, `${tag}: strong punch 95 at the defaults shows magenta in the B strip (${base0.pink} px)`);
 
   // open the strong colour row
-  await page.click('#pl-strongcol > summary');
+  await page.click('#pl-strongcol .ctog');
   await sleep(200);
-  const open = await page.evaluate(() => { const d = document.getElementById('pl-strongcol'), c = document.getElementById('plc-strongcol'); return { open: d.open, note: d.querySelector('.plnote')?.textContent, colorsCollapsed: c && !c.open, sliders: [...d.querySelectorAll('.slider input')].map((i) => i.id), sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
-  check(open.open && open.colorsCollapsed && open.note?.includes('וורוד') && open.sliders.join() === 'pls-strongcol-strongOn,pls-strongcol-strongFrom,pls-strongcol-festiveFrom,pls-strongcol-festiveExp', `${tag}: strong row opens with its note, on/off + from + festive-from + curve sliders, the colour picker collapsed`);
+  const open = await page.evaluate(() => { const d = document.getElementById('pl-strongcol'), c = d.querySelector('.palpanel'); return { open: d.classList.contains('open'), note: d.querySelector('.plnote')?.textContent, colorsCollapsed: c && c.hidden, sliders: [...d.querySelectorAll('[id^=pls-strongcol-]')].map((i) => i.id).sort(), sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
+  check(open.open && open.colorsCollapsed && open.note?.includes('וורוד') && open.sliders.join() === 'pls-strongcol-festiveExp,pls-strongcol-festiveFrom,pls-strongcol-strongColor,pls-strongcol-strongFrom', `${tag}: strong card opens with its note, the festive..strong range, the curve and the colour swatch, the palette collapsed (${open.sliders})`);
   await page.evaluate(() => document.getElementById('pl-strongcol').scrollIntoView({ block: 'start' }));
   await sleep(300); await shot('strongcol-open');
-  await page.click('#plc-strongcol > summary'); await sleep(200);
-  await page.evaluate(() => document.getElementById('plc-strongcol').scrollIntoView({ block: 'start' })); await sleep(200); await shot('strongcol-colour-open');
-  await page.click('#plc-strongcol > summary');   // collapse again
+  await page.click('#pls-strongcol-strongColor'); await sleep(200);
+  await page.evaluate(() => document.querySelector('#pl-strongcol .palpanel').scrollIntoView({ block: 'center' })); await sleep(200); await shot('strongcol-colour-open');
+  await page.click('#pls-strongcol-strongColor');   // collapse again
 
   // off: no magenta, and both stored files say so
   await page.click('#plon-strongcol'); await sleep(200);
@@ -94,20 +94,19 @@ for (const v of VIEWS) {
 
   // the rise tab shows it off too
   await page.click('#tabs [data-id="dance"]'); await sleep(500); await page.click('#tabs [data-id="punch"]'); await sleep(600);   // another tab and back: the row reads the stored value again
-  const riseOff = await page.evaluate(() => { const i = [...document.querySelectorAll('#params .slider input')].find((x) => /מכה חזקה בצבע חזק/.test(x.getAttribute('aria-label') || '')); return i?.value; });
-  check(riseOff === '0', `${tag}: after a tab round trip the strong colour switch still reads off (${riseOff})`);
+  const riseOff = await page.evaluate(() => { return document.getElementById('plon-strongcol').getAttribute('aria-checked'); });
+  check(riseOff === 'false', `${tag}: after a tab round trip the strong colour switch still reads off (${riseOff})`);
 
   // on again, new colour through the picker
-  await page.click('#pl-strongcol > summary').catch(() => {});
-  await page.evaluate(() => { const d = document.getElementById('pl-strongcol'); if (!d.open) d.querySelector('summary').click(); });
+  await page.evaluate(() => { const d = document.getElementById('pl-strongcol'); if (!d.classList.contains('open')) d.querySelector('.ctog').click(); });
   await page.click('#plon-strongcol'); await sleep(150);
-  await page.evaluate(() => { const i = document.querySelector('#plc-strongcol input[type=color]'); i.value = '#00ff40'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.evaluate(() => { const i = document.querySelector('#pl-strongcol input[type=color]'); i.value = '#00ff40'; i.dispatchEvent(new Event('input', { bubbles: true })); });
   await sleep(200);
   check((await stored(page, 'rise', 'strongColor')) === '#00ff40' && (await stored(page, 'flash', 'strongColor')) === '#00ff40' && (await stored(page, 'rise', 'strongOn')) === 1, `${tag}: the picker wrote #00ff40 to both files, switch on again`);
   const green = await watchStrip(page);
   check(green.pink === 0 && green.green > 0, `${tag}: new strong colour #00ff40: green in the B strip, no magenta (${green.green} green px, ${green.pink} pink)`);
   await shot('strongcol-green');
-  const sum = await page.evaluate(() => document.querySelector('#pl-strongcol .fxsum i')?.style.background);
+  const sum = await page.evaluate(() => document.querySelector('#pl-strongcol .csum i')?.style.background);
   check(/0, 255, 64|#00ff40/i.test(sum || ''), `${tag}: the row's swatch follows the colour (${sum})`);
 
   // the rise tab shows the new colour
@@ -119,11 +118,11 @@ for (const v of VIEWS) {
 
   // the flash impact row's switch: off, then reads off after a rebuild
   await page.click('#plon-impact'); await sleep(200);
-  check((await stored(page, 'flash', 'flashOn')) === 0 && (await page.evaluate(() => document.getElementById('plon-impact').textContent)) === 'כבוי', `${tag}: the impact switch writes flashOn=0 and reads "כבוי"`);
+  check((await stored(page, 'flash', 'flashOn')) === 0 && (await page.evaluate(() => document.getElementById('plon-impact').getAttribute('aria-checked'))) === 'false', `${tag}: the impact switch writes flashOn=0 and reads off`);
   await page.click('#plon-impact'); await sleep(200);
 
   // open one more row (rise) with its params, try button
-  await page.evaluate(() => { const d = document.getElementById('pl-rise'); if (!d.open) d.querySelector('summary').click(); });
+  await page.evaluate(() => { const d = document.getElementById('pl-rise'); if (!d.classList.contains('open')) d.querySelector('.ctog').click(); });
   await sleep(200);
   await page.evaluate(() => document.getElementById('pl-rise').scrollIntoView({ block: 'start' })); await sleep(250); await shot('rise-open');
   const n0 = await page.evaluate(() => window.lab.sim.punches.length);

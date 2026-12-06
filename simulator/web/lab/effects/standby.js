@@ -2,14 +2,14 @@
 // picks may differ, the "current" side uses the engine's values).
 import { hsv, clamp } from '../fxlib.js';
 
-export const meta = { title: 'STANDBY נשימה', note: 'Port of led::standby. Snap on: the colour moves in whole duty levels, so all LEDs stay identical on the strip (no dither lines).' };
+export const meta = { title: 'STANDBY נשימה', note: 'פורט של led::standby. הצמצום לרמות הפס מזיז את הצבע ברמות שלמות, כך שכל הנורות זהות על הפס (בלי קווי דיתר).' };
 export const params = [
-  { key: 'hue', label: 'Hue (°)', min: 0, max: 360, step: 1, def: 138 },
-  { key: 'period', label: 'Period (s)', min: 1, max: 15, step: 0.1, def: 4 },
-  { key: 'floor', label: 'Floor', min: 0, max: 1, step: 0.01, def: 0.45 },
-  { key: 'peak', label: 'Peak', min: 0, max: 1, step: 0.01, def: 1 },
-  { key: 'ease', label: 'Ease-in (s)', min: 0, max: 6, step: 0.1, def: 4.2 },
-  { key: 'snap', label: 'Snap to duty levels (1 = on, uniform strip)', min: 0, max: 1, step: 1, def: 1 },
+  { key: 'hue', label: 'גוון', min: 0, max: 360, step: 1, def: 138 },
+  { key: 'period', label: 'משך נשימה', min: 1, max: 15, step: 0.1, def: 4 },
+  { key: 'floor', label: 'הכי עמום', min: 0, max: 1, step: 0.01, def: 0.45 },
+  { key: 'peak', label: 'הכי בהיר', min: 0, max: 1, step: 0.01, def: 1 },
+  { key: 'ease', label: 'כניסה הדרגתית', min: 0, max: 6, step: 0.1, def: 4.2 },
+  { key: 'snap', label: 'צמצום לרמות הפס', min: 0, max: 1, step: 1, def: 1 },
 ];
 
 export function level(p, t) {
