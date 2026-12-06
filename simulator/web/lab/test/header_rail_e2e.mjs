@@ -105,7 +105,7 @@ for (const v of VIEWS) {
     });
     check(under.none || under.top >= under.hb - 1, `${tag}: scrollIntoView leaves a param below the header (${under.top?.toFixed(0)} >= ${under.hb?.toFixed(0)})`);
     check(under.none || under.tabsBottom == null || under.top >= under.tabsBottom - 1, `${tag}: scrolled-to param is not hidden by the sticky param tabs (${under.top?.toFixed(0)} >= ${under.tabsBottom?.toFixed(0)})`);
-    check(under.tabsH <= v.viewport.height * 0.12, `${tag}: sticky param tabs stay one slim row (${under.tabsH.toFixed(0)}px)`);
+    check(!under.tabsH || under.tabsH <= v.viewport.height * 0.12, `${tag}: sticky param tabs stay one slim row (${(under.tabsH || 0).toFixed(0)}px)`);   // FIGHT יחד has none (view only)
     check(under.tabsTop == null || under.tabsTop >= under.hb - 1, `${tag}: sticky param tabs stay under the header (${under.tabsTop?.toFixed(0)} >= ${under.hb?.toFixed(0)})`);
     await sleep(200); await shot('anchor');
     check(errs.length === 0, `${tag}: no page errors${errs.length ? ` (${errs[0]})` : ''}`);
@@ -114,7 +114,7 @@ for (const v of VIEWS) {
   await ctx.close();
 }
 // every other tab: the header holds that tab's button(s) (none for tabs without one) and the page stays error free
-const OTHER = { standby: 1, rise: 5, flash: 5, fullstrip: 5, cooldown: 2, ko: 1 };
+const OTHER = { standby: 1, dance: 5, cooldown: 2 };   // the tabs of the regrouped layout (מכה, ריקוד, FIGHT יחד, SHOUT: above); a stored id of a removed tab falls back (tab_regroup_e2e.mjs)
 {
   const ctx = await browser.newContext({ viewport: VIEWS[0].viewport, deviceScaleFactor: 2 });
   for (const [id, n] of Object.entries(OTHER)) {

@@ -1,6 +1,6 @@
 // The FIGHT tab's "המכה עצמה" rows (punchlayers.js, lab.js punchLayers) and the one source of truth behind them:   node simulator/web/lab/test/punch_layers_check.mjs
 //  1. the rows are the flash / rise params themselves: every row's defs exist in effects/flash.js / rise.js, every param of those groups is reachable from a row
-//     (only the rise's base colour is left to its own tab), the strong colour writes both files, nothing else does, summaries and timing rows are well formed;
+//     (the rise's base colour sits in the rise row too), the strong colour writes both files, nothing else does, summaries and timing rows are well formed;
 //  2. the FIGHT tab's punch (stage 'fight' -> punch.js -> flash.js / rise.js) reads the SHARED stored params through paramsOf (the lab's own: swlab:p:<effect> over
 //     the defs): strongColor / strongOn / flashOn / riseOn / strongFrom change or remove the matching pixels in the B frames of a strong punch (95), while the
 //     defaults give frames identical to a run without any stored value, and the whole-punch tab shows the same change;
@@ -29,7 +29,7 @@ const cfg = defaults(), N = 180, DT = 1 / 30, COLS = 5;
   for (const L of LAYERS) for (const d of layerDefs(L, modOf)) { reach[L.fx].add(d.key); if (L.mirror && L.keys.includes(d.key)) reach[L.mirror].add(d.key); }
   const left = (fx) => MODS[fx].params.map((d) => d.key).filter((k) => !reach[fx].has(k));
   check(left('flash').length === 0, `every flash.js param is reachable from a row (left out: ${left('flash').join(', ') || 'none'})`);
-  check(left('rise').join() === 'baseOwn,baseColor', `every rise.js param but its base colour is reachable from a row (left out: ${left('rise').join(', ')})`);
+  check(left('rise').length === 0, `every rise.js param is reachable from a row, the base colour and its own-colour switch included (left out: ${left('rise').join(', ') || 'none'})`);
   const strong = LAYERS.find((L) => L.id === 'strongcol');
   check(STRONG_KEYS.every((k) => layerWrites(strong, k).join() === 'rise,flash' && FLASH.params.some((d) => d.key === k) && RISE.params.some((d) => d.key === k)), 'the strong colour row writes the rise AND the flash value of each of its 5 params');
   check(LAYERS.filter((L) => L !== strong).every((L) => layerDefs(L, modOf).every((d) => layerWrites(L, d.key).join() === L.fx)), 'every other row writes only its own file');

@@ -12,23 +12,12 @@ import { createStore } from './store.js';
 import { FightState, rustMeterCfgOf, fxRowsOf, maxExtraOf, colsOf, COL_MODES } from './fightfx.js';
 import { EFFECTS } from './tierset.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS } from './punchlayers.js';
+import { STAGES, DEPS, STAGE_OVERRIDES, SECTIONS, FILES_OF, itemDefs, resolveStage } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
 const N = 180;
 const FPS = 30;
-const STAGES = [
-  { id: 'standby', label: 'STANDBY', kind: 'standby' },
-  { id: 'shout', label: 'SHOUT', kind: 'shout', scene: true },
-  { id: 'fight', label: 'FIGHT ריקוד+אפקטים', kind: 'punch', scene: true, song: true, meter: true },
-  { id: 'punch', label: 'מכה מלאה', kind: 'punch', scene: true, song: true, meter: true, drive: true },
-  { id: 'rise', label: 'עמוד עלייה', kind: 'punch', scene: true, drive: true },
-  { id: 'fullstrip', label: 'מילוי הפס', kind: 'punch', scene: true, song: true, drive: true, bg: true },
-  { id: 'flash', label: 'הבזק והדהוד', kind: 'punch', scene: true, drive: true },
-  { id: 'cooldown', label: 'COOLDOWN ריקון', kind: 'cooldown' },
-  { id: 'ko', label: 'פיצוץ K.O.', kind: 'ko', scene: true, song: true, drive: true },
-];
-// proto files each stage needs (punch composes three others)
-const DEPS = { ko: ['ko', 'flash', 'rise'], fullstrip: ['fullstrip', 'fight'], punch: ['punch', 'fight', 'rise', 'flash', 'tierfx'], fight: ['fight', 'tierfx', 'punch', 'rise', 'flash'] };
+// the tabs, what each one loads and shows: tabs.js
 // Settings (swlab:* keys) live on the PC (the bridge's /lab/state) so the phone and the PC agree; this browser's localStorage is the cache (store.js).
 const store = createStore({ who: /Mobi|Android/.test(navigator.userAgent) ? 'phone' : 'pc' });
 const say = (m) => { $('msg').textContent = m; console.log(`[lab] ${m}`); };
@@ -66,7 +55,7 @@ const states = {};
 const paramsOf = (name) => {
   const defs = protos[name]?.mod.params || [], saved = store.get(`swlab:p:${name}`) || {}, out = {};
   for (const d of defs) out[d.key] = d.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(saved[d.key] ?? '') ? saved[d.key] : d.def) : Number.isFinite(saved[d.key]) ? saved[d.key] : d.def;
-  return out;
+  return Object.assign(out, STAGE_OVERRIDES[stage?.id]?.[name]);   // what this tab forces (tabs.js): the stored value stays untouched
 };
 let watchBusy = false;
 setInterval(async () => {
@@ -100,11 +89,11 @@ function fightSet(fp) {
 function resetSim() {
   current?.free();
   const fp = stage.meter ? paramsOf('fight') : null;
-  current = new Current(stage.id, fp ? { ...cfg, ...rustMeterCfgOf(fp) } : cfg, ctl, stage.scene ? scene : null);
+  current = new Current(stage.cur || stage.id, fp ? { ...cfg, ...rustMeterCfgOf(fp) } : cfg, ctl, stage.scene ? scene : null);
   for (const k of Object.keys(states)) states[k] = {};
   // fight: the FIGHT state (fightfx.js: the full-strip follower, the effects table) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: the effects the table fires on a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
-  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, mult: 1, multHold: false, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: stage.id === 'ko' ? 95 : 80, bgManual: stage.bg ? 0.5 : null,
+  sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, mult: 1, multHold: false, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: 80,
     fight: null, meterManual: true, meterFill: 0, accents: [], accId: 0 };
   // the fill is parked by hand (the slider under its bar, default) or fed by the punches; restoreInputs puts Yarden's choice back
   if (fp) { sim.fight = new FightState(); fightSet(fp); }
@@ -112,7 +101,7 @@ function resetSim() {
 function punch(power) {
   const sc = scorePunch(cfg, power, 1);
   sim.paused = false;
-  sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive, burst: stage.kind === 'ko' });
+  sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive });
   if (sim.punches.length > 16) sim.punches.shift();
   // the FIGHT state: the table's gates see the raw power (0..100); the follower the scored intensity (the game: arena.rs begin_frame reads the pending
   // punches)
@@ -157,7 +146,7 @@ const shoutMult = () => (sim.multHold || sim.t < sim.shoutUntil ? sim.mult : 1);
 function inputsNow(dt) {
   const inp = {
     n: N, dt, t: sim.t, elapsed: stage.kind === 'cooldown' ? sim.cool.el : sim.t - sim.elapsed0, energy: sim.energy, level: sim.level, mult: shoutMult(), shouts: sim.shouts, punches: sim.punches,
-    beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: sim.cool.p, bgManual: sim.bgManual,
+    beat: { grid: songFile ? grids[songFile] : null, t: beatTime() }, progress: sim.cool.p,
     scene, pipe: snapPipe, cfg, fight: sim.fight, accents: sim.accents, paramsOf,
   };
   inp.sub = makeSub(inp, 0);
@@ -331,7 +320,6 @@ function restoreInputs() {
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
   if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) sim.cool.p = o.progress;
   if (Number.isFinite(o.drivePower)) sim.drivePower = o.drivePower;
-  if (stage.bg) sim.bgManual = o.bgAuto ? null : Number.isFinite(o.bg) ? o.bg : 0.5;
 }
 // ---------------------------------------------------------------- song playback (Yarden 6.12): see the dance against the music
 // With the player used (audioDriven), the beat time the effects see is derived from the audio element's clock every frame
@@ -412,14 +400,17 @@ function punchInputs(box) {
   const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = stage.drive ? 'מכות נוספות (כפתורים מהירים):' : 'מכה בעוצמה:'; wrap.append(h);
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
-  const pun = stage.kind === 'ko' ? [] : POW.map((v) => cta(label(v), () => punch(v), `punch${v}`));   // the header's copies (the K.O. tab's own button is below)
+  const pun = POW.map((v) => cta(label(v), () => punch(v), `punch${v}`));   // the header's copies
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
-  if (stage.id === 'fight') { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = 'כל מכה מזינה את מילוי הריקוד ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן. המכה עצמה (הבזק/עלייה) היא בטאב "מכה"; כאן היא מוצגת רק כשמסומן "הצג גם את המכה עצמה" בפרמטרים.'; wrap.append(fh); }
+  const tabHint = { fight: 'תצוגה בלבד: הריקוד, המכה והאפקטים מורכבים כמו במשחק. לכוונון: "מכה" (ההבזק, העלייה, הצבע החזק והאפקטים) ו"ריקוד" (הסגנון, הגדילה והעמעום).',
+    dance: 'כל מכה כאן רק מזינה את מילוי הריקוד ומעממת אותו; ההבזק, העלייה והאפקטים של המכה לא מצוירים (הם בלשונית "מכה").',
+    punch: 'המכה על פס חשוך, בלי ריקוד מאחוריה. כל מכה גם מזינה את מילוי הריקוד, שחלק מתנאי האפקטים בודקים (הסליידר "מילוי ריקוד" למעלה).' }[stage.id];
+  if (tabHint) { const fh = document.createElement('p'); fh.className = 'hint'; fh.textContent = tabHint; wrap.append(fh); }
   const more = document.createElement('p'); more.className = 'hint moretext'; more.hidden = true; const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'info'; mb.textContent = 'ⓘ'; mb.title = 'מה זו עוצמה';
   mb.onclick = () => { more.hidden = !more.hidden; }; h.append(' ', mb); wrap.append(more);
   const toggleAuto = () => { sim.auto = !sim.auto; saveIn('auto', sim.auto); sim.nextAuto = sim.t; paint(); };
   const auto = buttons(wrap, [['', toggleAuto]]);
-  const autoH = stage.kind === 'ko' ? null : cta('', toggleAuto, 'auto');
+  const autoH = cta('', toggleAuto, 'auto');
   // the auto-punch (Yarden 6.12: test the FIGHT meter without hammering the buttons): N punches a second at power P, start / stop
   slider(wrap, { label: 'מכות אוטומטיות בשנייה', min: 0.5, max: 8, step: 0.5, def: stage.meter ? 2 : 1, value: sim.autoRate, help: 'כמה מכות בשנייה המכה האוטומטית נותנת (המכה האוטומטית פועלת כמו כל מכה: היא מזינה את מילוי הריקוד ומפעילה את שורות הטבלה שהיא עומדת בתנאים שלהן).' }, (v) => { sim.autoRate = v; saveIn('autoRate', v); paint(); }, 'in-autoRate');
   // the auto-punch's power is a detail (85 by default, as the game's heavies): out of the primary view
@@ -433,7 +424,6 @@ function punchInputs(box) {
     if (autoH) { autoH.textContent = `${sim.auto ? '■ עצור' : '▶ אוטומטי'} ${sim.autoRate}/ש׳`; autoH.title = auto.firstChild.textContent; autoH.classList.toggle('on', sim.auto); }
   };
   punchRefresh = paint; paint();
-  if (stage.kind === 'ko') { const ko = [['K.O.! (מכה בעוצמה 95)', () => punch(95), 'ko']]; buttons(wrap, ko); ctaAll(ko); }
 }
 
 // ---------------------------------------------------------------- the FIGHT drivers, status and effects table (Yarden 6.12)
@@ -458,15 +448,15 @@ function driverBox(w, d) {
 }
 function fightBox(box) {
   const w = mk('div', 'mbox', null, 'fightBox');
-  mk('h5', 'subhead', w).textContent = 'מה מפעיל את האפקטים';
+  mk('h5', 'subhead', w).textContent = stage.effects ? 'מה מפעיל את האפקטים' : 'מילוי הריקוד';
   const hint = mk('p', 'hint', w);
-  hint.textContent = 'מילוי הריקוד קובע, יחד עם עוצמת המכה, איפה כל אפקט נכנס, והוא ידני כברירת מחדל. אפשר לחנות אותו על ערך עם הסליידר או בגרירה על הפס, או לעבור ל"מהמכות" ולראות אותו זז כמו במשחק.';
+  hint.textContent = stage.effects ? 'מילוי הריקוד קובע, יחד עם עוצמת המכה, איפה כל אפקט נכנס, והוא ידני כברירת מחדל. אפשר לחנות אותו על ערך עם הסליידר או בגרירה על הפס, או לעבור ל"מהמכות" ולראות אותו זז כמו במשחק.'
+    : 'כמה הריקוד מילא את הפס. ידני כברירת מחדל: אפשר לחנות אותו על ערך עם הסליידר או בגרירה על הפס, או לעבור ל"מהמכות" ולראות אותו עולה ויורד כמו במשחק.';
   const fill = driverBox(w, { id: 'fill', manualLabel: 'מילוי ידני', autoLabel: 'מהמכות (כמו במשחק)', label: 'מילוי הריקוד (ידני)',
     help: 'כמה מהפס הריקוד ממלא (0..1). במשחק הוא עולה ממכות חזקות ויורד אחרי כ-4 שניות בלי מכות; ב"מילוי ידני" הוא נשאר בדיוק במקום שבחרת. זה גם הערך שטווח "מילוי הריקוד" של כל אפקט בודק ברגע המכה.',
     cap: 'מילוי הריקוד (גוררים עליו)', manual: () => sim.meterManual, val: () => sim.meterFill, live: () => sim.fight.full,
     set: (m, v) => { sim.meterManual = m; sim.meterFill = v; saveIn('meterManual', m); saveIn('meterFill', v); } });
-  const stat = mk('div', 'mtier', w, 'fxStatus');
-  const next = mk('div', 'fxnext', w, 'fxNext');
+  const stat = stage.effects ? mk('div', 'mtier', w, 'fxStatus') : null, next = stage.effects ? mk('div', 'fxnext', w, 'fxNext') : null;
   let powSl = null;
   if (!stage.drive) {   // the punch tabs with a drive box have the power slider already
     powSl = slider(w, { label: 'עוצמת המכה שנבדקת (power)', min: 0, max: 100, step: 1, def: 80, value: sim.drivePower, help: 'העוצמה של "המכה הבאה" בסטטוס שלמעלה, ושל הכפתור: 0–100. הכפתורים המהירים למטה נותנים עוצמות קבועות.' }, (v) => { sim.drivePower = v; saveIn('drivePower', v); }, 'in-drivePower');
@@ -491,8 +481,8 @@ function fightUI() {
   }
   if (e.powSl && document.activeElement !== e.powSl) { e.powSl.value = sim.drivePower; e.powSl.parentElement.querySelector('output').textContent = String(sim.drivePower); }
   const fires = f.plan(sim.drivePower, false), on = f.rows.filter((r) => r.on).length;
-  e.stat.replaceChildren(...[`מילוי הריקוד \u2066${f.full.toFixed(2)}\u2069`, `אפקטים דולקים \u2066${on}/${f.rows.length}\u2069`].map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
-  e.next.textContent = `מכה בעוצמה \u2066${sim.drivePower}\u2069 עכשיו תפעיל: ${fires.length ? names(fires).join(' · ') : on ? 'אף אפקט (מחוץ לטווחים, או שזה לא התור שלהם)' : 'אף אפקט (כולם כבויים)'}`;
+  if (e.stat) e.stat.replaceChildren(...[`מילוי הריקוד \u2066${f.full.toFixed(2)}\u2069`, `אפקטים דולקים \u2066${on}/${f.rows.length}\u2069`].map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+  if (e.next) e.next.textContent = `מכה בעוצמה \u2066${sim.drivePower}\u2069 עכשיו תפעיל: ${fires.length ? names(fires).join(' · ') : on ? 'אף אפקט (מחוץ לטווחים, או שזה לא התור שלהם)' : 'אף אפקט (כולם כבויים)'}`;
   for (const r of fxRows) { r.el.classList.toggle('fires', fires.includes(r.i)); }
   const r = current?.meterStatus();
   e.rust.textContent = r ? `Rust (המשחק, מהמכות) פס מלא ${r.background.toFixed(3)} · שלב ${r.tier}` : 'Rust: אין (wasm לא נטען)';
@@ -503,7 +493,7 @@ function fightUI() {
 function punchLayers(box) {
   const wrap = mk('div', 'fxtable', box, 'punchLayers');
   mk('h5', 'subhead', wrap).textContent = 'המכה עצמה';
-  mk('p', 'hint', wrap).textContent = 'כל שכבה של המכה בשורה: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. אלה אותם פרמטרים בדיוק של הלשוניות "הבזק והדהוד" ו"עמוד עלייה" (לא עותק): שינוי כאן מופיע שם, ושינוי שם מופיע כאן.';
+  mk('p', 'hint', wrap).textContent = 'כל שכבה של המכה בשורה: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. כל הפרמטרים שלהן כאן, והם נשמרים כמו תמיד (הבזק והדהוד, עמוד עלייה). המכה מצוירת על פס חשוך, בלי הריקוד.';
   const modOf = (fx) => protos[fx]?.mod, put = (fx, k, v) => { const o = store.get(`swlab:p:${fx}`) || {}; o[k] = v; store.set(`swlab:p:${fx}`, o); };
   const set = (L, k, v) => { for (const fx of layerWrites(L, k)) put(fx, k, v); };
   const P = () => ({ flash: paramsOf('flash'), rise: paramsOf('rise') });
@@ -524,7 +514,7 @@ function punchLayers(box) {
       tog.textContent = on ? 'דולק' : 'כבוי'; tog.classList.toggle('on', on); tog.setAttribute('aria-pressed', String(on)); det.classList.toggle('isoff', !on);
       chips.replaceChildren(...S.chips.map((c) => { const i = mk('i', 'chip'); i.style.background = c; i.title = c; return i; }));
       for (const [el, d] of dim) { el.classList.toggle('dim', !d.when(own)); el.title = d.when(own) ? '' : 'לא פעיל בהגדרה הנוכחית'; }
-      if (mism) { const diff = STRONG_KEYS.filter((k) => pv.flash[k] !== pv.rise[k]); mism.hidden = !diff.length; mismTxt.textContent = `בלשונית "הבזק והדהוד" הערכים שונים (${diff.join(', ')}). השורה הזאת מראה את ערכי העלייה.`; }
+      if (mism) { const diff = STRONG_KEYS.filter((k) => pv.flash[k] !== pv.rise[k]); mism.hidden = !diff.length; mismTxt.textContent = `בהגדרות ההבזק הערכים שונים (${diff.join(', ')}). השורה הזאת מראה את ערכי העלייה.`; }
     };
     repaints.push(paint);
     tog.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); set(L, L.on, P()[L.fx][L.on] > 0 ? 0 : 1); paint(); };
@@ -539,7 +529,15 @@ function punchLayers(box) {
     if (cd) mk('summary', null, cd).textContent = 'בחירת צבע (בורר צבעים)';
     const own0 = P()[L.fx];
     for (const d of defs) {
-      if (d.type === 'color') { colorPick(cd, { ...d, value: own0[d.key] }, (hex) => { set(L, d.key, hex); repaints.forEach((f) => f()); }); continue; }
+      if (d.type === 'color') {
+        colorPick(cd, { ...d, value: own0[d.key] }, (hex) => {
+          set(L, d.key, hex);
+          const imp = d.onPick?.(P()[L.fx]), changed = imp && Object.entries(imp).some(([k, x]) => P()[L.fx][k] !== x);   // picking the rise's own colour switches "my own colour" on
+          for (const [k, x] of Object.entries(imp || {})) set(L, k, x);
+          if (changed) { buildParams(); return; }
+          repaints.forEach((f) => f());
+        }); continue;
+      }
       slider(body, { ...d, value: own0[d.key] }, (v) => { set(L, d.key, v); repaints.forEach((f) => f()); }, `pls-${L.id}-${d.key}`);
       if (d.when) dim.push([body.lastElementChild, d]);
     }
@@ -599,7 +597,7 @@ function fxTable(box) {
 
 // ---------------------------------------------------------------- what the A (current) side reads from the engine, per stage
 function aSideInfo(box) {
-  const keys = CFG_BY_STAGE[stage.id]; if (!keys) return;
+  const keys = CFG_BY_STAGE[stage.cur || stage.id]; if (!keys) return;
   const d = document.createElement('details'); d.className = 'aside';
   const sm = document.createElement('summary'); sm.textContent = 'צד A (המשחק): מה הוא קורא מהמנוע'; d.append(sm);
   const note = document.createElement('p'); note.className = 'hint'; note.textContent = 'לצד A אין פרמטרים במעבדה: הוא מצייר כמו המשחק עם הערכים האלה (נקראים מהמנוע החי, אחרת מ-picks.json). משנים אותם בלשונית Controls של הסימולטור.'; d.append(note);
@@ -705,7 +703,7 @@ function buildInputs() {
     box.append(diff); showDiff();
     slider(box, { label: 'עוצמת קול (meter)', min: 0, max: 1, step: 0.01, def: 0, value: o.level ?? 0 }, (v) => { sim.level = v; saveIn('level', v); });
     slider(box, { label: 'החזקת חוזק צעקה: מכפיל (shout multiplier, 1 = לא מוחזק)', min: 1, max: Math.max(2, cfg.shout_strong_max_mult ?? 2), step: 0.05, def: 1, value: sim.multHold ? sim.mult : 1,
-      help: 'המכפיל שהמשחק מכפיל בו את התקדמות הבר: 1 = צעקה רגילה, הקצה הימני = הצעקה הכי חזקה. מנהל את הכובע הלבן. מעל 1 הוא נשאר מוחזק גם בלי צעקה, כדי לראות את הגובה; כפתורי הצעקה למטה משחררים אותו וצועקים במכפיל שלהם (1 או 2).' }, (v) => { sim.mult = v; sim.multHold = v > 1; saveIn('mult', v); }, 'in-mult');
+      help: 'המכפיל שהמשחק מכפיל בו את התקדמות הבר: 1 = צעקה רגילה, הקצה הימני = הצעקה הכי חזקה. מנהל את הקצה הלבן העף. מעל 1 הוא נשאר מוחזק גם בלי צעקה, כדי לראות את הגובה; כפתורי הצעקה למטה משחררים אותו וצועקים במכפיל שלהם (1 או 2).' }, (v) => { sim.mult = v; sim.multHold = v > 1; saveIn('mult', v); }, 'in-mult');
     const shouts = [
       ['צעקה 1 ש׳', () => shout(1, 1), 'shout1'], ['צעקה 3 ש׳', () => shout(3, 1), 'shout3'], ['צעקה בינונית', () => shout(3, 1.5), 'shoutMid'], ['צעקה חזקה עד הסוף', () => shout(30, 2), 'shoutMax'], ['איפוס', () => { sim.energy = 0; sim.shoutUntil = -1; sim.fullAt = null; sim.manual = false; saveIn('energy', 0); }, 'shoutReset'],
     ];
@@ -713,9 +711,8 @@ function buildInputs() {
   }
   fightEls = null;
   if (stage.meter) fightBox(box);
-  if (stage.kind === 'punch' || stage.kind === 'ko') punchInputs(box);
+  if (stage.kind === 'punch') punchInputs(box);
   if (stage.kind === 'cooldown') cooldownBox(box, o);
-  if (stage.bg) bgBox(box, o);
 }
 // ---------------------------------------------------------------- manual drivers (Yarden 6.12: park the input, see the effect, no synthetic auto inputs by default)
 // Punch stages: a power slider + a fire button (one punch of exactly that power), and a time scrubber over the sequence the punch starts
@@ -724,7 +721,7 @@ function buildInputs() {
 function fireNow() { sim.paused = false; punch(sim.drivePower); }
 /** Replay the last punch's sequence up to `pos` seconds after it, then park there (both sides run the same frames). */
 function seekTo(pos) {
-  const keep = { drivePower: sim.drivePower, bgManual: sim.bgManual };
+  const keep = { drivePower: sim.drivePower };
   resetSim(); restoreInputs(); Object.assign(sim, keep); sim.auto = false;   // the saved inputs (meter level, ...) come back; the auto-punch does not run in a replay
   punch(sim.drivePower);
   for (let i = 0, n = Math.round(pos * FPS); i < n; i++) frame(1 / FPS, false);
@@ -765,15 +762,6 @@ function cooldownBox(box, o) {
   slider(box, { label: 'התקדמות בקולדאון (progress)', min: 0, max: 1, step: 0.01, def: 0, value: c.p, help: 'איפה אנחנו בקולדאון: 0 = הרגע התחיל והפס מלא, 1 = נגמר. הזמן עומד במקום שבו עוזבים; "הפעל" מריץ אותו (cooldown_duration_sec במשחק: 30 שניות).' }, (v) => { c.p = v; if (!c.playing) c.el = 99; saveIn('progress', v); paint(); }, 'in-progress');
   const t = document.createElement('p'); t.className = 'hint'; t.textContent = `אורך הקולדאון במנוע: ${dur()} שניות (cooldown_duration_sec). הכניסה ההדרגתית מתנגנת רק בהפעלה מההתחלה.`; box.append(t);
 }
-/** Full strip: the background level (0..1) the dance has grown to, parked by the slider, or the follower driven by the punches. */
-function bgBox(box, o) {
-  const wrap = document.createElement('div'); wrap.className = 'punchbox'; box.append(wrap);
-  const h = document.createElement('h5'); h.className = 'subhead'; h.textContent = 'רמת מילוי הפס'; wrap.append(h);
-  const sl = slider(wrap, { label: 'כמה הריקוד מילא את הפס (background)', min: 0, max: 1, step: 0.01, def: 0.5, value: sim.bgManual ?? 0.5, help: '0 = הריקוד בחלק התחתון, 1 = כל הפס. כאן בצד B הרמה נתונה ביד. צד A (המשחק) מתמלא רק ממכות אמיתיות: לחצו "מכה" כמה פעמים בשנייה.' }, (v) => { sim.bgManual = v; saveIn('bg', v); saveIn('bgAuto', false); paintBg(); }, 'in-bg');
-  const b = buttons(wrap, [['', () => { const was = sim.bgManual == null; sim.bgManual = was ? Number(sl.value) : null; saveIn('bgAuto', !was); paintBg(); }, 'bgAuto']]);
-  const paintBg = () => { b.firstChild.textContent = sim.bgManual == null ? 'כרגע: אוטומטי מהמכות. לחצו לקבוע ביד' : 'כרגע: ביד. לחצו לאוטומטי מהמכות'; b.firstChild.classList.toggle('on', sim.bgManual == null); };
-  paintBg();
-}
 function shout(sec, mult) {
   sim.manual = false; sim.fullAt = null; sim.mult = mult; sim.multHold = false; sim.shoutUntil = sim.t + sec; saveIn('mult', 1);
   const m = $('in-mult'); if (m) { m.value = 1; m.parentElement.querySelector('output').textContent = '1'; }
@@ -786,7 +774,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // another starts. The strip under the rows is the bar fill, with the current fill as a moving cursor.
 let tlCursor = null;
 // meta.axis (Yarden 6.12: the timing tab of every stage): { max, ticks, fmt, at(sim, inp), help }. The default is the SHOUT bar fill, 0..1 in %.
-// Punch effects use power 0..100, the K.O. / flash use seconds since the punch, COOLDOWN seconds since it began. Param values are in axis units.
+// Punch effects use power 0..100, the flash uses seconds since the punch, COOLDOWN seconds since it began. Param values are in axis units.
 const AXIS0 = { max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'מלאות הבר', at: (s) => s.energy };
 /** meta.axes (FIGHT / whole punch: effect rows on power or dance fill): the one picked in the timing tab (kept per effect). */
 const curAxis = (name) => { const ax = protos[name]?.mod.meta?.axes; if (!ax) return null; const id = store.get(`swlab:ax:${name}`); return ax.find((a) => a.id === id) || ax[0]; };
@@ -794,7 +782,8 @@ const axisOf = (name) => {   // meta.axis: an object (above), or the older form:
   const m = protos[name]?.mod.meta, a = curAxis(name) || m?.axis;
   return typeof a === 'string' ? { ...AXIS0, label: a, at: (s) => m.axisValue?.(s) ?? s.energy } : { ...AXIS0, ...(a || {}) };
 };
-const axisAt = (inp) => axisOf(stage.id).at(sim, inp) ?? 0;
+const tlName = () => stage.tl || stage.id;   // the file whose timing rows / axes the tab's timing sub-tab shows (tabs.js)
+const axisAt = (inp) => axisOf(tlName()).at(sim, inp) ?? 0;
 function timeline(box, name, defs) {
   const rows = curAxis(name)?.rows || protos[name].mod.meta.timeline, AX = axisOf(name), AMAX = AX.max, F = AX.fmt;
   // a row may belong to another effect's params (r.of: the whole-punch tab shows the FIGHT tab's effect rows)
@@ -871,39 +860,87 @@ function timeline(box, name, defs) {
   draw();
 }
 
+/** One param control of file `fx`: the slider / colour picker that writes swlab:p:<fx>, runs the def's onPick and refreshes the dimmed rows (d.when). */
+function paramRow(box, fx, d, dimmable, refreshWhen) {
+  const defs = protos[fx]?.mod.params || [], vals = paramsOf(fx);
+  (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => {
+    const s = store.get(`swlab:p:${fx}`) || {}; s[d.key] = v;
+    const imp = d.onPick?.(paramsOf(fx)), changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(fx)[k] !== x);
+    Object.assign(s, imp || {}); store.set(`swlab:p:${fx}`, s); refreshWhen();
+    if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); }
+  });
+  if (d.when) dimmable.push([box.lastElementChild, d, fx]);
+}
+/** The params a tab with SECTIONS shows, as [{ fx, d }] (what "ברירת מחדל" resets and "העתק ערכים" copies). */
+function shownDefs() {
+  const out = [], modParams = (fx) => protos[fx]?.mod.params || [];
+  for (const sec of SECTIONS[stage.id] || []) for (const it of sec.items) {
+    if (it.custom === 'punchLayers') for (const L of LAYERS) for (const d of layerDefs(L, (fx) => protos[fx]?.mod)) { out.push({ fx: L.fx, d }); if (L.mirror && L.keys?.includes(d.key)) out.push({ fx: L.mirror, d: modParams(L.mirror).find((q) => q.key === d.key) || d }); }
+    else if (it.custom === 'fxTable') for (const d of modParams('fight').filter((q) => q.table)) out.push({ fx: 'fight', d });
+    else for (const d of itemDefs(it, modParams(it.fx))) out.push({ fx: it.fx, d });
+  }
+  return out;
+}
 function buildParams() {
   const box = $('params'); box.textContent = ''; syncPad();
-  const name = stage.id, defs = protos[name]?.mod.params || [], vals = paramsOf(name);
-  $('fxFile').textContent = `effects/${name}.js`;
+  const name = stage.id, sections = SECTIONS[name], tl = tlName(), tlMeta = protos[tl]?.mod.meta;
+  const defs = sections ? [] : protos[name]?.mod.params || [], vals = sections ? {} : paramsOf(name);
+  $('fxFile').textContent = sections ? (FILES_OF[name] || []).map((f) => `${f}.js`).join(' · ') || `effects/${name}.js` : `effects/${name}.js`;
   $('stageTitle').textContent = protos[name]?.mod.meta?.title || stage.label;
   $('stageNote').textContent = protos[name]?.mod.meta?.note || '';
   let bn = $('stageBtns'); if (!bn) { bn = document.createElement('p'); bn.id = 'stageBtns'; bn.className = 'muted'; $('stageNote').after(bn); }
   bn.textContent = protos[name]?.mod.meta?.buttons || ''; bn.hidden = !bn.textContent;
-  const groups = [...new Set(defs.map((d) => d.group).filter(Boolean))];
-  let pick = store.get(`swlab:pg:${name}`) || protos[name]?.mod.meta?.defaultGroup || 'הכול';
-  if (pick !== 'הכול' && pick !== 'תזמון' && !groups.includes(pick)) pick = 'הכול';
-  if (pick === 'תזמון' && !protos[name]?.mod.meta?.timeline) pick = 'הכול';
+  $('resetParams').hidden = $('copyParams').hidden = !!stage.view;   // FIGHT יחד has nothing to reset or copy
+  const groups = sections ? sections.map((x) => x.name) : [...new Set(defs.map((d) => d.group).filter(Boolean))];
+  const hasTl = !!tlMeta?.timeline && !stage.view;
+  let pick = store.get(`swlab:pg:${name}`) || (sections ? sections[0]?.name : protos[name]?.mod.meta?.defaultGroup) || 'הכול';
+  if (pick !== 'הכול' && pick !== 'תזמון' && !groups.includes(pick)) pick = sections ? sections[0]?.name || 'הכול' : 'הכול';
+  if (pick === 'תזמון' && !hasTl) pick = sections ? sections[0]?.name || 'הכול' : 'הכול';
   if (groups.length > 1) {
     const bar = document.createElement('div'); bar.className = 'ptabs';
-    for (const g of ['הכול', ...(protos[name]?.mod.meta?.timeline ? ['תזמון'] : []), ...groups]) {
+    for (const g of ['הכול', ...(hasTl ? ['תזמון'] : []), ...groups]) {
       const b = document.createElement('button'); b.textContent = g; b.classList.toggle('on', g === pick);
       b.onclick = () => { store.set(`swlab:pg:${name}`, g); buildParams(); };
       bar.append(b);
     }
     box.append(bar); padObs.observe(bar);
   }
-  if (pick === 'תזמון') { timeline(box, name, defs); return; }
-  let group = null;
+  if (pick === 'תזמון') { timeline(box, tl, defs); return; }
   const dimmable = []; // params that only matter for some values of another one (d.when(params)): dimmed, not hidden
-  const refreshWhen = () => { const pv = paramsOf(name); for (const [el, d] of dimmable) { el.classList.toggle('dim', !d.when(pv)); el.title = d.when(pv) ? '' : 'לא פעיל בהגדרה הנוכחית'; } };
-  let tblDone = false;
-  for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } if (d.table) { if (!tblDone) { tblDone = true; if (name === 'fight') { punchLayers(box); mk('h5', 'subhead', box).textContent = 'האפקטים הנוספים'; } fxTable(box); } continue; } (d.type === 'color' ? colorPick : slider)(box, { ...d, value: vals[d.key] }, (v) => { const s = store.get(`swlab:p:${name}`) || {}; s[d.key] = v; const imp = d.onPick?.(paramsOf(name)); const changed = imp && Object.entries(imp).some(([k, x]) => paramsOf(name)[k] !== x); Object.assign(s, imp || {}); store.set(`swlab:p:${name}`, s); refreshWhen(); if (changed) { buildParams(); say(`${d.label.split(' (')[0]}: ${Object.entries(imp).map(([k, x]) => `${defs.find((q) => q.key === k)?.label.split(' (')[0] ?? k} → ${x}`).join(', ')}`); } }); if (d.when) dimmable.push([box.lastElementChild, d]); }
+  const refreshWhen = () => { for (const [el, d, fx] of dimmable) { const pv = paramsOf(fx); el.classList.toggle('dim', !d.when(pv)); el.title = d.when(pv) ? '' : 'לא פעיל בהגדרה הנוכחית'; } };
+  if (stage.view) {
+    const p = document.createElement('p'); p.className = 'hint viewnote';
+    p.textContent = 'כאן רק רואים: הריקוד, המכה והאפקטים מורכבים כמו במשחק, עם כל מה שכוונן. לכוונון של המכה, הצבע החזק והאפקטים: לשונית "מכה". לכוונון של סגנון הריקוד, הגדילה והעמעום: לשונית "ריקוד".';
+    box.append(p);
+  } else if (sections) {
+    for (const sec of sections) {
+      if (pick !== 'הכול' && sec.name !== pick) continue;
+      if (pick === 'הכול') { const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = sec.name; box.append(h); }
+      if (sec.note) mk('p', 'hint', box).textContent = sec.note;
+      for (const it of sec.items) {
+        if (it.custom === 'punchLayers') { punchLayers(box); continue; }
+        if (it.custom === 'fxTable') { mk('h5', 'subhead', box).textContent = 'האפקטים הנוספים'; fxTable(box); continue; }
+        let grp = null;
+        for (const d of itemDefs(it, protos[it.fx]?.mod.params || [])) {
+          if (it.heading && d.group !== grp) { grp = d.group; mk('h5', 'subhead', box).textContent = grp; }
+          paramRow(box, it.fx, d, dimmable, refreshWhen);
+        }
+      }
+    }
+  } else {
+    let group = null, tblDone = false;
+    for (const d of defs) { if (pick !== 'הכול' && d.group !== pick) continue; if (pick === 'הכול' && d.group && d.group !== group) { group = d.group; const h = document.createElement('h4'); h.className = 'pgroup'; h.textContent = group; box.append(h); } if (d.table) { if (!tblDone) { tblDone = true; fxTable(box); } continue; } paramRow(box, name, d, dimmable, refreshWhen); }
+    if (!defs.length) box.textContent = 'לאפקט הזה אין פרמטרים.';
+  }
   refreshWhen();
-  if (!defs.length) box.textContent = 'לאפקט הזה אין פרמטרים.';
   aSideInfo(box);
 }
-$('resetParams').onclick = () => { store.set(`swlab:p:${stage.id}`, {}); buildParams(); };
-$('copyParams').onclick = async () => { const j = JSON.stringify({ effect: stage.id, params: paramsOf(stage.id) }); try { await navigator.clipboard.writeText(j); say('הועתק'); } catch { say(j); } };
+$('resetParams').onclick = () => {
+  if (!SECTIONS[stage.id]) { store.set(`swlab:p:${stage.id}`, {}); buildParams(); return; }
+  for (const fx of new Set(shownDefs().map((x) => x.fx))) { const o = { ...(store.get(`swlab:p:${fx}`) || {}) }; for (const x of shownDefs()) if (x.fx === fx) delete o[x.d.key]; store.set(`swlab:p:${fx}`, o); }   // only what this tab shows: the other tabs' values stay
+  buildParams();
+};
+$('copyParams').onclick = async () => { const j = JSON.stringify(SECTIONS[stage.id] ? { tab: stage.id, params: Object.fromEntries([...new Set(shownDefs().map((x) => x.fx))].map((fx) => [fx, Object.fromEntries(shownDefs().filter((x) => x.fx === fx).map((x) => [x.d.key, paramsOf(fx)[x.d.key]]))])) } : { effect: stage.id, params: paramsOf(stage.id) }); try { await navigator.clipboard.writeText(j); say('הועתק'); } catch { say(j); } };
 $('reloadFx').onclick = async () => { for (const n of DEPS[stage.id] || [stage.id]) await loadProto(n, true); buildParams(); resetSim(); say('נטען מחדש'); };
 for (const b of document.querySelectorAll('.seg')) b.onclick = () => { side = b.dataset.side; store.set('swlab:side', side); markSide(); };
 function markSide() { for (const b of document.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.side === side); showStrip(); }
@@ -916,7 +953,7 @@ function buildTabs() {
   }
 }
 async function selectStage(id) {
-  stage = STAGES.find((s) => s.id === id) || STAGES[0];
+  stage = resolveStage(id);
   if (!stage.song) { au.pause(); audioDriven = false; }
   if (location.hash.slice(1) !== stage.id) history.replaceState(null, '', `#${stage.id}`);
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.id === stage.id);

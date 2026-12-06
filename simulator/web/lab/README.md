@@ -6,10 +6,11 @@ Iterate on one strip stage at a time in plain JS, see it on the real strip, then
 ## Run
 
 - Live: `https://yarden-omarchy.tailca6b5d.ts.net:19400/simulator/web/lab/index.html` (served by the 8091 bridge, like the phone panel).
-- Local: any bridge serves it at `/simulator/web/lab/index.html`; `#rise`, `#shout` etc. open a stage.
+- Local: any bridge serves it at `/simulator/web/lab/index.html`; `#punch`, `#shout` etc. open a stage.
 
-Each tab is one stage: STANDBY breath, SHOUT fill, FIGHT beat dance, the whole punch, rise/fall, full-strip fill, punch
-flash, COOLDOWN drain, K.O. Two strip previews sit side by side, LED 0 at the bottom:
+Tabs (`tabs.js`, Yarden 6.12: work on punches in one tab, without the effects that are not about punches): STANDBY breath, SHOUT fill,
+**מכה** (everything that happens when the bag is hit, on a dark strip), **ריקוד** (only the beat dance), **FIGHT יחד** (all of it composed as in
+the game, view only), COOLDOWN drain. Two strip previews sit side by side, LED 0 at the bottom:
 
 - **A · current**: today's look from the engine's own code (`js/brainleds.js` on the wasm build of `brain-rs/led`,
   `js/beatlayer.js`), with the engine's live tunables (`GET /live/engine`, else `picks.json`). It is cut to one strip the
@@ -25,8 +26,8 @@ drain after the grace). The punch stages have the 30/55/80/95 buttons, a punch e
 ## Layout: sticky header, pinned strips (Yarden 6.12)
 
 - The header (take over, strip state, bridge badge, tabs) is sticky and also holds the tab's **call-to-action row** (`cta()` in `lab.js`, one
-  scrollable row on the phone): SHOUT the shout buttons (1 s, 3 s, **צעקה בינונית** = 3 s at multiplier 1.5, strong to the end) and reset; the punch tabs (FIGHT, whole punch, rise, flash, full strip) the 30/55/80/95
-  buttons and the auto-punch toggle; COOLDOWN play / restart; K.O. the K.O.! button; STANDBY restart. They call the same functions as the buttons
+  scrollable row on the phone): SHOUT the shout buttons (1 s, 3 s, **צעקה בינונית** = 3 s at multiplier 1.5, strong to the end) and reset; the punch tabs (מכה, ריקוד, FIGHT יחד) the 30/55/80/95
+  buttons and the auto-punch toggle; COOLDOWN play / restart; STANDBY restart. They call the same functions as the buttons
   lower in the page (a header button has id `cta-<id>`), and the same `paint()` repaints both, so a running auto-punch shows pressed in both places.
 - The strips (A, B and, in the "all columns" view, the other columns) sit in a sticky left rail (`.rail`) as tall as the viewport below the header;
   the params scroll beside it. The header's height is written to `--hdr` (ResizeObserver) and drives the rail, the sticky param tabs and
@@ -104,7 +105,7 @@ snapped run (default `look` 0; `look` 1 is the exact Rust column). `fight.js` is
 Game-reproducing tabs (7.12): every one has the real Rust behind side A and a `test/*_check.mjs` that replays it frame by frame against the wasm
 (`node simulator/web/lab/test/<name>_check.mjs`; wasm loader `test/wasm_node.mjs`): `cooldown_check` (COOLDOWN ריקון, four light levels), `ko_check`
 (פיצוץ K.O.: boom, white flash, ring, glow; composes flash + rise under it), `flash_check` (הבזק והדהוד: impact flash, strong flash, plain/festive/strong echoes),
-`fullstrip_check` (מילוי הפס: targets and follower of `meter.rs`'s Full strip), `rise_check` (עמוד עלייה, look 1 incl. festive sparks), `punch_check` (מכה מלאה:
+`fullstrip_check` (the full-strip targets and follower of `meter.rs`), `rise_check` (the rise, look 1 incl. festive sparks), `punch_check` (the whole punch:
 all layers together, dance off). Each tab has the manual driver of its input (power slider + fire, time scrubber, fill level slider; default manual) and
 `meta.timeline` rows over `meta.axis` (power, seconds or fill level). Known limits: A cannot be parked at a manual fullstrip level (the Rust level needs real
 punches); strong-punch sparks use a random accent-id seed, so the checks leave their zone out; the strong/festive thresholds are B params (75/40) while A reads the
@@ -130,10 +131,29 @@ engine cfg.
 so it dithers like the home strip. It covers takeover, release, a closed tab, a silent tab, no fight while held, a take
 refused in FIGHT and Stop installation unchanged. It also writes the wire bytes of the rise at 30 and 95 as PNGs: time down, LED 0 left.
 
-## FIGHT: ריקוד + אפקטים (Yarden 6.12)
+## The three punch tabs (Yarden 6.12)
 
-The FIGHT tab is the beat dance plus nine effects, each in its own table row; the base punch (flash + rise) is the "מכה" tab, and "הצג גם את המכה עצמה"
-(default on) layers it (punch.js) over the dance. **The theme meter is gone from side B** (Yarden: players will not understand a theme that keeps
+`tabs.js` is the data (stages, files each tab loads, param sections, what a tab forces); `lab.js` builds the page from it. Stored params keep their
+files and keys (`swlab:p:<file>`), so what was tuned in the older tabs is still there. A tab never copies a value; it shows the shared file's param.
+
+- **מכה** (`punch`, renders `effects/punch.js` with its dance layer forced off = no dance behind the punch). Param tabs: "המכה והאפקטים" = the 8 punch-layer rows
+  (below, every flash.js / rise.js param, the rise's own colour and `look` in the rise row) and under them the 9 extra effects table (fight.js table params); "הרכבה"
+  = punch.js's layer switches and power ranges (`flash`, `flashFrom/To`, `rise`, `riseFrom/To`, `tier`) and fight.js `accents`. Its effects gates that read the dance fill
+  keep the manual dance-fill slider. Timing tab = the FIGHT rows (8 layers + 9 effects on power, 9 effects on fill). "ברירת מחדל" resets only the keys this tab shows.
+- **ריקוד** (`dance`, `effects/dance.js`: punch.js's dance + duck with the punch's flash / rise / tier forced off, so a punch only drives growth and ducking). Param
+  tabs: "סגנון הריקוד" (fight.js dance params and dance.js `growth`), "גדילה לפס מלא" (fight.js "מילוי הריקוד" = the game follower, and the detailed growth groups of
+  fullstrip.js, live when `growth` = 1), "עמעום בזמן מכה" (punch.js duck params). The old fullstrip follower group (`fullSec`, `fullDrainSec`, `fullPower`, `fullHoldSec`, `ease`)
+  is not shown: the level comes from the game follower (fight.js), the same one FIGHT יחד uses. Timing tab: the ducked powers and the detailed growth ranges.
+- **FIGHT יחד** (`fight`, `effects/fight.js` -> punch.js with `showPunch` and the dance layer forced on): view only, the CTA buttons, scene, song and dance-fill driver, no param
+  control, one note says where to tune. Frames are bit-identical to the old FIGHT tab with "show the punch" on; מכה to the old whole-punch tab with the dance off; ריקוד growth 0 to
+  the old whole-punch tab with the punch layers off; growth 1 to the old full-strip tab (`test/tab_regroup_check.mjs`, against git `bb49b10`; DOM by `test/tab_regroup_e2e.mjs`).
+- Removed tabs: "עמוד עלייה", "הבזק והדהוד", "מילוי הפס" (a stored `#rise` / `#flash` / `#fullstrip` opens מכה / מכה / ריקוד), "פיצוץ K.O." (`#ko` opens FIGHT יחד; `effects/ko.js`
+  and `test/ko_check.mjs` stay, there is no tab). The knock-out is not a game element.
+- Side A (Rust) per tab (`stage.cur`): מכה the punch without the dance (the old rise stage), ריקוד the old full-strip stage, FIGHT יחד the old FIGHT stage.
+
+## FIGHT: the effects table and the punch layers (Yarden 6.12)
+
+(Since 6.12 evening these live in the מכה tab; the text below describes the table and the layer rows.) The effects table is nine effects, each in its own row; the base punch (flash + rise) is the layer rows above it, and FIGHT יחד always shows it (formerly the switch "הצג גם את המכה עצמה", default on: punch.js layers the punch over the dance). **The theme meter is gone from side B** (Yarden: players will not understand a theme that keeps
 changing): no tiers, no palette shift (fire > arcade > storm), no activity-level gating, no level parking; the colours are always the scene's own.
 Side A (Rust / wasm) is unchanged and still shows today's game with its meter; the tab says so in one help line. `meter.js` / the old per-tier part of
 `tierset.js` stay only as the port of `meter.rs` that `test/meter_check.mjs` checks against the Rust tests; the lab does not use them.

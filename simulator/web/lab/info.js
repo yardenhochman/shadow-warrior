@@ -16,7 +16,7 @@ export const BEAT_MODES = [
 /** What the engine's tunables (the A side) mean, shown read-only on the punch stages. `fmt` formats the value. */
 const pct = (v) => `${Math.round(v * 100)}%`;
 export const CFG_INFO = {
-  beat_dance: { he: 'סגנון ריקוד הביט', help: 'איזה ריקוד ביט צד A מצייר (המספר והשם כמו בלשונית "FIGHT ביט").', fmt: (v) => `${v} · ${BEAT_MODES[v]?.name ?? '?'}` },
+  beat_dance: { he: 'סגנון ריקוד הביט', help: 'איזה ריקוד ביט צד A מצייר (המספר והשם כמו בלשונית "ריקוד").', fmt: (v) => `${v} · ${BEAT_MODES[v]?.name ?? '?'}` },
   beat_flash_mix: { he: 'מיקס: גל מול נשימה', help: 'רק במצב 5 (מיקס): 0 = גל בלבד, 0.5 = שניהם, 1 = נשימה בלבד.', fmt: (v) => String(v) },
   beat_smooth: { he: 'רכות', help: 'מצבים 5 ו-6: 0 = נשימות עמוקות שנופלות בתוך ביט, 1 = רדודות ואיטיות.', fmt: (v) => String(v) },
   drum_hits: { he: 'אורות עם התופים', help: 'מה הריקוד עושה עם הקיק והסנר: 0 כבוי, 1 הכול יחד, 2 כל עמודה כלי אחר, 3 ריקוד עמודות.', fmt: (v) => `${v} · ${['כבוי', 'הכול יחד', 'כלים', 'ריקוד עמודות'][v] ?? '?'}` },

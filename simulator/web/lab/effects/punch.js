@@ -12,8 +12,8 @@ import { duckWith } from '../meter.js';
 import { effectTimelineRows } from '../fightfx.js';
 const G_L = 'שכבות המכה', G_D = 'עמעום הריקוד בזמן המכה';
 
-export const meta = { title: 'מכה מלאה: כל השכבות יחד', strips: 5, fold: 'max', seqSec: 2.2,
-  note: 'כל מה שקורה במכה אחת במשחק, כמו שהמנוע מרכיב: ריקון הביט (FIGHT) מתחת ומעומעם בזמן המכה; הבזק הפגיעה שולט בכל הפס; אחריו הדהודים, עמוד עלייה וירידה עם ניצוצות ופס תזמון; ומעל הכול האפקטים שהודלקו בטבלת לשונית FIGHT. כל שכבה נקבעת בלשונית שלה (הבזק והדהוד, עמוד עלייה, FIGHT); כאן מחליטים אילו שכבות מנגנות ועם איזה עמעום.',
+export const meta = { title: 'מכה: כל מה שקורה כשמכים בשק', strips: 5, fold: 'max', seqSec: 2.2,
+  note: 'כל מה שקורה כשמכים בשק, על פס חשוך ובלי ריקוד מאחורי המכה: הבזק הפגיעה שולט בכל הפס; אחריו הדהודים, עמוד עלייה וירידה עם ניצוצות ופס תזמון; ומעל הכול האפקטים הנוספים שהודלקו בטבלה. כל שכבה בשורה משלה, והאפקטים הנוספים מתחתיהן. הריקוד, הגדילה שלו והעמעום שלו בלשונית "ריקוד"; הכול יחד כמו במשחק: "FIGHT יחד".',
   buttons: '"מכה" נותנת מכה בעוצמה שבסליידר (חזקה מ-75, חגיגית מ-40); "זמן מאז המכה" עובר על הרצף פריים אחרי פריים; כל מכה מזינה גם את מילוי הריקוד (למטה).',
   axes: null, timeline: null };
 const LAYER_ROWS = [
@@ -29,14 +29,14 @@ meta.axes = [
 meta.timeline = meta.axes[0].rows;
 export const params = [
   { group: G_L, key: 'dance', label: 'ריקוד מתחת למכה (dance)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
-    help: 'דולק = הריקוד של לשונית FIGHT מתחת למכה; כבוי = רק שכבות המכה על רקע חשוך.' },
-  { group: G_L, key: 'flash', label: 'הבזק והדהודים (flash)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'לשונית "הבזק והדהוד": ההבזק השולט בפס וההדהודים.' },
+    help: 'דולק = הריקוד מתחת למכה ("FIGHT יחד"); כבוי = רק שכבות המכה על רקע חשוך (לשונית "מכה"). הלשוניות קובעות אותו בעצמן, הערך השמור לא משתנה.' },
+  { group: G_L, key: 'flash', label: 'הבזק והדהודים (flash)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'ההבזק השולט בפס וההדהודים (שורות "הבזק" ו"הדהודים" בלשונית "מכה").' },
   { group: G_L, key: 'flashFrom', label: 'ההבזק מעוצמה', min: 0, max: 100, step: 1, def: 0, help: 'מתחת לעוצמה הזאת השכבה לא מנגנת בכלל כאן. במשחק: לכל מכה יש הבזק (0).' },
   { group: G_L, key: 'flashTo', label: 'ההבזק עד עוצמה (100 = בלי גבול)', min: 0, max: 100, step: 1, def: 100 },
-  { group: G_L, key: 'rise', label: 'עלייה, ניצוצות ופס תזמון (rise)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'לשונית "עמוד עלייה".' },
+  { group: G_L, key: 'rise', label: 'עלייה, ניצוצות ופס תזמון (rise)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'שורות "עמוד העלייה", "ניצוצות" ו"פס תזמון" בלשונית "מכה".' },
   { group: G_L, key: 'riseFrom', label: 'העלייה מעוצמה', min: 0, max: 100, step: 1, def: 0 },
   { group: G_L, key: 'riseTo', label: 'העלייה עד עוצמה (100 = בלי גבול)', min: 0, max: 100, step: 1, def: 100 },
-  { group: G_L, key: 'tier', label: 'אפקטי הטבלה (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'האפקטים שהודלקו בטבלה של לשונית FIGHT (שם מגדירים מתי כל אחד נכנס).' },
+  { group: G_L, key: 'tier', label: 'אפקטי הטבלה (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'], help: 'האפקטים הנוספים שהודלקו בטבלה, בלשונית "מכה" (שם מגדירים מתי כל אחד נכנס).' },
   { group: G_D, key: 'duck', label: 'עמעום הריקוד בזמן מכה (duck)', min: 0, max: 1, step: 0.05, def: 0.1, when: (p) => p.dance >= 1,
     help: 'כמה מהריקוד נשאר בזמן שההבזק והעלייה מתנגנים: 0.1 = 10% (כמעט כבוי), 1 = בלי עמעום. במשחק: 0.1.' },
   { group: G_D, key: 'duckPad', label: 'שניות עמעום נוספות אחרי העלייה', min: 0, max: 0.5, step: 0.01, def: 0.08, when: (p) => p.dance >= 1, help: 'העמעום נמשך הבזק + שתי עליות + הזמן הזה (base_punch_sec + 0.08). במשחק: 0.08.' },
@@ -46,6 +46,12 @@ export const params = [
 ];
 
 const inRange = (pu, from, to) => !pu || (pu.power ?? pu.intensity) >= from && (pu.power ?? pu.intensity) <= to;
+/** The dance's factor at `t` under the punch `last` (1 = untouched): `p.duck` while the flash + two climbs + pad play, then back to 1 over p.duckRecover. `fl` = the flash params (its length). Used by the ריקוד tab too. */
+export function duckAt(t, last, p, fl = {}) {
+  if (!last || !inRange(last, p.duckFrom, p.duckTo)) return 1;
+  const k = clamp(last.intensity / 100, 0, 1), until = last.t + (fl.ms ?? 130) / 1000 + 2 * riseUpSec(k) + p.duckPad, left = until - t;
+  return left > 0 ? p.duck : Math.min(1, p.duck + ((1 - p.duck) * -left) / p.duckRecover);
+}
 
 export function render(t, inp, out) {
   const p = inp.p, last = inp.punches[inp.punches.length - 1], fl = inp.paramsOf?.('flash') ?? {}, rp = inp.paramsOf?.('rise') ?? {};
@@ -53,11 +59,7 @@ export function render(t, inp, out) {
   const fc = doFlash ? inp.sub('flash', t, out, { probe: true }) : null;
   if (fc) { for (let i = 0; i < inp.n; i++) { out[i * 3] = fc[0]; out[i * 3 + 1] = fc[1]; out[i * 3 + 2] = fc[2]; } inp.sub('rise', t, null); inp.sub('fight', t, null); return; }
   if (p.dance >= 1) {
-    let duck = 1;
-    if (last && inRange(last, p.duckFrom, p.duckTo)) {
-      const k = clamp(last.intensity / 100, 0, 1), until = last.t + (fl.ms ?? 130) / 1000 + 2 * riseUpSec(k) + p.duckPad, left = until - t;
-      duck = left > 0 ? p.duck : Math.min(1, p.duck + ((1 - p.duck) * -left) / p.duckRecover);
-    }
+    let duck = duckAt(t, last, p, fl);
     const tmp = new Float32Array(out.length);
     inp.sub('fight', t, tmp, { noAccents: true });
     duck = duckWith(duck, inp.fight?.background ?? 0);

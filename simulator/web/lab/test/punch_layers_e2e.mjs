@@ -1,4 +1,4 @@
-// Headless e2e of the FIGHT tab's "המכה עצמה" section (punchlayers.js, lab.js punchLayers), phone 400x850 and desktop 1300x800. UI only, no bridge (the script serves
+// Headless e2e of the מכה tab's "המכה עצמה" section (punchlayers.js, lab.js punchLayers), phone 400x850 and desktop 1300x800. UI only, no bridge (the script serves
 // the repo statically on a free port; 404 for /live, /lab/state, /music and PUT 501 are expected noise).
 //   - the section sits above the effects table with its 8 rows collapsed (name, on/off, one-line summary with a swatch); a row opens to its params, colours collapsed;
 //   - the strong colour row (the pink/purple after a strong punch) carries its note; its on/off switch removes the magenta from the B strip after a punch of 95, a new
@@ -52,7 +52,7 @@ for (const v of VIEWS) {
   const ctx = await browser.newContext({ viewport: v.viewport, deviceScaleFactor: v.dpr });
   const page = await ctx.newPage(), errs = [], tag = v.name;
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${base}#fight`);
+  await page.goto(`${base}#punch`);
   await page.waitForFunction(() => document.getElementById('msg')?.textContent.includes('tunables') && window.lab?.sim, null, { timeout: 30000 });
   await page.waitForSelector('#punchLayers', { timeout: 10000 });
   await sleep(500);
@@ -93,10 +93,9 @@ for (const v of VIEWS) {
   check(off.pink === 0 && off.lit > 0, `${tag}: strong colour off: no magenta in the B strip after a punch of 95 (${off.pink} px, ${off.lit} lit)`);
 
   // the rise tab shows it off too
-  await page.click('#tabs [data-id="rise"]'); await sleep(600);
+  await page.click('#tabs [data-id="dance"]'); await sleep(500); await page.click('#tabs [data-id="punch"]'); await sleep(600);   // another tab and back: the row reads the stored value again
   const riseOff = await page.evaluate(() => { const i = [...document.querySelectorAll('#params .slider input')].find((x) => /מכה חזקה בצבע חזק/.test(x.getAttribute('aria-label') || '')); return i?.value; });
-  check(riseOff === '0', `${tag}: the "עמוד עלייה" tab shows the strong colour switch off (${riseOff})`);
-  await page.click('#tabs [data-id="fight"]'); await sleep(600);
+  check(riseOff === '0', `${tag}: after a tab round trip the strong colour switch still reads off (${riseOff})`);
 
   // on again, new colour through the picker
   await page.click('#pl-strongcol > summary').catch(() => {});
@@ -112,21 +111,16 @@ for (const v of VIEWS) {
   check(/0, 255, 64|#00ff40/i.test(sum || ''), `${tag}: the row's swatch follows the colour (${sum})`);
 
   // the rise tab shows the new colour
-  await page.click('#tabs [data-id="rise"]'); await sleep(600);
-  const riseCol = await page.evaluate(() => { const w = [...document.querySelectorAll('#params .cpick')].find((x) => /הצבע החזק/.test(x.querySelector('.cphead')?.textContent || '')); return w?.querySelector('output')?.textContent; });
-  check(riseCol === '#00ff40', `${tag}: the "עמוד עלייה" tab shows the same strong colour (${riseCol})`);
-  await page.click('#tabs [data-id="flash"]'); await sleep(600);
-  const flashCol = await page.evaluate(() => { const w = [...document.querySelectorAll('#params .cpick')].find((x) => /הצבע החזק/.test(x.querySelector('.cphead')?.textContent || '')); return w?.querySelector('output')?.textContent; });
-  check(flashCol === '#00ff40', `${tag}: the "הבזק והדהוד" tab shows the same strong colour (${flashCol})`);
+  check((await stored(page, 'rise', 'strongColor')) === '#00ff40' && (await stored(page, 'flash', 'strongColor')) === '#00ff40', `${tag}: the new strong colour is stored for both the rise and the flash`);
   await page.click('#tabs [data-id="fight"]'); await sleep(600);
+  const joint = await watchStrip(page);
+  check(joint.pink === 0 && joint.green > 0, `${tag}: "FIGHT יחד" shows the same new strong colour (${joint.green} green px, ${joint.pink} pink)`);
+  await page.click('#tabs [data-id="punch"]'); await sleep(600);
 
-  // a change made in the dedicated tab shows in FIGHT: flash impact off there
-  await page.click('#tabs [data-id="flash"]'); await sleep(500);
-  await page.evaluate(() => { const i = [...document.querySelectorAll('#params .slider input')].find((x) => x.id === '' && /פעיל \(0 כבוי, 1 פעיל\)/.test(x.getAttribute('aria-label') || '')); i.value = '0'; i.dispatchEvent(new Event('input', { bubbles: true })); });
-  await sleep(200);
-  await page.click('#tabs [data-id="fight"]'); await sleep(600);
-  const imp = await page.evaluate(() => document.getElementById('plon-impact').textContent);
-  check(imp === 'כבוי', `${tag}: flash impact switched off in the "הבזק והדהוד" tab reads "כבוי" in the FIGHT row (${imp})`);
+  // the flash impact row's switch: off, then reads off after a rebuild
+  await page.click('#plon-impact'); await sleep(200);
+  check((await stored(page, 'flash', 'flashOn')) === 0 && (await page.evaluate(() => document.getElementById('plon-impact').textContent)) === 'כבוי', `${tag}: the impact switch writes flashOn=0 and reads "כבוי"`);
+  await page.click('#plon-impact'); await sleep(200);
 
   // open one more row (rise) with its params, try button
   await page.evaluate(() => { const d = document.getElementById('pl-rise'); if (!d.open) d.querySelector('summary').click(); });

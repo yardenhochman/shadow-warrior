@@ -25,8 +25,8 @@ export const axes = [
   { id: 'p', label: 'עוצמת המכה (power)', max: 100, ticks: [0, 25, 50, 75, 100], fmt: (v) => String(Math.round(v)), at: pw, rows: [...layerTimelineRows(), ...effectTimelineRows('p')], pointText: '100' },
   { id: 'f', label: 'מילוי הריקוד', max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, at: (s) => s.fight?.full ?? 0, rows: effectTimelineRows('f') },
 ];
-export const meta = { title: 'FIGHT: ריקוד + אפקטים', strips: 5, fold: 'max',
-  note: 'הריקוד של FIGHT והאפקטים שנוספים למכות, כל אפקט בשורה משלו בטבלה: מתי הוא נכנס (עוצמת מכה, מילוי הריקוד), כל כמה מכות, כמה חזק ובאיזה צבע. הכול כבוי עד שמדליקים. הצבעים תמיד של הסצנה. ההבזק והעלייה של המכה עצמה הם בטאב "מכה"; כאן אפשר להציג אותם יחד (הצג גם את המכה עצמה). צד A (Rust) לא השתנה: הוא עדיין מראה את המשחק של היום, עם המד וערכת הצבעים שלו.',
+export const meta = { title: 'FIGHT יחד: ריקוד, מכה ואפקטים כמו במשחק', strips: 5, fold: 'max',
+  note: 'תצוגה בלבד: הריקוד, המכה והאפקטים הנוספים מורכבים כמו במשחק, עם מה שכוונן בלשוניות "מכה" (ההבזק, העלייה, הצבע החזק והטבלה של האפקטים) ו"ריקוד" (הסגנון, הגדילה והעמעום). צד A (Rust) לא השתנה: הוא מראה את המשחק של היום.',
   axes, timeline: axes[0].rows, defaultGroup: G_FX };
 export const params = [
   { group: G_DANCE, key: 'mode', label: 'סגנון הריקוד (beat_dance)', min: 0, max: 6, step: 1, def: 2, names: BEAT_MODES.map((m) => m.name), moreList: BEAT_MODES.map((m, i) => `${i} ${m.name}: ${m.help}`),
@@ -42,7 +42,7 @@ export const params = [
   { group: G_DANCE, key: 'gain', label: 'עוצמה כללית (Gain)', min: 0, max: 2, step: 0.05, def: 1,
     help: 'מכפיל את כל האור של הריקוד (רק במעבדה, לא פרמטר במשחק). 1 = כמו שהוא.' },
   { group: G_DANCE, key: 'showPunch', label: 'הצג גם את המכה עצמה (הבזק + עלייה)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
-    help: 'דולק = ההבזק והעלייה של המכה (כמו בלשונית "מכה", עם ההגדרות שלה) מתנגנים כאן על הריקוד, כמו במשחק. כבוי = רק הריקוד והאפקטים, בלי המכה עצמה.' },
+    help: 'דולק = ההבזק והעלייה של המכה (עם ההגדרות של לשונית "מכה") מתנגנים על הריקוד, כמו במשחק. "FIGHT יחד" תמיד מראה אותם, ולכן הערך הזה כבר לא מוצג באף לשונית.' },
   { group: G_DANCE, key: 'accents', label: 'אפקטי הטבלה על המכות (tierfx)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
     help: 'דולק = האפקטים שהודלקו בטבלה מתנגנים על המכות. כבוי = כולם מושתקים בבת אחת, בלי לגעת בהגדרות של כל שורה.' },
 
