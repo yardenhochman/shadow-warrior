@@ -1,13 +1,17 @@
 {
   "cfg": {
-    "beat_dance": 2,
-    "drum_hits": 2,
-    "synth_shout_db": 70
+    "beat_dance": 5,
+    "beat_flash_mix": 0.8,
+    "shout_bar_size": 1500
+  },
+  "ctl": {
+    "light.idle": false,
+    "sound.heart": false
   },
   "str": {
-    "sound.heart": 0.5
+    "light.beat": 0.7
   },
   "vol": {
-    "wind": 1.5
+    "wind": 0.9
   }
 }
