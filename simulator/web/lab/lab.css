@@ -349,3 +349,5 @@ select, .side select { min-height: 40px; }
   main > .params { grid-column: 2; grid-row: 1 / span 30; margin-top: 0; order: 0; }
   main > .msg { grid-column: 1; }
 }
+
+#shapeSeg { grid-template-columns: repeat(3, 1fr); }
