@@ -6,19 +6,19 @@ shout ice_ghost 6b6fa278
 shout inferno ec85f92f
 shout inferno mixed-layout e8590106
 shout classic mixed-layout 6ff86873
-fight classic 2d22fe47
-fight neon_dojo c0f9a71c
-fight storm bec07767
-fight retro_arcade c513757d
-fight ice_ghost 026bf811
-fight inferno 52d45be7
-fight inferno mixed-layout 059406a8
-fight classic mixed-layout 8f424a34
-fight classic heavy-signatures 6b5bb439
-fight neon_dojo heavy-signatures 899c43a8
-fight storm heavy-signatures 51784265
-fight retro_arcade heavy-signatures b25ffe67
-fight ice_ghost heavy-signatures 97a000f1
-fight inferno heavy-signatures 1806c594
-fight inferno mixed-layout heavy-signatures 330459b5
-fight classic mixed-layout heavy-signatures c0781646
+fight classic 5577cfe3
+fight neon_dojo c603ccd4
+fight storm 4f697848
+fight retro_arcade 744c310a
+fight ice_ghost bbc5a881
+fight inferno 96a4acfb
+fight inferno mixed-layout 76717b83
+fight classic mixed-layout f6cc7a89
+fight classic heavy-signatures 9123dc44
+fight neon_dojo heavy-signatures f4d27d36
+fight storm heavy-signatures 03ac04e2
+fight retro_arcade heavy-signatures 5f203516
+fight ice_ghost heavy-signatures e354a397
+fight inferno heavy-signatures a72f3faa
+fight inferno mixed-layout heavy-signatures 17cab4ea
+fight classic mixed-layout heavy-signatures 3940657d

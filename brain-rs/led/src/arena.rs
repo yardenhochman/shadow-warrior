@@ -332,6 +332,15 @@ impl ArenaScene {
         }
     }
 
+    /// How high the punch column of strip `j` of controller `idx` reaches this frame (LEDs from its LED 0), `None` while none is
+    /// drawn (or outside FIGHT).
+    pub fn rise_top(&self, idx: usize, j: usize) -> Option<f32> {
+        match &self.strips {
+            Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).and_then(|s| s.rise_top()),
+            Strips::Shout { .. } => None,
+        }
+    }
+
     /// RGB bytes of controller `idx`: each of its `strips` rendered on its own, then
     /// concatenated in LED order (flipped for `reverse` strips). A changed strip length (the
     /// device reported its real count) rebuilds that strip.

@@ -274,9 +274,13 @@ fn full_meter_blinks(cap: u32, drums: u8, secs: f32) -> f32 {
     assert!(r.meter().0 > 0.95, "cap {cap}, drums {drums}: the meter is full");
     let step = (0.45 / DT).round() as usize;
     let mut fr: Vec<(Vec<u8>, bool)> = Vec::new();
+    // the top of the punch column per frame: since 6.12 (Yarden, "a solid line") the rise is a column from LED 0 that grows
+    // and shrinks by up to ~60 LEDs a frame; that is the punch, not the background, so its LEDs are left out of the blink
+    let mut tops: Vec<Option<f32>> = Vec::new();
     for i in 0..(secs / DT) as usize {
         let f = r.frame((i % step == 0).then_some(90.0));
         let flash = matches!(&r.scene, Scene::Live { scene, .. } if scene.flash_active(0, 0));
+        tops.push(match &r.scene { Scene::Live { scene, .. } => scene.rise_top(0, 0), _ => None });
         fr.push((f, flash));
     }
     // every punch's own flash holds >= 2 frames from the punch frame (a strong punch's echoes add short flashes later)
@@ -289,8 +293,11 @@ fn full_meter_blinks(cap: u32, drums: u8, secs: f32) -> f32 {
         }
     }
     let mut worst = 0.0f32;
-    for w in fr.windows(2).filter(|w| !w[0].1 && !w[1].1) {
-        let n = w[0].0.chunks(3).zip(w[1].0.chunks(3)).filter(|(p, q)| (0..3).any(|j| p[j].abs_diff(q[j]) > 64)).count();
+    for (k, w) in fr.windows(2).enumerate().filter(|(_, w)| !w[0].1 && !w[1].1) {
+        let column = tops[k].into_iter().chain(tops[k + 1]).fold(-1.0f32, f32::max);
+        let n = w[0].0.chunks(3).zip(w[1].0.chunks(3)).enumerate()
+            .filter(|(i, (p, q))| *i as f32 > column + 1.0 && (0..3).any(|j| p[j].abs_diff(q[j]) > 64))
+            .count();
         worst = worst.max(n as f32 / N as f32);
     }
     eprintln!("cap {cap}, drums {drums}, full meter while punching: largest blink outside the flash {:.0} % of the strip", worst * 100.0);

@@ -6,7 +6,7 @@ use super::layers::{
 use super::presets::signatures::SignatureLayer;
 use super::presets::accent::AccentLayer;
 use super::presets::{Mode, PresetId, PresetLayer, ShoutLook};
-use super::layers::fight_fx::FlashTakeover;
+use super::layers::fight_fx::{FlashTakeover, RiseTop};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
 /// Most one-shot layers alive at once in warming (it spawns none today).
@@ -138,6 +138,8 @@ pub struct FightScene {
     takeover: FlashTakeover,
     flash_frame: Vec<u8>,
     flashing: bool,
+    /// The top of the punch column this frame (set by `FightFx`).
+    rise_top: RiseTop,
 }
 
 impl FightScene {
@@ -150,6 +152,7 @@ impl FightScene {
             }
         }
         let takeover: FlashTakeover = Default::default();
+        let rise_top: RiseTop = Default::default();
         let mut comp = Compositor::new(layout.leds, style.max_pulses);
         if let Some(preset) = style.preset {
             // The preset draws ambient, punches and shout ripples itself.
@@ -169,9 +172,9 @@ impl FightScene {
             if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
             }
-            comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone())), Blend::Add, 1.0);
+            comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::Add, 1.0);
             comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
-            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false };
+            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false, rise_top };
         }
         comp.push(
             Box::new(Ember::new(style.ember.clone())),
@@ -203,7 +206,7 @@ impl FightScene {
             );
             comp.push(Box::new(sig), Blend::DimAdd, 1.0);
         }
-        comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone())), Blend::Add, 1.0);
+        comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::Add, 1.0);
         comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
         FightScene {
             comp,
@@ -213,12 +216,18 @@ impl FightScene {
             takeover,
             flash_frame: Vec::new(),
             flashing: false,
+            rise_top,
         }
     }
 
     /// A punch flash holds now: the frame is that colour on every LED and the beat layer stays off it.
     pub fn flash_active(&self) -> bool {
         self.flashing
+    }
+
+    /// How high the punch column reaches this frame (LEDs from LED 0), `None` while no rise is drawn.
+    pub fn rise_top(&self) -> Option<f32> {
+        *self.rise_top.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn layout(&self) -> &ColumnLayout {

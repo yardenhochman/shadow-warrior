@@ -341,7 +341,7 @@ plays the explosion (below). Every change is published as `Event::PresetChanged 
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
 (the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with
 `ArenaScene`/`FightScene` style). Per punch: an instant flash of the whole strip and nothing else (`led.punch_flash_ms`; `FightFx` reports it through `FlashTakeover`, `FightScene` replaces the frame with one colour on every LED, `flash_active` keeps the beat layer off it), then a
-light (a 6-LED ring since 5.12 evening, see "Activity meter") rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
+light (a solid column since 6.12, see "Activity meter") rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
 a new punch interrupting the old and starting from the lit height. A strong punch (`Punch::strong`, decided by the scoring)
 adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top. Below it `Punch::festive` (0..1, set
 only by the simulator, `LiveInputs::on_punch_festive`) ramps those in: `festive_echoes`, `festive_sparks`, `festive_mix` in
@@ -479,8 +479,15 @@ punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Me
   per (controller, strip), skipped while the flash holds; sim: `BrainLeds` around `drawBeat` through the wasm
   `BackgroundEnvelope`. `danceFightBeatDim` goes to 0.45 at a full meter (a dip, not a blackout). Without it a full meter
   stepped 81 % of the strip by more than a quarter in one frame in dance mode; with it none.
-- The ring: `BaseLook::Comet` ("base") draws the rise as a 6-LED band (`RING_HALF`) with soft edges and no tail, fading in over
-  its first 50 ms after the flash (`RISE_IN_SEC`; at full strength at once it broke the flash's one-colour frame on the wire,
+- The rise: `BaseLook::Comet` ("base", also `base_white` / `base_amber`) draws one solid column from LED 0 to the head
+  (Yarden 6.12, "a solid line, without segments"): brightness `COLUMN_BODY` (0.5) at LED 0 up to full at the punch's top height,
+  set by the LED alone, never by where the head is, so frames merged by per-LED max (the home strip is the max of the sim's
+  five columns, whose rises start up to 80 ms apart, and of the frames the sim folds into each <= 35 fps send) are exactly
+  the column of the highest head; the head has a `COLUMN_EDGE` (1.5 LED) soft edge, so it moves between LEDs smoothly. Until
+  6.12 it was a 6-LED ring that jumped 20-70 LEDs a frame and came out on the wire as 2-3 rings per frame (power 95: LEDs
+  51-56, 84-91 and 105-111 in one frame). `FightFx` reports the column's top (`RiseTop`, `ArenaScene::rise_top`) so tests can
+  tell it from the background. Test: `fight_fx::tests::the_rise_is_one_solid_column_from_led_0_to_its_head_on_every_frame`
+  (30 fps and 60 fps folded to 30). It fades in over its first 50 ms after the flash (`RISE_IN_SEC`; at full strength at once it broke the flash's one-colour frame on the wire,
   where the sim engine folds an unsent frame into the next by per-LED max; a continued combo rise does not fade in); it goes up
   to the power's height and comes back down, an overlay over the background (the beat is added on top, ducked while it plays).
 - Readouts: wasm `LedRenderer.meter_level/meter_tier/meter_palette/meter_background`, sim `BrainLeds.status().meter`.

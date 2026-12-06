@@ -28,14 +28,15 @@ use crate::px::Px;
 /// How the base punch's rise is drawn (the gallery's base variants; the shape is always flash, rise, fall).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BaseLook {
-    /// A narrow bright ring (6 LEDs on 180) that goes up and comes back down, in the preset's accent colour (the default;
+    /// A solid column from LED 0 that grows to the punch's height and shrinks back, brightest at the top, with a soft head, in
+    /// the preset's accent colour (the default; Yarden 6.12 "a solid line, without segments"; until then a 6-LED ring, and
     /// until 5.12 evening a head with a tail).
     Comet,
     /// The whole column lit up to the head, in the preset's accent colour.
     Fill,
-    /// The ring in hot white.
+    /// The column in hot white.
     White,
-    /// The ring in the classic amber, whatever the preset.
+    /// The column in the classic amber, whatever the preset.
     Amber,
 }
 
@@ -230,9 +231,10 @@ impl Rise {
     }
 }
 
-/// Half the height of the punch ring (share of the strip; at least 2 LEDs) and its soft edge in LEDs: 180 LEDs = a 6-LED band.
-const RING_HALF: f32 = 0.016;
-const RING_EDGE: f32 = 1.5;
+/// The punch column (the default rise): its brightness at LED 0 (share of its brightness at the top of the rise) and the soft
+/// edge of its head in LEDs (anti-aliased: a head between two LEDs lights the upper one partly).
+const COLUMN_BODY: f32 = 0.5;
+const COLUMN_EDGE: f32 = 1.5;
 /// Seconds the rise fades in over once the flash is over: the sim engine folds a frame it does not send into the next one
 /// (per-LED max, live.js), and a rise at full strength in the first frame after the flash broke the flash's one-colour frame
 /// on the wire (punch_flash_e2e); a soft start also suits the real strip. A rise that continues an interrupted one (`h0` > 0)
@@ -263,6 +265,10 @@ fn hash01(a: u32, b: u32) -> f32 {
 /// composed and replaces the frame; the simulator and the brain also keep the beat layer off the strip while it is `Some`.
 pub type FlashTakeover = Arc<Mutex<Option<[f32; 3]>>>;
 
+/// Where a [`FightFx`] says how high its punch column reaches this frame (LEDs from LED 0, its soft head included), `None`
+/// while no rise is drawn. Tests read it to tell the column from the background (`ArenaScene::rise_top`).
+pub type RiseTop = Arc<Mutex<Option<f32>>>;
+
 struct Flash {
     t0: f32,
     amp: f32,
@@ -289,18 +295,25 @@ pub struct FightFx {
     segment: Option<(f32, f32, f32)>,
     cue: Option<f32>,
     takeover: Option<FlashTakeover>,
+    rise_top: Option<RiseTop>,
 }
 
 const MAX_FLASHES: usize = 24;
 
 impl FightFx {
     pub fn new(style: FightFxStyle) -> Self {
-        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, takeover: None }
+        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, takeover: None, rise_top: None }
     }
 
     /// Report the flash that holds (if any) to `handle` each frame, for the scene to draw it over the whole strip.
     pub fn with_takeover(mut self, handle: FlashTakeover) -> Self {
         self.takeover = Some(handle);
+        self
+    }
+
+    /// Report the top of the punch column (if one is drawn) to `handle` each frame.
+    pub fn with_rise_top(mut self, handle: RiseTop) -> Self {
+        self.rise_top = Some(handle);
         self
     }
 
@@ -467,14 +480,16 @@ impl Layer for FightFx {
             *h.lock().unwrap_or_else(|e| e.into_inner()) = hold_col;
         }
         // ---- the rise and fall of the latest punch
+        let mut column_top = None;
         if let Some(r) = &self.rise {
             let a = t - r.t0;
-            if a >= 0.0 {
+            if a >= 0.0 && lv.flash > 0.0 {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
                 let (head, _) = r.head(t);
                 let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else if r.h0 > 0.0 { 1.0 } else { (a / RISE_IN_SEC).min(1.0) };
                 let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive)) };
                 let fill = st.base == BaseLook::Fill;
+                column_top = Some(head + if fill { 0.0 } else { COLUMN_EDGE });
                 for (i, px) in acc.iter_mut().enumerate() {
                     let w = if fill {
                         // the whole column up to the head, brighter towards it
@@ -484,20 +499,27 @@ impl Layer for FightFx {
                         }
                         (if d < 0.0 { 1.0 + d } else { 0.45 + 0.55 * (i as f32 / head.max(1.0)) }) * (0.5 + 0.5 * r.k) * lv.flash * fade
                     } else {
-                        // the ring (Yarden 5.12 evening, "a specific ring that goes up and comes down"): a narrow band of
-                        // RING_HALF x 2 LEDs with soft edges at the head, no tail, over whatever the background shows
-                        let half = (RING_HALF * nf).max(2.0);
-                        let d = (i as f32 - head).abs();
-                        if d > half + RING_EDGE {
+                        // one solid column from LED 0 to the head (Yarden 6.12: "a solid line, without segments"; until then a
+                        // 6-LED ring, which jumped 20-40 LEDs a frame on the strip and came out as 2-3 rings per frame of the
+                        // sim's 30 fps fold). Its brightness depends on the LED only, never on where the head is, so two
+                        // frames folded by per-LED max are exactly the column of the higher head: no bumps, no gaps. Brighter
+                        // towards the punch's top; the head's soft edge (COLUMN_EDGE LEDs) moves smoothly between LEDs.
+                        let d = i as f32 - head;
+                        if d >= COLUMN_EDGE {
                             continue;
                         }
-                        (if d <= half { 1.0 } else { 1.0 - (d - half) / RING_EDGE }) * (0.7 + 0.3 * r.k) * lv.flash * fade
+                        let body = COLUMN_BODY + (1.0 - COLUMN_BODY) * (i as f32 / r.hmax.max(1.0)).min(1.0);
+                        let edge = if d <= 0.0 { 1.0 } else { 1.0 - d / COLUMN_EDGE };
+                        body * edge * (0.7 + 0.3 * r.k) * lv.flash * fade
                     };
                     for c in 0..3 {
                         px[c] += col[c] * w;
                     }
                 }
             }
+        }
+        if let Some(h) = &self.rise_top {
+            *h.lock().unwrap_or_else(|e| e.into_inner()) = column_top;
         }
         // ---- the dissolve at the top of a strong (or festive) punch's rise
         if let Some(d) = &self.dissolve {
@@ -599,6 +621,90 @@ impl Layer for FightFx {
         }
         for (o, a) in out.iter_mut().zip(&acc) {
             *o = Px::rgba(a[0], a[1], a[2], 1.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layer::{FxLevels, Inputs, Punch};
+
+    const N: usize = 180;
+    /// Below this (brightest channel) an LED counts as dark.
+    const DARK: f32 = 0.05;
+
+    /// The layer alone (no background) after one plain punch of `power`, rendered at `fps` for one second; the punch is in
+    /// frame 0. The flash is the scene's takeover, not drawn here, so these frames hold the rise (and nothing else: the
+    /// timing segment is off).
+    fn rise_frames(base: BaseLook, power: f32, fps: f32) -> Vec<Vec<f32>> {
+        column_frames(base, power, fps, 0.0)
+    }
+
+    /// The same for a column `bag_distance` (0..1) from the bag: its rise starts up to 80 ms later.
+    fn column_frames(base: BaseLook, power: f32, fps: f32, bag_distance: f32) -> Vec<Vec<f32>> {
+        let mut fx = FightFx::new(FightFxStyle { base, bag_distance, ..FightFxStyle::default() });
+        let idle = Inputs { fx: FxLevels { timing: 0.0, ..FxLevels::ON }, ..Default::default() };
+        let hit = Inputs { punches: vec![Punch { strong: false, ..Punch::new(power, 1) }], ..idle.clone() };
+        (0..fps as usize)
+            .map(|k| {
+                let mut out = vec![Px::CLEAR; N];
+                fx.render(&Ctx { dt: 1.0 / fps, inputs: if k == 0 { &hit } else { &idle } }, &mut out);
+                out.iter().map(|p| p.r.max(p.g).max(p.b)).collect()
+            })
+            .collect()
+    }
+
+    /// What the simulator sends at 30 fps from a page rendering at 60: each sent frame is the per-LED max of the frame it
+    /// skipped and its own (simulator/web/js/live.js `frame`).
+    fn folded(f60: &[Vec<f32>]) -> Vec<Vec<f32>> {
+        f60.chunks(2).map(|c| (0..N).map(|i| c.iter().map(|f| f[i]).fold(0.0, f32::max)).collect()).collect()
+    }
+
+    /// The simulator's one-column home strip: the per-LED max of its five columns (bag distances 1, 0.5, 0, 0.5, 1;
+    /// simulator/web/js/live.js `maxColumn`), each rendered at 60 fps, folded to 30.
+    fn home_strip(base: BaseLook, power: f32) -> Vec<Vec<f32>> {
+        let cols: Vec<Vec<Vec<f32>>> = [0.0, 0.5, 1.0].iter().map(|&d| column_frames(base, power, 60.0, d)).collect();
+        let merged: Vec<Vec<f32>> = (0..cols[0].len()).map(|k| (0..N).map(|i| cols.iter().map(|c| c[k][i]).fold(0.0, f32::max)).collect()).collect();
+        folded(&merged)
+    }
+
+    fn top(f: &[f32]) -> Option<usize> {
+        f.iter().rposition(|&v| v > DARK)
+    }
+
+    /// Yarden 6.12, on the real strip: "the ring that goes up and down after a punch isn't continuous; I want it to be a
+    /// solid line, without segments". The 6-LED ring jumped 20-70 LEDs between frames, and the home strip is a per-LED max
+    /// (of the sim's five columns, whose rises start up to 80 ms apart, and of the frames folded into each 30 fps send), so
+    /// the wire showed two or three rings per frame (power 95: LEDs 51-56, 84-91 and 105-111 in one frame). On every frame,
+    /// at 30 fps and folded from 60, the rise is one solid column: every LED from 0 to its top is lit, so the frames between
+    /// two tops leave nothing dark (the column covers the whole way the head moved), and the top only goes up, then down.
+    #[test]
+    fn the_rise_is_one_solid_column_from_led_0_to_its_head_on_every_frame() {
+        for base in [BaseLook::Comet, BaseLook::White, BaseLook::Amber, BaseLook::Fill] {
+            for power in [20.0f32, 50.0, 80.0, 100.0] {
+                for (how, frames) in [
+                    ("30 fps", rise_frames(base, power, 30.0)),
+                    ("60 fps folded to 30", folded(&rise_frames(base, power, 60.0))),
+                    ("home strip (max of the columns, folded)", home_strip(base, power)),
+                ] {
+                    let tops: Vec<Option<usize>> = frames.iter().map(|f| top(f)).collect();
+                    let peak = tops.iter().flatten().max().copied().unwrap_or(0);
+                    assert!(peak as f32 > (rise_height(power / 100.0) * 179.0) - 3.0, "{base:?} {power} {how}: reaches its height ({peak})");
+                    for (k, f) in frames.iter().enumerate() {
+                        let Some(t) = tops[k] else { continue };
+                        // dark: off, or under a fifth of the frame's brightest LED (the first faded-in frame is dim all over)
+                        let hi = f.iter().copied().fold(0.0, f32::max);
+                        let dark: Vec<usize> = (0..=t).filter(|&i| f[i] <= DARK.min(0.2 * hi)).collect();
+                        assert!(dark.is_empty(), "{base:?} {power} {how} frame {k}: dark LEDs {dark:?} inside the rise 0..={t}");
+                    }
+                    // the head goes up, then down: never a jump back (a fold of two heads shows the higher one)
+                    let lit: Vec<usize> = tops.iter().flatten().copied().collect();
+                    let pk = lit.iter().position(|&t| t == peak).unwrap();
+                    assert!(lit[..=pk].windows(2).all(|w| w[1] >= w[0]), "{base:?} {power} {how}: only up to the top {lit:?}");
+                    assert!(lit[pk..].windows(2).all(|w| w[1] <= w[0]), "{base:?} {power} {how}: only down after it {lit:?}");
+                }
+            }
         }
     }
 }

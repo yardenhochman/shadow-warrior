@@ -167,7 +167,7 @@ One energy bar, **1000 points**.
   punch, near-white (the strong colour lifted 85 % toward white) for a strong one; brightness 0.85-1.0 by power; all columns flash
   together. Under WLED's 1800 mA limit a full-strip white stays bright: the bridge's brightness 0.7 and WLED's bus brightness (37) put
   it near 1 A by estimate. A strong or festive punch's **echoes** are the same kind of flash (whole strip, one colour, 40 ms each,
-  dimmer) after it, in the strong colour. Then a light **rises** from the bottom (LED 0) and **falls** back (since 5.12 evening a narrow 6-LED **ring**, like a high-striker puck, over the background, not a lit column); the rise
+  dimmer) after it, in the strong colour. Then a light **rises** from the bottom (LED 0) and **falls** back (since 6.12 a solid **column** from LED 0 that grows to the punch's height and shrinks back, brightest at the top, with a soft head, over the background; Yarden 6.12: "a solid line, without segments". The 5.12-evening 6-LED ring jumped 20-70 LEDs a frame and the home strip, the per-LED max of the sim's five columns whose rises start up to 80 ms apart, showed it as 2-3 separate rings per frame); the rise
   begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the
   wave: "I'm still missing the flash before the upward wave"). Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
   beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.27 s;
@@ -228,18 +228,18 @@ One energy bar, **1000 points**.
     on/off between frames; the only full-strip blink is the punch flash. In the
     wave and instruments modes (`drum_hits` 0-2) its colour follows the tier palette (one scene with the punches); in dance mode
     (`drum_hits` 3, the live pick) the columns keep the song sections' own colours (beatlayer.js has no palette hook yet).
-  - **Tiers** (capped by `meter_max_tier`), added one at a time over the normal flash and ring; the punch colours (ring,
+  - **Tiers** (capped by `meter_max_tier`), added one at a time over the normal flash and rise; the punch colours (rise,
     strong punch, its echoes and sparks) change per tier, crossfading over 1 s both ways (no hard cuts; draining eases back
     to fire):
 
   | Tier | From | Colours | Adds |
   |------|------|---------|------|
-  | 0 | start | fire (inferno red ring, magenta strong punch) | flash, ring and the background as above |
+  | 0 | start | fire (inferno red rise, magenta strong punch) | flash, rise and the background as above |
   | 1 | 20 % | fire | a small heat ring on strong punches |
-  | 2 | 50 % | arcade (green ring, yellow strong) | a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) on punches of power 75+ |
-  | 3 | 80 % | storm (blue ring, ice-blue strong) | a storm heavy (LIGHTNING, THUNDERCLAP, HAIL) on 75+, a storm hook (GUST, RUMBLE) on 45+ |
+  | 2 | 50 % | arcade (green rise, yellow strong) | a retro arcade heavy (K.O. FLASH, PIXEL BLAST, FIREBALL in turn) on punches of power 75+ |
+  | 3 | 80 % | storm (blue rise, ice-blue strong) | a storm heavy (LIGHTNING, THUNDERCLAP, HAIL) on 75+, a storm hook (GUST, RUMBLE) on 45+ |
 
-  Accents start at the top of the punch's ring and the flash replaces the whole frame (beat layer included), so nothing of
+  Accents start at the top of the punch's rise and the flash replaces the whole frame (beat layer included), so nothing of
   the meter draws during the punch flash; the background's envelope keeps its state through the flash and resumes after it. Tunables (`led:` config,
   simulator Controls > "Punch: flash, rise and fall", saved with "Save my picks"): `meter_max_tier` (**1**; 0 = the meter
   changes nothing, not even the background), `meter_fill_sec` (20: seconds of sustained full-intensity punching to fill it),

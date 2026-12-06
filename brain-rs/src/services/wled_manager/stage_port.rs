@@ -126,10 +126,10 @@ fn lower(f: &[[f32; 3]]) -> f32 {
     mean(&f[..N * 3 / 10])
 }
 
-/// The dimmest of the lowest 30 LEDs: a flash (or echo) lights them all; the rise, a comet that starts once the impact
-/// flash is over, never does, so its passage through the lower part does not count as a re-flash.
+/// The brightness of a flash (the impact or an echo: the whole strip one colour), 0 on any other frame. The rise is a
+/// column from LED 0 since 6.12 and lights the lower part too, but never the whole strip in one colour.
 fn flash_level(f: &[[f32; 3]]) -> f32 {
-    f[..30].iter().map(|p| lum(*p)).fold(f32::MAX, f32::min)
+    if f.iter().all(|p| p == &f[0]) { lum(f[0]) } else { 0.0 }
 }
 
 /// Defaults: dark between punches, no rounds of the timing segment in the way.
@@ -150,8 +150,8 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         // the 80 ms flash: full strength for all of it, so the first 2-3 samples have it, one colour on every LED
         assert!(lower(&fr[0]) > 0.5, "power {power}: flash in the first frame ({})", lower(&fr[0]));
         assert!(fr[..3].iter().all(|f| f.iter().all(|p| *p == fr[0][0])), "power {power}: the whole strip is the flash, nothing else");
-        // after the flash (frames 0-2: the flash covers the lower part) the ring starts from LED 0; the timing segment
-        // enters at the top once the base punch is over (from frame ~22; longer than the 6-LED ring), so measure before it
+        // after the flash (frames 0-2: the flash covers the lower part) the column grows from LED 0; the timing segment
+        // enters at the top once the base punch is over (from frame ~22), so measure before it
         let tops: Vec<i32> = fr[4..22].iter().map(|f| top_lit(f, 0.2)).collect();
         let first = fr[3..6].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
         assert!(first < (N as i32) * 3 / 10, "power {power}: the head starts low, from LED 0 (the bottom): {first}");

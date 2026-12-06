@@ -211,9 +211,10 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
             .map(|k| frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_festive(power, fest(power), false, 1.0) }))
             .collect();
         let sparks = frames.iter().map(|f| isolated(f)).max().unwrap();
-        // the dimmest of the lowest 30 LEDs: a flash lights them all, the rise (a comet that now starts after the flash) never does
-        let low: Vec<f32> = frames.iter().map(|f| f[..30].iter().map(|p| p[0].max(p[1]).max(p[2])).fold(f32::MAX, f32::min)).collect();
-        let flashes = (1..low.len() - 1).filter(|&i| low[i] > low[i - 1] + 0.01 && low[i] >= low[i + 1] && low[i] > 0.1).count() + usize::from(low[0] > 0.1);
+        // a flash (the impact and each echo) is a run of frames with the whole strip one bright colour; the rise (a column from
+        // LED 0 since 6.12) lights the bottom too, but never the whole strip in one colour
+        let one = |f: &Vec<[f32; 3]>| f.iter().all(|p| p == &f[0]) && f[0][0].max(f[0][1]).max(f[0][2]) > 0.1;
+        let flashes = (0..frames.len()).filter(|&i| one(&frames[i]) && (i == 0 || !one(&frames[i - 1]))).count();
         (sparks, flashes, frames)
     };
     let (sp30, fl30, f30) = run(30.0);
@@ -505,7 +506,8 @@ fn gallery_base_variants_keep_the_flash_and_accents_play_on_their_own() {
             assert!(tops.last().unwrap() < &(peak - 10), "{base:?} {preset:?}: then falls ({tops:?})");
         }
     }
-    // a fill lights the whole column under the head, the comet only its head and tail
+    // the fill and (since 6.12, Yarden "a solid line, without segments") the default comet both light the whole column under
+    // the head
     let lit_at_top = |base: BaseLook| {
         let mut sc = scene(Mode::Fight, None);
         sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ambient: 0.0, ..crate::layer::FxLevels::ON });
@@ -513,7 +515,9 @@ fn gallery_base_variants_keep_the_flash_and_accents_play_on_their_own() {
         frame(&mut sc, &l, |s| s.inputs().on_punch_scored(100.0, false, false, 1.0));
         (0..6).map(|_| frame(&mut sc, &l, |_| {})).last().unwrap()[N / 10..N / 2].iter().filter(|p| p[0].max(p[1]).max(p[2]) > 0.1).count()
     };
-    assert!(lit_at_top(BaseLook::Fill) > lit_at_top(BaseLook::Comet) + 20);
+    for base in [BaseLook::Fill, BaseLook::Comet] {
+        assert_eq!(lit_at_top(base), N / 2 - N / 10, "{base:?}: the column under the head is lit");
+    }
     // accents alone, the arena empty of punches
     for a in [Accent::Strong, Accent::Explosion] {
         let mut sc = scene(Mode::Fight, Some(PresetId::NeonDojo));

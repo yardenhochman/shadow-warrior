@@ -93,8 +93,8 @@ t('punch accents: strong punches (colour, echoes, dissolve) and bar-full only; n
   const sparks = (power, strong) => Math.max(...punchFrames('classic', power, strong, 50).map(isolated));
   assert.equal(sparks(30, false), 0); assert.equal(sparks(70, false), 0);
   assert.ok(sparks(90, true) >= 3, 'strong: the dissolve');
-  // a flash (impact or echo) takes over the whole strip in one colour: count those runs (the ring coming back down to the
-  // bottom also lifts the lower part, so lower-part peaks no longer count flashes)
+  // a flash (impact or echo) takes over the whole strip in one colour: count those runs (the rise, a column from LED 0, also
+  // lifts the lower part, so lower-part peaks do not count flashes)
   const flashes = (strong) => { let n = 0, was = false; for (const f of punchFrames('classic', strong ? 95 : 40, strong, 100)) { const on = wholeStrip(f) && mean(f) > 0.05; n += on && !was; was = on; } return n; };
   assert.equal(flashes(false), 1); const e = flashes(true); assert.ok(e >= 3 && e <= 5, `strong flash + echoes: ${e}`);
   const fr = punchFrames('classic', 30, false, 40, (rr) => rr.burst(1)).map(mean);
@@ -115,7 +115,9 @@ t('festive ramp (Yarden 5.12): power 30 plain, 55 one echo and a few sparks, 70 
     });
   };
   const sparks = (fr) => Math.max(...fr.map(isolated));
-  const flashes = (fr) => peaks([0, ...fr.slice(0, 26).map(lowMean)], 0.15); // echoes are 0.11 s apart; later the rise falls back through the low part
+  // a flash (impact or echo) is a run of whole-strip one-colour frames; the rise is a column from LED 0 since 6.12 and lifts the
+  // low part too, so low-part peaks no longer count flashes
+  const flashes = (fr) => { let n = 0, was = false; for (const f of fr.slice(0, 26)) { const on = wholeStrip(f) && mean(f) > 0.05; n += on && !was; was = on; } return n; };
   for (const preset of ['classic', ...PRESETS]) {
     const [f30, f55, f70, f80] = [30, 55, 70, 80].map((p) => sim(preset, p));
     assert.equal(sparks(f30), 0, `${preset} 30: no sparks`); assert.equal(flashes(f30), 1, `${preset} 30: one flash, no echo`);
