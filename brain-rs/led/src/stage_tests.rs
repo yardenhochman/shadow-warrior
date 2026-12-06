@@ -958,3 +958,32 @@ fn the_punch_flash_strength_dims_the_rise_run() {
     assert!(full > 0.3, "the run is lit at full strength: {full}");
     assert!(third < full * 0.6 && third > 0.0, "strength 0.3 dims the run: {third} vs {full}");
 }
+
+/// The open choices for 7.12 (docs/LEDS.md): every new `led.punch_fx` key is known; at its default (and every ring knob and guard
+/// value while its switch is off) the frames are those of before, byte for byte; flipping a switch does change them.
+#[test]
+fn the_open_choices_change_nothing_until_switched_on() {
+    let l = layout();
+    let run = |keys: &[(&str, f32)]| {
+        let mut sc = fight_rise();
+        for (k, v) in keys {
+            assert!(sc.set_punch_param(k, *v), "{k} is a punch_fx key");
+        }
+        let mut fr = after_punch(&mut sc, &l, 95.0, true, 30);
+        fr.extend(after_punch(&mut sc, &l, 60.0, false, 10)); // a quick second punch (interrupts, the rise continues)
+        fr.extend(after_punch(&mut sc, &l, 85.0, true, 30));
+        fr
+    };
+    let base = run(&[]);
+    let inert = [
+        ("rise_shape", 0.0), ("ring_level", 0.4), ("ring_thick", 9.0), ("ring_soft", 0.0), ("ring_trail", 30.0), ("ring_trail_level", 1.0),
+        ("ring_thick_by_power", 2.0), ("ring_bright_by_power", 1.0), ("ring_tint", 1.0),
+        ("flash_guard", 0.0), ("flash_guard_amp", 0.1), ("flash_guard_per_sec", 1.0),
+    ];
+    assert!(inert.iter().all(|(k, _)| crate::layers::fight_fx::PUNCH_PARAMS.contains(k)), "every new key is listed in PUNCH_PARAMS");
+    assert_eq!(run(&inert), base, "rise_shape 0 and flash_guard 0: the ring and guard values change nothing");
+    for (k, v) in [("rise_shape", 1.0), ("rise_shape", 2.0), ("flash_guard", 1.0)] {
+        let on = run(&[(k, v)]);
+        assert!(on.iter().zip(&base).any(|(a, b)| a != b), "{k} {v} changes the frames");
+    }
+}

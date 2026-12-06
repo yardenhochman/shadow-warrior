@@ -564,7 +564,7 @@ defaults renders what the lab shows. Check: `simulator/web/test/fight_lab_parity
   another pipeline. `led.punch_fx: {rise_snap: 1}` turns it on in the brain if a station ever has that pipeline.
 * **Tunable in the simulator.** `cfg.punch_fx` and `cfg.fight_fx` (objects of numbers, the brain's `led.punch_fx` / `led.fight_fx`) are
   pushed to every fight renderer by `BrainLeds.pushFightLook` (`set_punch_param`, `set_fight_table`); keys that do not apply are logged.
-  There are no Controls sliders for them; they are set in picks / the engine config.
+  Only the open choices below have sliders (config.js tunables with `punchFx`); the rest are set in picks / the engine config.
 * **Flash strength.** The Controls "Punch flash" strength (`FxLevels::flash`, capped at 1) multiplies the rise run's brightness as well
   as the white flash, as it did for the old column. The lab has no such level (parity at strength 1).
 * **Gates use the scored intensity.** The table's punch-power gate (`FightTable::punch(power, full)`) is fed `Punch::power`, the scored
@@ -580,6 +580,59 @@ defaults renders what the lab shows. Check: `simulator/web/test/fight_lab_parity
 * **Lab differences kept on purpose.** The lab's `punch.js` runs `tierfx` only after its flash takeover, so inside the lab's whole-punch
   tab the ring starts 130 ms later than in the game (the game's accent layer runs every frame and waits for the top of the rise);
   the parity test feeds `tierfx` every frame.
+
+### Open choices for 7.12
+
+Four choices Yarden makes on the home strip on 7.12. Each is a switch that is off (or at his current value) by default: at the
+defaults every frame is byte-identical to before (`led_parity.mjs`, `fight_lab_parity.mjs`, `shout_cap_parity.mjs` and the led goldens
+unchanged; `stage_tests::the_open_choices_change_nothing_until_switched_on`, `open_choices.mjs`).
+
+**In the simulator** they are in Controls (search `punch_fx` or `top segment`): the punch ones in Game tuning > LED look, each with
+one-click buttons. A change applies at once to the running FIGHT (`main.js` `onTunable` -> `BrainLeds.updateFightLook`; on a remote it
+goes to the PC engine like any tunable; the fight strips are rebuilt, an instant cut). Nothing is saved until "Save my picks": then
+picks.json holds the changed tunables and config.yaml gets one line `led.punch_fx: {key: value, ...}` of the changed punch keys
+(`picks_core.js` `brainEntries`), removed again when they are back at their defaults. **In the brain** they are keys of the
+`led.punch_fx` object (`shadow-warrior-brain config set led.punch_fx '{"rise_shape": 1}'`, or a `punch_fx: {...}` line in the
+`led:` section of config.yaml; one object holds all keys, so set them together).
+
+| Choice | Brain key | Default | Simulator control |
+|--------|-----------|---------|-------------------|
+| White ring instead of / with the rise column | `led.punch_fx.rise_shape`: 0 column, 1 ring, 2 both; the ring's look `ring_level` 1, `ring_thick` 3, `ring_soft` .5, `ring_trail` 8, `ring_trail_level` .5, `ring_thick_by_power` .5, `ring_bright_by_power` .3, `ring_tint` 0 | 0 (column) | "Punch rise: shape" (`punch_fx_rise_shape`): column / ring / both |
+| SHOUT bar top-segment cost | `arena.energy_top_cost` | 7.5 (whole bar about 19.9 s of normal shouting, about 10 s at the loudest) | "SHOUT bar top segment cost" in the SHOUT bar's Controls item: buttons 3 (the value until 6.12 evening, commit e2b35d6 changed it; bar about 13.4 s) and 7.5 |
+| Flash limits | `led.punch_fx.flash_guard` 0/1, `flash_guard_amp`, `flash_guard_per_sec` | 0 (off); guard values .6 and 3 | "Punch flash: guard" off / on, "brightness cap", "flashes per second" |
+| Rise colour snap (station side) | `led.punch_fx.rise_snap` 0/1 | brain 0; the simulator pushes 1 | none (see below) |
+
+* **The ring** (`fight_fx.rs` `RingLook`, `draw_ring`): the port of the lab's `lab/effects/ring.js` at its defaults, which follow the
+  column (same height from the punch power, easing, timing, interrupted-rise continuation, per-column stagger). A short white band with
+  a soft edge and a fading trail behind it, ADDED over the frame (the dance stays visible under and above it, and over the column in
+  shape 2); it fades out as it lands on LED 0 and has no afterglow. In shape 1 the column is not drawn; the sparks and the timing
+  segment play as in every shape. The punch-flash strength dims it like the column. The lab's own range, height factor and rise /
+  fall seconds are not ported (they stay "as the column"). Checks: `simulator/web/test/rise_shape_parity.mjs` (lab vs wasm, shapes 1
+  and 2, plain / festive / strong / a quick second punch, plus one set of other ring knobs: byte-identical, tolerance 1/255) and
+  `fight_fx::tests::the_ring_follows_the_rise_head_instead_of_or_over_the_column`.
+* **The flash guard** (`FlashGuard`): with it on, every punch flash (the impact flash and the strong / medium echoes) is capped at
+  `flash_guard_amp`, and at most `flash_guard_per_sec` flashes may start within any one second; a flash over that count is skipped
+  (the frame under it shows; the rise still plays). Where the values come from: 3 flashes a second is the general photosensitive-epilepsy
+  limit for general flashes (WCAG 2.x success criterion 2.3.1 "Three Flashes or Below Threshold"; Ofcom's broadcast guidance and ITU-R
+  BT.1702 use the same 3 per second); the cap .6 lowers a white flash frame's duty to about .6^1.8 = 40 % at the station's WLED
+  colour gamma 1.8 (`docs/POWER_FLASH_CURRENT.md` has the current per column; .6 is a judgement, not a measured limit). Today a strong
+  punch is a flash and 3 echoes within 0.7 s (4 flashes), and punching faster than 3 a second flashes faster than that: the guard is
+  what makes both stay at 3. Not covered: the explosion's own white flash (fight start, bar full). SHOUT has fixed caps of its own,
+  left as they are: `shout_fx::MAX_STRIP_FLASH_HZ` 3 (whole-strip flicker) and `MAX_HEAD_FLICK_HZ` 8 (a one-LED head flicker, not a
+  general flash). Checks: `fight_fx::tests::the_flash_guard_caps_the_rate_and_the_brightness` (on: at most 3 onsets in any second and
+  the cap; off: 4 a second at full white), `open_choices_e2e.mjs` (live in the page: flash peak 255 off, 153 on).
+* **Rise snap, recommendation.** Home strip through the PC bridge: **on** (what the simulator does). The bridge scales by its
+  brightness .7, gamma 2.2 and WLED bus 37 and dithers; a run colour between two duty levels is dithered in time and the solid line
+  breaks into patches on the strip (the 6.12 wire diagnosis). Snapping to whole levels of that pipeline (`StripLevels::HOME`) keeps
+  it one line. Pi station (the brain streams raw bytes to WLED, no bridge, no dither): **off**, the default. Every LED of the run gets
+  the same byte triple, so there is nothing to break; the HOME levels describe the home pipeline, not the station's, and snapping to
+  them would zero channels under about half a level (a dim scene colour loses its blue and goes off-colour). If the station strip
+  shows a broken run on 9.12, the fix is that station's own levels, not this switch.
+
+Tests for all four: `simulator/web/test/open_choices.mjs` (defaults equal the renderer's, export and the config.yaml line through
+`picks.py edit_yaml` on a copy of the text), `open_choices_e2e.mjs` (headless page on a scratch bridge: the controls render, a click
+applies live, nothing is saved), brain `config::load_tests::the_picked_punch_fx_line_reaches_the_punch_look`. What none of them shows:
+how the ring and a capped flash look on the real strip, which is the decision for 7.12.
 
 ### Activity meter (`led/src/meter.rs`, FIGHT, Yarden 5.12)
 

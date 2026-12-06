@@ -926,6 +926,7 @@ function tunRow(t, over = {}) {
     if (src !== rng) rng.value = v;
     if (src !== num) num.value = t.bool ? String(v) : formatValue(t, v);
     lab.classList.toggle('changed', formatValue(t, v) !== formatValue(t, t.def));
+    row.querySelectorAll('.quickBtn').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v)));
     onTunable(t.key);
     if (src !== 'engine' && src !== 'batch') remote?.local('cfg', t.key, v); // remote: the change goes to the PC engine ('batch': the caller sends one command)
     if (!remote?.active) saveTunables(cfg);
@@ -933,7 +934,16 @@ function tunRow(t, over = {}) {
   rng.oninput = () => set(rng.value, rng);
   num.onchange = () => set(num.value, num);
   tunEls[t.key] = { set };
-  row.append(lab, val, rng, help, more, moreBox);
+  row.append(lab, val, rng);
+  if (t.quick) { // one click per value to compare (config.js `quick`): applied like the slider, sent to the engine on a remote
+    const q = document.createElement('div'); q.className = 'quick';
+    for (const { v, label } of t.quick) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'quickBtn'; b.textContent = label; b.dataset.v = String(v);
+      b.onclick = () => set(v, b); q.append(b);
+    }
+    row.append(q);
+  }
+  row.append(help, more, moreBox);
   set(cfg[t.key]);
   return row;
 }
@@ -960,6 +970,7 @@ function onTunable(key) {
   if (key === 'shout_flicker' || key === 'shout_flicker_dir' || key === 'shout_electric') brainLeds.updateElec();
   if (key === 'shout_fill_hue' || key === 'shout_white_point' || key === 'shout_white_exp') brainLeds.updateFill();
   if (key === 'strong_echoes' || key === 'timing_fall_from_led0' || key === 'punch_flash_ms' || key === 'echo_zone' || key === 'echo_fade_ms' || key.startsWith('meter_')) brainLeds.updateFx();
+  if (key.startsWith('punch_fx_')) brainLeds.updateFightLook(); // led.punch_fx: the open choices for 7.12 (config.js `punchFx`)
   if (key === 'out_release_ms' || key === 'out_floor') live?.setSmoothing(cfg.out_release_ms, cfg.out_floor);
   if (key === 'hat_sparkle') applyBeatGates();
   if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix' || key === 'beat_smooth') applyBeatGates();

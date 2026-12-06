@@ -23,3 +23,13 @@ from the same module to get `{ url, root, stop() }`.
 `node simulator/web/test/picks_safety_check.mjs` (plain node) fails when a test that saves picks lacks the guard, and checks the
 guard against fake bridges. A new test that saves picks (clicks `.picksSave`, sends `picks_save`, POSTs `/live/picks`) must call
 the guard; that check catches a missing call. It does not catch a save done by another route.
+
+## Open choices for 7.12 (brain-rs/docs/LEDS.md)
+
+* `node simulator/web/test/rise_shape_parity.mjs`: the lab's white ring (`lab/effects/ring.js`) against the renderer's
+  `led.punch_fx.rise_shape` 1 and 2, byte for byte.
+* `node simulator/web/test/open_choices.mjs`: the punch_fx tunables' defaults are the renderer's; Export YAML and the picks write
+  one `led.punch_fx: {...}` line (checked through `simulator/live/picks.py` `edit_yaml` on a copy of the config.yaml text).
+* `open_choices_e2e.mjs` (headless page, saves nothing): run it on a scratch bridge,
+  `node simulator/web/test/picks_safety.mjs run simulator/web/test/open_choices_e2e.mjs` with `PLAYWRIGHT_CORE`, `CHROMIUM` and
+  optionally `SHOT_DIR` for screenshots of the controls.

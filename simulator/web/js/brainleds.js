@@ -26,7 +26,7 @@ import { FRAME_SECS } from './audio_frontend.js';
 import { BeatLayer } from './beatlayer.js';
 import { ReactionMask, scaleColumns, scaleLayer } from './controls.js';
 import { scorePunch, punchFestivity } from './scoring.js';
-import { defaults } from './config.js';
+import { defaults, TUNABLES } from './config.js';
 
 /** Brain config defaults the LED inputs depend on (brain-rs/src/config.rs). */
 export const BRAIN_DEFAULTS = {
@@ -79,6 +79,8 @@ export const BRAIN_DEFAULTS = {
   'led.fullstrip_min_lit': 0.6,
 };
 const D = (k) => BRAIN_DEFAULTS[k];
+/** config.js tunables that are keys of the brain's `led.punch_fx` (`punchFx`). */
+export const PUNCH_FX_TUNABLES = TUNABLES.filter((t) => t.punchFx);
 const LIFE_KEYS = ['led.shout_alive', 'led.shout_sparks', 'led.shout_charge'];
 const ELEC_KEYS = ['led.shout_flicker', 'led.shout_flicker_dir', 'led.shout_electric'];
 /** A brain key's live tunable (config.js key = the part after the section), else its brain default. */
@@ -232,9 +234,14 @@ export class BrainLeds {
    * `led.punch_fx` (one punch look knob by name: led::layers::fight_fx PUNCH_PARAMS) and `led.fight_fx` (the effects table: `maxExtra`,
    * `x_<effect>_<field>`) onto a renderer, as the brain pushes its config. Objects of numbers in `cfg.punch_fx` / `cfg.fight_fx`;
    * absent = Yarden's lab values compiled into the renderer, with the rise snapped to the bridge's duty levels. Keys that do not apply are logged once per renderer.
+   * The open choices for 7.12 (config.js tunables with `punchFx`: rise shape, flash guard) go first, at their defaults Yarden's look; `cfg.punch_fx` overrides them.
    */
   pushFightLook(r) {
     r.set_punch_param('rise_snap', 1); // the PC bridge's duty levels (the renderer's and the brain's default is the plain colour); cfg.punch_fx.rise_snap overrides
+    for (const t of PUNCH_FX_TUNABLES) {
+      const v = this.cfg?.[t.key];
+      if (Number.isFinite(v) && !r.set_punch_param(t.punchFx, v)) { const m = `led.punch_fx.${t.punchFx}: not applied (the led-wasm build is older than the key: run \`just wasm\`)`; console.warn(m); this.onLog?.(m); }
+    }
     for (const [name, set] of [['punch_fx', (k, v) => r.set_punch_param(k, v)], ['fight_fx', (k, v) => r.set_fight_table(k, v)]]) {
       const o = this.cfg?.[name];
       if (!o || typeof o !== 'object') continue;
@@ -242,6 +249,9 @@ export class BrainLeds {
       if (bad.length) { const m = `led.${name}: skipped ${bad.join(', ')} (unknown key or not a finite number)`; console.warn(m); this.onLog?.(m); }
     }
   }
+
+  /** A `led.punch_fx` tunable changed (rise shape, flash guard): the running fight renderers follow now (an instant cut). */
+  updateFightLook() { for (const r of [this.r, this.pv?.r]) if (r) this.pushFightLook(r); }
 
   /** `cfg.shout_fx` changed: the running SHOUT follows from the next frame (running effects keep going). */
   updateShoutFx() { for (const r of [this.r, this.pv?.r]) if (r) { r.shout_fx_reset(); this.pushShoutFx(r); } }

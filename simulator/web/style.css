@@ -103,6 +103,10 @@ a.btn { text-decoration: none; display: inline-block; }
 .tun .moreBtn { grid-column: 1 / 3; justify-self: start; background: none; border: 0; padding: 4px 0; color: var(--accent); font: 600 13px system-ui, sans-serif; cursor: pointer; }
 .tun .more { grid-column: 1 / 3; background: var(--panel2); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 8px 10px; color: #cfcde0; font-size: 13px; line-height: 1.5; }
 .tun .more[hidden] { display: none; }
+.tun .quick { grid-column: 1 / 3; display: flex; flex-wrap: wrap; gap: 6px; }
+.tun .quickBtn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font: 600 12px system-ui, sans-serif; cursor: pointer; }
+.tun .quickBtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.ctlTun .quick { grid-column: 1; }
 .yamlBox[hidden] { display: none; }
 .yamlBox { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .yamlBox textarea { width: 100%; background: #07070c; color: #d9f5c9; border: 1px solid var(--line); border-radius: 8px; font: 12px ui-monospace, monospace; padding: 8px; resize: vertical; }

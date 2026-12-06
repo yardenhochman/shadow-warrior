@@ -163,7 +163,9 @@ pub struct LedConfig {
     /// FIGHT punch look over Yarden's lab values (6.12; `led::layers::fight_fx::PUNCH_PARAMS`): `amp0`, `strong_amp`, `strong_white`,
     /// `festive_exp`, `echo_gap`, `echo_decay`, `rise_strong` (1 = the strong colour and sparks on the rise), `rise_look` (0 = the lab's
     /// solid run, 1 = the game's old soft column), `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap` (0 = no whole-duty-level
-    /// snapping; the Pi station has no strip pipeline wired). Absent = the defaults. Unknown keys are logged and skipped.
+    /// snapping; the Pi station has no strip pipeline wired). The open choices for 7.12 (docs/LEDS.md), off by default:
+    /// `rise_shape` (0 column, 1 white ring, 2 both; the ring's look `ring_*`), `flash_guard` (1 = cap the punch flashes at
+    /// `flash_guard_amp`, at most `flash_guard_per_sec` a second). Absent = the defaults. Unknown keys are logged and skipped.
     pub punch_fx: serde_json::Map<String, serde_json::Value>,
     /// FIGHT effects table over its defaults (heat ring on, the rest off; `led::fight_table`): the lab's `maxExtra` and
     /// `x_<effect>_<field>` keys. Unknown keys are logged and skipped.
@@ -1454,6 +1456,20 @@ mod load_tests {
         let mut out = Vec::new();
         diff("", &serde_json::to_value(Config::default()).unwrap(), &serde_json::to_value(yaml).unwrap(), &mut out);
         assert!(out.is_empty(), "config.yaml and Config::default() disagree:\n{}", out.join("\n"));
+    }
+
+    /// The open choices for 7.12 as the simulator's "Save my picks" writes them into config.yaml (`picks_core.js` brainEntries: one
+    /// `punch_fx` line, a YAML flow map of the changed keys): the brain reads them as punch look pairs, none skipped.
+    #[test]
+    fn the_picked_punch_fx_line_reaches_the_punch_look() {
+        let yaml = "led:\n  punch_fx: {rise_shape: 2, flash_guard: 1, flash_guard_amp: 0.5, flash_guard_per_sec: 3}  # my pick (default {}; added)\n";
+        let cfg = Config::from_sources(Figment::from(Yaml::string(yaml))).unwrap();
+        let (ok, bad) = cfg.led.punch_fx_pairs();
+        assert!(bad.is_empty(), "skipped {bad:?}");
+        let mut ok: Vec<(String, f32)> = ok;
+        ok.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(ok, vec![("flash_guard".into(), 1.0), ("flash_guard_amp".into(), 0.5), ("flash_guard_per_sec".into(), 3.0), ("rise_shape".into(), 2.0)]);
+        assert!(Config::default().led.punch_fx.is_empty(), "no punch_fx by default: Yarden's look");
     }
 
     #[test]

@@ -210,10 +210,90 @@ pub struct FightFxStyle {
     /// break the line. `None` = the plain colour (the default: a station whose pipeline is not known; the wasm renderer of the PC
     /// simulator sets the home levels).
     pub rise_snap: Option<StripLevels>,
+    /// How the rise is shown: the column (the default, Yarden's look), the white ring of the lab's `ring.js`, or both (`rise_shape`
+    /// 0 / 1 / 2, an open choice for 7.12). The rise itself (height, timing, sparks, the timing segment) runs the same in every shape.
+    pub rise_shape: RiseShape,
+    /// The white ring's look (the lab's `ring.js` defaults); drawn only when `rise_shape` is `Ring` or `Both`.
+    pub ring: RingLook,
+    /// Flash guardrails (`flash_guard`, default off = Yarden's flash as tuned): cap the punch flashes for photosensitivity and current.
+    pub flash_guard: FlashGuard,
+}
+
+/// How the rise after a punch is shown (`led.punch_fx.rise_shape`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RiseShape {
+    /// The rise column only (0, the default).
+    Column,
+    /// The white ring only (1): the column is not drawn, the ring follows its head.
+    Ring,
+    /// The column and the ring over it (2).
+    Both,
+}
+
+impl RiseShape {
+    fn column(self) -> bool {
+        self != RiseShape::Ring
+    }
+    fn ring(self) -> bool {
+        self != RiseShape::Column
+    }
+}
+
+/// The white ring after a punch (Yarden 6.12, the lab's `simulator/web/lab/effects/ring.js`): a short band centred on the rise
+/// column's own head (the same height, easing, timing and interrupted-rise continuation), ADDED over the frame so the dance stays
+/// visible under and above it, with a soft edge and a fading trail behind it. The fields are the lab's params of the same names;
+/// the lab's own range (`fromPower` / `toPower`), height factor and rise / fall seconds stay at their defaults (follow the column).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RingLook {
+    /// Brightness 0.1..1 (`level`).
+    pub level: f32,
+    /// Width in LEDs of a weak punch's ring (`thick`), grown by `thick_by_power` x k.
+    pub thick: f32,
+    /// 0 = a hard edge, 1 = a soft fall over the whole band (`soft`).
+    pub soft: f32,
+    /// Length in LEDs of the fading trail behind the ring (`trail`, 0 = none) and its brightness where it meets the ring (`trail_level`).
+    pub trail: f32,
+    pub trail_level: f32,
+    pub thick_by_power: f32,
+    /// How much the punch power brightens the ring: `level * (1 - bright_by_power + bright_by_power k)`.
+    pub bright_by_power: f32,
+    /// 0 = white, 1 = the rise colour of the scene (`tint`).
+    pub tint: f32,
+}
+
+impl Default for RingLook {
+    fn default() -> Self {
+        RingLook { level: 1.0, thick: 3.0, soft: 0.5, trail: 8.0, trail_level: 0.5, thick_by_power: 0.5, bright_by_power: 0.3, tint: 0.0 }
+    }
+}
+
+/// Flash guardrails (`led.punch_fx.flash_guard`, default off). With `on`, every punch flash (the impact flash and the echoes) is
+/// capped at `max_amp`, and at most `per_sec` flashes may start within any one second: a flash over that count is dropped (the
+/// strip keeps the frame under it). The default 3 per second is the general photosensitive-epilepsy limit for general flashes
+/// (WCAG 2.x SC 2.3.1 "Three Flashes or Below Threshold"; Ofcom's broadcast guidance and ITU-R BT.1702 use the same three per
+/// second); `max_amp` 0.6 lowers the duty of a white flash frame to about 0.6^1.8 = 40 % at the station's WLED colour gamma 1.8
+/// (docs/POWER_FLASH_CURRENT.md). Not covered: the explosion's own white flash (fight start, bar full) and the SHOUT head flicker,
+/// which has its own fixed cap (`shout_fx::MAX_HEAD_FLICK_HZ`, 8 Hz).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashGuard {
+    pub on: bool,
+    pub max_amp: f32,
+    pub per_sec: u32,
+}
+
+impl Default for FlashGuard {
+    fn default() -> Self {
+        FlashGuard { on: false, max_amp: 0.6, per_sec: 3 }
+    }
 }
 
 /// The keys [`crate::arena::ArenaScene::set_punch_param`] knows (`led.punch_fx`).
-pub const PUNCH_PARAMS: [&str; 12] = ["amp0", "strong_amp", "strong_white", "festive_exp", "echo_gap", "echo_decay", "rise_strong", "rise_look", "rise_level", "rise_by_power", "rise_start_at", "rise_snap"];
+pub const PUNCH_PARAMS: [&str; 24] = [
+    "amp0", "strong_amp", "strong_white", "festive_exp", "echo_gap", "echo_decay", "rise_strong", "rise_look", "rise_level", "rise_by_power", "rise_start_at", "rise_snap",
+    // the open choices for 7.12 (docs/LEDS.md), all off / at Yarden's look by default
+    "rise_shape", "ring_level", "ring_thick", "ring_soft", "ring_trail", "ring_trail_level", "ring_thick_by_power", "ring_bright_by_power", "ring_tint",
+    "flash_guard", "flash_guard_amp", "flash_guard_per_sec",
+];
 
 /// How the rise column is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +341,9 @@ impl Default for FightFxStyle {
             rise_by_power: 0.5,
             rise_start_at: 0.3,
             rise_snap: None, // the PC simulator turns it on (`LedRenderer::new`); a station's pipeline is unknown, snapping would zero dim channels
+            rise_shape: RiseShape::Column,
+            ring: RingLook::default(),
+            flash_guard: FlashGuard::default(),
         }
     }
 }
@@ -339,6 +422,45 @@ fn rise_down_sec(k: f32) -> f32 {
     rise_up_sec(k)
 }
 
+fn smoothstep01(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The white ring (the lab's `ring.js` `render`) around the rise head `head` (LEDs) of a punch of power `k`, climbing (`up`) or
+/// falling, in `rise_col` mixed by `tint` toward it from white, scaled by `gain` (the punch-flash strength, 1 in the lab). Returns
+/// the light per LED and the highest LED it reaches.
+fn draw_ring(rl: &RingLook, head: f32, up: bool, k: f32, rise_col: [f32; 3], gain: f32, n: usize) -> (Vec<[f32; 3]>, f32) {
+    let mut out = vec![[0.0f32; 3]; n];
+    let half = rl.thick * (1.0 + rl.thick_by_power * k) / 2.0;
+    // fades out as it lands on LED 0
+    let amp = rl.level * (1.0 - rl.bright_by_power + rl.bright_by_power * k) * smoothstep01(head / (half + 1.0)) * gain;
+    let col = mix3([1.0, 1.0, 1.0], rise_col, rl.tint);
+    let dir = if up { 1.0 } else { -1.0 };
+    let (inner, outer) = (half * (1.0 - rl.soft), half + 0.5 + rl.soft * 1.5);
+    let tr = rl.trail;
+    let lo = (head - outer - if up { tr } else { 0.0 }).floor().max(0.0) as usize;
+    let hi = ((head + outer + if up { 0.0 } else { tr }).ceil().max(0.0) as usize).min(n - 1);
+    let mut top = 0.0f32;
+    for i in lo..=hi {
+        let d = i as f32 - head;
+        let ad = d.abs();
+        let mut w = if ad <= inner { 1.0 } else if ad >= outer { 0.0 } else { 1.0 - smoothstep01((ad - inner) / (outer - inner)) };
+        let back = -d * dir; // > 0 behind the ring (below it while it climbs)
+        if tr > 0.0 && back > 0.0 {
+            w = w.max(rl.trail_level * (1.0 - ((back - half) / tr).clamp(0.0, 1.0)).powi(2));
+        }
+        if w <= 0.0 {
+            continue;
+        }
+        for c in 0..3 {
+            out[i][c] += col[c] * w * amp;
+        }
+        top = i as f32;
+    }
+    (out, top)
+}
+
 fn hash01(a: u32, b: u32) -> f32 {
     let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B).wrapping_add(0x27D4_EB2F);
     h ^= h >> 15;
@@ -387,13 +509,15 @@ pub struct FightFx {
     seg_prev: Option<i32>,
     takeover: Option<FlashTakeover>,
     rise_top: Option<RiseTop>,
+    /// Start times of the flashes the guard let through (`FlashGuard::on` only; empty otherwise).
+    guard_starts: Vec<f32>,
 }
 
 const MAX_FLASHES: usize = 24;
 
 impl FightFx {
     pub fn new(style: FightFxStyle) -> Self {
-        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, seg_prev: None, takeover: None, rise_top: None }
+        FightFx { style, t: 0.0, last_punch: 0, last_burst: 0, flashes: Vec::new(), rise: None, dissolve: None, last_hit: -10.0, last_peak: 0.0, burst: None, segment: None, cue: None, seg_prev: None, takeover: None, rise_top: None, guard_starts: Vec::new() }
     }
 
     /// Report the flash that holds (if any) to `handle` each frame, for the scene to draw it over the whole strip.
@@ -408,11 +532,31 @@ impl FightFx {
         self
     }
 
-    fn push(&mut self, f: Flash) {
+    fn push(&mut self, mut f: Flash) {
+        let g = &self.style.flash_guard;
+        if g.on {
+            // at most `per_sec` flash starts in any one-second window that holds this one (the windows that start at a flash
+            // within the second before it); over that the flash is dropped, the strip keeps its frame
+            let starts = &mut self.guard_starts;
+            starts.retain(|s| *s > f.t0 - 2.0);
+            let fits = starts.iter().copied().chain(std::iter::once(f.t0)).filter(|w| *w <= f.t0 && *w > f.t0 - 1.0).all(|w| {
+                starts.iter().filter(|s| **s >= w && **s < w + 1.0).count() < g.per_sec as usize
+            });
+            if !fits {
+                return;
+            }
+            starts.push(f.t0);
+            f.amp = f.amp.min(g.max_amp);
+        }
         if self.flashes.len() >= MAX_FLASHES {
             self.flashes.remove(0);
         }
         self.flashes.push(f);
+    }
+
+    /// Flashes that start after `after` were dropped (a new punch interrupts the last one): the guard forgets them too.
+    fn guard_forget_after(&mut self, after: f32) {
+        self.guard_starts.retain(|s| *s <= after);
     }
 
     /// Position along the strip, 0 = the end the segment starts from.
@@ -454,6 +598,7 @@ impl Layer for FightFx {
             if lv.flash > 0.0 {
                 // a new punch interrupts the last one: its flashes, rise and not yet started accents stop; the strip shows this punch
                 self.flashes.clear();
+                self.guard_forget_after(t);
                 if self.burst.is_some_and(|(t0, _)| t0 > t) {
                     self.burst = None;
                 }
@@ -531,6 +676,7 @@ impl Layer for FightFx {
                         }
                         // the accent replaces a festive punch's own echoes (its fresh flash and rise just took the strong colour)
                         self.flashes.retain(|f| f.t0 <= hit + 1e-4);
+                        self.guard_forget_after(hit + 1e-4);
                     } else {
                         self.push(Flash { t0: t, amp, color: strong_impact_color(st.strong_color, st.strong_white), hold: st.flash_sec, echo: false });
                     }
@@ -609,13 +755,26 @@ impl Layer for FightFx {
         }
         // ---- the rise and fall of the latest punch
         let mut column_top = None;
+        // the white ring (`rise_shape` 1 / 2): light added over everything below it, the lab runs included
+        let mut ring: Option<Vec<[f32; 3]>> = None;
         if let Some(r) = &self.rise {
             let a = t - r.t0;
             if a >= 0.0 && lv.flash > 0.0 {
                 let (tu, td) = (rise_up_sec(r.k), rise_down_sec(r.k));
-                let (head, _) = r.head(t, lead);
+                let (head, up) = r.head(t, lead);
                 let col = if r.strong { st.strong_color } else { mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r.festive, st.festive_exp)) };
-                if lab {
+                if st.rise_shape.ring() {
+                    // the rise's own clock (with the lab look's lead): the ring is gone once the fall is over (no afterglow)
+                    let lead_sec = if r.h0 > 0.0 { 0.0 } else { lead.clamp(0.0, 0.95) * tu };
+                    if a + lead_sec < tu + td && head > 0.0 {
+                        let g = draw_ring(&st.ring, head, up, r.k, col, lv.flash.min(1.0), n);
+                        column_top = Some(g.1);
+                        ring = Some(g.0);
+                    }
+                }
+                if !st.rise_shape.column() {
+                    // ring only: the column is not drawn (its height, sparks and the timing segment run as always)
+                } else if lab {
                     // Yarden's lab look: ONE solid run from LED 0 to the head, every LED the same colour (base * level * (1 - byPower + byPower k)),
                     // moved to whole duty levels of the strip so the bridge's dither cannot break the line; no soft head, no afterglow.
                     if head > 0.0 {
@@ -625,12 +784,13 @@ impl Layer for FightFx {
                         for p in rep.iter_mut().take(top + 1) {
                             *p = Some(c);
                         }
-                        column_top = Some(head);
+                        column_top = Some(column_top.map_or(head, |c: f32| c.max(head)));
                     }
                 } else {
                     let fade = if a > tu + td { (1.0 - (a - tu - td) / 0.7).clamp(0.0, 1.0) } else if r.h0 > 0.0 { 1.0 } else { (a / RISE_IN_SEC).min(1.0) };
                     let fill = st.base == BaseLook::Fill;
-                    column_top = Some(head + if fill { 0.0 } else { COLUMN_EDGE });
+                    let top = head + if fill { 0.0 } else { COLUMN_EDGE };
+                    column_top = Some(column_top.map_or(top, |c: f32| c.max(top)));
                     for (i, px) in acc.iter_mut().enumerate() {
                         let w = if fill {
                             // the whole column up to the head, brighter towards it
@@ -803,6 +963,13 @@ impl Layer for FightFx {
         }
         // alpha 1 = this LED replaces the frame (the lab runs), alpha 0 = the light is added; the scene blends the layer with
         // `Blend::DimAdd`, which is an Add where the alpha is 0
+        if let Some(g) = &ring {
+            for (e, g) in ex.iter_mut().zip(g) {
+                for c in 0..3 {
+                    e[c] += g[c];
+                }
+            }
+        }
         for (i, o) in out.iter_mut().enumerate() {
             *o = match rep[i] {
                 Some(r) => Px::rgba(r[0] + ex[i][0], r[1] + ex[i][1], r[2] + ex[i][2], 1.0),
@@ -895,5 +1062,93 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The layer alone (no timing segment) over `frames` frames at `fps`: punches `(frame, power, strong)`; per frame the pixels
+    /// (r, g, b, alpha) and the flash takeover colour.
+    fn script(style: FightFxStyle, punches: &[(usize, f32, bool)], frames: usize, fps: f32) -> Vec<(Vec<[f32; 4]>, Option<[f32; 3]>)> {
+        let take: FlashTakeover = Default::default();
+        let mut fx = FightFx::new(style).with_takeover(take.clone());
+        let idle = Inputs { fx: FxLevels { timing: 0.0, ..FxLevels::ON }, ..Default::default() };
+        let mut id = 0;
+        (0..frames)
+            .map(|k| {
+                let mut inp = idle.clone();
+                for &(_, power, strong) in punches.iter().filter(|p| p.0 == k) {
+                    id += 1;
+                    inp.punches.push(Punch { strong, ..Punch::new(power, id) });
+                }
+                let mut out = vec![Px::CLEAR; N];
+                fx.render(&Ctx { dt: 1.0 / fps, inputs: &inp }, &mut out);
+                (out.iter().map(|p| [p.r, p.g, p.b, p.a]).collect(), *take.lock().unwrap())
+            })
+            .collect()
+    }
+
+    /// The top of the rise run (alpha 1 from LED 0) in a frame, if any.
+    fn run_top(f: &[[f32; 4]]) -> Option<usize> {
+        let n = f.iter().take_while(|p| p[3] > 0.5).count();
+        (n > 0).then(|| n - 1)
+    }
+
+    /// `rise_shape` 1: the column is not drawn; a white ring (equal channels) sits where the column's head is, the strip below its
+    /// trail stays dark. 2: the column is drawn and the ring adds white light around its head.
+    #[test]
+    fn the_ring_follows_the_rise_head_instead_of_or_over_the_column() {
+        let punch = [(0usize, 80.0f32, false)];
+        let col = script(FightFxStyle::default(), &punch, 30, 30.0);
+        let ring = script(FightFxStyle { rise_shape: RiseShape::Ring, ..FightFxStyle::default() }, &punch, 30, 30.0);
+        let both = script(FightFxStyle { rise_shape: RiseShape::Both, ..FightFxStyle::default() }, &punch, 30, 30.0);
+        let mut seen = 0;
+        for k in 0..30 {
+            let Some(top) = run_top(&col[k].0) else { continue };
+            if top < 30 {
+                continue; // near LED 0 the ring fades in / out and its trail reaches the bottom
+            }
+            seen += 1;
+            let r = &ring[k].0;
+            assert!(r.iter().all(|p| p[3] == 0.0), "frame {k}: ring only, nothing replaces the frame (no run)");
+            assert!(r[..top - 20].iter().all(|p| p[0] + p[1] + p[2] == 0.0), "frame {k}: dark below the ring's trail (head {top})");
+            let (hi, p) = r.iter().enumerate().max_by(|a, b| a.1[0].total_cmp(&b.1[0])).unwrap();
+            assert!(hi.abs_diff(top) <= 2 && p[0] > 0.5, "frame {k}: the ring's brightest LED {hi} ({:?}) at the column head {top}", p);
+            assert!(p[0] == p[1] && p[1] == p[2], "frame {k}: the ring is white {p:?}");
+            let b = &both[k].0;
+            assert_eq!(run_top(b), Some(top), "frame {k}: both: the column is drawn");
+            assert!(b[top][0] + b[top][1] + b[top][2] > col[k].0[top][0] + col[k].0[top][1] + col[k].0[top][2] + 0.5, "frame {k}: both: the ring adds light at the head");
+            assert_eq!(b[0], col[k].0[0], "frame {k}: both: the column's foot is the column's");
+        }
+        assert!(seen >= 4, "the rise was seen in {seen} frames");
+        assert!(ring.iter().all(|f| run_top(&f.0).is_none()), "ring only: never a column");
+    }
+
+    /// Frame indices where a flash takeover starts or changes colour (a new flash).
+    fn flash_onsets(fr: &[(Vec<[f32; 4]>, Option<[f32; 3]>)]) -> Vec<usize> {
+        (0..fr.len()).filter(|&k| fr[k].1.is_some() && (k == 0 || fr[k - 1].1 != fr[k].1)).collect()
+    }
+    fn most_in_one_second(onsets: &[usize], fps: f32) -> usize {
+        onsets.iter().map(|&a| onsets.iter().filter(|&&b| b >= a && ((b - a) as f32) < fps).count()).max().unwrap_or(0)
+    }
+
+    /// `flash_guard`: at most 3 flashes start in any second and none is brighter than `max_amp`; off, the same punches flash
+    /// 4 times a second at full white (so the check fails when the guard does nothing). Echoes count as flashes (whole-strip
+    /// takeovers here: `echo_fade_sec` 0).
+    #[test]
+    fn the_flash_guard_caps_the_rate_and_the_brightness() {
+        const FPS: f32 = 120.0;
+        let plain: Vec<(usize, f32, bool)> = (0..12).map(|i| (i * 30, 60.0, false)).collect(); // 4 punches a second for 3 s
+        let style = |on: bool| FightFxStyle { flash_guard: FlashGuard { on, ..FlashGuard::default() }, echo_fade_sec: 0.0, ..FightFxStyle::default() };
+        let brightest = |fr: &[(Vec<[f32; 4]>, Option<[f32; 3]>)]| fr.iter().filter_map(|f| f.1).map(|c| c[0].max(c[1]).max(c[2])).fold(0.0f32, f32::max);
+        let off = script(style(false), &plain, 400, FPS);
+        assert_eq!(most_in_one_second(&flash_onsets(&off), FPS), 4, "guard off: 4 flashes a second");
+        assert!(brightest(&off) > 0.99, "guard off: full white");
+        let on = script(style(true), &plain, 400, FPS);
+        let n_on = flash_onsets(&on);
+        assert_eq!(most_in_one_second(&n_on, FPS), 3, "guard on: at most 3 flashes start in any second ({n_on:?})");
+        assert!(n_on.len() >= 8, "guard on: flashes still come ({n_on:?})");
+        assert!((brightest(&on) - 0.6).abs() < 1e-6, "guard on: capped at max_amp 0.6 ({})", brightest(&on));
+        // a strong punch: the impact flash and 3 echoes start within 0.7 s; the guard lets 3 through
+        let strong = [(0usize, 95.0f32, true)];
+        assert_eq!(flash_onsets(&script(style(false), &strong, 150, FPS)).len(), 4, "guard off: flash + 3 echoes");
+        assert_eq!(flash_onsets(&script(style(true), &strong, 150, FPS)).len(), 3, "guard on: the third echo is dropped");
     }
 }

@@ -451,7 +451,8 @@ export class LedRenderer {
     }
     /**
      * `led.punch_fx`: one punch look knob (`amp0`, `strong_amp`, `strong_white`, `festive_exp`, `echo_gap`, `echo_decay`,
-     * `rise_strong`, `rise_look`, `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap`). False = unknown key or not finite.
+     * `rise_strong`, `rise_look`, `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap`; the open choices for 7.12: `rise_shape`,
+     * `ring_*`, `flash_guard`, `flash_guard_amp`, `flash_guard_per_sec`). False = unknown key or not finite.
      * A change rebuilds the fight strips (an instant cut).
      * @param {string} key
      * @param {number} value

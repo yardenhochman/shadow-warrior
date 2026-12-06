@@ -59,7 +59,9 @@ export const TUNABLES = [
     more: 'The brain config key arena.energy_top_from (Yarden 6.12). Above it shout points are divided by "SHOUT bar top segment cost", on top of the fill curve. Talk fill is not affected.' },
   { section: 'arena', key: 'energy_top_cost', def: 7.5, min: 1, max: 10, step: 0.1, name: 'SHOUT bar top segment cost', unit: 'x',
     help: 'How many times more shouting each percent of the bar\'s top segment needs. 1 = off.',
-    more: 'The brain config key arena.energy_top_cost (Yarden 6.12). With the defaults (from 0.9, cost 7.5; 3 until 6.12 evening) the last 10 % takes about 11 s of normal shouting (about 4 s at the cost 3 of earlier on 6.12), a whole bar about 19.9 s. FIGHT then starts after the SHOUT end sequence (led.shout_fx).' },
+    more: 'The brain config key arena.energy_top_cost (Yarden 6.12). With the defaults (from 0.9, cost 7.5; 3 until 6.12 evening) the last 10 % takes about 11 s of normal shouting (about 4 s at the cost 3 of earlier on 6.12), a whole bar about 19.9 s. FIGHT then starts after the SHOUT end sequence (led.shout_fx).',
+    // the two values to compare on 7.12 (docs/LEDS.md "Open choices for 7.12"): one click each
+    quick: [{ v: 3, label: '3 (until 6.12 evening, bar ~13.4 s)' }, { v: 7.5, label: '7.5 (now, bar ~19.9 s)' }] },
   { section: 'arena', key: 'talk_fill_min_db', def: 20, min: 0, max: 60, step: 1, name: 'Talk fill from', unit: 'dB',
     help: 'Ordinary talk this many dB above the room moves the SHOUT bar a little. Below it nothing happens.',
     more: 'The brain config key arena.talk_fill_min_db (Yarden 5.12). Between this level and the shout margin the bar gains talk points, 0 at this level rising linearly to "Talk fill rate" at 30 dB, so people see the installation react to normal speech.' },
@@ -228,6 +230,23 @@ export const TUNABLES = [
   { section: 'led', key: 'punch_flash_ms', def: 130, min: 20, max: 300, step: 5, int: true, name: 'Punch: flash length', unit: 'ms',
     help: 'Every punch starts with a short flash of the whole strip at the hit, then the light rises from the bottom. How long the flash lasts at full strength; the rise begins when it is over. Default 130 (6.12: at 80 ms it read as a flicker on the real strip).',
     more: 'The brain config key led.punch_flash_ms. The flash is one colour on every LED and nothing else for its length. Its brightness follows the punch power and the "Punch flash and rise" strength.' },
+  // The open choices for 7.12 (docs/LEDS.md): keys of the brain's led.punch_fx object (`punchFx` = the key there), all off / at
+  // Yarden's look by default. BrainLeds.pushFightLook pushes them to every fight renderer; exportYaml and the picks write them as one
+  // `punch_fx: {...}` line with only the changed keys.
+  { section: 'led', key: 'punch_fx_rise_shape', punchFx: 'rise_shape', def: 0, min: 0, max: 2, step: 1, int: true, name: 'Punch rise: shape', unit: '0 column / 1 ring / 2 both',
+    help: 'How the light that rises after a punch is shown: 0 = the solid column (default, as tuned), 1 = the white ring of the LED lab instead, 2 = the column with the ring over it.',
+    more: 'The brain config key led.punch_fx.rise_shape (the lab\'s "shape: column / ring / both", lab/effects/ring.js). The ring follows the column\'s head (same height, timing, continuation of a quick follow-up punch), a short white band with a fading trail, added over the dance so the dance stays visible. The sparks and the timing segment are the same in every shape. A change cuts the running fight strips over at once.',
+    quick: [{ v: 0, label: 'column' }, { v: 1, label: 'ring' }, { v: 2, label: 'both' }] },
+  { section: 'led', key: 'punch_fx_flash_guard', punchFx: 'flash_guard', def: 0, min: 0, max: 1, step: 1, int: true, name: 'Punch flash: guard', unit: '0 off / 1 on',
+    help: 'Flash limits for photosensitivity and current. 0 (default) = the flash as tuned. 1 = at most "guard: flashes per second" flashes start in any second (the rest are skipped) and none is brighter than "guard: brightness cap".',
+    more: 'The brain config key led.punch_fx.flash_guard. Counts the impact flash and the strong / medium punches\' echo flashes. The default 3 a second is the general photosensitive-epilepsy limit (WCAG 2.3.1 "three flashes", the same in Ofcom\'s and ITU-R BT.1702\'s broadcast guidance). Not covered: the explosion\'s white flash at fight start and bar full, and the SHOUT head flicker (its own fixed 8 Hz cap).',
+    quick: [{ v: 0, label: 'off' }, { v: 1, label: 'on' }] },
+  { section: 'led', key: 'punch_fx_flash_guard_amp', punchFx: 'flash_guard_amp', def: 0.6, min: 0.05, max: 1, step: 0.05, name: 'Punch flash guard: brightness cap', unit: '0-1',
+    help: 'With the guard on: the brightest a punch flash or echo may be. 0.6 (default) is about 40 % of the full-white current at the station (WLED colour gamma 1.8). No effect with the guard off.',
+    more: 'The brain config key led.punch_fx.flash_guard_amp. A flash of amplitude a lights every LED at a x its colour; docs/POWER_FLASH_CURRENT.md has the current per column at full white.' },
+  { section: 'led', key: 'punch_fx_flash_guard_per_sec', punchFx: 'flash_guard_per_sec', def: 3, min: 1, max: 10, step: 1, int: true, name: 'Punch flash guard: flashes per second', unit: 'max',
+    help: 'With the guard on: at most this many flashes may start in any one second; a flash over the count is skipped (the rise still plays). 3 (default) = the photosensitivity limit. No effect with the guard off.',
+    more: 'The brain config key led.punch_fx.flash_guard_per_sec. A strong punch is a flash and 3 echoes within 0.7 s: at 3 the third echo is skipped. Two punches a second with no echoes are not touched.' },
   { section: 'led', key: 'echo_zone', def: 100, min: 5, max: 100, step: 5, int: true, name: 'Echo flashes: zone', unit: '% of the strip',
     help: 'How much of the strip a strong punch\'s echo flashes cover, from the bottom. 100 (default) = the whole strip; less = only the lower part.',
     more: 'The brain config key led.echo_zone. Needs "Strong punch: echo flashes" above 0. Below 100, or with a fade, an echo is a light drawn over the frame (the rise and the beat stay under it) instead of a block that replaces the whole frame for its hold.' },
@@ -389,11 +408,19 @@ function fmt(t, v) {
 
 export function formatValue(t, v) { return fmt(t, v); }
 
+/** The `led.punch_fx` tunables (config.js `punchFx`) that differ from their defaults, as the brain's one-line YAML map `{key: value, ...}` ('{}' = none). */
+export function punchFxYaml(cfg) {
+  const kv = TUNABLES.filter((t) => t.punchFx && fmt(t, cfg[t.key] ?? t.def) !== fmt(t, t.def)).map((t) => `${t.punchFx}: ${fmt(t, cfg[t.key])}`);
+  return `{${kv.join(', ')}}`;
+}
+
 /** Changed (non-sim) keys as config.yaml fragments, grouped by section. */
 export function exportYaml(cfg) {
   const bySection = new Map();
+  const pfx = punchFxYaml(cfg);
+  if (pfx !== '{}') bySection.set('led', [`  punch_fx: ${pfx}  # default {} (the open choices for 7.12, docs/LEDS.md)`]);
   for (const t of TUNABLES) {
-    if (t.section === 'sim') continue;
+    if (t.section === 'sim' || t.punchFx) continue;
     const v = cfg[t.key];
     if (fmt(t, v) === fmt(t, t.def)) continue;
     if (!bySection.has(t.section)) bySection.set(t.section, []);

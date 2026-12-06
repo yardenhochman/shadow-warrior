@@ -41,9 +41,13 @@ export function targetSettings(picks, defaults) {
 
 /** What the bridge needs to write the brain's config.yaml: every non-sim tunable with its YAML text. */
 export function brainEntries(cfg, TUNABLES, fmt) {
-  return TUNABLES.filter((t) => t.section !== 'sim' && cfg[t.key] != null).map((t) => ({
+  const out = TUNABLES.filter((t) => t.section !== 'sim' && !t.punchFx && cfg[t.key] != null).map((t) => ({
     section: t.section, key: t.key, text: fmt(t, cfg[t.key]), def_text: fmt(t, t.def), changed: fmt(t, cfg[t.key]) !== fmt(t, t.def),
   }));
+  // the led.punch_fx tunables (config.js `punchFx`: the open choices for 7.12) are one brain key, a YAML map of the changed ones
+  const pfx = TUNABLES.filter((t) => t.punchFx && cfg[t.key] != null && fmt(t, cfg[t.key]) !== fmt(t, t.def)).map((t) => `${t.punchFx}: ${fmt(t, cfg[t.key])}`);
+  if (TUNABLES.some((t) => t.punchFx)) out.push({ section: 'led', key: 'punch_fx', text: `{${pfx.join(', ')}}`, def_text: '{}', changed: pfx.length > 0 });
+  return out;
 }
 
 const GROUP_NAME = { cfg: 'setting', ctl: 'switch', str: 'strength', vol: 'volume', prefs: 'pref' };

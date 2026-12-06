@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use crate::layers::{
-    fight_fx::{echo_fade_sec, echo_zone_share, punch_flash_sec},
+    fight_fx::{echo_fade_sec, echo_zone_share, punch_flash_sec, RiseShape},
     FightFxStyle, RiseLook, ShoutMeterStyle,
 };
 use crate::layout::append_strip;
@@ -264,7 +264,9 @@ impl ArenaScene {
 
     /// One look knob of the punch layer (`led.punch_*` / `led.rise_*`, Yarden's lab values 6.12), by name: `amp0`, `strong_amp`, `strong_white`,
     /// `festive_exp`, `echo_gap`, `echo_decay` (see [`FightFxStyle`]), `rise_strong` (0/1), `rise_look` (0 = lab solid run, 1 = the
-    /// game's old column), `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap` (0/1: whole duty levels of the home strip).
+    /// game's old column), `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap` (0/1: whole duty levels of the home strip);
+    /// the open choices for 7.12: `rise_shape` (0 column, 1 white ring, 2 both), `ring_*` (the ring's look, [`crate::layers::fight_fx::RingLook`]),
+    /// `flash_guard` (0/1), `flash_guard_amp`, `flash_guard_per_sec` ([`crate::layers::fight_fx::FlashGuard`]).
     /// False for an unknown key or a value that is not finite; a change rebuilds the fight strips (an instant cut).
     pub fn set_punch_param(&mut self, key: &str, v: f32) -> bool {
         if !v.is_finite() {
@@ -286,6 +288,19 @@ impl ArenaScene {
             "rise_by_power" => fx.rise_by_power = v.clamp(0.0, 1.0),
             "rise_start_at" => fx.rise_start_at = v.clamp(0.0, 0.8),
             "rise_snap" => fx.rise_snap = (v > 0.0).then_some(crate::standby::StripLevels::HOME),
+            // the open choices for 7.12 (docs/LEDS.md "Open choices for 7.12"): off / Yarden's look by default
+            "rise_shape" => fx.rise_shape = if v < 0.5 { RiseShape::Column } else if v < 1.5 { RiseShape::Ring } else { RiseShape::Both },
+            "ring_level" => fx.ring.level = v.clamp(0.1, 1.0),
+            "ring_thick" => fx.ring.thick = v.clamp(0.5, 16.0),
+            "ring_soft" => fx.ring.soft = v.clamp(0.0, 1.0),
+            "ring_trail" => fx.ring.trail = v.clamp(0.0, 60.0),
+            "ring_trail_level" => fx.ring.trail_level = v.clamp(0.0, 1.0),
+            "ring_thick_by_power" => fx.ring.thick_by_power = v.clamp(0.0, 2.0),
+            "ring_bright_by_power" => fx.ring.bright_by_power = v.clamp(0.0, 1.0),
+            "ring_tint" => fx.ring.tint = v.clamp(0.0, 1.0),
+            "flash_guard" => fx.flash_guard.on = v > 0.0,
+            "flash_guard_amp" => fx.flash_guard.max_amp = v.clamp(0.05, 1.0),
+            "flash_guard_per_sec" => fx.flash_guard.per_sec = v.round().clamp(1.0, 10.0) as u32,
             _ => return false,
         }
         let changed = format!("{before:?}") != format!("{:?}", style.fx);

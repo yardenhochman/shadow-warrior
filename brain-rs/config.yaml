@@ -194,6 +194,10 @@ led:                               # brain-rendered scenes (shout, fight), docs/
   # Yarden's lab values (6.12) are the code defaults; override them here as JSON objects, e.g.
   # punch_fx: {rise_look: 1, rise_strong: 1}   # the game's older soft column + strong colour on the rise (keys: led::layers::fight_fx::PUNCH_PARAMS)
   # fight_fx: {x_heat_on: 0, x_hail_on: 1}     # the effects table: maxExtra and x_<effect>_<field> (led::fight_table); default = heat ring for power 75+
+  # Open choices for 7.12 (docs/LEDS.md "Open choices for 7.12"), all off by default, e.g.
+  # punch_fx: {rise_shape: 1}                  # 0 the rise column (default), 1 the white ring instead, 2 both (ring look: ring_level, ring_thick, ring_trail, ...)
+  # punch_fx: {flash_guard: 1}                 # cap the punch flash: at most flash_guard_per_sec (3) flashes a second, each at most flash_guard_amp (0.6)
+  # punch_fx: {rise_snap: 1}                   # station switch: snap the rise run to the home strip's duty levels (default 0 = plain colour; the PC simulator sets 1)
   meter_fill_sec: 20               # FIGHT activity meter: s of sustained full-intensity punching to fill it (2..120)
   meter_drain_sec: 3               # FIGHT activity meter: s a full meter takes to empty without punches (0.5..30)
   fullstrip_sec: 3                 # FIGHT full strip: s of punching (1/s+, power 30+, anyone) until the beat dance fills the whole strip (0.5..30)
