@@ -124,9 +124,15 @@ The FIGHT tab is the dance plus the game's activity meter, not the punch itself 
 `brain-rs/led/src/meter.rs` (same constants and update order; `node simulator/web/lab/test/meter_check.mjs` re-runs the Rust tests' scenarios).
 The meter panel shows the level with the tier marks, the tier and palette, the full-strip follower and the Rust meter's readout from the A side.
 
-- **Manual / from punches**: "מד ידני" (default) parks the level where the slider or a drag on the bar puts it (no drain, no hysteresis, the max
-  tier does not cut it) so any level's palette and effects can be looked at; punches (buttons, bag, auto-punch) still fire the effects there.
-  "מד מהמכות" is the game: punches fill and drain it. Mode and level are stored per stage (`swlab:in:fight`). The auto-punch's power (85) is under "מתקדם".
+- **Dance fill (manual) / from punches**: the game has two separate things and the panel shows them apart. The *fill* (`meter.rs` `full`, exposed as
+  `background`) is how much of the strip the beat dance fills: it rises with strong punches (power >= 30) and drains ~4 s after the last one. The
+  *level* (activity) switches the tiers (0.2 / 0.5 / 0.8): palette fire > arcade > storm and the nine tier effects; live `meter_max_tier` is 1, so
+  the game never reaches arcade / storm. "מילוי ידני" (default) is "מילוי הריקוד (ידני)": the slider, or a drag on the "פס מלא" bar, parks `full`
+  (no rise, no drain, punches do not move it) and nothing else: the level still comes from the punches, capped by max tier as in the game, so the
+  palette stays the scene's own at the defaults. "מהמכות (כמו במשחק)" lets the punches drive both. Mode and fill are stored per stage
+  (`swlab:in:fight`: `meterManual`, `meterFill`). Under "מתקדם: שלב אפקטים וצבעים" (default off, key `meterParkLevel` + `meterLevel`) the old level
+  parking remains for previewing stages the live game never reaches: it parks the level (no drain, no hysteresis) and lifts the max tier cap to 3.
+  Punches (buttons, bag, auto-punch) fire the tier effects of whatever level is shown. The auto-punch's power (85) is under "מתקדם".
 - **Per effect** (`tierset.js`, one param group each): the nine tier effects (heat ring; K.O. FLASH, PIXEL BLAST, FIREBALL; LIGHTNING, THUNDERCLAP, HAIL;
   GUST, RUMBLE), the two palette shifts and the dance's growth to the full strip each have on/off and a meter-level range (from/to, defaults = the
   game's tier thresholds 0.2 / 0.5 / 0.8); the effects also the weakest punch (75 heavy / 45 hook), brightness and colours (the game's colour until one
@@ -135,4 +141,4 @@ The meter panel shows the level with the tier marks, the tier and palette, the f
 - `test/fight_fx_check.mjs` replays a fixed punch script through the version before the per-effect settings (git `ffbc5c4`) and the current one: level,
   tier, palette, background, accents and the tier effects' pixels must be identical at the defaults (max tier 1 and 3); it also checks the new settings.
 - `effects/tierfx.js` plays the tier effects (a port of presets/rig.rs, accent.rs and the preset tables); `rise.js`, `flash.js` and `punch.js` take the
-  tier palette and the meter's beat duck. `meter_max_tier` is 1 in the game: raise it to 3 in "מד מהמכות" to see everything; manual mode ignores it.
+  tier palette and the meter's beat duck. `meter_max_tier` is 1 in the game: raise it to 3 (or use the advanced level parking, which ignores it) to see everything. A parked fill never changes the max tier.

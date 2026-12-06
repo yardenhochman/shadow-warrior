@@ -7,8 +7,10 @@
 // code holds as constants: the tier thresholds, the activity decay and target divisor, the heavy / hook / full power, the full
 // strip's hold, the palette fade). Defaults are the game's current values.
 // Per-effect settings (tierset.js: on / off, meter-level range, weakest punch, brightness, colours of each tier effect, the palette
-// shifts and the dance's growth) ride in `consts.fx`; at their defaults the meter behaves exactly as meter.rs. `consts.manual` parks the
-// level at `consts.manualLevel` (Yarden 6.12: park the meter at any level and see that level's palette and effects).
+// shifts and the dance's growth) ride in `consts.fx`; at their defaults the meter behaves exactly as meter.rs. Two lab-only parkings
+// (Yarden 6.12): `consts.fillManual` parks the full-strip follower (`full`, how full the dance is) at `consts.fillLevel`, no drain; the level
+// keeps coming from the punches and the max tier caps it as in the game, so the palette stays the scene's own. `consts.manual` (advanced)
+// parks the activity level at `consts.manualLevel` to see a stage's palette and effects, which the game's max tier 1 never shows.
 import { EFFECTS, FX_DEFAULTS, fxOf } from './tierset.js';
 
 export const METER_DEFAULTS = {
@@ -22,14 +24,15 @@ export const METER_CONSTS = {
   activityFull: 2, // ACTIVITY_FULL
   fadeSec: 1, // FADE_SEC
   // HEAVY_POWER (75) and HOOK_POWER (45) are the per-effect defaults of tierset.js now (each effect has its own weakest punch)
-  manual: false, manualLevel: 0, fx: FX_DEFAULTS,
+  manual: false, manualLevel: 0, fillManual: false, fillLevel: 0, fx: FX_DEFAULTS,
   fullPower: 30, // FULL_POWER
   fullHoldSec: 1.25, // FULL_HOLD_SEC
 };
 /** The meter's tunables / constants from the FIGHT tab's params (effects/fight.js keys). */
 export const meterStyleOf = (p) => ({ maxTier: p.maxTier, fillSec: p.fillSec, drainSec: p.drainSec, fullSec: p.fullSec, fullDrainSec: p.fullDrainSec, fullMinLit: p.fullMinLit });
+/** `manual`: { fillOn, fill } parks the dance's fill; { on, level } parks the activity level (the advanced stage preview). */
 export const meterConstsOf = (p, manual = null) => ({ tierAt1: p.tierAt1, tierAt2: p.tierAt2, tierAt3: p.tierAt3, hyst: p.hyst, activityTau: p.activityTau, activityFull: p.activityFull, fadeSec: p.fadeSec, fullPower: p.fullPower, fullHoldSec: p.fullHoldSec,
-  fx: fxOf(p), manual: !!manual?.on, manualLevel: manual?.level ?? 0 });
+  fx: fxOf(p), manual: !!manual?.on, manualLevel: manual?.level ?? 0, fillManual: !!manual?.fillOn, fillLevel: manual?.fill ?? 0 });
 /** The game's config keys (brain-rs config.yaml `led.*`, the sim's config.js keys) for the same tunables: what the A side (Rust) gets. */
 export const meterCfgOf = (p) => ({ meter_max_tier: p.maxTier, meter_fill_sec: p.fillSec, meter_drain_sec: p.drainSec, fullstrip_sec: p.fullSec, fullstrip_drain_sec: p.fullDrainSec, fullstrip_min_lit: p.fullMinLit });
 export const BEAT_LIFT_FULL = 0.6, DUCK_FULL = 0.85;
@@ -63,7 +66,7 @@ export class ActivityMeter {
   }
   setStyle(style, consts) {
     this.c = { ...METER_CONSTS, ...(consts || this.c) }; this.fx = mergeFx(this.c.fx); this.style = clampedStyle(style);
-    if (this.c.manual) this.style.maxTier = 3; // a parked level is the explicit choice: the max tier does not cut it
+    if (this.c.manual) this.style.maxTier = 3; // a parked LEVEL (advanced) is the explicit choice: the max tier does not cut it. A parked fill leaves it alone.
   }
   /** The tier that shows: from the level (with hysteresis), capped at maxTier. */
   get tier() { return Math.min(this.rawTier, this.style.maxTier); }
@@ -120,10 +123,8 @@ export class ActivityMeter {
     this.full = this.since <= c.fullHoldSec ? Math.min(1, this.full + dt / s.fullSec) : Math.max(0, this.full - dt / Math.max(0.25, s.fullDrainSec - c.fullHoldSec));
     const target = Math.min(1, Math.max(0, this.activity / c.activityFull));
     if (man) this.level = Math.min(1, Math.max(0, Number.isFinite(c.manualLevel) ? c.manualLevel : 0));
-    // manual (Yarden 6.12): the dance's growth follows the parked level too, not only strong punches (in the game the follower rises
-    // with strong punches; a parked level stands for that play, so a full meter shows the full-strip dance)
-    if (man) this.full = Math.max(this.full, this.level); // strong punches still push it higher, as in the game
-    else this.level = target > this.level ? Math.min(target, this.level + dt / s.fillSec) : Math.max(target, this.level - dt / s.drainSec);
+    if (c.fillManual) this.full = Math.min(1, Math.max(0, Number.isFinite(c.fillLevel) ? c.fillLevel : 0)); // parked: no rise, no drain (Yarden 6.12)
+    if (!man) this.level = target > this.level ? Math.min(target, this.level + dt / s.fillSec) : Math.max(target, this.level - dt / s.drainSec);
     const at = [c.tierAt1, c.tierAt2, c.tierAt3], hyst = man ? 0 : c.hyst;
     while (this.rawTier < 3 && this.level >= at[this.rawTier]) this.rawTier++;
     while (this.rawTier > 0 && this.level < at[this.rawTier - 1] - hyst) this.rawTier--;

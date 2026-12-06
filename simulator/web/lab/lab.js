@@ -82,6 +82,8 @@ function setBus(w) {
 // ---------------------------------------------------------------- simulation inputs
 let stage = STAGES[0], side = store.get('swlab:side') || 'proto', scene = store.get('swlab:scene') || 'inferno';
 let current = null, sim = null, grids = {}, songFile = store.get('swlab:song') || null;
+/** The meter's lab-only parkings: the dance fill (main, "מילוי ידני") and the activity level (advanced). */
+const meterPark = () => ({ fillOn: sim.meterManual, fill: sim.meterFill, on: sim.meterParkLevel, level: sim.meterLevel });
 function resetSim() {
   current?.free();
   const fp = stage.meter ? paramsOf('fight') : null;
@@ -90,9 +92,9 @@ function resetSim() {
   // meter: the FIGHT activity meter (meter.js, a port of brain-rs meter.rs) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: what its tier adds to a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
   sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: stage.id === 'ko' ? 95 : 80, bgManual: stage.bg ? 0.5 : null,
-    meter: null, meterManual: true, meterLevel: 0, accents: [], accId: 0 };
+    meter: null, meterManual: true, meterFill: 0, meterParkLevel: false, meterLevel: 0, accents: [], accId: 0 };
   // the meter is parked by hand (the slider under its bar, default) or fed by the punches; restoreInputs puts Yarden's choice back
-  if (fp) sim.meter = new ActivityMeter(meterStyleOf(fp), meterConstsOf(fp, { on: sim.meterManual, level: sim.meterLevel }));
+  if (fp) sim.meter = new ActivityMeter(meterStyleOf(fp), meterConstsOf(fp, meterPark()));
 }
 function punch(power) {
   const sc = scorePunch(cfg, power, 1);
@@ -131,7 +133,7 @@ function stepModel(dt) {
     if (c.playing) { c.p = Math.min(1, c.p + (dt * c.speed) / Math.max(1, cfg.cooldown_duration_sec ?? 30)); c.el += dt; if (c.p >= 1) c.playing = false; }
     const el = $('in-progress'); if (el && document.activeElement !== el) { el.value = c.p; el.parentElement.querySelector('output').textContent = c.p.toFixed(2); }
   }
-  if (sim.meter) { const fp = paramsOf('fight'); sim.meter.setStyle(meterStyleOf(fp), meterConstsOf(fp, { on: sim.meterManual, level: sim.meterLevel })); current.setMeter(meterCfgOf(fp)); }
+  if (sim.meter) { const fp = paramsOf('fight'); sim.meter.setStyle(meterStyleOf(fp), meterConstsOf(fp, meterPark())); current.setMeter(meterCfgOf(fp)); }
   const gap = 1 / Math.max(0.1, sim.autoRate);
   while (sim.auto && sim.t >= sim.nextAuto) { punch(sim.autoPower); sim.nextAuto += gap; if (sim.nextAuto < sim.t - 1) sim.nextAuto = sim.t + gap; }
   sim.meter?.advance(dt); // after this frame's punches, as the game does
@@ -292,7 +294,7 @@ function restoreInputs() {
   const o = ins();
   if (stage.kind === 'shout') { if (Number.isFinite(o.energy) && o.energy > 0) { sim.manual = true; sim.energy = o.energy; } if (Number.isFinite(o.level)) sim.level = o.level; }
   if (Number.isFinite(o.autoPower)) sim.autoPower = o.autoPower;
-  if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterLevel)) sim.meterLevel = o.meterLevel; }   // default: the meter parked by hand
+  if (stage.meter) { sim.meterManual = o.meterManual !== false; if (Number.isFinite(o.meterFill)) sim.meterFill = o.meterFill; sim.meterParkLevel = o.meterParkLevel === true; if (Number.isFinite(o.meterLevel)) sim.meterLevel = o.meterLevel; }   // default: the dance fill parked by hand, the level from the punches
   if (Number.isFinite(o.autoRate)) sim.autoRate = o.autoRate;
   if (o.auto) { sim.auto = true; sim.nextAuto = 0; }
   if (stage.kind === 'cooldown' && Number.isFinite(o.progress)) sim.cool.p = o.progress;
@@ -399,35 +401,42 @@ function punchInputs(box) {
 }
 
 // ---------------------------------------------------------------- the FIGHT activity meter, shown like SHOUT's bar (Yarden 6.12)
-// Top bar: the meter level (meter.rs `level`) with the tier marks at the thresholds (0.2 / 0.5 / 0.8 unless changed in the params) and the
-// tier / palette it shows; under it the full-strip follower (`background`, what makes the dance fill the whole strip). Then the Rust
-// meter's own readout (the A side runs meter.rs through wasm with the same game keys), so a drift of the JS port shows at once.
+// Two separate things in the game, shown separately: the FILL (meter.rs `full`, exposed as `background`: how much of the strip the beat dance
+// fills; rises with strong punches, drains ~4 s after them) is the main manual control; the LEVEL (activity, tiers 0.2 / 0.5 / 0.8 =
+// palette and the nine tier effects) always comes from the punches, capped by max tier like the A side. Parking the level is an advanced
+// preview of stages the live game (max tier 1) never reaches. Then the Rust meter's own readout, so a drift of the JS port shows at once.
 let meterEls = null;
 function meterBox(box) {
   const w = document.createElement('div'); w.className = 'mbox';
   const el = (tag, cls, parent, id) => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; parent?.append(e); return e; };
   el('h5', 'subhead', w).textContent = 'מד הפעילות (meter.rs)';
+  const persist = () => { saveIn('meterManual', sim.meterManual); saveIn('meterFill', sim.meterFill); };
+  const setManual = (on) => { sim.meterManual = on; if (on) sim.meterFill = +sim.meter.full.toFixed(2); persist(); };
+  const modes = buttons(w, [['מילוי ידני', () => setManual(true), 'mManual'], ['מהמכות (כמו במשחק)', () => setManual(false), 'mAuto']]);
+  const park = (v) => { sim.meterManual = true; sim.meterFill = Math.min(1, Math.max(0, +v.toFixed(2))); persist(); };
+  const fillSl = slider(w, { label: 'מילוי הריקוד (ידני)', min: 0, max: 1, step: 0.01, def: 0, value: sim.meterFill, help: 'כמה מהפס הריקוד ממלא (הפס "פס מלא" הוא המד הזה, והוא גם נגרר). במשחק המילוי עולה ממכות חזקות ויורד אחרי כ-4 שניות בלי מכות; כאן במצב "מילוי ידני" הוא נשאר בדיוק במקום שבחרת, בלי התרוקנות. הצבעים והאפקטים של השלבים לא משתנים מזה: הם תלויים ברמת המד, שמגיעה מהמכות כמו במשחק. "מהמכות" = הכול כמו במשחק.' }, park, 'in-meterFill');
+  const fbar = el('div', 'mbar fillbar drag', w, 'mFullBar'), ffill = el('i', null, fbar, 'mFullFill');
+  el('div', 'mcap', w).textContent = 'פס מלא: כמה הריקוד ממלא את הפס (גוררים עליו)';
+  const dragF = (e) => { if (!sim.meterManual) return; const r = fbar.getBoundingClientRect(); park((e.clientX - r.left) / r.width); };
+  fbar.addEventListener('pointerdown', (e) => { if (!sim.meterManual) return; e.preventDefault(); fbar.setPointerCapture(e.pointerId); dragF(e); fbar.onpointermove = dragF; });
+  const stopF = () => { fbar.onpointermove = null; }; fbar.addEventListener('pointerup', stopF); fbar.addEventListener('pointercancel', stopF);
   const tier = el('div', 'mtier', w, 'mTier');
   const bar = el('div', 'mbar', w, 'mBar'), fill = el('i', null, bar, 'mFill'), marks = [1, 2, 3].map((k) => { const u = el('u', 'mark', bar); u.dataset.k = k; el('b', null, u).textContent = k; return u; });
-  el('div', 'mcap', w).textContent = 'מילוי המד (שלבים 1 · 2 · 3 בסימונים)';
-  const fbar = el('div', 'mbar small', w, 'mFullBar'), ffill = el('i', null, fbar, 'mFullFill');
-  el('div', 'mcap', w).textContent = 'פס מלא: כמה הריקוד ממלא את הפס';
-  // the meter by hand (Yarden 6.12: park it at any level and see that level's palette and effects): the bar itself is draggable (tier marks on it),
-  // the slider is the fine control; punches (buttons, the bag, the auto-punch) still fire the effects at the parked level
-  const setManual = (on) => { sim.meterManual = on; saveIn('meterManual', on); if (on) { sim.meterLevel = +sim.meter.level.toFixed(2); saveIn('meterLevel', sim.meterLevel); } };
-  const modes = buttons(w, [['מד ידני', () => setManual(true), 'mManual'], ['מד מהמכות', () => setManual(false), 'mAuto']]);
-  const park = (v) => { sim.meterManual = true; sim.meterLevel = Math.min(1, Math.max(0, +v.toFixed(2))); saveIn('meterManual', true); saveIn('meterLevel', sim.meterLevel); };
-  const lvl = slider(w, { label: 'רמת המד (ידני). סימוני השלבים על הפס: 0.2 · 0.5 · 0.8', min: 0, max: 1, step: 0.01, def: 0, value: sim.meterLevel, help: 'במצב "מד ידני" המד נשאר בדיוק ברמה הזאת (בלי התרוקנות), והפלטה והאפקטים של הרמה מוצגים. אפשר גם לגרור על הפס עצמו. מכות (כפתורים, שק, אוטומטי) ממשיכות להפעיל את האפקטים ברמה שבחרת. "מד מהמכות" = המד נטען ומתרוקן מהמכות, כמו במשחק.' }, park, 'in-meterLevel');
-  const drag = (e) => { if (!sim.meterManual) return; const r = bar.getBoundingClientRect(); park((e.clientX - r.left) / r.width); };
-  bar.classList.add('drag');
-  bar.addEventListener('pointerdown', (e) => { if (!sim.meterManual) return; e.preventDefault(); bar.setPointerCapture(e.pointerId); drag(e); bar.onpointermove = drag; });
-  const stop = () => { bar.onpointermove = null; }; bar.addEventListener('pointerup', stop); bar.addEventListener('pointercancel', stop);
+  el('div', 'mcap', w).textContent = 'רמת המד (מהמכות): קובעת שלב, צבעים ואפקטים (שלבים 1 · 2 · 3 בסימונים)';
   const pal = el('div', 'mpal', w, 'mPal'), chips = PALETTE_NAMES.map((n) => { const c = el('span', null, pal); const sw = el('i', null, c); const t = el('em', null, c); t.textContent = n; return { c, sw, t }; });
   const info = el('p', 'muted mono mnum', w, 'mInfo'), rust = el('p', 'muted mono mnum', w, 'mRust');
-  const hint = el('p', 'hint', w); hint.textContent = 'המד נטען ממכות חזקות ורצופות (עוצמה² × קצב) ומתרוקן כשהן נפסקות. כל כפתור מכה והמכה האוטומטית מזינים אותו. צד A מריץ את meter.rs האמיתי עם אותם מפתחות משחק (לא עם הקבועים).';
+  const hint = el('p', 'hint', w); hint.textContent = 'רמת המד נטענת ממכות חזקות ורצופות (עוצמה² × קצב) ומתרוקנת כשהן נפסקות; כל כפתור מכה והמכה האוטומטית מזינים אותה. מילוי הריקוד הוא דבר נפרד: הוא עולה ממכות חזקות ויורד אחרי כ-4 שניות בלעדיהן. צד A מריץ את meter.rs האמיתי עם אותם מפתחות משחק (לא עם הקבועים).';
+  // advanced: park the LEVEL (the old manual meter); the live game's max tier is 1, so this previews stages the game never reaches
+  const adv = el('details', 'shared', w, 'mAdv'); el('summary', null, adv).textContent = 'מתקדם: שלב אפקטים וצבעים';
+  const setPL = (on) => { sim.meterParkLevel = on; if (on) sim.meterLevel = +sim.meter.level.toFixed(2); saveIn('meterParkLevel', on); saveIn('meterLevel', sim.meterLevel); };
+  const plb = buttons(adv, [['שלב אפקטים וצבעים (לא בשימוש במשחק החי: max tier 1)', () => setPL(!sim.meterParkLevel), 'mParkLevel']]);
+  const lvl = slider(adv, { label: 'רמת המד (שלב אפקטים וצבעים). סימוני השלבים על הפס: 0.2 · 0.5 · 0.8', min: 0, max: 1, step: 0.01, def: 0, value: sim.meterLevel, help: 'כשהכפתור למעלה דלוק, רמת המד נשארת בדיוק במקום הזה (בלי התרוקנות ובלי היסטרזיס), ה-max tier לא חותך אותה, והפלטה והאפקטים של הרמה מוצגים: ארקייד וסערה, שהמשחק החי (meter_max_tier = 1) לא מגיע אליהם. אפשר גם לגרור על פס הרמה. כבוי = הרמה מהמכות, כמו במשחק.' }, (v) => { sim.meterParkLevel = true; sim.meterLevel = +v.toFixed(2); saveIn('meterParkLevel', true); saveIn('meterLevel', sim.meterLevel); }, 'in-meterLevel');
+  const dragL = (e) => { if (!sim.meterParkLevel) return; const r = bar.getBoundingClientRect(); sim.meterLevel = Math.min(1, Math.max(0, +((e.clientX - r.left) / r.width).toFixed(2))); saveIn('meterLevel', sim.meterLevel); };
+  bar.addEventListener('pointerdown', (e) => { if (!sim.meterParkLevel) return; e.preventDefault(); bar.setPointerCapture(e.pointerId); dragL(e); bar.onpointermove = dragL; });
+  const stopL = () => { bar.onpointermove = null; }; bar.addEventListener('pointerup', stopL); bar.addEventListener('pointercancel', stopL);
   buttons(w, [['איפוס המד', () => { const was = sim.auto; resetSim(); restoreInputs(); sim.auto = was; sim.nextAuto = sim.t; }, 'mReset']]);
   box.append(w);
-  meterEls = { tier, fill, marks, ffill, chips, info, rust, w, modes, lvl };
+  meterEls = { tier, fill, marks, ffill, chips, info, rust, w, modes, fillSl, lvl, plb, bar };
 }
 function meterUI() {
   const e = meterEls, m = sim?.meter;
@@ -435,19 +444,21 @@ function meterUI() {
   const lv = m.level, at = [m.c.tierAt1, m.c.tierAt2, m.c.tierAt3];
   e.fill.style.width = `${(lv * 100).toFixed(1)}%`;
   [...e.modes.children].forEach((b, i) => b.classList.toggle('on', i === 0 ? sim.meterManual : !sim.meterManual));
-  e.lvl.parentElement.classList.toggle('dim', !sim.meterManual);
+  e.fillSl.parentElement.classList.toggle('dim', !sim.meterManual);
+  if (document.activeElement !== e.fillSl) { e.fillSl.value = sim.meterFill; e.fillSl.parentElement.querySelector('output').textContent = String(sim.meterFill); }
+  e.plb.firstChild.classList.toggle('on', sim.meterParkLevel); e.bar.classList.toggle('drag', sim.meterParkLevel); e.lvl.parentElement.classList.toggle('dim', !sim.meterParkLevel);
   if (document.activeElement !== e.lvl) { e.lvl.value = sim.meterLevel; e.lvl.parentElement.querySelector('output').textContent = String(sim.meterLevel); }
   const own = [1, 0.45, 0.08], col = mixPalette({ base: own, strong: own }, m.palette).base;
   e.fill.style.background = `rgb(${col.map((v) => Math.round(v * 255)).join(',')})`;
   e.marks.forEach((u, i) => { u.style.left = `${at[i] * 100}%`; u.classList.toggle('on', m.rawTier > i); u.classList.toggle('cap', i + 1 > m.style.maxTier); });
-  e.ffill.style.width = `${(m.background * 100).toFixed(1)}%`;
+  e.ffill.style.width = `${(m.full * 100).toFixed(1)}%`;
   const cap = m.style.maxTier < m.rawTier ? ` · המד בשלב ${m.rawTier} אבל השלב המקסימלי מוגבל ל-${m.style.maxTier} (meter_max_tier)` : '';
   e.tier.textContent = `שלב ${m.tier} · ${TIER_NAMES[m.tier]}${cap}`;
   const w3 = [m.weights[0], m.weights[1], m.weights[2]], pc = [[1, 0.35, 0.08], [0.25, 1, 0.15], [0.2, 0.32, 1]];
   e.chips.forEach((c, i) => { c.sw.style.background = `rgb(${pc[i].map((v) => Math.round(v * 255)).join(',')})`; c.sw.style.opacity = String(0.25 + 0.75 * w3[i]); c.t.textContent = `${PALETTE_NAMES[i]} ${Math.round(w3[i] * 100)}%`; c.c.classList.toggle('on', w3[i] > 0.5); });
-  e.info.textContent = `JS ${sim.meterManual ? 'ידני' : 'מהמכות'} · רמה ${lv.toFixed(3)} · שלב ${m.tier} · פס מלא ${m.background.toFixed(3)} · פעילות ${m.activity.toFixed(2)}`;
+  e.info.textContent = `JS · מילוי ${sim.meterManual ? 'ידני (נעול)' : 'מהמכות'} ${m.full.toFixed(3)} (ריקוד ${m.background.toFixed(3)}) · רמה ${sim.meterParkLevel ? 'נעולה' : 'מהמכות'} ${lv.toFixed(3)} · שלב ${m.tier} · פעילות ${m.activity.toFixed(2)}`;
   const r = current?.meterStatus();
-  e.rust.textContent = r ? `Rust (מהמכות) רמה ${r.level.toFixed(3)} · שלב ${r.tier} · פס מלא ${r.background.toFixed(3)}${sim.meterManual ? '' : ` · Δרמה ${(lv - r.level).toFixed(3)}`}` : 'Rust: אין (wasm לא נטען)';
+  e.rust.textContent = r ? `Rust (מהמכות) רמה ${r.level.toFixed(3)} · שלב ${r.tier} · פס מלא ${r.background.toFixed(3)}${sim.meterManual || sim.meterParkLevel ? '' : ` · Δרמה ${(lv - r.level).toFixed(3)}`}` : 'Rust: אין (wasm לא נטען)';
 }
 
 // ---------------------------------------------------------------- what the A (current) side reads from the engine, per stage

@@ -96,11 +96,30 @@ const names = (a) => a.map((x) => x.fx).join(',');
   m.punch(95, true); settle(m, 30); check(m.level === 0.9, 'manual: no drain after 30 s, punches do not move it');
   m.setStyle({ ...METER_DEFAULTS, maxTier: 1 }, meterConstsOf(DEF, { on: true, level: 0.9 })); m.advance(DT);
   check(m.tier === 3 && m.style.maxTier === 3, 'manual ignores the max tier cap (the parked level is the choice)');
-  { const g = meterWith({}, { manual: true, level: 0.95 }); settle(g); check(g.full >= 0.95 && g.background > 0.9, 'manual 0.95: the dance grows into the strip with no punches'); }
+  { // a parked LEVEL does not park the fill: no punches, the follower stays empty
+    const g = meterWith({}, { manual: true, level: 0.95 }); settle(g); check(g.full === 0 && g.background === 0, 'parked level 0.95 alone leaves the dance fill at 0 (the 70e81e3 coupling is gone)'); }
   const lo = meterWith({}, { manual: true, level: 0.1 }); settle(lo);
   check(lo.tier === 0 && lo.punch(95, true).length === 0, 'manual 0.1: tier 0, a heavy punch adds nothing');
   const mid = meterWith({}, { manual: true, level: 0.45 }); settle(mid); mid.setStyle(mid.style, { ...mid.c, manualLevel: 0.55 }); mid.advance(DT); mid.setStyle(mid.style, { ...mid.c, manualLevel: 0.47 }); mid.advance(DT);
   check(mid.tier === 1, 'manual: no hysteresis (0.55 -> 0.47 is tier 1 at once)');
+}
+{ // parked dance fill (the lab's main manual control): the follower is parked, the level and palette stay the game's
+  const fillWith = (fill, style = {}, over = {}) => new ActivityMeter({ ...METER_DEFAULTS, ...style }, meterConstsOf({ ...DEF, ...over }, { fillOn: true, fill }));
+  const f95 = fillWith(0.95); settle(f95);
+  check(f95.full === 0.95 && f95.background > 0.99, 'fill 0.95 parked: the dance fills the strip with no punches');
+  check(f95.level === 0 && f95.tier === 0 && f95.palette.every((w) => w === 0), 'fill 0.95: the level stays 0, the palette is the scene\'s own');
+  check(f95.style.maxTier === METER_DEFAULTS.maxTier, 'fill parked: max tier stays the game\'s (not forced to 3)');
+  const f10 = fillWith(0.1); settle(f10);
+  check(f10.full === 0.1 && f10.background < 0.05, 'fill 0.1 parked: the dance stays low');
+  for (const m of [f95, f10]) { m.punch(100, true); settle(m, 30); }
+  check(f95.full === 0.95 && f10.full === 0.1, 'fill parked: no drain after 30 s, strong punches do not move it');
+  check(f95.level < 0.5 && f95.palette.every((w) => w === 0) && f10.palette.every((w) => w === 0), 'fill parked with a punch: the level follows the punch but the max tier 1 keeps the palette fire');
+  const hot = fillWith(0.95, { maxTier: 3 }); for (let i = 0; i < 60 / DT; i++) { if (i % 10 === 0) hot.punch(100, true); hot.advance(DT); }
+  check(hot.level > 0.9 && hot.palette[1] > 0.99, 'fill parked, max tier 3 and punches: the level and storm palette come from the punches as in the game');
+  const z = fillWith(0.9, { maxTier: 0 }); settle(z); check(z.background === 0, 'max tier 0: no dance growth even with a parked fill (as the game)');
+  const same = fillWith(0.4, {}, {}); const free = new ActivityMeter({ ...METER_DEFAULTS }, meterConstsOf(DEF, null));
+  for (let i = 0; i < 20 / DT; i++) { if (i % 12 === 0) { same.punch(70, true); free.punch(70, true); } same.advance(DT); free.advance(DT); }
+  check(same.level === free.level && same.tier === free.tier && same.weights.join() === free.weights.join() && same.activity === free.activity, 'fill parked vs from punches: level, tier, palette and activity identical');
 }
 { // one effect off: the rotation skips it
   const kinds = (over) => { const m = meterWith(over, { manual: true, level: 0.9 }); settle(m); return Array.from({ length: 6 }, () => names(m.punch(90, true))); };
