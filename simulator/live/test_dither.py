@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bridge import LIT_FLOOR, Wled, wled_bus_bri  # noqa: E402
+from bridge import LIT_FLOOR, SPATIAL_SNAP, Wled, wled_bus_bri  # noqa: E402
 
 LEDS = 180
 
@@ -117,12 +117,25 @@ class Dither(unittest.TestCase):
                 frames = [w.dither(bytes([v]) * LEDS * 3) for _ in range(10)]
                 self.assertEqual(len(set(frames)), 1, f"bri {bri} v {v}: a steady colour changes from frame to frame")
                 d = [wled_duty(b, bri) for b in frames[0]]
-                self.assertAlmostEqual(sum(d) / len(d), want, delta=0.03, msg=f"bri {bri} v {v}: strip mean")
+                near = abs(want - round(want)) < SPATIAL_SNAP  # held on that level (SPATIAL_SNAP)
+                self.assertAlmostEqual(sum(d) / len(d), round(want) if near else want, delta=0.03, msg=f"bri {bri} v {v}: strip mean")
                 self.assertTrue(all(math.floor(want) <= x <= math.ceil(want) for x in d))
         w = strip(37, "spatial")
         self.assertEqual(set(w.dither(bytes([10]) * LEDS * 3)), {0})
         lit = w.dither(bytes([LIT_FLOOR, 0, 0]) * LEDS)
         self.assertTrue(all(wled_duty(lit[i * 3], 37) >= 1 for i in range(LEDS)), "a page-lit LED is a hole")
+
+    def test_spatial_uniform_near_a_level(self):
+        """6.12 (the STANDBY breath read as lines crawling along the strip): a uniform colour within SPATIAL_SNAP of a whole
+        duty level shows that level on every LED; further off it, the grain is still there."""
+        w = strip(37, "spatial")
+        for v in range(60, 256):
+            u = w.duty[v] * 38 / 256
+            levels = {wled_duty(b, 37) for b in w.dither(bytes([0, v, 0]) * LEDS)[1::3]}
+            if abs(u - round(u)) < SPATIAL_SNAP:
+                self.assertEqual(levels, {round(u)}, f"v {v} (level {u:.3f}): not uniform")
+            elif abs(u - round(u)) > 0.15:
+                self.assertEqual(len(levels), 2, f"v {v} (level {u:.3f}): the grain is gone")
 
     def test_full_white(self):
         for bri in (128, 255):

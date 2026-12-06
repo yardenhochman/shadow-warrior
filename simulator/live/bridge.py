@@ -94,6 +94,7 @@ log = logging.getLogger("bridge")
 # A screen LED at least this bright (brightest channel, 0..255, ~9 %) is lit on the page; on the strip it keeps at least one
 # duty level, so a dim flame or a fading bar has no black holes between lit LEDs (Yarden 5.12). Below it, dark stays dark
 # (neon_dojo's faint ruler ticks above the bar, 18, and retro's unfilled blocks, 8, stay off).
+SPATIAL_SNAP = 0.1  # duty levels: the spatial dither holds a value this close to a whole level on that level
 LIT_FLOOR = 24
 
 
@@ -218,7 +219,12 @@ class Wled:
             lit = False
             for i in range(p, p + 3):
                 u = duty[rgb[i]] / step
-                n = round(u) if u < 1 else int(u + theta[i])
+                r = round(u)
+                # within SPATIAL_SNAP of a whole level: that level on every LED. A uniform colour that sits a hair off a level
+                # (an effect snapped to levels hits them only within ~0.09: byte steps) otherwise lights the few LEDs whose
+                # threshold is past the remainder, and those odd LEDs move as the level changes (the STANDBY breath read as
+                # lines crawling along the strip, Yarden 6.12)
+                n = r if u < 1 or abs(u - r) < SPATIAL_SNAP else int(u + theta[i])
                 lit = lit or n > 0
                 out[i] = min(255, math.ceil(n * step))
             if not lit:
