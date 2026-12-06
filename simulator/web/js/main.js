@@ -34,7 +34,7 @@ import { initShoutPad } from './shout_pad_ui.js';
 import { initShoutDrag } from './shout_drag.js';
 import { SplCal, outputDeviceName } from './spl_cal.js';
 import { initSplCalUi } from './spl_cal_ui.js';
-import { beatStyle } from './beatlayer.js';
+import { beatStyle, BEAT_STYLE } from './beatlayer.js';
 import { STORAGE_KEY as CTL_KEY, loadState as loadControls, ITEMS as CTL_ITEMS, ReactionMask, scaleColumns, loadStrengths, saveStrengths, saveState as saveControls, ITEM_IDS as CTL_IDS, allOn as ctlAllOn, STRENGTH_IDS, defaultStrengths, activePreset as ctlPresetOf, STRENGTH_MAX } from './controls.js';
 import { loadSegments } from './segments.js';
 import { initControls } from './controls_ui.js';
@@ -773,6 +773,7 @@ if (LIVE_REQUESTED) {
     onMessage: (m) => { remote?.onMessage(m); engine?.onMessage(m); },
     onPunch: (m) => { if (live.status?.owner === false) return; log(`Bag punch: ${m.accel} m/s^2 -> power ${m.power.toFixed(0)}`, 'punch'); punch(m.power); },
   });
+  live.setSmoothing(cfg.out_release_ms, cfg.out_floor);
   const mirror = $('liveMirror'), serp = $('liveSerp'), lay = $('liveLayout');
   mirror.checked = live.enabled = prefs.liveMirror; serp.checked = live.serpentine = prefs.liveSerp;
   lay.value = live.layout = stripLayout(prefs.liveLayout); showLayout();
@@ -940,7 +941,9 @@ function onTunable(key) {
   if (key === 'shout_alive' || key === 'shout_sparks' || key === 'shout_charge') brainLeds.updateLife();
   if (key === 'shout_flicker' || key === 'shout_flicker_dir' || key === 'shout_electric') brainLeds.updateElec();
   if (key === 'shout_fill_hue' || key === 'shout_white_point' || key === 'shout_white_exp') brainLeds.updateFill();
-  if (key === 'strong_echoes' || key === 'timing_fall_from_led0' || key === 'punch_flash_ms' || key.startsWith('meter_')) brainLeds.updateFx();
+  if (key === 'strong_echoes' || key === 'timing_fall_from_led0' || key === 'punch_flash_ms' || key === 'echo_zone' || key === 'echo_fade_ms' || key.startsWith('meter_')) brainLeds.updateFx();
+  if (key === 'out_release_ms' || key === 'out_floor') live?.setSmoothing(cfg.out_release_ms, cfg.out_floor);
+  if (key === 'hat_sparkle') applyBeatGates();
   if (key === 'beat_dance' || key === 'drum_hits' || key === 'beat_flash_mix' || key === 'beat_smooth') applyBeatGates();
   if (key === 'hit_fx_variety') rig.variety = cfg.hit_fx_variety >= 1;
   if (key === 'hit_fx_intensity') { rig.intensity = cfg.hit_fx_intensity * strength('light.punch'); scene.intensity = cfg.hit_fx_intensity; }
@@ -953,7 +956,7 @@ let ctlUi = null;
 /** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
 function applyBeatGates() {
   brainLeds.beatOn = !!ctlState['light.beat'] && cfg.beat_dance >= 1;
-  brainLeds.beat.s = { ...beatStyle(['', '', 'stronger', 'subtler', 'flash', 'mix', 'smooth'][cfg.beat_dance] || ''), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth };
+  brainLeds.beat.s = { ...beatStyle(['', '', 'stronger', 'subtler', 'flash', 'mix', 'smooth'][cfg.beat_dance] || ''), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth, danceHat: BEAT_STYLE.danceHat * (cfg.hat_sparkle ?? 1) };
   brainLeds.beat.drums = ctlState['light.drums'] ? cfg.drum_hits : 0; // 0 off, 1 all together, 2 instruments
 }
 buildTunables();

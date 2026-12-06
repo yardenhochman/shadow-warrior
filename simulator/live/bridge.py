@@ -14,7 +14,8 @@ Sim mode (default): the page runs the game in JavaScript and streams every rende
 over a WebSocket (/live/ws, binary: <count> x RGB bytes, already laid out for the strip); the
 bridge applies brightness and gamma and sends it to WLED as UDP realtime DNRGB (port 21324)
 with a 2 s timeout, so WLED returns to its own effect when frames stop. Dim colours are
-temporally dithered at the strip's real resolution (WLED scales realtime data by its master
+dithered at the strip's real resolution (spatially by default since 6.12: fixed per-LED thresholds, no shimmer; `--dither
+temporal` for the sigma-delta over frames) (WLED scales realtime data by its master
 brightness, gamma-corrected when "gamma correct brightness" is on: bri 128 -> 37), an LED lit on the page keeps at
 least one duty level (no black holes in a dim fade), and each frame is re-sent once, re-dithered, half a frame later (Wled.send). The bridge also
 connects to the punching bag over BLE (bleak), keeps its fight mode on while a page is
@@ -103,7 +104,8 @@ def wled_bus_bri(bri: int, gc: dict) -> int:
 class Wled:
     """DNRGB realtime sender. Never polls the controller while streaming."""
 
-    def __init__(self, host, brightness, gamma, timeout_s=2, leds=180):
+    def __init__(self, host, brightness, gamma, timeout_s=2, leds=180, dither_mode="spatial"):
+        self.dither_mode = dither_mode  # "spatial" (default, 6.12): fixed per-LED thresholds, no shimmer; "temporal": sigma-delta over frames
         self.host = host  # None: no strip, frames are dropped
         self.addr = (socket.gethostbyname(host), WLED_UDP_PORT) if host else None
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -113,6 +115,7 @@ class Wled:
         self.duty = [255 * brightness * (i / 255) ** gamma for i in range(256)]
         self.bri = 255  # WLED master brightness, applied to realtime data unless "force max brightness" (probe)
         self.err = None  # per channel dither accumulator
+        self.theta = None  # per channel fixed threshold (spatial dither)
         self.last = None  # last page frame, re-sent half a frame later
         self.gap = 1 / 30  # recent page frame interval, s
         self._refresh = None
@@ -170,6 +173,8 @@ class Wled:
         channel(s): at the home strip's bus brightness 37 everything under ~57/255 rounds to 0, which left black
         holes in a fading bar or flame where the page shows a dim glow."""
         step = 256 / (self.bri + 1)  # output bytes per duty level
+        if self.dither_mode == "spatial":
+            return self._dither_spatial(rgb, step)
         if self.err is None or len(self.err) != len(rgb):
             self.err = [(i * 0.6180339887) % 1.0 for i in range(len(rgb))]
         err, duty, out = self.err, self.duty, bytearray(len(rgb))
@@ -191,6 +196,30 @@ class Wled:
                 if m >= LIT_FLOOR:
                     for i in range(p, p + 3):
                         if 2 * rgb[i] >= m:  # the brightest channel and those near it: olive stays olive
+                            out[i] = one
+        return bytes(out)
+
+    def _dither_spatial(self, rgb: bytes, step: float) -> bytes:
+        """The default since 6.12 (`--dither spatial`; 5.12 the real strip shimmered): the same duty levels as the temporal `dither`, but each channel has one fixed threshold (golden-ratio spread
+        along the strip) instead of an error that moves from frame to frame: a steady colour shows the same level on every frame, so
+        a dim glow has a still grain instead of a 30-60 Hz shimmer, and a fade steps LED by LED. Averaged over neighbours the
+        brightness is the exact duty. Below one duty level and the LIT_FLOOR rule are as in `dither`."""
+        if self.theta is None or len(self.theta) != len(rgb):
+            self.theta = [(i * 0.6180339887) % 1.0 for i in range(len(rgb))]
+        theta, duty, out = self.theta, self.duty, bytearray(len(rgb))
+        one = min(255, math.ceil(step))
+        for p in range(0, len(rgb) - 2, 3):
+            lit = False
+            for i in range(p, p + 3):
+                u = duty[rgb[i]] / step
+                n = round(u) if u < 1 else int(u + theta[i])
+                lit = lit or n > 0
+                out[i] = min(255, math.ceil(n * step))
+            if not lit:
+                m = max(rgb[p], rgb[p + 1], rgb[p + 2])
+                if m >= LIT_FLOOR:
+                    for i in range(p, p + 3):
+                        if 2 * rgb[i] >= m:
                             out[i] = one
         return bytes(out)
 
@@ -1097,6 +1126,7 @@ async def main():
     ap.add_argument("--brightness", type=float, default=0.7, help="0..1 master scale (WLED ABL still applies)")
     ap.add_argument("--gamma", type=float, default=2.2, help="screen sRGB -> LED duty (1 = raw)")
     ap.add_argument("--no-picks-commit", action="store_true", help="\"Save my picks\" writes picks.json but does not git commit it (tests)")
+    ap.add_argument("--dither", choices=["temporal", "spatial"], default="spatial", help="dim-colour dithering: spatial (fixed per-LED thresholds: no shimmer; default since 6.12) or temporal (sigma-delta over frames)")
     ap.add_argument("--no-ble", action="store_true", help="do not connect to the punching bag")
     ap.add_argument("--threshold", type=float, default=2.0, help="bag punch threshold, m/s^2 (brain-rs config.yaml)")
     ap.add_argument("--alpha", type=float, default=0.8, help="bag EMA alpha (brain-rs config.yaml)")
@@ -1115,7 +1145,8 @@ async def main():
             ap.error(f"--layout: {e!r}")
         if a.wled:
             ap.error("--layout with --wled: give a controller a `forward` host instead")
-    wled = Wled(a.wled, a.brightness, a.gamma, leds=a.leds)
+    wled = Wled(a.wled, a.brightness, a.gamma, leds=a.leds, dither_mode=a.dither)
+    log.info("WLED %s: %s dither, brightness %.2f, gamma %.1f", a.wled or "(none)", a.dither, a.brightness, a.gamma)
     wled.probe()
     brain_mode = bool(a.brain)
     # Brain mode: the brain is the bag's BLE central (one central only).

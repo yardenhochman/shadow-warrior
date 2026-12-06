@@ -360,7 +360,17 @@ export class LedRenderer {
         }
     }
     /**
-     * `led.punch_flash_ms` (20..300, default 80: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
+     * `led.echo_zone` / 100 and `led.echo_fade_ms` (defaults 1 and 120): the strong punch's echoes cover `zone` (0.05..1) of the
+     * strip from LED 0 and fade out over `fade_ms` after their hold (0 = cut). 1 and 0 = the old whole-strip blocks. A change
+     * rebuilds the fight strips.
+     * @param {number} zone
+     * @param {number} fade_ms
+     */
+    set_echo_style(zone, fade_ms) {
+        wasm.ledrenderer_set_echo_style(this.__wbg_ptr, zone, fade_ms);
+    }
+    /**
+     * `led.punch_flash_ms` (20..300, default 130: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
      * and falls to LED 0, the bottom the SHOUT bar fills from). A change rebuilds the fight strips (an instant cut).
      * @param {number} echoes
      * @param {boolean} fall_from_led0
@@ -592,6 +602,56 @@ export class MomentRenderer {
     }
 }
 if (Symbol.dispose) MomentRenderer.prototype[Symbol.dispose] = MomentRenderer.prototype.free;
+
+/**
+ * Output smoothing of the final strip frame (`shadow_warrior_led::smooth`, `led.out_release_ms`; js/live.js): instant attack,
+ * exponential release of `release_ms` per LED, and a dim-floor snap `floor` (0..255, 0 = off; the sim's `out_floor`).
+ */
+export class OutputSmoother {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        OutputSmootherFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_outputsmoother_free(ptr, 0);
+    }
+    /**
+     * Smooth one RGB frame in place (`dt` seconds since the previous one) and return it.
+     * @param {Uint8Array | number[]} frame
+     * @param {number} dt
+     * @returns {Uint8Array}
+     */
+    apply(frame, dt) {
+        const val2 = +dt;
+        const ptr0 = passArray8ToWasm0(frame, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.outputsmoother_apply(this.__wbg_ptr, ptr0, len0, val2);
+        var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v3;
+    }
+    /**
+     * @param {number} release_ms
+     * @param {number} floor
+     */
+    constructor(release_ms, floor) {
+        const ret = wasm.outputsmoother_new(release_ms, floor);
+        this.__wbg_ptr = ret;
+        OutputSmootherFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} release_ms
+     * @param {number} floor
+     */
+    set(release_ms, floor) {
+        wasm.outputsmoother_set(this.__wbg_ptr, release_ms, floor);
+    }
+}
+if (Symbol.dispose) OutputSmoother.prototype[Symbol.dispose] = OutputSmoother.prototype.free;
 
 /**
  * The brain's preset rules (`PresetPicker`): a random enabled preset when a mode starts and
@@ -971,6 +1031,9 @@ const LedRendererFinalization = (typeof FinalizationRegistry === 'undefined')
 const MomentRendererFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_momentrenderer_free(ptr, 1));
+const OutputSmootherFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_outputsmoother_free(ptr, 1));
 const PresetPickerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_presetpicker_free(ptr, 1));
@@ -1036,6 +1099,13 @@ function getUint8ArrayMemory0() {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {

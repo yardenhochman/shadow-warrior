@@ -6,7 +6,10 @@
 //! `PresetSelector`, the sim's picker) and handed in with [`ArenaScene::set_preset`].
 use std::collections::HashMap;
 
-use crate::layers::{fight_fx::punch_flash_sec, FightFxStyle, ShoutMeterStyle};
+use crate::layers::{
+    fight_fx::{echo_fade_sec, echo_zone_share, punch_flash_sec},
+    FightFxStyle, ShoutMeterStyle,
+};
 use crate::layout::append_strip;
 use crate::presets::{fill_hue_for, Mode, PresetId, ShoutLook};
 use crate::scenes::{self, FightScene, FightStyle};
@@ -57,8 +60,13 @@ pub struct SceneStyle {
     pub fight_ambient: f32,
     /// Echo flashes after a strong punch, 0..6 (`led.strong_echoes`, default 3).
     pub strong_echoes: u32,
-    /// Length of the impact flash of every punch in ms (`led.punch_flash_ms`, default 80).
+    /// Length of the impact flash of every punch in ms (`led.punch_flash_ms`, default 130).
     pub punch_flash_ms: f32,
+    /// Share 0.05..1 of the strip from LED 0 that a strong punch's echo flashes cover (`led.echo_zone` / 100, default 1).
+    pub echo_zone: f32,
+    /// Ms an echo flash fades out after its hold instead of cutting (`led.echo_fade_ms`, default 120; 0 with zone 1 = the
+    /// old whole-strip blocks that take the frame over).
+    pub echo_fade_ms: f32,
     /// Which end the timing segment starts from (`led.timing_fall_from_led0`, default false: it starts at the top, LED n-1, and falls to LED 0, the bottom the SHOUT bar fills from).
     pub timing_fall_from_led0: bool,
     /// FIGHT activity meter (`led.meter_max_tier`, `led.meter_fill_sec`, `led.meter_drain_sec`; `meter`).
@@ -86,7 +94,9 @@ impl Default for SceneStyle {
             shout_electric: 1.0,
             fight_ambient: 0.0,
             strong_echoes: 3,
-            punch_flash_ms: 80.0,
+            punch_flash_ms: 130.0,
+            echo_zone: 1.0,
+            echo_fade_ms: 120.0,
             timing_fall_from_led0: false,
             meter: MeterStyle::default(),
         }
@@ -143,7 +153,11 @@ impl ArenaScene {
                     shout_meter: Some(ShoutMeterStyle::new(style.shout_meter_color, style.shout_meter_fight_scale)),
                     preset,
                     signatures: style.heavy_signatures,
-                    fx: FightFxStyle { echoes: style.strong_echoes, fall_from_start: style.timing_fall_from_led0, flash_sec: punch_flash_sec(style.punch_flash_ms), ..FightFxStyle::default() },
+                    fx: FightFxStyle { echoes: style.strong_echoes, fall_from_start: style.timing_fall_from_led0, flash_sec: punch_flash_sec(style.punch_flash_ms),
+                        echo_zone: echo_zone_share(style.echo_zone),
+                        echo_fade_sec: echo_fade_sec(style.echo_fade_ms),
+                        ..FightFxStyle::default()
+                    },
                     ..FightStyle::default()
                 },
             },
@@ -186,6 +200,20 @@ impl ArenaScene {
                 style.fx.echoes = echoes;
                 style.fx.fall_from_start = fall_from_led0;
                 style.fx.flash_sec = flash_sec;
+                scenes.clear();
+            }
+        }
+    }
+
+    /// `led.echo_zone` (as a share 0.05..1) and `led.echo_fade_ms`: a strong punch's echoes cover `zone` of the strip from LED 0
+    /// and fade out over `fade_ms` after their hold (0 = cut). Zone 1 with fade 0 is the old whole-strip blocks. The fight
+    /// strips are rebuilt (an instant cut).
+    pub fn set_echo_style(&mut self, zone: f32, fade_ms: f32) {
+        if let Strips::Fight { scenes, style } = &mut self.strips {
+            let (zone, fade) = (echo_zone_share(zone), echo_fade_sec(fade_ms));
+            if style.fx.echo_zone != zone || style.fx.echo_fade_sec != fade {
+                style.fx.echo_zone = zone;
+                style.fx.echo_fade_sec = fade;
                 scenes.clear();
             }
         }

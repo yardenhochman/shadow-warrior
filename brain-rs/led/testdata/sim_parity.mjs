@@ -33,9 +33,11 @@ const SCRIPT = {
 
 function fight() {
   const r = new wasm.LedRenderer(1, N, 'fight', 'classic');
-  // BrainLeds.pushFx with the Controls defaults: flash, strong, timing on, FIGHT background look off; led.strong_echoes 3, 80 ms flash
+  // BrainLeds.pushFx with the Controls defaults: flash, strong, timing on, FIGHT background look off; led.strong_echoes 3,
+  // led.punch_flash_ms 130, led.echo_zone 100, led.echo_fade_ms 120
   r.set_fx_levels(1, 1, 1, 1, 0);
-  r.set_fight_fx(3, false, 80);
+  r.set_fight_fx(3, false, 130);
+  r.set_echo_style(1, 120);
   const frames = [];
   for (let f = 0; f < FRAMES; f++) {
     const e = SCRIPT[f];

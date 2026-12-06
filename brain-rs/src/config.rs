@@ -80,8 +80,18 @@ pub struct LedConfig {
     pub fight_ambient: bool,
     /// FIGHT: echo flashes after a strong punch (0..6, default 3; docs/GAME.md "Fight").
     pub strong_echoes: u32,
-    /// FIGHT: length in ms of the impact flash every punch starts with, before the light rises (20..300, default 80).
+    /// FIGHT: length in ms of the impact flash every punch starts with, before the light rises (20..300, default 130; 6.12: at
+    /// 80 ms it read as a flicker on the real strip).
     pub punch_flash_ms: f32,
+    /// FIGHT: percent 5..100 of the strip from LED 0 that a strong punch's echo flashes cover (default 100).
+    pub echo_zone: f32,
+    /// FIGHT: ms an echo flash fades out after its hold instead of cutting (0..300, default 120; 0 with `echo_zone` 100 = the
+    /// old whole-strip blocks that take the frame over).
+    pub echo_fade_ms: f32,
+    /// Every realtime frame on its way to WLED: ms each LED takes to fade out (instant attack, exponential release; 0..300,
+    /// default 60, Yarden 6.12). A light the next frame drops fades instead of cutting; the flash and every rise land on their
+    /// own frame. The simulator applies the same `smooth::OutputSmoother` to the frame it sends the bridge.
+    pub out_release_ms: f32,
     /// COOLDOWN: brightness 0..1 of the yellow light that starts full and drains from the top down to empty exactly when the
     /// cooldown ends (Yarden 5.12). 0 = off: the old ember fade in the fight's colour. Default 1.
     pub cooldown_light: f32,
@@ -160,7 +170,10 @@ impl Default for LedConfig {
             heavy_signatures: false,
             fight_ambient: false,
             strong_echoes: 3,
-            punch_flash_ms: 80.0,
+            punch_flash_ms: 130.0,
+            echo_zone: 100.0,
+            echo_fade_ms: 120.0,
+            out_release_ms: 60.0,
             cooldown_light: 1.0,
             standby_hue: 0.0,
             standby_period_sec: 6.6,

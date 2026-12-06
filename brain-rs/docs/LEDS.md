@@ -357,7 +357,7 @@ plays the explosion (below). Every change is published as `Event::PresetChanged 
 **The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::Add`), draws
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
 (the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with
-`ArenaScene`/`FightScene` style). Per punch: an instant flash of the whole strip and nothing else (`led.punch_flash_ms`; `FightFx` reports it through `FlashTakeover`, `FightScene` replaces the frame with one colour on every LED, `flash_active` keeps the beat layer off it), then a
+`ArenaScene`/`FightScene` style). Per punch: an instant flash of the whole strip and nothing else (`led.punch_flash_ms`, 130 ms since 6.12; `FightFx` reports it through `FlashTakeover`, `FightScene` replaces the frame with one colour on every LED, `flash_active` keeps the beat layer off it), then a
 light (a solid column since 6.12, see "Activity meter") rises from LED 0 and falls back (power drives height, speed and brightness; the preset's first accent hue colours it),
 a new punch interrupting the old and starting from the lit height. A strong punch (`Punch::strong`, decided by the scoring)
 adds its own colour, `led.strong_echoes` echo flashes and a dissolve of sparks at the top. Below it `Punch::festive` (0..1, set
@@ -474,11 +474,13 @@ A hidden meter in `ArenaScene` (so brain and sim fill it identically) that fills
 stops. Its level grows the background (the beat dance) up the strip; its tier adds effects over the base punch and moves the
 punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Mechanics:
 
-- `ArenaScene::begin_frame` gives the frame's pending punches to `ActivityMeter::punch` (activity += (power/100)^2, a
-  1.5 s time constant), queues the accents the tier adds (`LiveInputs::on_accent`, after the punch's own role accents; the
+- `ArenaScene::begin_frame` gives the frame's pending punches to `ActivityMeter::punch` (activity += (intensity/100)^2, a
+  1.5 s time constant; `Punch::power` there is the scored intensity, `max(power, 20)` x the timing bonus, at most 100), queues the accents the tier adds (`LiveInputs::on_accent`, after the punch's own role accents; the
   `AccentLayer` starts them at the top of the ring, after the flash), then `advance(dt)`: the level climbs toward
   activity / 2 by at most `1 / led.meter_fill_sec` per second and falls by at most `1 / led.meter_drain_sec`; tiers at
-  0.2 / 0.5 / 0.8 with 0.05 hysteresis, capped at `led.meter_max_tier` (default 1).
+  0.2 / 0.5 / 0.8 with 0.05 hysteresis, capped at `led.meter_max_tier` (default 1). Activity has no cap, so after very
+  hard punching the target stays above the level for a while and the drain starts late: power 90 every 0.45 s holds a full
+  level about 0.5 s after the last punch (tier 0 at about 3.4 s), power 100 every 0.3 s about 1.2 s (tier 0 at about 4.1 s).
 - Palette: `Inputs::palette` (`[arcade, storm]` weights, 1 s linear crossfade) makes `FightFx` mix its ring and strong
   colours with `meter::ARCADE` (green ring, yellow strong) or `meter::STORM` (blue ring, ice-blue strong). `[0, 0]` leaves
   the style's own colours.
@@ -495,11 +497,18 @@ punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Me
   (`drum_hits` 3) grows and bounces through the `danceFight*` fields, but its colours are beatlayer.js's `DANCE_PALETTES`
   (no hook), so they do not follow the tier palette.
 - Calm on hardware: `meter::BackgroundEnvelope` eases the dance's light (the frame after the beat layer minus the frame
-  before it) per LED and channel, attack `ENV_ATTACK_SEC` 35 ms, release `ENV_RELEASE_SEC` 110 ms, blended in by level
+  before it) per LED and channel, attack `ENV_ATTACK_SEC` 35 ms, release `ENV_RELEASE_SEC` 110 ms, a rise of at most `ENV_MAX_RISE_PER_SEC` (5/s, 42/255 per 30 fps frame), blended in by level
   (full from 0.2; level 0 = the raw frame, today's look). Brain: wled_manager `render` around `draw_column_bytes`, one buffer
   per (controller, strip), skipped while the flash holds; sim: `BrainLeds` around `drawBeat` through the wasm
   `BackgroundEnvelope`. `danceFightBeatDim` goes to 0.45 at a full meter (a dip, not a blackout). Without it a full meter
-  stepped 81 % of the strip by more than a quarter in one frame in dance mode; with it none.
+  stepped 81 % of the strip by more than a quarter in one frame in dance mode; with it none. The rise limit (6.12) fixes the
+  beat jump after a flash at a full meter (`drum_hits` 2): steady punching holds the beat layer's punch boost at its cap
+  (pump about x2.9), the full meter has spread the dance over the whole strip, and the 35 ms attack passed 61 % of that
+  strip-wide beat step in one frame, so 77 % of the strip jumped by a quarter right after the flash; with the limit 9 % (0 % on the
+  solid-column rise, 32 % there without it; since the full-strip background's lit floor it stays at 0 % either way, and
+  `meter::tests` checks the limit itself)
+  (`meter_strip::drum_hits_two_beat_step_after_the_flash_at_a_full_meter`, which also checks the beat still swings the strip
+  mean by at least 12/255).
 - The rise: `BaseLook::Comet` ("base", also `base_white` / `base_amber`) draws one solid column from LED 0 to the head
   (Yarden 6.12, "a solid line, without segments"): brightness `COLUMN_BODY` (0.5) at LED 0 up to full at the punch's top height,
   set by the LED alone, never by where the head is, so frames merged by per-LED max (the home strip is the max of the sim's
@@ -516,6 +525,39 @@ punch colours away from fire. Rules and tiers: docs/GAME.md "Activity meter". Me
   `wled_manager::meter_strip` (the realtime path's colours, tiers, background growth, and `meter_background_is_calm_frame_to_frame`: at most a 90/255 step per LED and 10 % of the strip stepping by a quarter between two background frames), `simulator/web/test/meter_e2e.mjs`
   (bridge frames). Time strips (x = time, LED 0 at the bottom, meter level under it in the tier's colour):
   `METER_STRIP_OUT=<dir> cargo test render_meter_time_strips -- --ignored`, then `ffmpeg -i x.ppm x.png`.
+
+### Flicker on the real strip (6.12)
+
+The sim looked calm while the strip flickered: the strip has about 26 levels per channel (bus brightness 37), so small
+per-frame changes and the bridge's temporal dither read as blinking. Four parts, each measured on the wire (bridge UDP to a
+fake WLED, punches every 0.45-1 s over music, 20 s windows; blinks and shimmer per LED per second, flickRMS the frame-to-frame
+level change):
+
+- **Flash 130 ms** (`led.punch_flash_ms`, was 80): one longer flash instead of a flash plus bright echoes. On the wire it
+  lasts 134 or 167 ms (the sim's 60 Hz frames fold into about 30 sends; the same split with `out_release_ms` 0).
+- **Echoes** (`led.echo_zone` %, 100; `led.echo_fade_ms`, 120): a strong punch's echoes cover that share of the strip from
+  LED 0 and fade over `echo_fade_ms` as a layer instead of flashing the whole strip on and off (0 = the old block echoes,
+  which are takeover frames). `layers/fight_fx.rs` `echo_zone_share` / `echo_fade_sec`.
+- **Output smoothing** (`led.out_release_ms`, 60; `smooth.rs` `OutputSmoother`): per LED and channel the output rises at
+  once and falls with a 60 ms release (a duty time constant of about 27 ms on the strip). Brain: wled_manager's realtime loop,
+  one per controller after `Scene::render`; sim: live.js on the frame it sends. The flash keeps its length (the release adds
+  one tail frame at about level 8 of 26). SHOUT's white/yellow/red flicker still reads: at 6-10 changes a second the release
+  keeps 94-96 % of the green swing and 86-91 % of the blue; a white/red toggle at 6-10 Hz keeps 78-85 % (at 120 ms only
+  54-64 %, why the default is 60). The meter's `BackgroundEnvelope` runs before it on the dance only.
+- **Spatial dither** (bridge.py `--dither spatial`, the default since 6.12): a level between two strip steps is spread over
+  neighbouring LEDs that hold still, instead of each LED toggling between the steps every frame (temporal, the old default:
+  4.5-8.8 toggles per LED per second; spatial: 0). The bridge logs "WLED <host>: spatial dither, ..." at start.
+
+Before/after on the wire (drums 3 = dance, drums 2; heavy = power 90+ every 0.45 s):
+
+| scenario | blinks | shimmer | pulses | flickRMS | dither toggles | flash ms |
+|---|---|---|---|---|---|---|
+| mixed, drums 3 | 6.07 -> 5.08 | 9.19 -> 6.81 | 4.00 -> 3.33 | 0.192 -> 0.144 | 4.52 -> 0.01 | 100 -> 140 |
+| mixed, drums 2 | 7.58 -> 5.81 | 10.20 -> 7.94 | 4.82 -> 3.79 | 0.191 -> 0.132 | 6.67 -> 0 | 101 -> 161 |
+| heavy, drums 3 | 7.86 -> 5.05 | 11.07 -> 8.01 | 6.00 -> 3.13 | 0.216 -> 0.114 | 8.75 -> 0 | 102 -> 161 |
+
+Simulator-only tunables from the same work (defaults change nothing): `sim.out_floor` (dim floor before the send) and
+`sim.hat_sparkle`.
 
 ### Preset moments (`led/src/presets/moments/`, sim and PC engine only, off by default)
 

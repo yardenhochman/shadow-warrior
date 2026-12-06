@@ -132,10 +132,16 @@ fn flash_level(f: &[[f32; 3]]) -> f32 {
     if f.iter().all(|p| p == &f[0]) { lum(f[0]) } else { 0.0 }
 }
 
-/// Defaults: dark between punches, no rounds of the timing segment in the way.
+/// Defaults: dark between punches, no rounds of the timing segment in the way. Echoes as whole-strip blocks
+/// (`led.echo_fade_ms` 0), so `flash_level` can count them: the default fading echoes are a layer over the rise, never a
+/// one-colour frame (they are covered by led `stage_tests::echo_zone_and_fade_leave_the_rest_of_the_strip_alone`).
 fn led() -> LedConfig {
-    LedConfig::default()
+    LedConfig { echo_fade_ms: 0.0, ..LedConfig::default() }
 }
+
+/// Sampled frames the default impact flash covers (`led.punch_flash_ms` 130 at 35 fps: frames 0-4, 0..114 ms); the rise
+/// starts on the next one.
+const FLASH: usize = 5;
 
 /// Flash at the hit (in the first sampled frame, brightness by power, lower part only), then a rise from LED 0 whose top
 /// scales with power (weak 15-45 %, power 100 about 95 %), then the fall back to dark. Between punches: dark.
@@ -147,13 +153,14 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         let mut r = Rig::fight(&led());
         assert!(r.run(3).iter().all(|f| mean(f) < 0.002), "dark between punches (led.fight_ambient off)");
         let fr = r.punch(power, 40);
-        // the 80 ms flash: full strength for all of it, so the first 2-3 samples have it, one colour on every LED
+        // the 130 ms flash: full strength for all of it, so the first FLASH samples have it, one colour on every LED
         assert!(lower(&fr[0]) > 0.5, "power {power}: flash in the first frame ({})", lower(&fr[0]));
-        assert!(fr[..3].iter().all(|f| f.iter().all(|p| *p == fr[0][0])), "power {power}: the whole strip is the flash, nothing else");
-        // after the flash (frames 0-2: the flash covers the lower part) the column grows from LED 0; the timing segment
-        // enters at the top once the base punch is over (from frame ~22), so measure before it
-        let tops: Vec<i32> = fr[4..22].iter().map(|f| top_lit(f, 0.2)).collect();
-        let first = fr[3..6].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
+        assert!(fr[..FLASH].iter().all(|f| f.iter().all(|p| *p == fr[0][0])), "power {power}: the whole strip is the flash, nothing else");
+        assert!(fr[FLASH].iter().any(|p| *p != fr[FLASH][0]), "power {power}: the flash is over after {FLASH} frames");
+        // after the flash the column grows from LED 0; the timing segment enters at the top once the base punch is over
+        // (from frame ~22), so measure before it
+        let tops: Vec<i32> = fr[FLASH + 1..22].iter().map(|f| top_lit(f, 0.2)).collect();
+        let first = fr[FLASH..FLASH + 3].iter().map(|f| top_lit(f, 0.2)).min().unwrap();
         assert!(first < (N as i32) * 3 / 10, "power {power}: the head starts low, from LED 0 (the bottom): {first}");
         let (pk, hi) = (tops.iter().position(|t| t == tops.iter().max().unwrap()).unwrap(), *tops.iter().max().unwrap());
         assert!(pk >= 2, "power {power}: climbs over a few frames {tops:?}");
@@ -163,8 +170,10 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
         peaks.push(hi);
     }
     for power in [74.0, 100.0] {
-        // the flashes (the impact and the echoes of a festive or strong punch) are one colour on the whole strip: not the rise
-        peaks.push(Rig::fight(&led()).punch(power, 26).iter().filter(|f| f.iter().any(|p| *p != f[0])).map(|f| top_lit(f, 0.2)).max().unwrap());
+        // the impact flash is one colour on the whole strip: not the rise; the echoes of a festive or strong punch fade over the
+        // whole strip (led.echo_fade_ms), so the height is measured without them
+        let no_echoes = LedConfig { strong_echoes: 0, ..led() };
+        peaks.push(Rig::fight(&no_echoes).punch(power, 26).iter().filter(|f| f.iter().any(|p| *p != f[0])).map(|f| top_lit(f, 0.2)).max().unwrap());
     }
     let share = |p: i32| p as f32 / (N - 1) as f32;
     assert!((0.15..=0.5).contains(&share(peaks[0])), "weak jab: 15-45 % of the strip, got {:.2}", share(peaks[0]));
@@ -179,12 +188,12 @@ fn every_punch_is_a_flash_then_a_rise_from_led0_then_a_fall() {
 #[test]
 fn a_new_punch_interrupts_and_rises_from_the_lit_height() {
     let mut r = Rig::fight(&led());
-    let first = r.punch(60.0, 6); // frames 0-2 the flash, 3-5 the rise (the echoes come after)
+    let first = r.punch(60.0, FLASH + 2); // frames 0..FLASH the flash, then 2 of the rise (its echo comes at 175 ms, frame 7)
     let lit = top_lit(first.last().unwrap(), 0.2);
     assert!(lit > 20, "the first punch is rising: {lit}");
     let second = r.punch(60.0, 8);
     assert!(lower(&second[0]) > lower(first.last().unwrap()) + 0.1, "the new flash shows at once");
-    let low = second.iter().skip(3).take(2).map(|f| top_lit(f, 0.2)).min().unwrap();
+    let low = second.iter().skip(FLASH).take(2).map(|f| top_lit(f, 0.2)).min().unwrap();
     assert!(low >= lit - 12, "the rise continues from the lit height {lit}, not from LED 0 (lowest {low})");
 }
 
@@ -202,7 +211,7 @@ fn a_strong_punch_has_its_colour_echoes_and_sparks() {
     assert!(strong.iter().map(|f| isolated(f)).max().unwrap() >= 3, "sparks at the top");
     assert_eq!(weak.iter().map(|f| isolated(f)).max().unwrap(), 0, "no sparks after a weak punch");
     // the rise colour: magenta-ish (red and blue over green) for the strong one
-    let rise = |fr: &[Frame]| fr[6][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
+    let rise = |fr: &[Frame]| fr[FLASH + 3][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
     let (s, w) = (rise(&strong), rise(&weak));
     assert!(s[2] > s[1] * 1.5 && s[2] / s[0].max(1e-3) > w[2] / w[0].max(1e-3), "strong rise is its own colour: {s:?} vs {w:?}");
 }
@@ -217,7 +226,7 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     };
     let sparks = |fr: &[Frame]| fr.iter().map(|f| isolated(f)).max().unwrap();
     let blue = |fr: &[Frame]| {
-        let s = fr[6][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
+        let s = fr[FLASH + 3][..60].iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
         s[2] / (s[0] + s[1]).max(1e-3)
     };
     let at = |led: &LedConfig, p: f32| Rig::fight(led).punch(p, 45);
@@ -247,9 +256,9 @@ fn the_bar_full_explosion_waits_for_the_top_of_the_rise() {
     let mut fr = vec![r.frame(&[punch_detected(80.0), scored(80.0), Event::FightBarFull { n: 1 }])];
     fr.extend(r.run(40));
     let means: Vec<f32> = fr.iter().map(|f| mean(f)).collect();
-    // frames 0-2 are the punch flash (the whole strip)
-    let big = 3 + means[3..].iter().position(|&m| m > 0.45).expect("an explosion");
-    assert!(big >= 4, "the explosion starts after the flash and the climb, frame {big}: {means:?}");
+    // frames 0..FLASH are the punch flash (the whole strip)
+    let big = FLASH + means[FLASH..].iter().position(|&m| m > 0.45).expect("an explosion");
+    assert!(big > FLASH, "the explosion starts after the flash and the climb, frame {big}: {means:?}");
     assert!(means[big..].iter().copied().fold(0.0, f32::max) > 0.6, "and is a big white moment");
 }
 
@@ -279,7 +288,7 @@ fn the_brain_plays_the_gallery_roles() {
     // bar full: the default explosion vs the pulse only vs none
     let pulse = LedConfig { punch_barfull: "pulse".into(), ..d.clone() };
     let nobar = LedConfig { punch_barfull: "".into(), ..d.clone() };
-    let peak = |fr: &[Frame]| fr[3..].iter().map(|f| mean(f)).fold(0.0, f32::max); // after the flash (frames 0-2)
+    let peak = |fr: &[Frame]| fr[FLASH..].iter().map(|f| mean(f)).fold(0.0, f32::max); // after the flash (frames 0..FLASH)
     let (pe, pp, pn) = (peak(&frames(&d, true)), peak(&frames(&pulse, true)), peak(&frames(&nobar, true)));
     assert!(pe > pp + 0.1 && pe > pn + 0.2, "the explosion is the big one: {pe} vs pulse {pp} vs none {pn}");
     assert_ne!(frames(&pulse, true), frames(&nobar, true), "the pulse plays on a full bar");
@@ -473,7 +482,7 @@ fn max_byte_diff(a: &Frame, b: &Frame) -> f32 {
 fn the_brain_matches_the_simulator_frame_by_frame() {
     let g = sim_parity();
     let sim: Vec<Frame> = (0..g["frames"].as_u64().unwrap()).map(|f| rgb_frame(&g["fight"][f.to_string()])).collect();
-    let mut r = Rig::new(ArenaState::Fight, &led(), false);
+    let mut r = Rig::new(ArenaState::Fight, &LedConfig::default(), false); // the sim runs the default (fading) echoes
     let mut brain = Vec::new();
     for f in 0..sim.len() {
         let mut ev = Vec::new();
@@ -581,7 +590,7 @@ fn filmstrip() {
     };
     let g = sim_parity();
     let sim: Vec<Frame> = (0..300).map(|f| rgb_frame(&g["fight"][f.to_string()])).collect();
-    let mut r = Rig::new(ArenaState::Fight, &led(), false);
+    let mut r = Rig::new(ArenaState::Fight, &LedConfig::default(), false); // the sim runs the default (fading) echoes
     let mut brain = Vec::new();
     for f in 0..300 {
         let mut ev = Vec::new();

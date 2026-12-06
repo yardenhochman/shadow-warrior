@@ -20,8 +20,8 @@ from bridge import LIT_FLOOR, Wled, wled_bus_bri  # noqa: E402
 LEDS = 180
 
 
-def strip(bri):
-    w = Wled(None, 0.7, 2.2, leds=LEDS)
+def strip(bri, mode="temporal"):
+    w = Wled(None, 0.7, 2.2, leds=LEDS, dither_mode=mode)
     w.bri = bri
     return w
 
@@ -102,6 +102,27 @@ class Dither(unittest.TestCase):
                         self.assertGreaterEqual(d, 1, f"frame {k}: LED {i} (page {v}) is a hole on the strip")
                     elif v < LIT_FLOOR and w.duty[v] * 38 / 256 < 0.5:
                         self.assertEqual(d, 0, f"frame {k}: LED {i} (page {v}) must stay dark")
+
+    def test_spatial_is_the_default_and_holds_still(self):
+        """6.12: the bridge dithers spatially by default (the live sw-bridge-8091 unit passes no --dither). A steady dim colour
+        shows the same bytes on every frame (no 30-60 Hz shimmer); the strip mean is the exact duty and no LED is more than one
+        level off it; dark stays dark and a page-lit LED is never a hole, as with the temporal dither."""
+        self.assertEqual(Wled(None, 0.7, 2.2, leds=LEDS).dither_mode, "spatial")
+        for bri in (37, 128):
+            w = strip(bri, "spatial")
+            for v in (61, 99, 119, 200):
+                want = w.duty[v] * (bri + 1) / 256
+                if want < 1:
+                    continue
+                frames = [w.dither(bytes([v]) * LEDS * 3) for _ in range(10)]
+                self.assertEqual(len(set(frames)), 1, f"bri {bri} v {v}: a steady colour changes from frame to frame")
+                d = [wled_duty(b, bri) for b in frames[0]]
+                self.assertAlmostEqual(sum(d) / len(d), want, delta=0.03, msg=f"bri {bri} v {v}: strip mean")
+                self.assertTrue(all(math.floor(want) <= x <= math.ceil(want) for x in d))
+        w = strip(37, "spatial")
+        self.assertEqual(set(w.dither(bytes([10]) * LEDS * 3)), {0})
+        lit = w.dither(bytes([LIT_FLOOR, 0, 0]) * LEDS)
+        self.assertTrue(all(wled_duty(lit[i * 3], 37) >= 1 for i in range(LEDS)), "a page-lit LED is a hole")
 
     def test_full_white(self):
         for bri in (128, 255):

@@ -300,8 +300,11 @@ fn render_meter_time_strips() {
 /// Punch flashes and background blinks at a full meter: `secs` of power-90 punching every 0.45 s after 20 s of it (the meter
 /// full). Checks that every flash frame is one colour on the whole strip and that each punch flashes for >= 2 frames; returns
 /// the largest share of the strip that stepped by more than a quarter between two frames that are both outside a flash.
+/// The strong punches' echoes are the whole-strip blocks here (`echo_fade_ms` 0, as when the verifier wrote these tests):
+/// blocks are flash frames, while the default fading echo is a whole-strip light drawn over the frame whose onset would count
+/// as a background blink (the wire harness measures the default echoes; docs/LEDS.md "Flicker on the real strip").
 fn full_meter_blinks(cap: u32, drums: u8, secs: f32) -> f32 {
-    let mut r = Run::new(&LedConfig { meter_max_tier: cap, drum_hits: drums, ..LedConfig::default() });
+    let mut r = Run::new(&LedConfig { meter_max_tier: cap, drum_hits: drums, echo_fade_ms: 0.0, ..LedConfig::default() });
     r.play(90.0, 0.45, 20.0);
     assert!(r.meter().0 > 0.95, "cap {cap}, drums {drums}: the meter is full");
     let step = (0.45 / DT).round() as usize;
@@ -349,16 +352,32 @@ fn at_a_full_meter_the_flash_is_the_whole_strip_and_the_dance_does_not_blink_whi
     assert!(worst <= 0.25, "drums 3, cap 1: {:.0} % of the strip stepped by > 1/4 in one frame outside the flash", worst * 100.0);
 }
 
-/// KNOWN (verifier 5.12, not fixed): with `drum_hits` 2 (the brain's default) and a full meter, a beat that lands on the second
-/// frame after a punch flash brightens about three quarters of the strip by more than a quarter in one frame (mean 41 -> 79
-/// of 255); at max tier 0 the worst is 18 %. Tier 3 shows ~70 such steps of ~41 % in 30 s right after flashes (its storm
-/// hooks / heavies or the same beat). Elsewhere the background stays under 25 %. Run with `-- --ignored` to reproduce.
+/// Verifier 5.12, fixed 6.12: with `drum_hits` 2 (the brain's default) and a full meter, a beat that landed on the second
+/// frame after a punch (or echo) flash brightened about three quarters of the strip by more than a quarter in one frame
+/// (mean 41 -> 79 of 255; 77 %). Cause: punches every 0.45 s hold the dance's punch boost at its cap (1.6, pump x2.9) and the
+/// meter has grown the dance to the whole strip, so a beat is a strip-wide step; the background envelope's 35 ms attack let
+/// 61 % of it through in one 33 ms frame. The envelope now also limits its rise (`meter::ENV_MAX_RISE_PER_SEC`); the flashes
+/// only made the step visible where the beat missed them. Red -> green: 77 % -> 9 % on 9a2c74d (the 6-LED ring), 32 % -> 0 %
+/// on the solid-column rise. Since the full-strip background (lit floor `led.fullstrip_min_lit` 0.6, never dark between
+/// beats) the step stays at 0 % even without the limit (7 % with floor 0), so this test now guards the symptom and
+/// `meter::tests` guards the limit itself (a 0.8 step rises at most 42/255 a frame). The beat must still pump: the strip's mean brightness swings by at
+/// least 12/255 within each beat while the meter is full.
+/// A bug this still misses: tier 3's accents step ~30-40 % of the strip in a frame (not the dance), and a slower beat pump
+/// that still swings 12/255 can read as flat on the 26-level strip.
 #[test]
-#[ignore = "known: a strip-wide beat step right after a punch flash at a full meter with drum_hits 2 (verifier 5.12)"]
-fn known_drum_hits_two_beat_step_after_the_flash_at_a_full_meter() {
+fn drum_hits_two_beat_step_after_the_flash_at_a_full_meter() {
     let base = full_meter_blinks(0, 2, 30.0);
     let worst = full_meter_blinks(1, 2, 30.0);
     assert!(worst <= 0.25, "drums 2, cap 1: {:.0} % of the strip stepped by > 1/4 in one frame (cap 0: {:.0} %)", worst * 100.0, base * 100.0);
+    // the beat still pumps: right after the punching stops (the meter full, the boost decaying) each beat (15 frames) swings
+    // the strip's mean brightness
+    let mut r = Run::new(&LedConfig { meter_max_tier: 1, drum_hits: 2, ..LedConfig::default() });
+    r.play(90.0, 0.45, 20.0);
+    let after = r.play(0.0, 1.0, 2.6);
+    let mean: Vec<f32> = after[(1.1 / DT) as usize..].iter().map(|f| f.0.iter().map(|&x| x as f32).sum::<f32>() / f.0.len() as f32).collect();
+    let swing = mean.chunks(15).filter(|c| c.len() == 15).map(|c| c.iter().cloned().fold(0.0f32, f32::max) - c.iter().cloned().fold(255.0f32, f32::min)).fold(255.0f32, f32::min);
+    eprintln!("drums 2, cap 1, full meter: smallest beat swing of the strip mean {swing:.1}/255");
+    assert!(swing >= 12.0, "the beat still pumps the strip: swing {swing:.1}/255");
 }
 
 /// Verifier pass 5.12: `led.meter_max_tier` 0 = the meter changes nothing on the brain's path, not even the background: the

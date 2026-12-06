@@ -11,8 +11,9 @@
 //!
 //! `led.meter_max_tier` (default 1) caps the tier, so the tiers roll out one at a time; 0 = the meter changes nothing.
 //!
-//! **Fill:** every punch adds `(power / 100)^2` to an activity value that fades with a 1.5 s time constant, so it
-//! measures punches per second times power squared. Its target is `activity / 2` (two power-85 punches a second hold it
+//! **Fill:** every punch adds `(intensity / 100)^2` to an activity value that fades with a 1.5 s time constant, so it
+//! measures punches per second times intensity squared (the punch's scored intensity, `max(power, 20)` x the timing
+//! bonus, at most 100; [`ActivityMeter::punch`] gets it as `power`). Its target is `activity / 2` (two power-85 punches a second hold it
 //! near 1). The level climbs toward the target by at most `1 / fill_sec` per second (`led.meter_fill_sec`, 20) and falls
 //! toward it by at most `1 / drain_sec` per second (`led.meter_drain_sec`, 3). So the level never passes what the
 //! current punching sustains (medium punches stay in tier 1), one hit is gone before it adds much, and a stop drains it.
@@ -192,6 +193,12 @@ pub const ENV_ATTACK_SEC: f32 = 0.035;
 pub const ENV_RELEASE_SEC: f32 = 0.11;
 /// Meter level from which the envelope is fully on; below it the dance blends from its raw (today's) frames.
 const ENV_FULL_AT: f32 = 0.2;
+/// Fastest rise of the eased light, per second (0..1 per channel): 1/6 in a 30 fps frame (42 of 255). A normal beat (a
+/// step under about 0.27) still lands within the 35 ms attack; the punch-boosted beat at a full meter (punches keep the
+/// dance's boost at its 1.6 cap, so the whole-strip pump is up to 2.9x) rises over 2-4 frames instead of brightening three
+/// quarters of the strip by more than a quarter in one frame (verifier 5.12; `drum_hits_two_beat_step_after_the_flash...`
+/// in the brain's meter_strip tests).
+pub const ENV_MAX_RISE_PER_SEC: f32 = 5.0;
 
 /// The meter background calmed for the real strip (Yarden 5.12): the beat dance's light per LED and channel follows an
 /// envelope with a fast attack and a ~110 ms release, so its pumps, blackouts and steps become eased swells instead of
@@ -213,9 +220,10 @@ impl BackgroundEnvelope {
         }
         let w = (level / ENV_FULL_AT).clamp(0.0, 1.0);
         let (up, down) = (1.0 - (-dt / ENV_ATTACK_SEC).exp_d(), 1.0 - (-dt / ENV_RELEASE_SEC).exp_d());
+        let max_rise = ENV_MAX_RISE_PER_SEC * dt;
         for ((e, a), b) in env.iter_mut().zip(after.iter_mut()).zip(before) {
             let raw = *a - *b;
-            *e += (raw - *e) * if raw > *e { up } else { down };
+            *e += if raw > *e { ((raw - *e) * up).min(max_rise) } else { (raw - *e) * down };
             if w > 0.0 {
                 *a = (*b + raw + (*e - raw) * w).clamp(0.0, 1.0);
             }
@@ -383,16 +391,27 @@ mod tests {
         let mut e = BackgroundEnvelope::default();
         let (before, mut out) = (vec![0.1f32; 3], vec![0.1f32; 3]);
         e.apply((0, 0), &before, &mut out, dt, 1.0);
-        // a beat light comes on: most of it in the first frame, all of it in three
-        let mut on = vec![0.9f32; 3];
+        // a normal beat light comes on: most of it in the first frame, all of it in three
+        let mut on = vec![0.4f32; 3];
         e.apply((0, 0), &before, &mut on, dt, 1.0);
-        assert!(on[0] > 0.1 + 0.55 * 0.8 && on[0] < 0.9, "attack {}", on[0]);
+        assert!(on[0] > 0.1 + 0.55 * 0.3 && on[0] < 0.4, "attack {}", on[0]);
         for _ in 0..3 {
-            let mut x = vec![0.9f32; 3];
+            let mut x = vec![0.4f32; 3];
             e.apply((0, 0), &before, &mut x, dt, 1.0);
             on = x;
         }
-        assert!((on[0] - 0.9).abs() < 0.02);
+        assert!((on[0] - 0.4).abs() < 0.01, "{}", on[0]);
+        // a big step (the punch-boosted beat at a full meter): never more than ENV_MAX_RISE_PER_SEC x dt (42/255) in one
+        // frame, all of it within 6 frames (200 ms)
+        let mut prev = on[0];
+        for k in 0..6 {
+            let mut x = vec![0.9f32; 3];
+            e.apply((0, 0), &before, &mut x, dt, 1.0);
+            assert!(x[0] - prev <= ENV_MAX_RISE_PER_SEC * dt + 1e-5 && x[0] - prev < 43.0 / 255.0, "frame {k}: rise {}", x[0] - prev);
+            prev = x[0];
+            on = x;
+        }
+        assert!((on[0] - 0.9).abs() < 0.02, "{}", on[0]);
         // it goes off: no cut, a fade to 1/e of the light within 80-150 ms
         let mut t = 0.0;
         loop {

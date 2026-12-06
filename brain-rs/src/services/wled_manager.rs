@@ -786,6 +786,10 @@ impl WledManager {
             let mut last_report: std::collections::HashMap<std::net::IpAddr, std::time::Instant> =
                 std::collections::HashMap::new();
             let mut first = true;
+            // led.out_release_ms: one output envelope per controller (instant attack, exponential release), on the bytes
+            // that go to WLED, as the simulator's live.js does on the frame it sends the bridge
+            let release_ms = led.out_release_ms.clamp(0.0, 300.0);
+            let mut smoothers: Vec<shadow_warrior_led::smooth::OutputSmoother> = Vec::new();
 
             loop {
                 ticker.tick().await;
@@ -810,7 +814,11 @@ impl WledManager {
                     // Frames go out every tick even when nothing changed: WLED leaves
                     // realtime mode REALTIME_TIMEOUT_SEC after the last packet.
                     let t_render = Instant::now();
-                    let rgb = scene.render(idx, strips, &inputs, dt);
+                    let mut rgb = scene.render(idx, strips, &inputs, dt);
+                    if smoothers.len() <= idx {
+                        smoothers.resize_with(idx + 1, || shadow_warrior_led::smooth::OutputSmoother::new(release_ms, 0));
+                    }
+                    smoothers[idx].apply(&mut rgb, dt);
                     let t_send = Instant::now();
                     render_time += t_send - t_render;
                     let mut outcome = SendOutcome::Sent;
@@ -1332,6 +1340,8 @@ fn scene_style(led: &LedConfig) -> SceneStyle {
         fight_ambient: if led.fight_ambient { 1.0 } else { 0.0 },
         strong_echoes: led.strong_echoes,
         punch_flash_ms: led.punch_flash_ms,
+        echo_zone: led.echo_zone / 100.0,
+        echo_fade_ms: led.echo_fade_ms,
         timing_fall_from_led0: led.timing_fall_from_led0,
         meter: shadow_warrior_led::meter::MeterStyle {
             max_tier: led.meter_max_tier,

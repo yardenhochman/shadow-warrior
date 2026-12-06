@@ -60,7 +60,10 @@ export const BRAIN_DEFAULTS = {
   'led.shout_flicker_dir': 1,
   'led.shout_electric': 1,
   'led.strong_echoes': 3,
-  'led.punch_flash_ms': 80,
+  'led.punch_flash_ms': 130,
+  'led.echo_zone': 100,
+  'led.echo_fade_ms': 120,
+  'led.out_release_ms': 60,
   'led.cooldown_light': 1,
   'led.standby_hue': 0,
   'led.standby_period_sec': 6.6,
@@ -214,6 +217,7 @@ export class BrainLeds {
     r.set_fight_fx(Math.round(clamp(live(this.cfg, 'led.strong_echoes'), 0, 6)), (this.cfg.timing_fall_from_led0 ?? 0) >= 1, clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300));
     r.set_meter(Math.round(clamp(live(this.cfg, 'led.meter_max_tier'), 0, 3)), clamp(live(this.cfg, 'led.meter_fill_sec'), 2, 120), clamp(live(this.cfg, 'led.meter_drain_sec'), 0.5, 30),
       clamp(live(this.cfg, 'led.fullstrip_sec'), 0.5, 30), clamp(live(this.cfg, 'led.fullstrip_drain_sec'), 1.5, 30), clamp(live(this.cfg, 'led.fullstrip_min_lit'), 0, 1));
+    r.set_echo_style(clamp(live(this.cfg, 'led.echo_zone'), 5, 100) / 100, clamp(live(this.cfg, 'led.echo_fade_ms'), 0, 300));
   }
 
   /** The FIGHT activity meter (docs/GAME.md "Activity meter"): level 0..1, tier 0..3, palette weights [arcade, storm]; null outside FIGHT. */

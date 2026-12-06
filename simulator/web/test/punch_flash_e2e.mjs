@@ -6,7 +6,7 @@
 // hits), bright (brightest channel >= 0.85), near-white for a strong punch (min/max channel >= 0.7); then the first frame after
 // them is a normal one (not one colour) with the rise low on the strip, and the rise climbs. The flash frames stay under a
 // quarter second (the echoes of a strong or festive punch come later as short flashes of the same kind). One column's own flash
-// length (80 ms) is checked frame-exactly in brain-rs led stage_tests `the_flash_is_the_whole_strip_and_nothing_else_for_its_whole_length`.
+// length (130 ms, the default) is checked frame-exactly in brain-rs led stage_tests `the_flash_is_the_whole_strip_and_nothing_else_for_its_whole_length`.
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --no-picks-commit --port <free port> --host 127.0.0.1 --wled 127.0.0.61
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/punch_flash_e2e.mjs
 // Needs the untracked music/*.mp3 (skips clearly without them).
@@ -54,7 +54,7 @@ for (const drums of [3, 2]) {
     const cmd = (m) => window.sim.engine.onMessage({ type: 'cmd', ...m });
     const { allOn } = await import('./js/controls.js');
     cmd({ cmd: 'controls', state: allOn() });
-    cmd({ cmd: 'tunables', values: { beat_dance: 2, drum_hits: drums, festive_from_power: 40, strong_punch_power: 75, punch_flash_ms: 80 } });
+    cmd({ cmd: 'tunables', values: { beat_dance: 2, drum_hits: drums, festive_from_power: 40, strong_punch_power: 75, punch_flash_ms: 130 } });
     cmd({ cmd: 'sensor', on: true });
   }, drums);
   // FIGHT plays its own song: wait until it is playing (the beat dance and drum hits draw over it)

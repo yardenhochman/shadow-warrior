@@ -159,21 +159,31 @@ One energy bar, **1000 points**.
   Code: js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); tests: test/beatlayer.mjs 7b, 7c and
   test/fight_beat_reach_e2e.mjs. brain-rs ports dance mode with this FIGHT pump (`led.drum_hits` 3; src/led/beat/layer/dance.rs,
   byte-exact against the sim in `led::beat::layer::tests`).
-- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 80 ms,
-  so even one column at 30 fps shows it in 2-3 frames) that is **the whole strip and nothing else** (Yarden 5.12 evening: "the flash
+- **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 130 ms
+  since 6.12, when 80 ms read as a flicker on the real strip; one column at 30 fps shows it in 4 frames) that is **the whole strip and nothing else** (Yarden 5.12 evening: "the flash
   itself, and only it, on the whole strip"): for its length every LED shows one colour, with no preset base, beat dance, drum hit or
   rise under or over it (the led crate replaces the frame, `FightScene::flash_active`; the simulator's JS beat layer and the brain's
   beat layer are kept off the strip meanwhile, and the flash also wins over a fight-start / victory moment). Warm white for a plain
   punch, near-white (the strong colour lifted 85 % toward white) for a strong one; brightness 0.85-1.0 by power; all columns flash
   together. Under WLED's 1800 mA limit a full-strip white stays bright: the bridge's brightness 0.7 and WLED's bus brightness (37) put
-  it near 1 A by estimate. A strong or festive punch's **echoes** are the same kind of flash (whole strip, one colour, 40 ms each,
-  dimmer) after it, in the strong colour. Then a light **rises** from the bottom (LED 0) and **falls** back (since 6.12 a solid **column** from LED 0 that grows to the punch's height and shrinks back, brightest at the top, with a soft head, over the background; Yarden 6.12: "a solid line, without segments". The 5.12-evening 6-LED ring jumped 20-70 LEDs a frame and the home strip, the per-LED max of the sim's five columns whose rises start up to 80 ms apart, showed it as 2-3 separate rings per frame); the rise
+  it near 1 A by estimate. A strong or festive punch's **echoes** follow it in the strong colour, each dimmer than the last: since 6.12 a light
+  over the frame (`led.echo_zone`, 100 % of the strip from LED 0) that holds 65 ms (half the flash) and then fades out over
+  `led.echo_fade_ms` (120 ms) instead of cutting; `echo_fade_ms` 0 with zone 100 brings back the old hard whole-strip blocks. Then a light **rises** from the bottom (LED 0) and **falls** back (since 6.12 a solid **column** from LED 0 that grows to the punch's height and shrinks back, brightest at the top, with a soft head, over the background; Yarden 6.12: "a solid line, without segments". The 5.12-evening 6-LED ring jumped 20-70 LEDs a frame and the home strip, the per-LED max of the sim's five columns whose rises start up to 80 ms apart, showed it as 2-3 separate rings per frame); the rise
   begins when the flash is over (until 5.12 evening it began at 60 % of the flash, inside it, and the flash read as part of the
   wave: "I'm still missing the flash before the upward wave"). Nothing falls between the hit and the end of that (the timing segment below enters only after it). The
   beat and drum lights duck to 10 % while a punch plays and come back over 0.25 s after it. A harder punch rises higher, faster and brighter (weak jab: about 15-45 % of the strip in 0.27 s;
   power 100: 95 % in 0.16 s). It is drawn in the preset's accent colour. A new punch **interrupts** the last one: its flash, rise and
   not-yet-started accents stop, the new punch shows its own flash, and the new rise **starts from the height already lit** so a fast
   combo reads as one motion. The presets' own random per-punch effects are retired (they stay in the code for the effect gallery).
+- **Calm on the real strip (Yarden 5.12 "the lights flicker a bit too much; in the simulator it looks good", 6.12 picks):**
+  besides the 130 ms flash and the fading echoes, every frame on its way to WLED goes through an output envelope,
+  `led.out_release_ms` (60 ms, Yarden's pick): an LED that the next frame dims fades out exponentially instead of cutting,
+  while a rise, a flash or a kick lands on its own frame (instant attack). The brain applies it to the bytes it sends WLED,
+  the simulator to the frame it sends the bridge (the page keeps drawing the raw frame); 0 = off. The PC bridge dithers dim
+  colours spatially (fixed per-LED thresholds: a steady colour shows the same levels on every frame, no 30-60 Hz shimmer;
+  `bridge.py --dither temporal` for the old sigma-delta). Sim-only extras that change nothing at their defaults: `out_floor`
+  (0; dim lights go dark instead of shimmering at the lowest level) and `hat_sparkle` (1; the dance mode's hi-hat twinkle).
+  Mechanics and measurements: brain-rs/docs/LEDS.md "Flicker on the real strip".
 - **Strong punch** (`strong_punch_power`, default 75): the rise is in a colour of its own, the flash echoes as `strong_echoes`
   (3) decaying flashes, and a dissolve of sparks follows at the top of the rise. A bar-full punch's explosion also waits for the top
   of the rise. Accents never follow a weak punch.
@@ -217,8 +227,10 @@ One energy bar, **1000 points**.
   simulator: **neon dojo, storm, retro arcade, ice / ghost, inferno**. FIGHT starts in **inferno** (fire), the activity meter's
   base, instead of a random preset (Yarden 5.12; random only when the fight list leaves inferno out).
 - **Activity meter (Yarden 5.12, brain and simulator, `led/src/meter.rs`):** a hidden meter like the SHOUT bar, big and hard to
-  fill. It fills with sustained punch intensity (power squared times rate: one lucky hit does not move it, medium punches stay
-  around a third however long they go on) and drains within a few seconds without punches. It drives two things:
+  fill. It counts each punch's **scored intensity**, the 0-100 the LEDs flash with: `max(power, 20)` x the timing bonus (a punch
+  below the strong tier stays just under it whatever the bonus; at most 100). Intensity squared times the rate fills it: one
+  lucky hit does not move it, medium punches stay around a third however long they go on. It drains within a few seconds
+  without punches. It drives two things:
   - **The background** (5.12 evening: "around punches the whole strip is lit, by the participation level"; 6.12: "when players
     are hitting and active, the dancing lights fill the WHOLE strip"): the beat dance is the fight's background. Idle it is the
     lower part dancing to the music. It has its own fast follower, not the slow tier level: any punch of power 30+, from anyone,
@@ -229,8 +241,10 @@ One energy bar, **1000 points**.
     `led.fullstrip_drain_sec` (4 s) after the last punch. Growth and drain are eased (smoothstep), no jumps; it ducks less around
     punches while up. Off at `meter_max_tier` 0. Controls: "Punch: flash, rise and fall" → the three "Full strip" sliders. Calm on the real
     strip (Yarden 5.12: the fight flickered on hardware while the sim looked fine): with the meter up, every LED of the dance
-    follows an envelope (35 ms attack, 110 ms release), so beat pumps, dips and pattern steps swell and fade instead of cutting
-    on/off between frames; the only full-strip blink is the punch flash. In the
+    follows an envelope (35 ms attack, 110 ms release; since 6.12 it also rises by at most 1/6 of full per 30 fps frame, so
+    the punch-boosted beat at a full meter swells over 2-4 frames instead of brightening most of the strip in one), so beat
+    pumps, dips and pattern steps swell and fade instead of cutting on/off between frames; the only full-strip blinks are the
+    punch flash and a strong punch's echoes. In the
     wave and instruments modes (`drum_hits` 0-2) its colour follows the tier palette (one scene with the punches); in dance mode
     (`drum_hits` 3, the live pick) the columns keep the song sections' own colours (beatlayer.js has no palette hook yet).
   - **Tiers** (capped by `meter_max_tier`), added one at a time over the normal flash and rise; the punch colours (rise,
@@ -250,7 +264,11 @@ One energy bar, **1000 points**.
   changes nothing, not even the background), `meter_fill_sec` (20: seconds of sustained full-intensity punching to fill it),
   `meter_drain_sec` (3: seconds a full meter takes to empty). With the defaults, punching at power 85-90 twice a second
   reaches tier 1 after 4 s, tier 2 after 10 s, tier 3 (and a full background) after 16-20 s; tier 0 is back about 2.8 s after
-  the last punch. Mechanics: brain-rs/docs/LEDS.md "Activity meter".
+  the last punch of that. `meter_drain_sec` is only the fastest fall: the level never drops below what the punching that
+  just stopped still sustains (its activity fades with a 1.5 s time constant), so harder or faster punching drains slower.
+  It holds full for a moment and tier 0 comes later: power 90 every 0.45 s holds full 0.5 s and reaches tier 0 after about
+  3.4 s, power 100 every 0.3 s holds 1.2 s and reaches tier 0 after about 4.1 s; the level is under 2 % about 6-7 s after the
+  last punch and exactly 0 (the raw dance) up to ~16 s after it. Mechanics: brain-rs/docs/LEDS.md "Activity meter".
 
 ## Error indication
 
@@ -353,8 +371,9 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 |---|---|---|---|---|
 | Length, inactivity end | Fight length; End fight after no punches for | `cfg.fight_duration_sec`, `cfg.fight_inactivity_timeout_sec` | arena_manager.js `fightMonitor` | 180 s, 12 s |
 | Timeout heartbeat | Heartbeat before the fight times out (+ strength); Heartbeat warning before...; mixer `heart` | `ctl/str.sound.heart`, `cfg.fight_inactivity_warn_sec`, `vol.heart` | ambience_live.js `warnLevel` | on, 5 s |
-| Punch base look | Punch effects gallery (base role); Punch: flash, rise and fall; its flash length | `prefs.fxBase`, `ctl/str.light.punchflash`, `cfg.punch_flash_ms` | brainleds.js `punch` | comet, 80 ms |
-| Strong / festive punch | Strong punch: colour and echo (+ Strong punch from power, echoes); Festive punch from power; gallery strong role | `ctl/str.light.strongpunch`, `cfg.strong_punch_power`, `cfg.strong_echoes`, `cfg.festive_from_power`, `prefs.fxrole:*` | brainleds.js `punch`, scoring.js `punchFestivity` | 75, 3, 40 |
+| Punch base look | Punch effects gallery (base role); Punch: flash, rise and fall; its flash length | `prefs.fxBase`, `ctl/str.light.punchflash`, `cfg.punch_flash_ms` | brainleds.js `punch` | comet, 130 ms |
+| Strong / festive punch | Strong punch: colour and echo (+ Strong punch from power, echoes, echo zone and fade); Festive punch from power; gallery strong role | `ctl/str.light.strongpunch`, `cfg.strong_punch_power`, `cfg.strong_echoes`, `cfg.echo_zone`, `cfg.echo_fade_ms`, `cfg.festive_from_power`, `prefs.fxrole:*` | brainleds.js `punch`, scoring.js `punchFestivity` | 75, 3, 100 %, 120 ms, 40 |
+| Strip output | Punch: flash, rise and fall > Strip output: release, dim floor; Lights hit with the drums > hi-hat sparkle | `cfg.out_release_ms`, `cfg.out_floor`, `cfg.hat_sparkle` | live.js `frame` (led crate smooth.rs), main.js `applyBeatGates` | 60 ms, 0, 1 |
 | Bar-full accent | Bar-full explosion; gallery bar-full role | `ctl/str.light.barfull`, `prefs.fxrole:*` | brainleds.js `fightBarFull` | explosion |
 | Timing segment | Timing segment and bonus (+ its sliders) | `ctl/str.light.timing`, `cfg.timing_*` | scoring.js `timingMultiplier` | 1 s, 0.2 s, x1.5 |
 | Beat dance | Lights dance to the beat; Lights hit with the drums | `ctl/str.light.beat`, `ctl/str.light.drums`, `cfg.beat_dance`, `cfg.drum_hits` | beatlayer.js | 2; drums 0 (picks: 2) |

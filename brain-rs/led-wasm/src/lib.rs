@@ -181,10 +181,17 @@ impl LedRenderer {
         self.scene.inputs().set_fx_levels(FxLevels { flash: c(flash), strong: c(strong), timing: c(timing), burst: c(burst), ambient: c(ambient) });
     }
 
-    /// `led.punch_flash_ms` (20..300, default 80: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
+    /// `led.punch_flash_ms` (20..300, default 130: the impact flash of every punch). `led.strong_echoes` (0..6, default 3) and `led.timing_fall_from_led0` (default false: the segment starts at the top, LED n-1,
     /// and falls to LED 0, the bottom the SHOUT bar fills from). A change rebuilds the fight strips (an instant cut).
     pub fn set_fight_fx(&mut self, echoes: u32, fall_from_led0: bool, flash_ms: f32) {
         self.scene.set_fight_fx(echoes, fall_from_led0, flash_ms);
+    }
+
+    /// `led.echo_zone` / 100 and `led.echo_fade_ms` (defaults 1 and 120): the strong punch's echoes cover `zone` (0.05..1) of the
+    /// strip from LED 0 and fade out over `fade_ms` after their hold (0 = cut). 1 and 0 = the old whole-strip blocks. A change
+    /// rebuilds the fight strips.
+    pub fn set_echo_style(&mut self, zone: f32, fade_ms: f32) {
+        self.scene.set_echo_style(zone, fade_ms);
     }
 
     /// A punch flash holds on any column in the last `render`: the frame is one colour on every LED and the beat layer stays off it.
@@ -500,5 +507,28 @@ pub fn moment_name(preset_name: &str, moment_name: &str) -> String {
     match (PresetId::parse(preset_name), Moment::parse(moment_name)) {
         (Some(p), Some(m)) => moments::name(p, m).to_string(),
         _ => String::new(),
+    }
+}
+
+/// Output smoothing of the final strip frame (`shadow_warrior_led::smooth`, `led.out_release_ms`; js/live.js): instant attack,
+/// exponential release of `release_ms` per LED, and a dim-floor snap `floor` (0..255, 0 = off; the sim's `out_floor`).
+#[wasm_bindgen]
+pub struct OutputSmoother(shadow_warrior_led::smooth::OutputSmoother);
+
+#[wasm_bindgen]
+impl OutputSmoother {
+    #[wasm_bindgen(constructor)]
+    pub fn new(release_ms: f32, floor: u32) -> OutputSmoother {
+        OutputSmoother(shadow_warrior_led::smooth::OutputSmoother::new(release_ms, floor.min(255) as u8))
+    }
+
+    pub fn set(&mut self, release_ms: f32, floor: u32) {
+        self.0.set(release_ms, floor.min(255) as u8);
+    }
+
+    /// Smooth one RGB frame in place (`dt` seconds since the previous one) and return it.
+    pub fn apply(&mut self, mut frame: Vec<u8>, dt: f32) -> Vec<u8> {
+        self.0.apply(&mut frame, dt);
+        frame
     }
 }

@@ -7,6 +7,8 @@ use crate::ColumnLayout;
 
 const DT: f32 = 1.0 / 30.0;
 const N: usize = 180;
+/// Frames the default impact flash covers (`led.punch_flash_ms` 130 at 30 fps: frames 0, 33, 67 and 100 ms).
+const FLASH: usize = 4;
 
 fn scene(mode: Mode, preset: Option<PresetId>) -> ArenaScene {
     ArenaScene::new(mode, &SceneStyle::default(), preset)
@@ -121,7 +123,7 @@ fn every_punch_is_a_flash_then_a_rise_then_a_fall() {
 }
 
 /// Yarden 5.12 evening, on the real strip: "the flash itself, and only it, on the whole strip". For the flash's whole length
-/// (80 ms: frames 0, 33 and 67 ms at 30 fps) every one of the 180 LEDs shows one colour, near-white for a strong punch and
+/// (130 ms by default since 6.12: frames 0, 33, 67 and 100 ms at 30 fps) every one of the 180 LEDs shows one colour, near-white for a strong punch and
 /// the punch colour for a weak one, steady and bright, whatever the base (ember and the beat's under-layer, the rise,
 /// echoes). The frame after it is back to normal: the rise starts, from the bottom.
 /// A bug this still misses: a flash that is right in the renderer but cut by the bridge, WLED or the power limiter, or a
@@ -132,9 +134,9 @@ fn the_flash_is_the_whole_strip_and_nothing_else_for_its_whole_length() {
     for (power, strong) in [(30.0f32, false), (55.0, false), (80.0, true), (95.0, true)] {
         let mut sc = fight_rise();
         let fr = after_punch(&mut sc, &l, power, strong, 30);
-        for k in 0..3 {
+        for k in 0..FLASH {
             assert!(fr[k].iter().all(|p| *p == fr[k][0]), "power {power}: frame {k} ({} ms) is one colour on all {N} LEDs", k * 33);
-            assert_eq!(fr[k][0], fr[0][0], "power {power}: the flash holds steady for 67 ms");
+            assert_eq!(fr[k][0], fr[0][0], "power {power}: the flash holds steady for {} ms", (FLASH - 1) * 33);
             let c = fr[k][0];
             assert!(c[0].max(c[1]).max(c[2]) > 0.85, "power {power}: frame {k} is bright: {c:?}");
             let white = c[0].min(c[1]).min(c[2]) / c[0].max(c[1]).max(c[2]);
@@ -143,8 +145,8 @@ fn the_flash_is_the_whole_strip_and_nothing_else_for_its_whole_length() {
             }
         }
         // then the flash is gone: the base frame again, the rise climbing from the bottom
-        assert!(fr[3].iter().any(|p| *p != fr[3][0]), "power {power}: the frame after the flash is the normal one");
-        let tops: Vec<i32> = fr[3..].iter().map(|f| top_lit(f, 0.2)).collect();
+        assert!(fr[FLASH].iter().any(|p| *p != fr[FLASH][0]), "power {power}: the frame after the flash is the normal one");
+        let tops: Vec<i32> = fr[FLASH..].iter().map(|f| top_lit(f, 0.2)).collect();
         let (_, hi) = peak_of(&tops);
         assert!(tops[0] < 100 && hi > tops[0] + 10, "power {power}: then the rise climbs {tops:?}");
     }
@@ -155,7 +157,7 @@ fn a_weak_punch_peaks_lower_and_later_than_a_strong_one() {
     let l = layout();
     let peak = |power: f32| {
         let mut sc = fight_rise();
-        let tops: Vec<i32> = after_punch(&mut sc, &l, power, power >= 75.0, 40).iter().skip(3).map(|f| top_lit(f, 0.2)).collect();
+        let tops: Vec<i32> = after_punch(&mut sc, &l, power, power >= 75.0, 40).iter().skip(FLASH).map(|f| top_lit(f, 0.2)).collect();
         peak_of(&tops)
     };
     let (wf, wh) = peak(25.0);
@@ -184,8 +186,8 @@ fn accents_follow_strong_punches_and_bar_full_only() {
     let means: Vec<f32> = (0..40).map(|k| mean(&frame(&mut sc, &l2, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0); s.inputs().on_burst(1.0) }))).collect();
     let calm = fight_rise();
     drop(calm);
-    let (first_big, _) = means.iter().enumerate().skip(3).find(|(_, m)| **m > 0.5).expect("explosion"); // frames 0-2 are the flash
-    assert!(first_big >= 4, "the explosion starts after the flash and the climb, at frame {first_big}: {means:?}");
+    let (first_big, _) = means.iter().enumerate().skip(FLASH).find(|(_, m)| **m > 0.5).expect("explosion"); // frames 0..FLASH are the flash
+    assert!(first_big > FLASH, "the explosion starts after the flash and the climb, at frame {first_big}: {means:?}");
 }
 
 #[test]
@@ -207,6 +209,9 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     let l = layout();
     let run = |power: f32| {
         let mut sc = fight_rise();
+        // block echoes (echo_fade_ms 0) so each echo is a whole-strip frame to count; the default fading echoes are a
+        // layer over the rise, not a takeover
+        sc.set_echo_style(1.0, 0.0);
         let frames: Vec<Vec<[f32; 3]>> = (0..60)
             .map(|k| frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_festive(power, fest(power), false, 1.0) }))
             .collect();
@@ -221,6 +226,7 @@ fn festivity_grows_from_a_medium_punch_to_the_strong_look() {
     assert_eq!((sp30, fl30), (0, 1), "power 30: plain");
     // festivity 0 draws exactly what a plain scored punch draws
     let mut plain = fight_rise();
+    plain.set_echo_style(1.0, 0.0);
     let p30: Vec<Vec<[f32; 3]>> = (0..60).map(|k| frame(&mut plain, &l, |s| if k == 0 { s.inputs().on_punch_scored(30.0, false, false, 1.0) })).collect();
     assert_eq!(f30, p30, "power 30 = the plain punch, frame for frame");
     let (sp55, fl55, _) = run(55.0);
@@ -249,18 +255,18 @@ fn a_new_punch_interrupts_the_last_and_the_rise_continues_from_the_lit_height() 
     // the second punch's frame has a flash again (lower part)
     let low = |f: &Vec<[f32; 3]>| f[..30].iter().map(|p| p[0]).sum::<f32>() / 30.0;
     assert!(low(&frames[5]) > low(&frames[4]) + 0.1, "flash at 150 ms: {} vs {}", low(&frames[5]), low(&frames[4]));
-    // no snap to the bottom: the lit height right before and after the second punch stays about the same
-    let (before, after) = (top_lit(&frames[4], 0.2), top_lit(&frames[6], 0.2));
+    // no snap to the bottom: the lit height right before the second punch and right after its flash stays about the same
+    let (before, after) = (top_lit(&frames[4], 0.2), top_lit(&frames[5 + FLASH], 0.2));
     assert!(after >= before - 10, "continues from the lit height: {before} -> {after}");
     // exactly one rising front afterwards: one contiguous lit run, still climbing for a few frames
     let runs = |f: &[[f32; 3]]| {
         let on = |p: &[f32; 3]| p[0].max(p[1]).max(p[2]) > 0.2;
         (0..f.len()).filter(|&i| on(&f[i]) && (i == 0 || !on(&f[i - 1]))).count()
     };
-    for k in 9..14 {
+    for k in 5 + FLASH..10 + FLASH {
         assert_eq!(runs(&frames[k]), 1, "one front at frame {k}");
     }
-    let tops: Vec<i32> = (8..11).map(|k| top_lit(&frames[k], 0.2)).collect();
+    let tops: Vec<i32> = (5 + FLASH..8 + FLASH).map(|k| top_lit(&frames[k], 0.2)).collect();
     assert!(tops[2] >= tops[0], "still rising: {tops:?}");
 }
 
@@ -292,9 +298,9 @@ fn by_default_the_segment_starts_at_the_top_led_and_falls_to_led0() {
     let l = layout();
     let mut sc = fight(); // no set_fight_fx: the defaults
     let mut track = Vec::new();
-    for k in 0..30 {
+    for k in 0..31 {
         let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(90.0, false, false, 1.0) });
-        if k < 15 { continue; }
+        if k < 17 { continue; } // the base punch with the default 130 ms flash plays first
         let (i, _) = f.iter().enumerate().skip(4).take(N - 9).max_by(|a, b| a.1[2].partial_cmp(&b.1[2]).unwrap()).unwrap();
         track.push(i);
     }
@@ -473,7 +479,7 @@ fn nothing_falls_between_the_hit_and_the_end_of_the_base_punch() {
     let mut sc = fight();
     for k in 0..16 {
         let f = frame(&mut sc, &l, |s| if k == 0 { s.inputs().on_punch_scored(25.0, false, false, 1.0) });
-        if k < 3 {
+        if k < FLASH {
             continue; // the flash covers the whole strip
         }
         let top = f[(N * 3 / 4)..].iter().map(|p| p[0].max(p[1]).max(p[2])).fold(0.0f32, f32::max);
@@ -812,4 +818,47 @@ fn storm_shout_has_no_rain_above_the_bar() {
         let worst = frames.iter().flat_map(|f| f[edge + 12..].iter().map(lum)).fold(0.0f32, f32::max);
         assert!(worst < 0.12, "level {level}: a lit LED {worst} above the bar edge {edge}");
     }
+}
+
+/// Flicker option B (Yarden 5.12): a strong punch's echoes can be confined to the lower zone and/or fade out instead of taking
+/// the whole strip over in blocks. The frames differ from the same punch without echoes only where the echoes are drawn.
+/// A bug this still misses: whether the faded or lower-zone echo still reads as a stutter on the real strip.
+#[test]
+fn echo_zone_and_fade_leave_the_rest_of_the_strip_alone() {
+    let l = layout();
+    let run = |echoes: u32, zone: f32, fade_ms: f32| -> Vec<Vec<[f32; 3]>> {
+        let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle { strong_echoes: echoes, ..SceneStyle::default() }, None);
+        sc.set_echo_style(zone, fade_ms);
+        for _ in 0..30 {
+            frame(&mut sc, &l, |_| {});
+        }
+        sc.inputs().set_fx_levels(crate::layer::FxLevels { timing: 0.0, ..crate::layer::FxLevels::ON });
+        after_punch(&mut sc, &l, 95.0, true, 24)
+    };
+    let none = run(0, 1.0, 0.0);
+    // blocks (as before): some frame after the impact flash is one colour on every LED
+    let blocks = run(3, 1.0, 0.0);
+    let uniform = |f: &Vec<[f32; 3]>| f.iter().all(|p| *p == f[0]);
+    assert!(blocks.iter().skip(4).any(uniform), "whole-strip echo blocks take the strip over");
+    // lower zone: never a takeover after the impact flash; above the zone the frame is exactly the no-echo frame
+    let zone = run(3, 0.4, 0.0);
+    assert!(!zone.iter().skip(4).any(uniform), "a lower-zone echo is not a takeover");
+    let mut lit = 0;
+    for (k, (a, b)) in zone.iter().zip(&none).enumerate().skip(4) {
+        let diff: Vec<usize> = (0..N).filter(|&i| a[i] != b[i]).collect();
+        if !diff.is_empty() {
+            lit += 1;
+        }
+        assert!(diff.iter().all(|&i| i <= (0.4 * N as f32) as usize + 3), "frame {k}: echo light only in the lower zone, got LEDs {diff:?}");
+    }
+    assert!(lit >= 2, "the echoes still show ({lit} frames differ from no echoes)");
+    // fade: the light after an echo's hold is not zero for a few frames (a cut would be)
+    let fade = run(3, 1.0, 150.0);
+    assert!(!fade.iter().skip(4).any(uniform), "a fading echo is not a takeover");
+    let echo_level = |fr: &[Vec<[f32; 3]>]| -> Vec<f32> { fr.iter().zip(&none).map(|(a, b)| (0..N / 4).map(|i| (a[i][0] - b[i][0]).max(0.0)).sum::<f32>() / (N / 4) as f32).collect() };
+    let lv = echo_level(&fade);
+    let peak = lv.iter().cloned().fold(0.0f32, f32::max);
+    assert!(peak > 0.1, "echo light {lv:?}");
+    let p = lv.iter().position(|&x| x == peak).unwrap();
+    assert!(lv[p + 1] > 0.3 * peak && lv[p + 1] < peak, "after its peak an echo decays, it does not cut: {lv:?}");
 }
