@@ -26,12 +26,18 @@ export const params = [
   { group: 'הבהוב', key: 'depthFast', label: 'עומק בבר מלא', min: 0, max: 1, step: 0.05, def: 0.7 },
   { group: 'חשמל', key: 'elecStyle', label: 'סגנון (0 כבוי, 1 ניצוצות, 2 קשתות, 3 ברק עולה)', min: 0, max: 3, step: 1, def: 3 },
   { group: 'חשמל', key: 'elecAt', label: 'מתחיל ב-', min: 0.1, max: 1, step: 0.01, def: 0.5 },
-  { group: 'חשמל', key: 'elecRate', label: 'כמה ניצוצות בשנייה בבר מלא (סגנונות 1–2 בלבד)', min: 0.5, max: 60, step: 0.5, def: 15 },
+  { group: 'חשמל', key: 'elecPeakAt', label: 'מגיע לשיא ב-', min: 0.1, max: 1, step: 0.01, def: 1 },
+  { group: 'חשמל', key: 'elecEnd', label: 'נפסק ב- (1 = עד הסוף)', min: 0.1, max: 1, step: 0.01, def: 1 },
+  { group: 'חשמל', key: 'elecCurve', label: 'עקומת ההתגברות (1 שווה, 2–3 מתגבר בעיקר בסוף)', min: 0.3, max: 4, step: 0.1, def: 2 },
+  { group: 'חשמל', key: 'elecRate', label: 'כמה ניצוצות בשנייה בבר מלא (סגנונות 1–2 בלבד)', min: 0.5, max: 60, step: 0.5, def: 60 },
   { group: 'חשמל', key: 'elecLife', label: 'משך כל ניצוץ (סגנונות 1–2 בלבד)', min: 0.1, max: 1.5, step: 0.05, def: 0.35 },
   { group: 'חשמל', key: 'elecCrackle', label: 'ריצוד בתוך הקשת (פעמים בשנייה, 0 יציב)', min: 0, max: 20, step: 1, def: 0 },
-  { group: 'ברק עולה (סגנון 3)', key: 'boltRate', label: 'כמה ברקים בשנייה בבר מלא', min: 0.2, max: 10, step: 0.1, def: 1.5 },
-  { group: 'ברק עולה (סגנון 3)', key: 'boltSpeed', label: 'מהירות עלייה (נורות בשנייה)', min: 10, max: 400, step: 5, def: 90 },
-  { group: 'ברק עולה (סגנון 3)', key: 'boltTail', label: 'אורך הזנב (נורות)', min: 2, max: 60, step: 1, def: 14 },
+  { group: 'ברק עולה (סגנון 3)', key: 'boltRate', label: 'כמה ברקים בשנייה בשיא', min: 0.2, max: 10, step: 0.1, def: 3 },
+  { group: 'ברק עולה (סגנון 3)', key: 'boltRateMin', label: 'כמה ברקים בשנייה בהתחלה', min: 0, max: 10, step: 0.1, def: 0.4 },
+  { group: 'ברק עולה (סגנון 3)', key: 'boltRandom', label: 'אקראיות בקצב (0 קבוע, 1 אקראי לגמרי)', min: 0, max: 1, step: 0.05, def: 0.7 },
+  { group: 'ברק עולה (סגנון 3)', key: 'boltSpeedVar', label: 'אקראיות במהירות (±)', min: 0, max: 0.8, step: 0.05, def: 0.3 },
+  { group: 'ברק עולה (סגנון 3)', key: 'boltSpeed', label: 'מהירות עלייה (נורות בשנייה)', min: 10, max: 400, step: 5, def: 225 },
+  { group: 'ברק עולה (סגנון 3)', key: 'boltTail', label: 'אורך הזנב (נורות)', min: 2, max: 60, step: 1, def: 19 },
   { group: 'פיצוץ בסוף', key: 'blast', label: 'משך (שניות, 0 כבוי)', min: 0, max: 5, step: 0.1, def: 1.2 },
 ];
 
@@ -74,14 +80,22 @@ export function render(t, inp, out) {
 
   // Electricity: bright white/blue-white events inside the fill, more often as the bar rises.
   const ec = hexRgb(p.elecColor);
-  if (p.elecStyle > 0 && x >= p.elecAt && lit > 4) {
-    const k = (x - p.elecAt) / Math.max(1e-3, 1 - p.elecAt);
+  if (p.elecStyle > 0 && x >= p.elecAt && x <= p.elecEnd && lit > 4) {
+    // Strength 0..1 from elecAt to elecPeakAt, shaped by elecCurve (higher = the growth comes late).
+    const k = clamp((x - p.elecAt) / Math.max(1e-3, p.elecPeakAt - p.elecAt), 0, 1) ** p.elecCurve;
     if (p.elecStyle === 3) {
       // Rising bolts: a bright head that climbs continuously from LED 0 to the top of the fill, with a fading tail.
-      s.bAcc = (s.bAcc ?? 0.9) + dt * p.boltRate * (0.35 + 0.65 * k);
-      if (s.bAcc >= 1) { s.bAcc -= 0.6 + Math.random() * 0.8; s.arcs.push({ bolt: true, pos: 0, life: 99, age: 0 }); }
+      // Random spacing: the mean gap is 1 / rate; boltRandom blends a fixed gap with an exponential (Poisson) one.
+      const rate = lerp(p.boltRateMin, p.boltRate, k);
+      s.bNext = (s.bNext ?? 0) - dt;
+      if (rate > 0.01 && s.bNext <= 0) {
+        const jitter = lerp(1, -Math.log(1 - Math.random() * 0.999), p.boltRandom);
+        s.bNext = clamp(jitter, 0.12, 5) / rate;
+        const sp = p.boltSpeed * (1 + p.boltSpeedVar * (Math.random() * 2 - 1));
+        s.arcs.push({ bolt: true, pos: 0, life: 99, age: 0, speed: sp });
+      }
     }
-    const rate = p.elecStyle === 3 ? 0 : p.elecRate * (0.25 + 0.75 * k);
+    const rate = p.elecStyle === 3 ? 0 : p.elecRate * (0.15 + 0.85 * k);
     s.eAcc = (s.eAcc ?? 0) + dt * rate;
     while (s.eAcc >= 1) {
       s.eAcc -= Math.random() * 1.2 + 0.4;       // irregular spacing
@@ -89,8 +103,8 @@ export function render(t, inp, out) {
       if (p.elecStyle === 1) s.arcs.push({ at: Math.floor(Math.random() * (lit - 1)), len: 1, life, age: 0 });
       else if (p.elecStyle === 2) { const len = 3 + Math.floor(Math.random() * 6); s.arcs.push({ at: Math.floor(Math.random() * Math.max(1, lit - len)), len, life, age: 0 }); }
     }
-  } else { s.eAcc = 0; }
-  for (const a of s.arcs) if (a.bolt) a.pos += p.boltSpeed * dt;
+  } else { s.eAcc = 0; s.bNext = 0; }
+  for (const a of s.arcs) if (a.bolt) a.pos += (a.speed ?? p.boltSpeed) * dt;
   s.arcs = s.arcs.filter((a) => (a.age += dt) < a.life && (!a.bolt || a.pos - p.boltTail < lit));
 
   for (let i = 0; i < n; i++) {
