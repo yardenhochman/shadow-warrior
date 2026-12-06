@@ -86,19 +86,21 @@ try {
   const caps = {};
   for (const s of ['proto', 'current']) for (const p of [30, 95]) caps[`${s}-${p}`] = await capture(s, p);
   check(caps['proto-95'].some((f) => lit(f) > 120) && caps['proto-30'].every((f) => lit(f) < 80), 'the lab punch reaches the strip (95 rises above LED 120, 30 stays low)');
-  // continuity: every proto frame lights one run from LED 0 (no dark LED below the highest lit one), every lit LED within one duty level of LED 0's
+  // continuity: every proto frame is at most two solid runs (the rise from LED 0, the one timing segment), each LED of a run
+  // within one duty level of the run's first LED, and no other lit LED (no comets, echoes or fragments)
   const pipe = new StripPipe({ bri: (await status()).wled.bus_bri ?? 37 });
   const runOk = (f) => {
-    const lv = pipe.levels(f.rgb); let top = -1;
-    for (let i = 0; i < 180; i++) if (lv[i * 3] | lv[i * 3 + 1] | lv[i * 3 + 2]) top = i;
-    for (let i = 0; i <= top; i++) { for (let c = 0; c < 3; c++) if (Math.abs(lv[i * 3 + c] - lv[c]) > 1) return false; if (!(lv[i * 3] | lv[i * 3 + 1] | lv[i * 3 + 2])) return false; }
+    const lv = pipe.levels(f.rgb), on = (i) => (lv[i * 3] | lv[i * 3 + 1] | lv[i * 3 + 2]) > 0, runs = [];
+    for (let i = 0; i < 180; i++) if (on(i) && (i === 0 || !on(i - 1))) runs.push(i);
+    if (runs.length > 2 || (runs.length === 2 && runs[0] !== 0)) return false;
+    for (const r0 of runs) for (let i = r0; i < 180 && on(i); i++) for (let c = 0; c < 3; c++) if (Math.abs(lv[i * 3 + c] - lv[r0 * 3 + c]) > 1) return false;
     return true;
   };
   for (const p of [30, 95]) {
     const fs = caps[`proto-${p}`].filter((f) => lit(f) > 0);
-    check(fs.length > 5 && fs.every(runOk), `proto rise ${p}: every wire frame is one solid run from LED 0 (${fs.length} lit frames)`);
+    check(fs.length > 5 && fs.every(runOk), `proto rise ${p}: every wire frame is one solid rise from LED 0 plus at most one solid segment (${fs.length} lit frames)`);
     const cur = caps[`current-${p}`].filter((f) => lit(f) > 0);
-    results.push(`info current rise ${p}: ${cur.filter(runOk).length}/${cur.length} wire frames are one solid run`);
+    results.push(`info current rise ${p}: ${cur.filter(runOk).length}/${cur.length} wire frames pass the same check`);
   }
   if (SHOTS) {
     writeFileSync(join(SHOTS, 'rise-wire.json'), JSON.stringify(Object.fromEntries(Object.entries(caps).map(([k, fs]) => [k, fs.map((f) => ({ t: f.t - fs[0]?.t, rgb: Buffer.from(f.rgb).toString('hex') }))]))));
