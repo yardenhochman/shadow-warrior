@@ -160,8 +160,15 @@ for (const k of Object.keys(KINDS)) dark[k] = run(NEW, 'punch', {}, one(k), { fr
   const lowhi = run(NEW, 'punch', P({ v2Low: 0.2, v2High: 0.5 }), [{ t: T0, power: 30 }, { t: 1.0, power: 100 }], { frames: 140, park: 0 });
   const wpk = Math.max(...lowhi.filter((f) => f.t < T0 + 0.036).map((f) => peak(f.F))), spk = Math.max(...lowhi.filter((f) => f.t > 1.0 && f.t < 1.0 + 0.058).map((f) => peak(f.F)));
   check(Math.abs(wpk - 0.2) < 1e-6 && Math.abs(spk - 0.5) < 1e-6, `low / high sliders: weak flash ${wpk.toFixed(2)} (low 0.2), power 100 flash ${spk.toFixed(2)} (high 0.5)`);
-  const lng = run(NEW, 'punch', P({ v2Hold: 100, v2Fade: 60 }), one('strong'), { frames: 140, park: 0 });
-  check(coverMs(lng, DT) > coverMs(d('strong'), DT) + 40, `hold / fade sliders: a longer flash covers longer (${coverMs(lng, DT).toFixed(0)} ms vs ${coverMs(d('strong'), DT).toFixed(0)})`);
+  const lng = run(NEW, 'punch', P({ v2Hold: 80, v2Fade: 40 }), one('strong'), { frames: 140, park: 0 });
+  check(coverMs(lng, DT) > coverMs(d('strong'), DT) + 20, `hold / fade sliders: a longer flash covers longer (${coverMs(lng, DT).toFixed(0)} ms vs ${coverMs(d('strong'), DT).toFixed(0)})`);
+  {   // a second punch inside the first one's flash does not restart it: two strong punches 50 ms apart, and slider maximums
+    const two = run(NEW, 'punch', {}, [{ t: T0, power: 95 }, { t: T0 + 0.05, power: 95 }], { frames: 140, park: 0 }), mx = run(NEW, 'punch', P({ v2Hold: 80, v2Fade: 40 }), [{ t: T0, power: 95 }, { t: T0 + 0.05, power: 95 }], { frames: 140, park: 0 });
+    check(coverMs(two, DT) > 0 && coverMs(two, DT) <= 100, `two strong punches 50 ms apart: the whole strip is covered ${coverMs(two, DT).toFixed(0)} ms (<= 100)`);
+    const hm = V2.PARAMS.filter((q) => q.key === 'v2Hold' || q.key === 'v2Fade').map((q) => q.max);
+    check(hm[0] === 80 && hm[1] === 40, `hold / fade slider maximums are ${hm.join(' / ')} (80 / 40)`);
+    info(`two strong punches 50 ms apart at the slider maximums: cover ${coverMs(mx, DT).toFixed(0)} ms`);
+  }
   // ring: weak has none, medium / strong / beat do
   const after = (res) => res.filter((f) => f.t > T0 + 0.1);
   check(after(d('weak')).every((f) => litCount(f.F) === 0) && after(d('combo')).some((f) => litCount(f.F) > 0), 'weak: nothing after the short flash (no ring, a small kick only); combo: the wave is there');

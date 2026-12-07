@@ -11,7 +11,7 @@
 import { clamp, riseUpSec } from '../fxlib.js';
 import { duckWith } from '../meter.js';
 import { effectTimelineRows } from '../fightfx.js';
-import { PARAMS as V2_PARAMS, fullAmt, kickAt, shapeDance, flashAt, kindOf, addRings, addWave, trace } from '../punchv2.js';
+import { PARAMS as V2_PARAMS, fullAmt, kickAt, shapeDance, flashAt, flashOwners, kindOf, addRings, addWave, trace } from '../punchv2.js';
 const G_L = 'שכבות המכה', G_D = 'עמעום הריקוד בזמן המכה';
 
 export const meta = { title: 'מכה: כל מה שקורה כשמכים בשק', strips: 5, fold: 'max', seqSec: 2.2,
@@ -112,8 +112,8 @@ function renderV2(t, inp, out) {
     for (let i = 0; i < out.length; i++) out[i] += D[i];
   }
   if (p.flash >= 1) {   // the flash: white at `level` over the whole strip, crossfaded away; the strongest one of the recent punches
-    let best = null;
-    for (const pu of pun) { const f = flashAt(t, pu, kindOf(pu, p, fp), p, fp, full); if (f && (!best || f.alpha * f.level > best.alpha * best.level)) best = f; }
+    let best = null; const own = flashOwners(pun, p, fp);
+    for (const pu of pun) { if (!own.has(pu)) continue; const f = flashAt(t, pu, kindOf(pu, p, fp), p, fp, full); if (f && (!best || f.alpha * f.level > best.alpha * best.level)) best = f; }
     if (best) { const a = best.alpha, w = best.level * a; for (let i = 0; i < out.length; i++) out[i] = out[i] * (1 - a) + w; }
   }
   if (p.rise >= 1) {   // the white rings (medium / strong / on the beat) and the combo's wave, added over the dance

@@ -23,15 +23,15 @@ const W = (p) => p.v2 >= 1;   // the `when` of every v2 param: shown only while 
 export const PARAMS = [
   { group: G.on, key: 'v2', label: 'Punch v2 (מכה חדשה)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי: המכה כמו קודם', 'דולק: המכה החדשה'],
     help: 'דולק = המכה החדשה: הבזק קצר ועמום, טבעת שעולה דרך הריקוד, בעיטה לריקוד ואין ירידה. כבוי = בדיוק המראה שהיה (שום ערך שמור לא משתנה). רק במעבדה, עדיין לא במשחק.' },
-  { group: G.flash, key: 'v2Hold', label: 'אחיזת ההבזק, מ״ש (flash hold)', min: 20, max: 150, step: 5, def: 60, when: W, help: 'כמה זמן ההבזק שולט בכל הפס בבהירות מלאה. ההבזק + הדעיכה לא יעברו כ-100 מ״ש.' },
-  { group: G.flash, key: 'v2Fade', label: 'דעיכת ההבזק, מ״ש (flash fade)', min: 0, max: 120, step: 5, def: 30, when: W, help: 'כמה זמן ההבזק נמוג אל הריקוד אחרי האחיזה.' },
+  { group: G.flash, key: 'v2Hold', label: 'אחיזת ההבזק, מ״ש (flash hold)', min: 20, max: 80, step: 5, def: 60, when: W, help: 'כמה זמן ההבזק שולט בכל הפס בבהירות מלאה. מקסימום 80, ועם הדעיכה (עד 40) ההבזק לא עובר 120 מ״ש; בברירת המחדל כ-90. מכה שנוחתת בתוך הבזק קודם לא פותחת הבזק חדש.' },
+  { group: G.flash, key: 'v2Fade', label: 'דעיכת ההבזק, מ״ש (flash fade)', min: 0, max: 40, step: 5, def: 30, when: W, help: 'כמה זמן ההבזק נמוג אל הריקוד אחרי האחיזה (עד 40).' },
   { group: G.flash, key: 'v2Low', label: 'בהירות הבזק חלשה (flash low)', min: 0.05, max: 0.9, step: 0.01, def: 0.35, when: W, help: 'בהירות ההבזק של המכה הכי חלשה, וגם בפס מלא. לעולם לא 1.0.' },
   { group: G.flash, key: 'v2High', label: 'בהירות הבזק חזקה (flash high)', min: 0.05, max: 0.9, step: 0.01, def: 0.68, when: W, help: 'בהירות ההבזק של המכה הכי חזקה. מקסימום 0.9, כדי שלא יסנוור.' },
   { group: G.flash, key: 'v2WeakLen', label: 'אורך הבזק במכה חלשה, % (weak flash length)', min: 20, max: 100, step: 5, def: 60, when: W, help: 'מכה חלשה מבזיקה קצר יותר: האחוז הזה מהאחיזה ומהדעיכה.' },
   { group: G.ring, key: 'v2Thick', label: 'עובי הטבעת, נורות (ring thickness)', min: 1, max: 10, step: 0.5, def: 3, when: W, help: 'כמה נורות רחבה הטבעת הלבנה במכה בינונית.' },
   { group: G.ring, key: 'v2StrongThick', label: 'מכה חזקה: עובי ×', min: 1, max: 3, step: 0.1, def: 1.6, when: W, help: 'מכה חזקה מקבלת טבעת עבה יותר בפקטור הזה.' },
   { group: G.ring, key: 'v2Fast', label: 'מכה חזקה: מהירות ×', min: 1, max: 3, step: 0.1, def: 1.5, when: W, help: 'מכה חזקה מטפסת מהר יותר בפקטור הזה (זמן הטיפוס הרגיל: 0.30 עד 0.16 שניות לפי העוצמה).' },
-  { group: G.ring, key: 'v2Level', label: 'בהירות הטבעת (ring level)', min: 0.1, max: 1, step: 0.05, def: 0.9, when: W, help: 'בהירות הטבעת הלבנה, מתווספת מעל הריקוד.' },
+  { group: G.ring, key: 'v2Level', label: 'בהירות הטבעת (ring level)', min: 0.1, max: 1, step: 0.05, def: 0.9, when: W, help: 'בהירות הטבעת הלבנה, מתווספת מעל הריקוד. הטבעת פס דק שבהיר יותר מההבזק (0.35 עד 0.68), ואפשר להנמיך אותה.' },
   { group: G.ring, key: 'v2Trail', label: 'אורך הזנב, נורות (ring trail)', min: 0, max: 40, step: 1, def: 8, when: W, help: 'זנב דועך מתחת לטבעת בזמן העלייה. 0 = בלי זנב.' },
   { group: G.ring, key: 'v2RingFade', label: 'דעיכה בראש, מ״ש (ring fade at the top)', min: 20, max: 600, step: 10, def: 140, when: W, help: 'בראש העלייה הטבעת נשארת במקומה ונמוגה. היא לא יורדת בחזרה.' },
   { group: G.ring, key: 'v2Height', label: 'גובה העלייה × (ring height)', min: 0.3, max: 1.2, step: 0.05, def: 1, when: W, help: 'מכפיל את הגובה שהטבעת מגיעה אליו (15% מהפס במכה חלשה עד 95% בחזקה מאוד).' },
@@ -46,10 +46,10 @@ export const PARAMS = [
   { group: G.combo, key: 'v2WaveMs', label: 'זמן הגל, מ״ש (wave time)', min: 150, max: 1500, step: 10, def: 500, when: W, help: 'כמה זמן לוקח לגל לעבור את כל הפס.' },
   { group: G.combo, key: 'v2WaveWidth', label: 'רוחב הגל, נורות (wave width)', min: 6, max: 90, step: 1, def: 40, when: W },
   { group: G.combo, key: 'v2WaveLevel', label: 'בהירות הגל (wave level)', min: 0.1, max: 1, step: 0.05, def: 0.9, when: W },
-  { group: G.desc, key: 'v2DescCol', label: 'עמוד העלייה הישן שעולה ויורד (old rise column)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה הראשונה: העמוד שעולה ואז יורד חזרה. ב-Punch v2 כבוי (הטבעת באה במקומו).' },
-  { group: G.desc, key: 'v2DescRing', label: 'הטבעת הלבנה הישנה שחוזרת למטה (old ring fall)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה השנייה: הטבעת של השורה "טבעת לבנה" יורדת בחזרה אחרי העלייה (גם אם מופעלת, הטבעת החדשה לא יורדת).' },
-  { group: G.desc, key: 'v2DescTable', label: 'אפקטי הטבלה (table effects, e.g. the heat ring)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה הרביעית: האפקטים הנוספים שהודלקו בטבלת האפקטים (למשל טבעת החום, שחצייה שלה זזה למטה). ב-Punch v2 כבויים כברירת מחדל, כדי שאף דבר לא ירד.' },
-  { group: G.desc, key: 'v2DescSeg', label: 'פס התזמון הנופל (falling timing segment)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה השלישית: הפס התכלכל שיורד מהראש ל-LED 0 ונותן בונוס תזמון.' },
+  { group: G.desc, key: 'v2DescCol', label: 'עמוד העלייה הישן שעולה ויורד (old rise column)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה 1 (עמוד): העמוד שעולה ואז יורד חזרה. ב-Punch v2 כבוי (הטבעת באה במקומו).' },
+  { group: G.desc, key: 'v2DescRing', label: 'הטבעת הלבנה הישנה שחוזרת למטה (old ring fall)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה 2 (טבעת): הטבעת של השורה "טבעת לבנה" יורדת בחזרה אחרי העלייה (גם אם מופעלת, הטבעת החדשה לא יורדת).' },
+  { group: G.desc, key: 'v2DescTable', label: 'כל טבלת האפקטים, לא רק ירידה (whole effects table, e.g. the heat ring)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה 3 (טבלה): מדליק או מכבה את כל טבלת האפקטים, לא רק תנועה כלפי מטה: כל האפקטים שהודלקו בה (למשל טבעת החום, שחציה התחתון זז למטה). ב-Punch v2 כבויים כברירת מחדל, כדי שאף דבר לא ירד.' },
+  { group: G.desc, key: 'v2DescSeg', label: 'פס התזמון הנופל (falling timing segment)', min: 0, max: 1, step: 1, def: 0, names: ['כבוי', 'דולק'], when: W, help: 'הירידה 4 (פס תזמון): הפס התכלכל שיורד מהראש ל-LED 0 ונותן בונוס תזמון.' },
 ];
 export const KEYS = PARAMS.map((d) => d.key);
 export const GROUPS = Object.values(G);
@@ -95,6 +95,15 @@ export function flashAt(t, pu, kind, p, fp, full) {
   if (a < 0 || a >= hold + fade) return null;
   const alpha = a < hold || fade <= 0 ? 1 : (1 - (a - hold) / fade) ** 2;
   return { alpha, level, hold };
+}
+/** The punches whose flash really starts: one landing inside the flash window of an earlier flashing punch does not start a new flash (its ring / kick / kind still happen), so the whole-strip cover never restarts. */
+export function flashOwners(punches, p, fp) {
+  const own = new Set(); let end = -Infinity;
+  for (const pu of [...punches].sort((a, b) => a.t - b.t)) {
+    if (kindOf(pu, p, fp) === 'combo' || pu.t < end) continue;
+    own.add(pu); end = pu.t + ((p.v2Hold + p.v2Fade) / 1000) * (powerKind(pu, fp) === 'weak' ? p.v2WeakLen / 100 : 1);
+  }
+  return own;
 }
 /** When (seconds after the punch) its ring starts: when the flash is over (hold + fade), so the ring never sits on the flash and nothing is brighter than the ring's level. */
 export const ringStart = (pu, kind, p, fp) => ((p.v2Hold + p.v2Fade) / 1000) * (kind === 'combo' ? 0 : powerKind(pu, fp) === 'weak' ? p.v2WeakLen / 100 : 1);

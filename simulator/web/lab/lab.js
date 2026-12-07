@@ -992,7 +992,7 @@ function v2Tick(dt, cols) {
   coverMeter.add(sim.t, dt, kc >= COVER_FRAC * N, nowPunch?.id);
   const el = $('v2read'); if (!el || !el.isConnected) return;
   const r = v2Read();
-  el.textContent = `המכה האחרונה כיסתה את כל הפס ${r.lastMs.toFixed(0)} מ״ש (יעד: עד 100) · ב-5 השניות האחרונות הריקוד נראה ב-${r.share == null ? '—' : `${Math.round(r.share * 100)}%`} מהפריימים${r.danceOn ? '' : ' (כאן הריקוד כבוי: לשונית FIGHT יחד)'}`;
+  el.textContent = `המכה האחרונה כיסתה את כל הפס ${r.lastMs.toFixed(0)} מ״ש (יעד: עד 100) · ב-5 השניות האחרונות ${r.danceOn ? `הריקוד נראה ב-${r.share == null ? '—' : `${Math.round(r.share * 100)}%`} מהפריימים` : 'הריקוד נראה: —'}${r.danceOn ? '' : ' (כאן הריקוד כבוי: לשונית FIGHT יחד)'}`;
 }
 const v2Read = () => ({ lastMs: coverMeter.lastMs, share: coverMeter.danceShare, danceOn: TRACE.danceOn });
 /** One frame: the model, both sides, and (show) the canvases, the timeline cursor and the strip. `show` false = a replay step (seekTo). */
