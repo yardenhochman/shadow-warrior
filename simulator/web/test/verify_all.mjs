@@ -58,7 +58,7 @@ for (const v of ['LIVE_URL', 'SIM_URL', 'MUSIC_URL', 'SW_LIVE_URL']) {
 const test = (name, kind, cmd, extra = {}) => ({ name, kind, cmd, ...extra });
 const web = (f, extra) => test(f.replace(/\.mjs$/, ''), 'e2e', ['node', `simulator/web/test/${f}`], extra);
 const NODE = ['beatlayer', 'controls', 'cooldown_fade', 'fight_lab_parity', 'fight_stage', 'force_unit', 'heartbeat', 'led_parity', 'no_victory_sound', 'open_choices', 'open_choices_edges', 'picks_safety_check',
-  'rise_shape_parity', 'schedule', 'schedule_parity', 'scoring', 'shout_cap_parity', 'shout_demo', 'shout_fx_parity', 'shout_pad', 'spl_cal', 'standby_parity', 'verify_all_check', 'voice_bank'];
+  'rise_shape_parity', 'schedule', 'schedule_parity', 'scoring', 'shout_cap_parity', 'shout_demo', 'shout_end_timing', 'shout_fx_parity', 'shout_pad', 'spl_cal', 'standby_parity', 'verify_all_check', 'voice_bank'];
 const labDir = join(ROOT, 'simulator/web/lab/test');
 const LAB_NODE = readdirSync(labDir).filter((f) => /_check\.mjs$/.test(f)).map((f) => f.replace(/\.mjs$/, ''));
 const LAB_E2E = readdirSync(labDir).filter((f) => /_e2e\.mjs$/.test(f)).map((f) => f.replace(/\.mjs$/, ''));
