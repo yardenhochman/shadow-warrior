@@ -1,7 +1,7 @@
 // The explosion sound lands with the light (Yarden 6.12: in SHOUT, when the bar fills, the explosion plays on the strip and
 // its sound comes only after it). The SHOUT end sequence (led::shout_fx: blackouts, fireball, mushroom, fireworks) plays
 // between the full bar and FIGHT; the fight-start sound ('blast' by default) must hit on the fireball's first frame, not at
-// FIGHT entry ~4.7 s later. The engine page (?engine=1&picks=0) runs in this test's own headless Chromium on a test bridge
+// FIGHT entry ~4 s later. The engine page (?engine=1&picks=0) runs in this test's own headless Chromium on a test bridge
 // (this page IS the engine: it drives the bridge's strip), so every clock is read inside it: performance.now() for the
 // renderer's frames (LedRenderer.render, with shout_end_age(0) after each) and the frames sent to the bridge, and the
 // AudioContext time of the explosion's hit (the start() of the blast's 2.4 s hit buffer at half speed) mapped to

@@ -22,7 +22,7 @@ fn defaults_are_yardens_tuned_values() {
     assert_eq!((p.cap_on, p.cap_max_lift, p.cap_base_lift, p.cap_rise_ms, p.cap_fall_ms), (1.0, 0.1, 0.35, 80.0, 350.0));
     assert_eq!(p.cyc_c3, hex_rgb("#40ff14").unwrap());
     // blinks 2 / 2.7 Hz + fireball + mushroom + fireworks
-    assert!((p.end_sec() - (2.0 / 2.7 + 0.45 + 1.0 + 2.5)).abs() < 1e-5, "{}", p.end_sec());
+    assert!((p.end_sec() - (2.0 / 2.7 + 0.225 + 0.5 + 2.5)).abs() < 1e-5, "{}", p.end_sec());
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn end_sequence_phases_timings_and_blackout_rate() {
         assert_eq!(phases, [EndPhase::Blink, EndPhase::Fireball, EndPhase::Mushroom, EndPhase::Fireworks], "{blink_hz}");
         assert_eq!(blackouts, 3, "{blink_hz} Hz");
         assert!(fx.blast_age().is_none(), "the sequence ends after end_sec");
-        assert!((end - (3.0 / blink_hz.min(3.0) + 0.45 + 1.0 + 2.5)).abs() < 1e-4);
+        assert!((end - (3.0 / blink_hz.min(3.0) + 0.225 + 0.5 + 2.5)).abs() < 1e-4);
     }
 }
 
