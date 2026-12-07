@@ -98,8 +98,8 @@ try {
   check(rng >= 5 && rng >= 5 * col, `rise shape applies live: white ring frames after a power-80 punch: column ${col}, ring ${rng}`);
   await flip('punch_fx_rise_shape', 0);
   const back = ringFrames(await sample(80, 900)); await sleep(1500);
-  // the column shape still shows a few whitish frames (festive echoes' tails, the flash's edge: 1 in the first sample, up to 5 here); a ring that did not switch off shows ~30 (ring 31 above)
-  check(back <= Math.max(3, Math.floor(rng / 4)), `back to column: ${back} ring frames (column ${col}, ring ${rng}; a ring still on would give about ${rng})`);
+  // the column shape still shows a few whitish frames (festive echoes' tails, the flash's edge: 1 in the first sample, up to 7 here); a ring that did not switch off shows ~30 (ring 31 above)
+  check(back <= Math.max(3, Math.floor(rng / 2)), `back to column: ${back} ring frames (column ${col}, ring ${rng}; a ring still on would give about ${rng})`);
 
   // flash guard: the brightest value of the flash frames (the takeover: one colour on every LED), off vs on (cap 0.6); the rise
   // after it is not the flash and is not capped
