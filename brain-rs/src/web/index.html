@@ -186,6 +186,15 @@
                     <div class="health-list" id="deviceHealth">
                         <div class="health-empty">Waiting for status...</div>
                     </div>
+                    <h3 class="health-heading">Station clock</h3>
+                    <div class="health-list" id="stationClock">
+                        <div class="health-row">
+                            <div class="health-fact"><span class="health-k">Pi time</span><span class="health-v" id="clockPi">...</span></div>
+                            <div class="health-fact"><span class="health-k">This device</span><span class="health-v" id="clockBrowser">...</span></div>
+                            <div class="health-note" id="clockDiff"></div>
+                            <button type="button" class="btn btn-secondary btn-small" id="clockSetBtn">Set Pi clock to this device's time</button>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- Hardware Discovery & Management -->

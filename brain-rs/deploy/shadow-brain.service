@@ -14,6 +14,10 @@ StartLimitIntervalSec=0
 Type=simple
 User=@USER@
 Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+# The dashboard sets the station clock (POST /api/system/time; no RTC, no NTP on-site). That is the only
+# privilege the brain has; the bounding set drops everything else. Redeploy (just deploy) to pick it up.
+AmbientCapabilities=CAP_SYS_TIME
+CapabilityBoundingSet=CAP_SYS_TIME
 WorkingDirectory=/opt/shadow-brain
 ExecStart=/opt/shadow-brain/shadow-warrior-brain
 # always, not on-failure: any exit but `systemctl stop` is a dead game (a panic exits 101, see

@@ -1,5 +1,6 @@
 pub mod arena;
 pub mod audio;
+pub mod system;
 pub mod status;
 pub mod discovery;
 pub mod schedule;

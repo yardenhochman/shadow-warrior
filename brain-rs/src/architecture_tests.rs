@@ -199,6 +199,9 @@ fn dashboard_literals_match_their_rust_sources() {
 
     // Master volume: the slider posts to a registered route and stops at the Rust cap.
     assert!(js.contains("'/api/audio/volume'") && read("src/main.rs").contains("\"/api/audio/volume\""), "volume route vs dashboard");
+    // Station clock: the dashboard posts to a registered route, and the unit grants the capability it needs.
+    assert!(js.contains("'/api/system/time'") && read("src/main.rs").contains("\"/api/system/time\""), "clock route vs dashboard");
+    assert!(read("deploy/shadow-brain.service").contains("AmbientCapabilities=CAP_SYS_TIME"), "unit must grant CAP_SYS_TIME");
     let cap = crate::services::audio_output::MAX_VOLUME_PCT;
     assert!(js.contains(&format!("const VOLUME_MAX = {cap};")), "app.js VOLUME_MAX vs audio_output::MAX_VOLUME_PCT");
 

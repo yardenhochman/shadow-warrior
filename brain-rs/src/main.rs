@@ -499,6 +499,7 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/audio/record/stop", post(api::audio::record_stop))
         .route("/api/audio/record/status", get(api::audio::record_status))
         .route("/api/audio/volume", post(api::audio::volume_set))
+        .route("/api/system/time", get(api::system::time_get).post(api::system::time_set))
         .route("/api/audio/tuning", get(api::audio::tuning_get).post(api::audio::tuning_set))
         .route("/api/audio/tuning/reset", post(api::audio::tuning_reset))
         .route("/api/audio/tuning/save", post(api::audio::tuning_save))

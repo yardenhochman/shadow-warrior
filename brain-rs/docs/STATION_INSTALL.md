@@ -287,9 +287,16 @@ On your build machine (podman machine running; `just image` once):
       restart). It has no clock dependency: nothing waits for NTP or `network-online`. Check the PipeWire recovery on a laptop with
       `deploy/pipewire_restart_check.sh <brain binary>` (private PipeWire, touches no real audio).
 - [ ] Set the station's clock when it has no internet (the Orange Pi has no battery RTC and no NTP source on-site;
-      it restarts from the last time it saved, so it is stale by however long it was off). From a laptop whose clock is right:
-      `ssh warrior@<host> "sudo date -u -s @$(date +%s)"`. Check with `ssh warrior@<host> date`. Redo it after any
-      power loss that lasted a while. The event day track filter uses the date.
+      it restarts from the last time it saved, so it is stale by however long it was off). Primary way: open the
+      dashboard on a phone, Hardware tab, "Station clock", press "Set Pi clock to this device's time" (it shows how far
+      the Pi is off; a warning appears over 2 minutes). It calls `POST /api/system/time` `{"epoch_ms": <ms>}`
+      (`GET` returns the Pi's `epoch_ms`); the brain sets the system clock and logs the step.
+      Fallback, from a laptop whose clock is right: `ssh warrior@<host> "sudo date -u -s @$(date +%s)"`.
+      Check with `ssh warrior@<host> date`. Redo it after any power loss that lasted a while. The event day track
+      filter uses the date.
+      The button needs the service to hold `CAP_SYS_TIME` (`AmbientCapabilities=` in `deploy/shadow-brain.service`,
+      installed by `just deploy`). A station deployed before that was added keeps the old unit: run `just deploy` again,
+      otherwise the button answers "the brain service needs CAP_SYS_TIME" and only the ssh command works.
 - [ ] The service starts with no network and no microphone (verified); missing devices
       show up as errors under `hardware` in `GET /api/state`.
 - [ ] Stop it with `sudo systemctl stop shadow-brain` (SIGTERM): the brain then

@@ -156,6 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderLoading(false);
     renderConnection();
     refreshState();
+    initStationClock();
     connectEventStream();
     connectLogStream();
     startUpdateLoop();
@@ -891,6 +892,52 @@ function volumeRow(v) {
         paintVolume(ctl);
     }
     return ctl.root;
+}
+
+// ---- Station clock -----------------------------------------------------------------
+// The Pi has no RTC and no NTP on-site: show its time against this device's and set it from here
+// (POST /api/system/time). The epoch is read at click time, not at page load.
+const CLOCK_WARN_MS = 2 * 60 * 1000;
+const clockState = { piMs: null, fetchedAt: 0 };
+function fmtClockDiff(ms) {            // ms = this device minus the Pi; > 0: the Pi is behind
+    const abs = Math.abs(ms);
+    if (abs < 1500) return 'Pi clock matches this device';
+    const d = Math.floor(abs / 86400000), h = Math.floor((abs % 86400000) / 3600000);
+    const m = Math.floor((abs % 3600000) / 60000), s = Math.floor((abs % 60000) / 1000);
+    const parts = d ? [`${d} d`, `${h} h`] : h ? [`${h} h`, `${m} min`] : m ? [`${m} min`, `${s} s`] : [`${s} s`];
+    return `Pi is ${parts.join(' ')} ${ms > 0 ? 'behind' : 'ahead'}`;
+}
+function paintStationClock() {
+    const pi = $('clockPi'), me = $('clockBrowser'), diff = $('clockDiff');
+    if (!pi || !me || !diff) return;
+    const now = Date.now();
+    me.textContent = new Date(now).toLocaleString();
+    if (clockState.piMs == null) { pi.textContent = 'unknown'; diff.textContent = ''; diff.className = 'health-note'; return; }
+    const piNow = clockState.piMs + (performance.now() - clockState.fetchedAt);
+    pi.textContent = new Date(piNow).toLocaleString();
+    const delta = now - piNow;
+    const bad = Math.abs(delta) > CLOCK_WARN_MS;
+    diff.textContent = bad ? `${fmtClockDiff(delta)}: set it before the event (the music day filter uses the date)` : fmtClockDiff(delta);
+    diff.className = 'health-note ' + (bad ? 'warn' : 'ok');
+}
+async function refreshStationClock() {
+    try {
+        const d = await api('GET', '/api/system/time');
+        clockState.piMs = d.epoch_ms; clockState.fetchedAt = performance.now();
+    } catch (e) {
+        clockState.piMs = null;
+    }
+    paintStationClock();
+}
+function initStationClock() {
+    const btn = $('clockSetBtn');
+    if (!btn) return;
+    btn.addEventListener('click', () => runAction(btn, () => api('POST', '/api/system/time', { epoch_ms: Date.now() }), {
+        label: 'Set Pi clock', key: 'station-clock',
+        success: () => { toast('Pi clock set', { kind: 'ok' }); refreshStationClock(); },
+    }));
+    refreshStationClock();
+    setInterval(paintStationClock, 1000);
 }
 
 // Update statistics

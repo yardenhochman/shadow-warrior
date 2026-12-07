@@ -113,6 +113,29 @@ try {
   const tuneBoot = await (await fetch(`${BASE}/api/audio/tuning`)).json();
   check(!!tuneBoot.data, 'test brain runs with built-in defaults (no seeded hardware)');
 
+  // Station clock: rendered from GET /api/system/time. The set button is only ever clicked with
+  // /api/system/time intercepted in the browser: the throwaway brain must never set a real clock.
+  check((await text('#clockDiff')).includes('matches'), 'station clock row shows the brain time next to this device');
+  let clockPost = null;
+  const piThen = Date.now() - (41 * 3600 * 1000);
+  await page.route('**/api/system/time', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      clockPost = JSON.parse(req.postData());
+      await route.fulfill({ json: { success: true, data: { old_epoch_ms: piThen, new_epoch_ms: clockPost.epoch_ms } } });
+    } else {
+      await route.fulfill({ json: { success: true, data: { epoch_ms: piThen } } });
+    }
+  });
+  const clickedAt = Date.now();
+  await page.locator('#clockSetBtn').click();
+  await page.waitForFunction(() => document.getElementById('clockDiff').textContent.includes('behind'));
+  check(clockPost && Number.isInteger(clockPost.epoch_ms) && clockPost.epoch_ms >= clickedAt && clockPost.epoch_ms <= Date.now(),
+    'clock button sends the device time as an integer epoch_ms taken at click time');
+  check((await text('#clockDiff')).includes('1 d 17 h behind') && await page.locator('#clockDiff.warn').count() === 1,
+    'clock difference over 2 minutes shows "Pi is 1 d 17 h behind" with a warning');
+  await page.unroute('**/api/system/time');
+
   // presence toggle: pending + optimistic, then reconciled by PresenceStatus
   await page.route('**/api/arena/presence', async (r) => { await sleep(900); await r.continue(); });
   await page.click('text=Enter Arena');
