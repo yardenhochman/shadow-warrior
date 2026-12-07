@@ -27,7 +27,7 @@ wasm_out := "../simulator/web/js/led-wasm"
 # Uses the wasm-bindgen CLI from mise, or $WASM_BINDGEN when set (CI).
 wasm:
     cargo build -p shadow-warrior-led-wasm --target wasm32-unknown-unknown --profile wasm
-    ${WASM_BINDGEN:-mise x ubi:wasm-bindgen/wasm-bindgen@{{wasm_bindgen}} -- wasm-bindgen} --target web --no-typescript \
+    ${WASM_BINDGEN:-mise x github:wasm-bindgen/wasm-bindgen@{{wasm_bindgen}} -- wasm-bindgen} --target web --no-typescript \
         --remove-name-section --remove-producers-section --out-dir {{wasm_out}} \
         ${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/wasm/shadow_warrior_led_wasm.wasm
     ./deploy/led_wasm_stamp.sh > {{wasm_out}}/SOURCES.sha256

@@ -91,3 +91,9 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# macOS: the default release strip of proc-macro dylibs makes Apple's ld write a misaligned
+# string table, and dlopen refuses to load libsqlx_macros ("mis-aligned LINKEDIT string pool").
+# Host-only (proc macros, build scripts): the target binary is unchanged.
+[profile.release.build-override]
+strip = "none"
