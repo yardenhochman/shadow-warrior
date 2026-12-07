@@ -33,11 +33,15 @@ async function open(ctxOpts, clipsPresent) {
     : route.fulfill({ status: 404, body: 'not found' })));
   await page.goto(`${URL}#shout`);
   await page.waitForFunction(() => window.sim?.pad?.recorded, null, { timeout: 15000 });
+  await page.evaluate(() => window.sim.section('shout')); await sleep(300); // the panel is one view with sections (5567424): the pad bank is in the 'shout' one
   return { ctx, page };
 }
 const note = (page) => page.textContent('#padBankNote');
+// the pad is scrolled to the middle of the panel before every press: window.sim.section('shout') leaves the pad's top under the panel's sticky state header
+// (STANDBY / Stop installation / FORCE rows, 182 px at 1280x900), so a press at 90 % of the pad's height lands on that header (7.12: product note, not changed)
+const padBox = async (page) => { await page.evaluate(() => document.getElementById('padArea').scrollIntoView({ block: 'center' })); await sleep(150); return (await page.$('#padArea')).boundingBox(); };
 async function hold(page, yFrac, ms) {
-  const box = await (await page.$('#padArea')).boundingBox();
+  const box = await padBox(page);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height * (1 - yFrac)); await page.mouse.down();
   await sleep(ms); await page.mouse.up(); await sleep(1500);
   return page.evaluate(() => window.sim.pad.records[0] || null);
@@ -83,7 +87,7 @@ try {
     check(syn && syn.f0_hz > 0 && !syn.clip, `synth record has f0 ${syn?.f0_hz} Hz again`);
     // local mode readout: the detector's dB above the floor (not the pad's dBFS) and its shout state
     const readout = async (yFrac) => {
-      const box = await (await page.$('#padArea')).boundingBox();
+      const box = await padBox(page);
       await page.mouse.move(box.x + box.width / 2, box.y + box.height * (1 - yFrac)); await page.mouse.down(); await sleep(900);
       const r = await page.evaluate(() => ({ db: document.getElementById('padDb').textContent, tag: document.getElementById('padShout').textContent, on: document.getElementById('padShout').classList.contains('on'), out: document.getElementById('padOut').textContent }));
       await page.mouse.up(); await sleep(1200);

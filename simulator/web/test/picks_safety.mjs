@@ -61,11 +61,20 @@ export function makeScratchCopy(srcRoot) {
   // the audio is gitignored (music/*.mp3, untracked), so the copy above lacks it and the music tests (fight_beat_reach_e2e,
   // rehearsal_e2e) skip: hard-link the files in after the commit (a symlink is not served: the bridge's static route has
   // follow_symlinks=False). Read only for the tests; nothing writes into music/. Not linkable (other disk): the test skips, as before.
-  try { for (const f of readdirSync(join(srcRoot, 'music'))) { const t = join(dir, 'music', f); if (/\.mp3$/i.test(f) && !existsSync(t)) { mkdirSync(join(dir, 'music'), { recursive: true }); try { linkSync(join(srcRoot, 'music', f), t); } catch (e) { console.log(`scratch copy: cannot link ${f} (${e.code}); music tests will skip`); break; } } } } catch { /* no music dir */ }
+  // the same for the other untracked media the e2e tests read: the music candidates (music_candidates, music_review) and the voice bank's clips
+  let warned = false;
+  for (const [sub, re] of [['music', /\.mp3$/i], ['music/candidates', /\.mp3$/i], ['sounds/voice-bank/clips', /./]]) {
+    let names = []; try { names = readdirSync(join(srcRoot, sub)); } catch { continue; }
+    for (const f of names) {
+      const t = join(dir, sub, f); if (!re.test(f) || existsSync(t) || !statSync(join(srcRoot, sub, f)).isFile()) continue;
+      mkdirSync(join(dir, sub), { recursive: true });
+      try { linkSync(join(srcRoot, sub, f), t); } catch (e) { if (!warned) console.log(`scratch copy: cannot link ${sub}/${f} (${e.code}); the tests that need the media will skip`); warned = true; break; }
+    }
+  }
   return dir;
 }
 
-// opts: { port (default free, never 8091/19400), wled (default 127.0.0.3), commit (false), srcRoot }
+// opts: { port (default free, never 8091/19400), wled (default 127.0.0.3), busBri (bridge --bus-bri), commit (false), srcRoot }
 export async function startScratchBridge(opts = {}) {
   const srcRoot = opts.srcRoot || join(HERE, '..', '..', '..');
   const root = makeScratchCopy(srcRoot);
@@ -77,6 +86,7 @@ export async function startScratchBridge(opts = {}) {
     // ~/.local/state/sw-bridge, which is the live bridge's (a lab test on a scratch bridge could overwrite his saved store there)
     '--state-dir', join(root, '.bridge-state')];
   if (!opts.commit) args.push('--no-picks-commit');
+  if (opts.busBri) args.push('--bus-bri', String(opts.busBri));
   const proc = spawn('uv', args, { env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   const log = []; proc.stdout.on('data', (d) => log.push(String(d))); proc.stderr.on('data', (d) => log.push(String(d)));
   const url = `http://127.0.0.1:${port}/`;

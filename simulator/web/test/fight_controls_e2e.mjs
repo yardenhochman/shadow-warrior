@@ -27,19 +27,20 @@ async function measure(ctl) {
   await page.evaluate(() => { const s = window.sim.sfx; if (!s.enabled) document.getElementById('soundBtn').onclick(); s.ensure(); s.ctx?.resume?.(); });
   const peak = async (ms) => page.evaluate(async (ms) => {
     const { stripFrame } = await import('./js/live.js');
-    let m = 0; const end = performance.now() + ms;
-    while (performance.now() < end) { const out = stripFrame(window.sim.rig, 180, false, new Uint8Array(540)); for (const v of out) m = Math.max(m, v); await new Promise((r) => setTimeout(r, 30)); }
+    let m = 0, sum = 0; const t0 = performance.now(), end = t0 + ms;
+    while (performance.now() < end) { const first = performance.now() - t0 < 700, out = stripFrame(window.sim.rig, 180, false, new Uint8Array(540)); for (const v of out) { m = Math.max(m, v); if (first) sum += v; } await new Promise((r) => setTimeout(r, 30)); }
+    window.__sum = sum; // of the first 700 ms; // the total light over the window: the peak saturates at 255 for every punch (the white impact flash)
     return m;
   }, ms);
   await page.evaluate(() => window.sim.jump('FIGHT')); await sleep(3500); // past the fight-start explosion, music running
   const music = await page.evaluate(() => !!(window.sim.sfx.music || window.sim.playlist?.playing));
   const quiet = await peak(2500);
-  await page.evaluate(() => window.sim.punch(30)); const weak = await peak(700); await sleep(2200);
-  await page.evaluate(() => window.sim.punch(90)); const strong = await peak(1200); await sleep(2500);
+  await page.evaluate(() => window.sim.punch(30)); const weak = await peak(700); const weakSum = await page.evaluate(() => window.__sum); await sleep(2200);
+  await page.evaluate(() => window.sim.punch(90)); const strong = await peak(1200); const strongSum = await page.evaluate(() => window.__sum); await sleep(2500);
   await page.evaluate(() => window.sim.shoutFor(900)); const shout = await peak(1500);
   const st = await page.evaluate(() => window.sim.state);
   await ctx.close();
-  return { quiet, weak, strong, shout, music, st, ids };
+  return { quiet, weak, strong, weakSum, strongSum, shout, music, st, ids };
 }
 
 const def = await measure(null);
@@ -66,7 +67,7 @@ check(noBeat.quiet === 0, `default minus beat, drums and voice layers: dark betw
 const quietLit = lights.filter((id) => solo[id].quiet > 4);
 check(quietLit.every((id) => ['light.beat', 'light.drums', 'light.fightlook'].includes(id)), `between punches only the music layers (and the off-by-default FIGHT look) light the strip: ${quietLit.join(', ') || 'none'}`);
 check(solo['light.punchflash'].weak > 40 && solo['light.punch'].weak === 0, 'the base punch effect is the "flash, rise and fall" item (under the punch master); the master alone draws nothing');
-check(def.weak > 40 && def.strong > def.weak, `defaults: a weak punch lights the strip, a strong one brighter (${def.weak}, ${def.strong})`);
+check(def.weak > 40 && def.strong >= def.weak && def.strongSum > 1.15 * def.weakSum, `defaults: a weak punch lights the strip, a strong one more (peak ${def.weak} / ${def.strong}: both 255 with the white impact flash; total light in the first 700 ms ${def.weakSum} / ${def.strongSum})`);
 const shoutLit = lights.filter((id) => solo[id].shout > 4 && solo[id].quiet <= 4);
 console.log(`shouting in FIGHT also lights the strip through: ${shoutLit.join(', ') || 'nothing'}`);
 for (const r of results) console.log(r);

@@ -161,7 +161,7 @@ for (const v of VIEWS) {
     check(await page.evaluate(() => document.querySelector('#params .pnomatch').hidden), `${tag('shout')}: ... and it goes away with the search`);
     // card reset
     await page.evaluate(() => { const c = [...document.querySelectorAll('#params .pcard')].find((x) => x.querySelector('.prm[data-key=whiten]')); c.querySelector('.creset').click(); }); await sleep(200);
-    check((await stored(page, 'shout', 'whiten')) === 0 && (await stored(page, 'shout', 'flickStyle')) === fs, `${tag('shout')}: "reset card" resets that card's params only (whiten back to 0, flickStyle in another card stays 1)`);
+    check((await stored(page, 'shout', 'whiten')) === 0.42 && (await stored(page, 'shout', 'flickStyle')) === fs, `${tag('shout')}: "reset card" resets that card's params only (whiten back to its default 0.42, flickStyle in another card stays 1)`);
     // live sync from the other device
     await page.evaluate(() => { const s = window.lab.store.get('swlab:p:shout') || {}; s.whiten = 0.6; s.flickStyle = 3; s.fillColor = '#12ab34'; window.lab.store.set('swlab:p:shout', s); window.lab.applyRemote(['swlab:p:shout']); }); await sleep(400);
     const live = await page.evaluate(() => ({ num: document.querySelector('#params .prm[data-key=whiten] .num').value, on: [...document.querySelectorAll('#params .prm[data-key=flickStyle] [role=radio]')].findIndex((x) => x.getAttribute('aria-checked') === 'true'), hex: document.querySelector('#params .prm[data-key=fillColor] .hex').textContent }));
@@ -192,8 +192,11 @@ for (const v of VIEWS) {
     await page.click('#params .prm[data-key=maxExtra] .stpb:first-of-type'); await sleep(150); await page.click('#params .prm[data-key=maxExtra] .stpb:first-of-type'); await sleep(150);
     check((await stored(page, 'fight', 'maxExtra')) === Math.max(0, (m0 ?? 1) - 1), `${tag('מכה')}: "−" lowers it`);
     // the effects table: on switch + dual power range + colour swatch picks "manual colours"
+    // the heat ring is on by default since 7.12 (power 75+, as in the game): its card switch turns it off, and on again
     await page.click('#fxon-heat'); await sleep(150);
-    check((await stored(page, 'fight', 'x_heat_on')) === 1, `${tag('מכה')}: the heat ring's card switch turns it on`);
+    check((await stored(page, 'fight', 'x_heat_on')) === 0, `${tag('מכה')}: the heat ring (on by default) is turned off by its card switch`);
+    await page.click('#fxon-heat'); await sleep(150);
+    check((await stored(page, 'fight', 'x_heat_on')) === 1, `${tag('מכה')}: the heat ring's card switch turns it on again`);
     await page.evaluate(() => { const c = document.getElementById('fx-heat'); if (!c.classList.contains('open')) c.querySelector('.ctog').click(); });
     await page.evaluate(() => { const r = document.getElementById('fxs-heat-pFrom'); r.value = '40'; r.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(150);
     check((await stored(page, 'fight', 'x_heat_pFrom')) === 40, `${tag('מכה')}: the heat ring's power range low thumb sets x_heat_pFrom`);

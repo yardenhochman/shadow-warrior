@@ -16,13 +16,23 @@
 // "SKIP:", e.g. no music/*.mp3). Exit 0 only when no row failed. Full logs per test in the log dir (default ~/.cache/sw-verify/<time>).
 // A bug this still misses: the real rig (WLED strip, PipeWire speakers, the BLE bag), a browser that is not chromium, and what a person sees or hears.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync, createWriteStream } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync, createWriteStream, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startScratchBridge, picksSafety, LIVE_CHECKOUT } from './picks_safety.mjs';
+
+// `just` and `cargo` are mise shims; they error with "No version is set" when no global default is set. Fall back to `mise x just@<installed> rust@<installed> -- just`.
+function justCmd() {
+  const ok = spawnSync('just', ['--version'], { encoding: 'utf8' });
+  if (ok.status === 0 && spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status === 0) return ['just'];
+  const ver = (tool) => (spawnSync('mise', ['ls', '--installed', tool], { encoding: 'utf8' }).stdout.match(new RegExp(`${tool}\\s+(\\d+\\.\\d+\\.\\d+)`)) || [])[1];
+  const [j, r] = [ver('just'), ver('rust')];
+  console.log(`note: the just / cargo shims do not run without a mise default; using mise x just@${j} rust@${r}`);
+  return j && r ? ['mise', 'x', `just@${j}`, `rust@${r}`, '--', 'just'] : ['just'];
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -57,13 +67,15 @@ const NOT_RUN = {
   brain: 'needs a running brain-rs at :8090 (brain-rs/src/web/test/dashboard.mjs covers the dashboard; `just dashboard-test`)',
   live: 'needs the hardware bridge at :8090 and a WLED strip',
   beat_video: 'tool (renders an mp4), takes arguments',
+  music_candidates: 'a review-round tool: needs open candidate tracks (music/candidates.tsv has none since the rounds ended 5.12) and a bridge on a copy of the music dir',
+  music_review: 'a review-round tool: needs the pre-review segments.json with 10 flagged rows (git show c3ae41c:music/segments.json) on a bridge started with SW_MUSIC_DIR',
   lab_vs_game_verify: 'report tool: run below against an EMPTY scratch store, see the row "lab_vs_game_verify (empty store)"',
 };
 const SLOW = { rehearsal_e2e: 900, rehearsal_edge_e2e: 900, cooldown_music_e2e: 900, cooldown_light_e2e: 600, music_loudness: 900, songend_e2e: 600 };
 const E2E = readdirSync(HERE).filter((f) => /\.mjs$/.test(f)).map((f) => f.replace(/\.mjs$/, ''))
   .filter((n) => !NODE.includes(n) && !NOT_RUN[n] && !['verify_all', 'picks_safety'].includes(n));
 const TESTS = [
-  test('just check (brain-rs)', 'cargo', ['build-run', 'just', 'check'], { cwd: join(ROOT, 'brain-rs'), timeout: 2400 }),
+  test('just check (brain-rs)', 'cargo', ['build-run', ...justCmd(), 'check'], { cwd: join(ROOT, 'brain-rs'), timeout: 2400 }),
   ...readdirSync(join(ROOT, 'simulator/live')).filter((f) => /^test_.*\.py$/.test(f)).map((f) => test(`live/${f}`, 'python', ['uv', 'run', '--quiet', `simulator/live/${f}`], { timeout: 300 })),
   ...NODE.map((n) => test(n, 'node', ['node', `simulator/web/test/${n}.mjs`])),
   test('lab_vs_game_verify (empty store)', 'node', ['node', 'simulator/web/test/lab_vs_game_verify.mjs', '--store', '@EMPTY_STORE@'], { report: true }),
@@ -111,10 +123,32 @@ const firstFail = (s) => s.split('\n').find((l) => /^(FAIL|not ok|AssertionError
 const cut = (s, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}~` : s);
 
 const emptyStore = join(logDir, 'empty-lab-store.json'); writeFileSync(emptyStore, '{"version":0,"state":{}}');
+// What a test needs of its bridge, read from the test's own header (the Run lines and the fake WLED it listens on): the fake WLED address (the bridge's
+// --wled must be it: the test counts the UDP packets the bridge sends there), --bus-bri, and an engine process ("Needs an engine on a test bridge").
+function bridgeNeeds(t) {
+  const file = t.cmd.find((a) => /\.mjs$/.test(a)); if (!file) return {};
+  let src = ''; try { src = readFileSync(join(ROOT, file), 'utf8'); } catch { return {}; }
+  const head = src.split('\n').slice(0, 40).join('\n');
+  const wled = (src.match(/FAKE_WLED \|\| '(\d+\.\d+\.\d+\.\d+)'/) || src.match(/udp\.bind\(21324, '(\d+\.\d+\.\d+\.\d+)'/) || head.match(/--wled (\d+\.\d+\.\d+\.\d+)/) || [])[1];
+  const busBri = (head.match(/--bus-bri (\d+)/) || [])[1];
+  return { wled: wled && wled.startsWith('127.') ? wled : undefined, busBri, engine: /Needs an engine on a test bridge/.test(head) };
+}
+// the PC engine (simulator/live/engine.mjs, muted, picks off, its own profile) on the scratch bridge, for tests that expect one to be running
+async function startEngine(b) {
+  const profile = mkdtempSync(join(tmpdir(), 'sw-verify-engine-'));
+  const env = { ...process.env, SW_ENGINE_PICKS: '0' }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
+  const proc = spawn(process.execPath, [join(b.root, 'simulator/live/engine.mjs'), '--url', b.url.replace(/\/$/, ''), '--mute', '--profile', profile], { env, cwd: b.root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = []; proc.stdout.on('data', (d) => out.push(String(d))); proc.stderr.on('data', (d) => out.push(String(d)));
+  const t0 = Date.now(); let up = false;
+  while (Date.now() - t0 < 60000 && !up) { up = await fetch(`${b.url}live/engine`).then((r) => (r.ok ? r.json() : null)).then((j) => !!j?.cfg?.fight_duration_sec && !!j?.arena).catch(() => false); if (!up) await new Promise((r) => setTimeout(r, 500)); }
+  console.log(up ? 'engine up' : `engine did not come up in 60 s:\n${out.join('').slice(-400)}`);
+  return { stop: async () => { proc.kill('SIGTERM'); await new Promise((r) => { proc.once('exit', r); setTimeout(r, 6000); }); rmSync(profile, { recursive: true, force: true }); } };
+}
+
 const todo = TESTS.filter((t) => (!only || only.test(t.name)) && (!skip || !skip.test(t.name)) && (wantCargo || t.kind !== 'cargo') && (wantE2e || t.kind !== 'e2e'));
 console.log(`verify_all: ${todo.length} of ${TESTS.length} tests, one at a time; logs in ${logDir}; scratch bridges on ${startPort}+ (never 8091 / 19400)`);
-let bridge = null;
-const cleanup = async () => { if (bridge) { try { await bridge.stop(); } catch { /* gone */ } bridge = null; } };
+let bridge = null, engine = null;
+const cleanup = async () => { if (engine) { try { await engine.stop(); } catch { /* gone */ } engine = null; } if (bridge) { try { await bridge.stop(); } catch { /* gone */ } bridge = null; } };
 process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
 process.on('SIGTERM', async () => { await cleanup(); process.exit(143); });
 try {
@@ -123,10 +157,12 @@ try {
     let env = { ...env0 }, cwd = t.cwd || ROOT, cmd = t.cmd, label = '';
     if (t.kind === 'e2e' && !t.selfContained) {
       // a fresh bridge on a scratch copy for each test: its engine, lab store and picks start clean and cannot leak into the next test
-      try { bridge = await startScratchBridge({ port: await takePort(), srcRoot: ROOT }); } catch (e) { rows.push({ name: t.name, kind: t.kind, res: 'FAIL', secs: 0, note: cut(`scratch bridge did not start: ${e.message}`.replace(/\n/g, ' ')), log }); console.log(`FAIL ${t.name}: scratch bridge did not start`); continue; }
-      env = { ...env, LIVE_URL: bridge.url, SIM_URL: `${bridge.url}simulator/web/index.html`, MUSIC_URL: bridge.url.replace(/\/$/, '') };
+      const need = bridgeNeeds(t);
+      try { bridge = await startScratchBridge({ port: await takePort(), srcRoot: ROOT, wled: need.wled, busBri: need.busBri }); } catch (e) { rows.push({ name: t.name, kind: t.kind, res: 'FAIL', secs: 0, note: cut(`scratch bridge did not start: ${e.message}`.replace(/\n/g, ' ')), log }); console.log(`FAIL ${t.name}: scratch bridge did not start`); continue; }
+      env = { ...env, ...(need.wled ? { FAKE_WLED: need.wled, SW_TEST_WLED: need.wled } : {}), LIVE_URL: bridge.url, SIM_URL: `${bridge.url}simulator/web/index.html`, MUSIC_URL: bridge.url.replace(/\/$/, '') };
       cwd = bridge.root;   // the scratch copy of the test runs (picks tests refuse to run from the live checkout)
       label = bridge.url;
+      if (need.engine) { engine = await startEngine(bridge); env = { ...env, SW_ENGINE_PICKS: '0' }; }
     }
     if (t.kind === 'e2e' && t.selfContained) cwd = ROOT;
     cmd = cmd.map((a) => (a === '@EMPTY_STORE@' ? emptyStore : a));

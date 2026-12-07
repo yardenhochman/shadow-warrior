@@ -1,6 +1,6 @@
 // Headless check of Force mode and the stale-page protection against the PC engine (Yarden 5.12; replaces plan_exit.mjs,
 // whose Plan tab is gone):
-//  - a fresh engine is neither forced nor in Music only, and its empty-arena strip shows the red breath (not black);
+//  - a fresh engine is neither forced nor in Music only, and its empty-arena strip shows the standby breath (green since 6.12, not black);
 //  - opening the Music section on a remote does not put the engine in Music only (5.12: it muted the game by itself);
 //  - Force FIGHT from a remote: the engine stays in FIGHT past its time-up and the inactivity timeout, punches still count,
 //    the Controls switches never change; a second remote shows the banner and its "Stop forcing" ends it for good
@@ -79,9 +79,10 @@ try {
   if (!check(!!es0, 'engine up')) throw new Error(`engine did not start:\n${engine.log.join('')}`);
   check(!es0.force && !es0.music.isolated && !es0.music.musicOnly, `fresh engine: not forced, not Music only (force ${JSON.stringify(es0.force)}, isolated ${es0.music.isolated})`);
   frames.length = 0; await sleep(6000);
-  let maxR = 0, redish = 0;
-  for (const f of frames) for (let i = 0; i + 2 < f.length; i += 3) { maxR = Math.max(maxR, f[i]); if (f[i] > 20 && f[i + 1] < f[i] / 3 && f[i + 2] < f[i] / 3) redish++; }
-  check(frames.length > 20 && maxR > 20 && redish > 0, `fresh engine, empty arena: strip shows the red breath (${frames.length} frames, max red ${maxR}, ${redish} red pixels)`);
+  // the standby breath is Yarden's lab one since 6.12: hue 138, green with a little blue, no red
+  let maxG = 0, greenish = 0;
+  for (const f of frames) for (let i = 0; i + 2 < f.length; i += 3) { maxG = Math.max(maxG, f[i + 1]); if (f[i + 1] > 20 && f[i] < f[i + 1] / 3 && f[i + 2] < f[i + 1] * 0.6) greenish++; }
+  check(frames.length > 20 && maxG > 20 && greenish > 0, `fresh engine, empty arena: strip shows the green breath (${frames.length} frames, max green ${maxG}, ${greenish} green pixels)`);
   const base = es0.ctl;
   const ctlSame = async () => JSON.stringify((await engineState()).ctl) === JSON.stringify(base);
   const stateOf = async () => (await engineState()).arena?.currentState;

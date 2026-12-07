@@ -1,6 +1,6 @@
 // Edge cases of the game flow on the PC engine that rehearsal_e2e.mjs does not walk (same harness: a headless engine page
 // with its own test bridge, the phone's commands over /live/ws, LED frames and audio buses measured):
-//   a  the player leaves in the middle of FIGHT: the music does not play on into the empty arena, wind and red breath return
+//   a  the player leaves in the middle of FIGHT: the music does not play on into the empty arena, wind and the standby breath return
 //   b  the player leaves during COOLDOWN (K.O. fade path): the music still ends within ~6 s, no stuck state, breath + wind after
 //   c  shouts and punches during COOLDOWN are ignored (no state change, nothing counted); punches in WARMING add nothing to the SHOUT bar
 //   d  talking (25 dB) for 15 s never lifts the bar above the talk cap and the arena stays in WARMING
@@ -160,10 +160,11 @@ async function emptyArena(label) {
   const t1 = await now(), log = await logSince(t1 - 5000, t1), fr = await frameStats(t1 - 5000, t1);
   const st = log.at(-1)?.st;
   check(['IDLE', 'SUSPENDED'].includes(st), `${label}: the arena is empty (state ${st})`);
-  const R = fr.reduce((a, f) => a + f.R, 0), GB = fr.reduce((a, f) => a + f.G + f.B, 0), means = fr.map((f) => f.mean);
-  check(fr.length > 20 && R > 0 && GB < 0.05 * R, `${label}: the strip is red (green+blue ${(100 * GB / Math.max(1, R)).toFixed(1)} % of red, ${fr.length} frames)`);
+  const G = fr.reduce((a, f) => a + f.G, 0), R = fr.reduce((a, f) => a + f.R, 0), B = fr.reduce((a, f) => a + f.B, 0), means = fr.map((f) => f.mean);
+  // standby is Yarden's lab breath since 6.12 (hue 138: green, blue about a third of it, no red)
+  check(fr.length > 20 && G > 0 && R < 0.05 * G && B < 0.6 * G, `${label}: the strip is the green standby breath (red ${(100 * R / Math.max(1, G)).toFixed(1)} % and blue ${(100 * B / Math.max(1, G)).toFixed(1)} % of green, ${fr.length} frames)`);
   const lo = Math.min(...means), hi = Math.max(...means);
-  check(hi > 0.02 && hi > 1.3 * lo, `${label}: the red breathes (mean brightness ${lo.toFixed(3)} .. ${hi.toFixed(3)} over 5 s)`);
+  check(hi > 0.02 && hi > 1.3 * lo, `${label}: the breath breathes (mean brightness ${lo.toFixed(3)} .. ${hi.toFixed(3)} over 5 s)`);
   check(log.length && log.at(-1).ctx === 'running', `${label}: the engine's AudioContext runs (${log.at(-1)?.ctx})`);
   check(mn(log.slice(-10), 'wind') > AUDIBLE, `${label}: wind and crickets audible (RMS min ${f4(mn(log.slice(-10), 'wind'))}, last second)`);
   check(mx(log, 'music') < SILENT && !log.at(-1)?.playing, `${label}: no music (RMS max ${f4(mx(log, 'music'))})`);
@@ -302,7 +303,8 @@ try {
     const g = await gameNow();
     check(cd != null && g.reason === 'KnockOut' && g.kos >= 1, `the K.O. ends the fight: COOLDOWN ${cd ? sec(tF, cd.t) : 'never'} s after FIGHT start, reason ${g.reason}, K.O.s ${g.kos}`);
     const aft = await logSince(tF, await now());
-    check(mx(aft, 'victory') > AUDIBLE && mx(aft.filter((x) => x.t > (cd?.t ?? 0)), 'defeat') < AUDIBLE, `victory fanfare yes (${f4(mx(aft, 'victory'))}), defeat stinger no (${f4(mx(aft.filter((x) => x.t > (cd?.t ?? 0)), 'defeat'))})`);
+    // no victory fanfare since 6.12 (rehearsal_e2e: "a K.O.: no victory fanfare"), and no defeat stinger either
+    check(mx(aft, 'victory') < SILENT && mx(aft.filter((x) => x.t > (cd?.t ?? 0)), 'defeat') < AUDIBLE, `no victory fanfare (${f4(mx(aft, 'victory'))}), no defeat stinger (${f4(mx(aft.filter((x) => x.t > (cd?.t ?? 0)), 'defeat'))})`);
     if (cd) await cooldownStage('f', cd.t, { expectKo: true, presentAfter: true });
   }
   await setPref('koEnds', false);
@@ -403,8 +405,8 @@ try {
         check(c0.st === 'FIGHT' && c0.punches === 0 && c0.kos === 0 && c0.round === 1 && c0.hp === c0.maxHp && c0.maxHp === 60,
           `FIGHT counters reset for fight 2 (punches ${pre.punches} -> ${c0.punches}, K.O.s ${pre.kos} -> ${c0.kos}, round ${c0.round}, HP ${c0.hp}/${c0.maxHp})`);
         await sleep(2300);
-        const l2 = await last();
-        check(l2.playing && !l2.paused && mx([l2], 'music') > AUDIBLE / 2, `fight 2 has music (${l2.file}, RMS ${f4(mx([l2], 'music'))})`);
+        const l2 = await last(), l2w = await logSince((await now()) - 2000); // a window: a song's intro can be quiet for a moment (07-pantera-walk: 0.0022 in one sample)
+        check(l2.playing && !l2.paused && mx(l2w, 'music') > AUDIBLE / 2, `fight 2 has music (${l2.file}, RMS max over 2 s ${f4(mx(l2w, 'music'))})`);
         check(l2.file && l2.file !== fight1.file, `fight 2 plays a different track (${fight1.file} -> ${l2.file})`);
         check(l2.ct >= (l2.segStart ?? 0) - 0.3 && l2.ct < (l2.segStart ?? 0) + 8, `fight 2 starts from its section start (position ${l2.ct?.toFixed(1)} s 2.6 s in, section start ${l2.segStart} s)`);
         await cmd({ cmd: 'punch', power: 50 }); await sleep(300);

@@ -83,6 +83,11 @@ try {
     await sleep(1600);
     return since(t0).filter((f) => f.t <= t0 + 1600);
   };
+  // the continuity check below is about the rise and its one timing segment on the wire: the other layers (the impact flash, echoes, festive echoes, sparks, the heat ring,
+  // the strong colour) are switched off for it. Today's lab defaults are the game's (7.12: they are ON); the check was written when the lab's were off.
+  await page.evaluate(() => { const put = (k, v) => { const s = window.lab.store.get(`swlab:p:${k}`) || {}; window.lab.store.set(`swlab:p:${k}`, { ...s, ...v }); window.lab.applyRemote([`swlab:p:${k}`]); };
+    put('flash', { flashOn: 0, echoOn: 0, festiveOn: 0, strongOn: 0 }); put('rise', { sparkOn: 0, strongOn: 0 }); put('fight', { x_heat_on: 0 }); });
+  await sleep(300);
   const caps = {};
   for (const s of ['proto', 'current']) for (const p of [30, 95]) caps[`${s}-${p}`] = await capture(s, p);
   check(caps['proto-95'].some((f) => lit(f) > 120) && caps['proto-30'].every((f) => lit(f) < 80), 'the lab punch reaches the strip (95 rises above LED 120, 30 stays low)');
@@ -96,8 +101,12 @@ try {
     for (const r0 of runs) for (let i = r0; i < 180 && on(i); i++) for (let c = 0; c < 3; c++) if (Math.abs(lv[i * 3 + c] - lv[r0 * 3 + c]) > 1) return false;
     return true;
   };
+  for (const p of [30, 95]) { // diagnosis line (kept: a failure here is otherwise only a verdict)
+    const lv = caps[`proto-${p}`].map((f) => lit(f)); console.log(`proto ${p}: ${lv.length} frames, top LED per frame ${lv.filter((x) => x > 0).slice(0, 40).join(',')}`);
+  }
   for (const p of [30, 95]) {
     const fs = caps[`proto-${p}`].filter((f) => lit(f) > 0);
+    { const bad = fs.find((f) => !runOk(f)); if (bad) { const lv = pipe.levels(bad.rgb); const on = []; for (let i = 0; i < 180; i++) if ((lv[i * 3] | lv[i * 3 + 1] | lv[i * 3 + 2]) > 0) on.push(`${i}:${lv[i * 3]},${lv[i * 3 + 1]},${lv[i * 3 + 2]}`); console.log(`proto ${p}: first frame that is not solid runs: ${on.length} lit LEDs`, on.join(' '), 'rgb 160..170:', Array.from(bad.rgb.slice(160 * 3, 171 * 3)).join(',')); } }
     check(fs.length > 5 && fs.every(runOk), `proto rise ${p}: every wire frame is one solid rise from LED 0 plus at most one solid segment (${fs.length} lit frames)`);
     const cur = caps[`current-${p}`].filter((f) => lit(f) > 0);
     results.push(`info current rise ${p}: ${cur.filter(runOk).length}/${cur.length} wire frames pass the same check`);

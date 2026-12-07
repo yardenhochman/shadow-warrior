@@ -77,7 +77,7 @@ check(t1 && t2 && t3 && t1 < t2 && t2 < t3, `tiers climb in order under sustaine
 const fire = colour(fr, tStart, tStart + 2500);
 check(fire[0] >= 0.99 && fire[1] < 0.6, `the first punches (strong: magenta over inferno red) rise in fire colours on the wire (${fire})`);
 if (t2) { const c = colour(fr, t2 + 1200, t2 + 2600); check(c[1] >= 0.75 && c[2] < 0.5, `tier 2 rises arcade yellow/green on the wire (${c})`); }
-if (t3) { const c = colour(fr, t3 + 1200, t3 + 3000); check(c[2] >= 0.99 && c[0] < 0.85 && c[2] > fire[2], `tier 3 is storm blue / ice on the wire (${c})`); }
+if (t3) { const c = colour(fr, t3 + 1200, t3 + 3000); check(c[2] >= 0.85 && c[0] < 0.85 && c[2] > fire[2] + 0.4, `tier 3 is storm blue / ice on the wire (${c}; blue at least 0.85 of the brightest channel: the ice is 0.76,1,0.9 since 6.12)`); }
 // the background (the beat dance's height and fullness) follows the level: it grows with the punching
 const bg = fr.filter((f) => f.m).map((f) => f.m.background);
 check(bg[0] < 0.05 && Math.max(...bg) > 0.9, `the background level grows with the punching (${bg[0].toFixed(2)} -> ${Math.max(...bg).toFixed(2)})`);
@@ -111,7 +111,8 @@ fr = await page.evaluate(() => window.__frames);
 const maxTier = Math.max(...fr.filter((f) => f.m).map((f) => f.m.tier));
 check(maxTier === 1, `at highest tier 1 the meter stops at tier 1 (max ${maxTier})`);
 const late = colour(fr, tD + 15000, tD + 22000);
-check(late[0] >= 0.99 && late[1] < 0.6, `and the rise stays fire (${late})`);
+// fire = red full, green below 0.8, blue below 0.5 (Yarden's rise colour since 6.12 is a warm orange-yellow, e.g. 1,0.68,0.32; the storm blue is 0.76,1,0.91)
+check(late[0] >= 0.99 && late[1] < 0.8 && late[2] < 0.5, `and the rise stays fire (${late})`);
 
 await browser.close();
 for (const r of results) console.log(`ok   ${r}`);

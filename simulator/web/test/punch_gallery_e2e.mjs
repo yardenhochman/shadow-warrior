@@ -52,7 +52,8 @@ udp.on('message', (m) => {
 });
 await new Promise((res, rej) => { udp.once('error', rej); udp.bind(21324, '127.0.0.3', res); });
 /** How far a frame is from the red breath: any green / blue, or red that is not even along the strip. */
-const effectness = (px) => { let gb = 0, rmax = 0, rmin = 255; for (let i = 0; i < N; i++) { gb = Math.max(gb, px[i * 3 + 1], px[i * 3 + 2]); rmax = Math.max(rmax, px[i * 3]); rmin = Math.min(rmin, px[i * 3]); } return Math.max(gb, rmax - rmin); };
+// how far a frame is from the standby breath (Yarden's lab one since 6.12: uniform, hue 138 = green with a third as much blue, no red): red anywhere, blue above half the green, or a spread of the red
+const effectness = (px) => { let bx = 0, rmax = 0, rmin = 255; for (let i = 0; i < N; i++) { bx = Math.max(bx, px[i * 3 + 2] - 0.5 * px[i * 3 + 1]); rmax = Math.max(rmax, px[i * 3]); rmin = Math.min(rmin, px[i * 3]); } return Math.max(bx, rmax - rmin); };
 const lowLevel = (px) => { let s = 0; const n = Math.round(N * 0.3); for (let i = 0; i < n; i++) s += Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) / 255; return s / n; };
 const litCount = (px, thr = 40) => { let c = 0; for (let i = 0; i < N; i++) if (Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) > thr) c++; return c; };
 const topLit = (px, thr = 50) => { let hi = -1; for (let i = 0; i < N; i++) if (Math.max(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]) > thr) hi = i; return hi; };
@@ -115,7 +116,7 @@ try {
   await r.evaluate(() => document.querySelector('#fxGallery .fxGalRow[data-fx="sig:thunder"]').scrollIntoView());
   await r.screenshot({ path: join(OUT, 'gallery-390-signatures.png') });
 
-  // ---- (a) every test on the wire, the arena empty (IDLE: the red breath)
+  // ---- (a) every test on the wire, the arena empty (IDLE: the standby breath)
   check((await engineState()).arena.currentState === 'IDLE', 'engine in IDLE (nobody there)');
   await sleep(800);
   const idle = framesSince(Date.now() - 700);
@@ -197,7 +198,8 @@ try {
   for (let i = 0; i < 4; i++) { await punch(92); await sleep(450); seen.push((await leds()).accent); await sleep(900); }
   check(seen.every((a) => ['sig:thunder', 'storm:lightning'].includes(a)) && new Set(seen).size === 2 && seen[0] !== seen[1], `strong punches rotate through the strong accents (${seen.join(', ')})`);
   // the thunder accent shows on the wire after a strong punch, beyond what the base alone does
-  const tops = async () => { const t0 = await punch(92); await sleep(1200); return framesSince(t0 + 250, t0 + 1200).map((f) => litCount(f.px, 60)).reduce((a, b) => a + b, 0); };
+  // the strip's total light over the 1 s after the punch (not the count of lit LEDs: since 6.12 the base of a strong punch lights all 180 LEDs for that second, so a count cannot show what an accent adds)
+  const tops = async () => { const t0 = await punch(92); await sleep(1200); return framesSince(t0 + 250, t0 + 1200).map((f) => f.px.reduce((a, b) => a + b, 0)).reduce((a, b) => a + b, 0); };
   const withAccent = (await tops()) + (await tops());
   for (const id of ['sig:thunder', 'storm:lightning']) await r.selectOption(`#fxGallery .fxGalRow[data-fx="${id}"] .fxGalRole`, 'off');
   check(!!await until(async () => Object.keys((await engineState()).fx.roles).every((k) => (k === 'explosion')), 3000), 'strong role emptied on the engine');
@@ -206,7 +208,7 @@ try {
   check((await leds()).accent === null, 'with nothing in the strong role a strong punch has no accent');
   await sleep(900);
   const without = (await tops()) + (await tops());
-  check(withAccent > without * 1.15, `the accents light the strip after the base (lit LED-frames ${withAccent} with, ${without} without)`);
+  check(withAccent > without * 1.15, `the accents light the strip after the base (total light ${withAccent} with, ${without} without)`);
   // bar full: explosion off, eruption + gold rush on
   await r.selectOption('#fxGallery .fxGalRow[data-fx="explosion"] .fxGalRole', 'off');
   await r.selectOption('#fxGallery .fxGalRow[data-fx="inferno:eruption"] .fxGalRole', 'barfull');

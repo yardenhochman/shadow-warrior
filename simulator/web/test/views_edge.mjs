@@ -205,7 +205,7 @@ await block('jukebox', async () => {
   // End here before Start: at 0:00 on a song without a start the end must be refused
   await playSong(page, 3);
   const before = await page.evaluate(async () => JSON.stringify(await (await fetch('/live/music-segments', { cache: 'no-store' })).json()));
-  await page.evaluate(() => { const a = window.sim.playlist.audio; a.currentTime = 0.0; });
+  await page.evaluate(() => { const a = window.sim.playlist.audio; a.pause(); a.currentTime = 0.0; }); // paused: a playing song is past 0:00 by the time of the click, which is a legal end
   await page.click('button[aria-label="End the fight section at the play position"]'); await sleep(400);
   const msg = await status(page);
   const afterEnd = await page.evaluate(async () => JSON.stringify(await (await fetch('/live/music-segments', { cache: 'no-store' })).json()));

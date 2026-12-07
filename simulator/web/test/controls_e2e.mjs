@@ -45,6 +45,8 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   check(fresh.mix === false, `fresh profile: the shout chime is off (mixer shout ${fresh.mix}, saved Controls ${fresh.saved ? 'present' : 'none'})`);
 
   // IDLE glow: on by default, blank when "Reactions only"
+  // the standby breath rises from dark over led.standby_ease_sec (4.2 s) when the arena empties (6.12): wait until it has left the dark
+  await page.waitForFunction(() => { let m = 0; for (const a of window.sim.rig.cols) for (const v of a) m = Math.max(m, v); return m > 0.05; }, null, { timeout: 10000 }).catch(() => {});
   let l = await lit(page); check(l.cols > 0 && l.strip > 0, 'Everything: IDLE glow reaches the strip frame');
   await preset(page, 'reactions'); await sleep(300);
   l = await lit(page); check(l.cols === 0 && l.strip === 0, 'Reactions only: IDLE LEDs and strip frame are dark');
@@ -117,13 +119,15 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   const setStr = (id, v) => page.$eval(`[data-id="${id}"] .ctlStr input`, (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
   const frames2 = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   // idle glow: 100 % = same, 50 % half, 200 % brighter, 0 % dark (read two frames after each change)
-  const peak = async () => { await frames2(); return (await lit(page)).cols; };
+  // the breath (4 s, 0.45..1 of full) clips at 1: one sample cannot tell 200 % from 100 %, so this is the MEAN level over one full breath (sampled every 50 ms for 4.5 s)
+  const peak = async () => { await frames2(); return page.evaluate(async () => { let sum = 0, n = 0; const t0 = performance.now(); while (performance.now() - t0 < 4500) { let m = 0; for (const a of window.sim.rig.cols) for (const v of a) m = Math.max(m, v); sum += m; n++; await new Promise((r) => setTimeout(r, 50)); } return sum / n; }); };
+  await sleep(4500); // past the breath's ease-in from dark (4.2 s), so the three levels are measured on the same breath
   await setStr('light.idle', 1); const i1 = await peak();
   await setStr('light.idle', 0.5); const ih = await peak();
   await setStr('light.idle', 2); const i2 = await peak();
   await setStr('light.idle', 0); const i0 = await peak();
   await setStr('light.idle', 1); const ib = await peak();
-  check(i1 > 0 && ih < i2 && i2 > i1 && i0 === 0 && ib > 0, /* the glow breathes (6.5 s): only the order is checked here; exact scaling is in controls.mjs */ `idle strength 0/50/100/200 %: ${i0} ${ih.toFixed(4)} ${i1.toFixed(4)} ${i2.toFixed(4)}`);
+  check(i1 > 0 && ih < i1 && i1 < i2 && i0 === 0 && ib > 0, /* the glow breathes (6.5 s): only the order is checked here; exact scaling is in controls.mjs */ `idle strength 0/50/100/200 %: ${i0} ${ih.toFixed(4)} ${i1.toFixed(4)} ${i2.toFixed(4)}`);
   // brain-renderer layers: ▶ plays them in IDLE; total light over the preview, per strength
   const total = (ms) => page.evaluate(async (ms) => { const t0 = performance.now(); let sum = 0; while (performance.now() - t0 < ms) { await new Promise((r) => requestAnimationFrame(r)); for (const a of window.sim.rig.cols) for (const v of a) sum += v; } return sum; }, ms);
   const run = async (id, v, ms) => { await setStr(id, v); await jsclick(page, `[data-preview="${id}"]`); return total(ms); };

@@ -11,6 +11,7 @@ import { readFile } from 'fs/promises';
 import { mkdirSync } from 'fs';
 import { join, dirname, extname, normalize } from 'path';
 import { fileURLToPath } from 'url';
+import { OLD } from './oldlook.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require((process.env.PLAYWRIGHT_CORE || `${process.env.HOME}/dev/meat-watch/node_modules/playwright-core`).replace(/^~/, process.env.HOME));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -52,6 +53,9 @@ for (const v of VIEWS) {
   const ctx = await browser.newContext({ viewport: v.viewport, deviceScaleFactor: v.dpr });
   const page = await ctx.newPage(), errs = [], tag = v.name;
   page.on('pageerror', (e) => errs.push(e.message));
+  // this test is about the layer rows (switches, picker, summaries), written when the lab's defaults were the pre-7.12 look (strong colour on, heat ring off): seed
+  // that look as stored values, so the rows' defaults it asserts are still the ones it sees (oldlook.mjs; today's defaults are the game's)
+  await page.addInitScript((o) => { try { for (const [fx, v] of Object.entries(o)) localStorage.setItem(`swlab:p:${fx}`, JSON.stringify(v)); } catch { /* none */ } }, { flash: OLD.flash, rise: OLD.rise, fight: OLD.fight });
   await page.goto(`${base}#punch`);
   await page.waitForFunction(() => document.getElementById('msg')?.textContent.includes('tunables') && window.lab?.sim, null, { timeout: 30000 });
   await page.waitForSelector('#pl-impact', { timeout: 10000 });
