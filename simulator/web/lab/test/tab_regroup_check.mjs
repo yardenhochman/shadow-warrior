@@ -23,7 +23,7 @@ import * as FX from '../fightfx.js';
 import { LAYERS, layerDefs } from '../punchlayers.js';
 import { STAGES, LEGACY, resolveStage, STAGE_OVERRIDES, SECTIONS, itemDefs, DEPS } from '../tabs.js';
 import { StripPipe } from '../pipeline.js';
-import { oldLook, OLD as OLDVAL } from './oldlook.mjs';
+import { oldLook, noV2, OLD as OLDVAL } from './oldlook.mjs';
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 
@@ -44,7 +44,7 @@ try {
 const NEWM = { fight: FIGHT, punch: PUNCH, rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX, fullstrip: FULL, dance: DANCE };
 // 7.12: the lab's defaults of flash / rise / the effects table became the game's values (Yarden's 6.12 look), the old tree's are the old ones. The frame
 // comparisons run the new files at the OLD defaults (oldlook.mjs: same code, old values); section 2 below checks the moved defaults on their own.
-const NEWF = { ...NEWM, fight: oldLook('fight', FIGHT), rise: oldLook('rise', RISE), flash: oldLook('flash', FLASH) };
+const NEWF = { ...NEWM, fight: oldLook('fight', FIGHT), rise: oldLook('rise', RISE), flash: oldLook('flash', FLASH), punch: noV2(PUNCH) };
 
 // ---------------------------------------------------------------- the lab's harness (lab.js frame / makeSub / paramsOf), the same for both trees
 const DT = 1 / 30, N = 180, COLS = 5, cfg = defaults();

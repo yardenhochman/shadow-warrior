@@ -14,14 +14,14 @@ import * as TIERFX from '../effects/tierfx.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, layerTimelineRows, STRONG_KEYS } from '../punchlayers.js';
 import { FightState, fxRowsOf } from '../fightfx.js';
 import { StripPipe } from '../pipeline.js';
-import { oldLook } from './oldlook.mjs';
+import { oldLook, noV2 } from './oldlook.mjs';
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 
 let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
 // the flash / rise / fight files at their pre-7.12 lab defaults (oldlook.mjs): these checks look for the magenta strong colour and an all-off table
-const MODS = { fight: oldLook('fight', FIGHT), punch: PUNCH, rise: oldLook('rise', RISE), ring: RING, flash: oldLook('flash', FLASH), tierfx: TIERFX }, modOf = (fx) => MODS[fx];
+const MODS = { fight: oldLook('fight', FIGHT), punch: noV2(PUNCH), rise: oldLook('rise', RISE), ring: RING, flash: oldLook('flash', FLASH), tierfx: TIERFX }, modOf = (fx) => MODS[fx];
 const cfg = defaults(), N = 180, DT = 1 / 30, COLS = 5;
 
 // ---------------------------------------------------------------- 1. the rows

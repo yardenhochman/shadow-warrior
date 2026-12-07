@@ -67,7 +67,7 @@ for (const v of VIEWS) {
     check(b1.h !== b0.h && (await page.evaluate(() => window.lab.sim.punches.length)) === 1, `${tag(id)}: the header punch button reaches its handler and the B strip changes (lit ${b0.lit} -> ${b1.lit})`);
     const pt = await ptabs(page), sl = await page.evaluate(() => document.querySelectorAll('#params input[type=range]').length);
     if (id === 'fight') check(pt.length === 0 && sl === 0 && (await page.$('#params .viewnote')) && (await page.$('.cpick')) === null, `${tag(id)}: view only: no param tabs, no param control, a note that says where to tune`);
-    if (id === 'punch') check(pt.join('|') === 'הכול|תזמון|המכה והאפקטים|הרכבה', `${tag(id)}: param tabs ${pt.join(' | ')}`);
+    if (id === 'punch') check(pt.join('|') === 'הכול|תזמון|המכה והאפקטים|הרכבה|Punch v2', `${tag(id)}: param tabs ${pt.join(' | ')}`);
     if (id === 'dance') check(pt.join('|') === 'הכול|תזמון|סגנון הריקוד|גדילה לפס מלא|עמעום בזמן מכה', `${tag(id)}: param tabs ${pt.join(' | ')}`);
     await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, `${id}-top`);
     await page.evaluate(() => document.getElementById('params').scrollIntoView({ block: 'start' })); await sleep(250); await shot(page, `${id}-params`);

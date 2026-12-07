@@ -72,6 +72,7 @@ const allOpen = (page) => page.evaluate(() => { for (const b of [...document.que
 
 for (const v of VIEWS) {
   const ctx = await browser.newContext({ viewport: v.viewport, deviceScaleFactor: v.dpr });
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('swlab:p:punch')) localStorage.setItem('swlab:p:punch', '{"v2":0}'); } catch { /* none */ } });   // Punch v2 (7.12) is ON by default: this test checks the old look
   const tag = (t) => `${v.name} ${t}`;
   const shot = async (page, n) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${v.name}-${n}.png`) }); };
 

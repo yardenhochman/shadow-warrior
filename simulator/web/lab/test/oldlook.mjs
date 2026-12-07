@@ -42,3 +42,6 @@ export function oldLookWasm(name, mod) {
   const over = { ...OLD_NUMERIC[name], ...(name === 'rise' ? { strongColor: '#00e5ff' } : {}) };
   return { ...mod, params: mod.params.map((d) => (d.key in over ? { ...d, def: over[d.key] } : d)) };
 }
+
+/** Punch v2 (7.12): `mod` (effects/punch.js) with its switch `v2` OFF by default = the composition as it was before the new punch. Same render. The v2 switch is ON by default in the lab, so every check that compares the punch with the game's / an older reference pins this. */
+export function noV2(mod) { return { ...mod, params: mod.params.map((d) => (d.key === 'v2' ? { ...d, def: 0 } : d)) }; }

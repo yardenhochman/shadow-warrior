@@ -13,7 +13,7 @@ const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } el
 const defs = (m) => Object.fromEntries(m.params.map((d) => [d.key, d.def]));
 const N = 180, DT = 1 / 30, cfg = defaults(), MODS = { flash, rise, tierfx };
 function harness(punchP) {
-  const P = { punch: { ...defs(punch), dance: 0, rise: 0, ...punchP }, flash: defs(flash), rise: { ...defs(rise), look: 1 }, tierfx: defs(tierfx) }, S = {};
+  const P = { punch: { ...defs(punch), dance: 0, rise: 0, v2: 0, ...punchP }, flash: defs(flash), rise: { ...defs(rise), look: 1 }, tierfx: defs(tierfx) }, S = {};
   return (t, base) => {
     const inp = { ...base, paramsOf: (n) => P[n], p: P.punch };
     inp.sub = (name, tt, out, opts = {}) => { const m = MODS[name]; if (!m) return null; const si = { ...inp, opts, p: P[name], state: (S[name] ??= {}) }; if (opts.probe && m.colour) return m.colour(tt, si); m.render(tt, si, out || new Float32Array(N * 3)); return null; };

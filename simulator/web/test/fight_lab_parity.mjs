@@ -47,7 +47,7 @@ assert.equal(cfg.energy_top_cost, fixture.game.energy_top_cost, 'the game defaul
 const MODS = { flash, rise, tierfx };
 const pipe = new StripPipe();
 function harness(ring = false) {
-  const P = { punch: { ...defs(punch), dance: 0, tier: 0, ...fixture.punch }, flash: { ...defs(flash), ...fixture.flash }, rise: { ...defs(rise), ...fixture.rise }, tierfx: { ...defs(tierfx) } }, S = {};
+  const P = { punch: { ...defs(punch), dance: 0, tier: 0, v2: 0, ...fixture.punch }   /* v2 = Punch v2 (7.12) is lab-only: the game's punch is the old composition */, flash: { ...defs(flash), ...fixture.flash }, rise: { ...defs(rise), ...fixture.rise }, tierfx: { ...defs(tierfx) } }, S = {};
   const mk = (base) => {
     const inp = { ...base };
     inp.paramsOf = (n) => P[n];

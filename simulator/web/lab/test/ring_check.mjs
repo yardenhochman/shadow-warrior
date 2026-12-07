@@ -6,6 +6,7 @@
 //  4. params: strong punches thicker / brighter, tint, brightness, the shape control's writes.
 import * as FIGHT from '../effects/fight.js';
 import * as PUNCH from '../effects/punch.js';
+import { noV2 } from './oldlook.mjs';
 import * as RISE from '../effects/rise.js';
 import * as RING from '../effects/ring.js';
 import * as FLASH from '../effects/flash.js';
@@ -20,8 +21,8 @@ import { defaults } from '../../js/config.js';
 let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
 const N = 180, DT = 1 / 60, COLS = 5, cfg = defaults();
-const MODS = { fight: FIGHT, punch: PUNCH, rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX };
-const NORING = { fight: FIGHT, punch: PUNCH, rise: RISE, flash: FLASH, tierfx: TIERFX };   // "before": the ring file does not exist
+const MODS = { fight: FIGHT, punch: noV2(PUNCH), rise: RISE, ring: RING, flash: FLASH, tierfx: TIERFX };
+const NORING = { fight: FIGHT, punch: noV2(PUNCH), rise: RISE, flash: FLASH, tierfx: TIERFX };   // "before": the ring file does not exist
 const paramsOfStore = (stored, mods) => (name) => { const defs = mods[name]?.params || [], saved = stored[name] || {}, out = {}; for (const d of defs) out[d.key] = d.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(saved[d.key] ?? '') ? saved[d.key] : d.def) : Number.isFinite(saved[d.key]) ? saved[d.key] : d.def; return out; };
 
 /** B frames of ONE punch (frame 3) through `stage` (the FIGHT tab: dance + punch): { t, cols[5] } per frame. */

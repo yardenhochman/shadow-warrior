@@ -237,3 +237,21 @@ Side A (Rust / wasm) is unchanged and still shows today's game with its meter; t
   whole-punch tab, 5 columns) equal git `ce6ea84` at max tier 1 with the heat ring off, so the liked look is untouched. Not covered by node: the DOM wiring
   (checked by a headless 400 px browser run: expand, toggle, gates, "נסה", slider persistence, timing axes; the punch layer rows by `test/punch_layers_e2e.mjs`: collapsed/expanded at 400x850 and 1300x800, strong colour off / new colour changes the B strip, the rise and flash tabs show the same value).
 - `effects/tierfx.js` plays the effects (a port of presets/rig.rs, accent.rs and the preset tables). Hail / gust / rumble etc. are the game's drawings.
+
+## Punch v2 (lab proto, 7.12)
+
+A redesign of the whole-punch look, JS only (`punchv2.js`, the `v2` branch of `effects/punch.js`, a kick branch in `effects/dance.js`). It is NOT in the game yet:
+no Rust, no wasm. One switch "Punch v2" (`v2`), ON by default for a store that never set it; stored values are not changed. `v2` 0 gives exactly the old frames
+(`test/punch_v2_check.mjs` compares with git `4829c2f`, including Yarden's 6.12 fixture). Every value is a slider in the param tab "Punch v2" (groups below).
+
+- **Flash**: white, `v2Hold` 60 ms + `v2Fade` 30 ms, brightness by power from `v2Low` 0.35 (weak) to `v2High` 0.68 (strong, max 0.9, never 1.0). `v2WeakLen` 60 % shortens the weak flash.
+- **Ring** (no whole-strip echoes): a thin white ring climbs the strip with the dance visible above and below. `v2Thick` 3, `v2StrongThick` 1.6 (strong is faster and thicker via `v2Fast` 1.5), `v2Level` 0.9, `v2Trail` 8, `v2RingFade` 140 ms, `v2Height` 1.
+- **Dance kick** (replaces ducking): brightness and height jump and decay, scaled by power. `v2KickSize` 0.6, `v2KickMs` 300.
+- **Full meter**: from `v2FullFrom` 0.8 the flash drops to the low level and the full column dims by `v2FullDim` 0.2.
+- **Kind by the punch, never random**: weak = short dim flash + small kick; medium = flash + one ring; strong = brighter flash + fast thick ring + big kick; on the beat (`v2BeatMs` 300, `v2BeatWin` 60 ms, only against a playing song) = two rings from both ends meeting in the middle; combo (every `v2ComboN` 5th punch of a streak, gap `v2ComboGap` 1.2 s) = a wave in the scene colour, no white (`v2WaveMs` 500, `v2WaveWidth` 40, `v2WaveLevel` 0.9).
+- **Four descents found, each off by default** (group "ירידה (כבויה)"): `v2DescCol` (old rise column falling back), `v2DescRing` (old white ring coming down), `v2DescSeg` (falling timing segment), `v2DescTable` (table effects such as the heat ring, whose lower half moves down). The rise afterglow and sparks are not drawn in v2.
+- Rule: a punch covers the whole strip for at most about 100 ms, and only one layer covers it at a time. Old layer cards do not act while v2 is on (a note says so).
+- **Lab buttons** (punch box): weak/medium/strong (30/55/80/95 as before), on the beat, combo, and "hard combo, full meter" (meter full, strong punch every 0.35 s for 5 s).
+- **Readout** `#v2read`: ms the last punch covered the whole strip, and the share of frames in the last 5 s that showed the dance. Cover = at least 90 % of LEDs differ from the dance layer by more than 0.05 in a channel; the page runs at 30 fps, so the ms are multiples of 33. No buttons in the sticky header.
+- Tests: `test/punch_v2_check.mjs` (node: off = old frames, per-kind cover <= 100 ms and peak within the sliders, hard run dance visible in >= 70 % of frames, nothing moves down, determinism) and `test/punch_v2_e2e.mjs` (headless; `node test/punch_v2_e2e.mjs <dir>` also writes the screenshots). Older tests pin `v2` 0 (`noV2` in `test/oldlook.mjs`).
+- Measured on a dark strip, old vs v2 cover: weak 133 vs 50 ms, medium 500 vs 83, strong 817 vs 83; hard combo dance visible 37 % vs 76-80 %.

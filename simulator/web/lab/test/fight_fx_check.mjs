@@ -22,7 +22,7 @@ import * as PUNCH from '../effects/punch.js';
 import * as RISE from '../effects/rise.js';
 import * as FLASH from '../effects/flash.js';
 import * as TIERFX from '../effects/tierfx.js';
-import { oldLook } from './oldlook.mjs';
+import { oldLook, noV2 } from './oldlook.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), lab = join(here, '..'), OLD = 'ce6ea84';
 let bad = 0;
@@ -230,7 +230,7 @@ if (OLDTREE) {
   const grid = JSON.parse(readFileSync(join(lab, '../../../music/beats.json'), 'utf8'));
   const song = grid[Object.keys(grid)[0]], cfg = defaults();
   const tree = (T) => ({ fight: T.fight, punch: T.punch, rise: T.rise, flash: T.flash, tierfx: T.tierfx });
-  const NEW = tree({ fight: oldLook('fight', FIGHT), punch: PUNCH, rise: oldLook('rise', RISE), flash: oldLook('flash', FLASH), tierfx: TIERFX }), OLDM = tree(OLDTREE);   // the new files at the pre-7.12 lab defaults (oldlook.mjs): the old tree has those
+  const NEW = tree({ fight: oldLook('fight', FIGHT), punch: noV2(PUNCH), rise: oldLook('rise', RISE), flash: oldLook('flash', FLASH), tierfx: TIERFX }), OLDM = tree(OLDTREE);   // the new files at the pre-7.12 lab defaults (oldlook.mjs): the old tree has those
   /** Runs a stage ('fight' / 'punch') on a module set with a fight object; returns every frame's 5 columns. */
   function frames(mods, stage, over, mkFight, advanceFight, punchFight, scene, nFrames) {
     let r = 12345; const realRandom = Math.random; Math.random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;

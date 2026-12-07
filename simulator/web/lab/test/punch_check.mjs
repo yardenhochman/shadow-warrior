@@ -16,7 +16,7 @@ const defs = (m) => Object.fromEntries(m.params.map((d) => [d.key, d.def]));
 const MODS = { flash, rise }, N = 180, DT = 1 / 30;
 /** a harness like the lab's: sub-effects with their own params + state, the composition's inputs */
 function harness(over = {}) {
-  const P = { punch: { ...defs(punch), dance: 0, ...over.punch }, flash: { ...defs(flash), ...over.flash }, rise: { ...defs(rise), look: 1, ...over.rise } }, S = {};
+  const P = { punch: { ...defs(punch), dance: 0, v2: 0, ...over.punch }, flash: { ...defs(flash), ...over.flash }, rise: { ...defs(rise), look: 1, ...over.rise } }, S = {};
   const mk = (base) => { const inp = { ...base }; inp.paramsOf = (n) => P[n]; inp.sub = (name, t, out, opts = {}) => { const m = MODS[name]; if (!m) return null; const si = { ...inp, opts, p: P[name], state: (S[name] ??= {}) }; if (opts.probe && m.colour) return m.colour(t, si); m.render(t, si, out || new Float32Array(N * 3)); return null; }; return inp; };
   return { P, S, frame: (t, base) => { const out = new Float32Array(N * 3), inp = mk(base); inp.p = P.punch; punch.render(t, inp, out); return out; } };
 }

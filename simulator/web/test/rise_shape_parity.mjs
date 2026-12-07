@@ -43,7 +43,7 @@ const MODS = { flash, rise, ring };
 const pipe = new StripPipe();
 function harness(shape, ringOver = {}) {
   const P = {
-    punch: { ...defs(punch), dance: 0, tier: 0, ...fixture.punch, ring: 1 },
+    punch: { ...defs(punch), dance: 0, tier: 0, v2: 0, ...fixture.punch, ring: 1 },   // v2 = Punch v2 (7.12) is lab-only
     flash: { ...defs(flash), ...fixture.flash },
     rise: { ...defs(rise), ...fixture.rise, colOn: shape === 1 ? 0 : 1 },
     ring: { ...defs(ring), ringOn: shape >= 1 ? 1 : 0, ...ringOver },

@@ -7,6 +7,8 @@
 //   FIGHT יחד = view only: dance + punch + effects composed as in the game (effects/fight.js -> punch.js). No param controls.
 // Every stored param keeps its file (swlab:p:<file>) and its key: what was tuned in the old tabs is still there.
 
+import { GROUPS as V2_GROUPS } from './punchv2.js';
+
 export const STAGES = [
   { id: 'standby', label: 'STANDBY', kind: 'standby' },
   { id: 'shout', label: 'SHOUT', kind: 'shout', scene: true },
@@ -43,6 +45,8 @@ export const SECTIONS = {
     { name: 'המכה והאפקטים', items: [{ custom: 'punchLayers' }, { custom: 'fxTable' }] },
     { name: 'הרכבה', note: 'אילו שכבות מנגנות ועבור אילו עוצמות, כשהן מורכבות יחד. כל שכבה עצמה מוגדרת בשורה שלה למעלה.',
       items: [{ fx: 'punch', keys: ['flash', 'flashFrom', 'flashTo', 'rise', 'riseFrom', 'riseTo', 'ring', 'tier'] }, { fx: 'fight', keys: ['accents'] }] },
+    { name: 'Punch v2', note: 'המכה החדשה (מעבדה בלבד, עדיין לא במשחק): הבזק קצר ועמום שנשאר על כל הפס פחות מ-100 מ״ש, טבעת לבנה שעולה דרך הריקוד, בעיטה לריקוד ובלי ירידה. המתג הראשון מחזיר את המראה הקודם בדיוק. את הסוגים (חלשה, בינונית, חזקה, על הביט, קומבו) מפעילים בכפתורי המכה למעלה.',
+      items: [{ fx: 'punch', groups: V2_GROUPS }] },
   ],
   dance: [
     { name: 'סגנון הריקוד', items: [{ fx: 'fight', groups: [G_DANCE], skip: ['showPunch', 'accents'] }, { fx: 'dance' }] },

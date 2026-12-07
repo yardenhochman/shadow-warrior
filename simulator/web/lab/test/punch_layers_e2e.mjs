@@ -51,6 +51,7 @@ const stored = (page, fx, k) => page.evaluate(([fx, k]) => { try { return JSON.p
 
 for (const v of VIEWS) {
   const ctx = await browser.newContext({ viewport: v.viewport, deviceScaleFactor: v.dpr });
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('swlab:p:punch')) localStorage.setItem('swlab:p:punch', '{"v2":0}'); } catch { /* none */ } });   // Punch v2 (7.12) is ON by default: this test checks the old look
   const page = await ctx.newPage(), errs = [], tag = v.name;
   page.on('pageerror', (e) => errs.push(e.message));
   // this test is about the layer rows (switches, picker, summaries), written when the lab's defaults were the pre-7.12 look (strong colour on, heat ring off): seed

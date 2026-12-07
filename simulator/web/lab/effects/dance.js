@@ -5,6 +5,7 @@
 // This file owns one param, `growth`, which of the two growth models draws the dance; the rest are the other files' params, shown by lab.js (tabs.js SECTIONS).
 import { duckAt } from './punch.js';
 import { duckWith } from '../meter.js';
+import { fullAmt, kickAt, shapeDance } from '../punchv2.js';
 
 export const meta = { title: 'ריקוד: הסגנון, הגדילה והעמעום', strips: 5, fold: 'max', seqSec: 2.2,
   note: 'רק ריקוד הביט: הסגנון שלו, איך הוא גדל לכל הפס כשמכים, וכמה הוא מתעמעם בזמן שמכה מתנגנת. כפתורי המכה כאן רק מזינים את הגדילה והעמעום: ההבזק, העלייה והאפקטים של המכה לא מצוירים (הם בלשונית "מכה"). הכול יחד כמו במשחק: "FIGHT יחד".',
@@ -35,6 +36,11 @@ export function render(t, inp, out) {
   const pp = inp.paramsOf?.('punch') ?? {}, fl = inp.paramsOf?.('flash') ?? {}, last = inp.punches[inp.punches.length - 1];
   const tmp = new Float32Array(out.length);
   inp.sub('fullstrip', t, tmp, { inp: { bgManual: inp.fight ? inp.fight.background : null } });   // the follower is the game's (fight.js "מילוי הריקוד"); fullstrip.js shapes the growth
+  if (pp.v2 >= 1) {   // Punch v2: the dance is kicked by a punch (and dimmed at a full meter) instead of ducked
+    const D = shapeDance(tmp, inp.n, kickAt(t, inp.punches, pp, fl), pp.v2FullDim * fullAmt(pp, inp.fight?.background ?? 0));
+    for (let i = 0; i < out.length; i++) out[i] += D[i];
+    return;
+  }
   const duck = duckWith(duckAt(t, last, pp, fl), inp.fight?.background ?? 0);
   for (let i = 0; i < out.length; i++) out[i] += tmp[i] * duck;
 }

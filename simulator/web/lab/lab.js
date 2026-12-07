@@ -13,6 +13,7 @@ import { FightState, rustMeterCfgOf, fxRowsOf, maxExtraOf, colsOf, COL_MODES } f
 import { EFFECTS } from './tierset.js';
 import { LAYERS, layerDefs, layerWrites, summaryOf, STRONG_KEYS, SHAPES, shapeOf, shapeWrites } from './punchlayers.js';
 import { card, row, itemOf, filterCards } from './paramctl.js';
+import { streakOf, onBeatAt, CoverMeter, coverCount, COVER_FRAC, foldTrace, TRACE } from './punchv2.js';
 import { STAGES, DEPS, STAGE_OVERRIDES, SECTIONS, FILES_OF, itemDefs, resolveStage, detailedOn } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
@@ -79,6 +80,8 @@ function setBus(w) {
 }
 
 // ---------------------------------------------------------------- simulation inputs
+const HARD_SEC = 5, HARD_GAP = 0.35, HARD_POWER = 90;   // the Punch v2 "hard combo, full meter" run
+const coverMeter = new CoverMeter(5);   // the Punch v2 readout: ms the last punch covered the strip, share of the last 5 s that showed the dance
 let stage = STAGES[0], side = store.get('swlab:side') || 'proto', scene = store.get('swlab:scene') || 'inferno';
 let current = null, sim = null, grids = {}, songFile = store.get('swlab:song') || null;
 /** The manual driver (default manual, kept in the stage's inputs): the dance fill, parked by hand or from the punches. */
@@ -92,6 +95,7 @@ function resetSim() {
   const fp = stage.meter ? paramsOf('fight') : null;
   current = new Current(stage.cur || stage.id, fp ? { ...cfg, ...rustMeterCfgOf(fp) } : cfg, ctl, stage.scene ? scene : null);
   for (const k of Object.keys(states)) states[k] = {};
+  coverMeter.reset();
   // fight: the FIGHT state (fightfx.js: the full-strip follower, the effects table) on the FIGHT / whole-punch tabs, fed by every punch;
   // accents: the effects the table fires on a punch (tierfx.js plays them); autoRate / autoPower: the auto-punch (punches per second, power)
   sim = { t: 0, elapsed0: 0, punches: [], id: 0, shouts: [], energy: 0, level: 0, mult: 1, multHold: false, shoutUntil: -1, quiet: 9, fullAt: null, auto: false, autoPower: stage.meter ? 85 : 55, autoRate: stage.meter ? 2 : 1, nextAuto: 0, cool: { p: 0, el: 99, playing: false, speed: 1 }, beatT0: 0, manual: false, paused: false, drivePower: 80,
@@ -99,10 +103,21 @@ function resetSim() {
   // the fill is parked by hand (the slider under its bar, default) or fed by the punches; restoreInputs puts Yarden's choice back
   if (fp) { sim.fight = new FightState(); fightSet(fp); }
 }
-function punch(power) {
+/** "Hard combo, full meter" (Punch v2): the dance column is parked FULL, then strong punches every 0.35 s for 5 s. The meter's own setting comes back after. */
+function hardCombo() {
+  if (!sim.fight) { say('הקומבו הקשה צריך את מילוי הריקוד: לשונית "מכה", "ריקוד" או FIGHT יחד'); return; }
+  if (sim.hard) return;
+  sim.hard = { t0: sim.t, next: sim.t, was: { manual: sim.meterManual, fill: sim.meterFill } };
+  sim.meterManual = true; sim.meterFill = 1; sim.auto = false; sim.paused = false; coverMeter.reset();
+  punchRefresh?.();
+}
+/** One punch. opt.kind forces a Punch v2 kind ('beat', 'combo'); otherwise the kind comes from the power, from the streak (every N-th punch of a streak is a combo) and from the song's beat grid. */
+function punch(power, opt = {}) {
   const sc = scorePunch(cfg, power, 1);
   sim.paused = false;
-  sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive });
+  const pp = protos.punch ? paramsOf('punch') : {}, prev = sim.punches[sim.punches.length - 1];
+  const streak = streakOf(prev, sim.t, pp.v2ComboGap ?? 1.2), onBeat = audioDriven && !au.paused && onBeatAt(songFile ? grids[songFile] : null, beatTime(), pp.v2BeatWin ?? 0);   // only against a song that is really playing: the free-running beat clock would call random punches "on the beat"
+  sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive, streak, onBeat, ...(opt.kind ? { kind: opt.kind } : {}) });
   if (sim.punches.length > 16) sim.punches.shift();
   // the FIGHT state: the table's gates see the raw power (0..100); the follower the scored intensity (the game: arena.rs begin_frame reads the pending
   // punches)
@@ -138,6 +153,11 @@ function stepModel(dt) {
     const el = $('in-progress'); if (el && document.activeElement !== el) { el.value = c.p; el.parentElement.querySelector('output').textContent = c.p.toFixed(2); }
   }
   if (sim.fight) { const fp = paramsOf('fight'); fightSet(fp); current.setMeter(rustMeterCfgOf(fp)); }
+  if (sim.hard) {   // "hard combo, full meter" (Punch v2): a strong punch every 0.35 s for 5 s; then the meter goes back to what it was
+    const h = sim.hard;
+    while (sim.t >= h.next && h.next < h.t0 + HARD_SEC) { punch(HARD_POWER); h.next += HARD_GAP; }
+    if (sim.t >= h.t0 + HARD_SEC) { sim.meterManual = h.was.manual; sim.meterFill = h.was.fill; sim.hard = null; punchRefresh?.(); }
+  }
   const gap = 1 / Math.max(0.1, sim.autoRate);
   while (sim.auto && sim.t >= sim.nextAuto) { punch(sim.autoPower); sim.nextAuto += gap; if (sim.nextAuto < sim.t - 1) sim.nextAuto = sim.t + gap; }
   sim.fight?.advance(dt); // after this frame's punches, as the game does
@@ -157,7 +177,7 @@ function inputsNow(dt) {
 // (`name#<col+1>`, as drawMore keys the stage's own columns) and the shared one (`name@shared`).
 const makeSub = (inp, col) => (name, t, out, opts = {}) => {
   const m = protos[name]?.mod; if (!m) return null;
-  const si = { ...inp, ...(opts.inp || {}), col, opts, sub: makeSub(inp, col), p: paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
+  const si = { ...inp, ...(opts.inp || {}), col, opts, sub: makeSub(inp, col), p: opts.pOver ? { ...paramsOf(name), ...opts.pOver } : paramsOf(name), shared: (states[`${name}@shared`] ??= {}), state: (states[col ? `${name}#${col + 1}` : name] ??= {}) };
   if (opts.probe && m.colour) return m.colour(t, si);
   m.render(t, si, out || new Float32Array(N * 3));
   return null;
@@ -368,6 +388,12 @@ function punchInputs(box) {
   const POW = [30, 55, 80, 95], label = (v) => `${v} ${punchTag(v)}`;
   const row = buttons(wrap, POW.map((v) => [label(v), () => punch(v)]));
   const pun = POW.map((v) => cta(label(v), () => punch(v), `punch${v}`));   // the header's copies
+  // Punch v2 (Yarden 7.12): the kinds the 30 / 55 / 80 / 95 buttons cannot give (on the beat, combo), the hard run, and the readout
+  const v2h = document.createElement('h5'); v2h.className = 'subhead'; v2h.textContent = 'Punch v2: סוגי מכה להשוואה'; wrap.append(v2h);
+  const v2list = [['על הביט (שתי טבעות)', () => punch(80, { kind: 'beat' }), 'punchBeat'], ['קומבו (גל בצבע הסצנה)', () => punch(80, { kind: 'combo' }), 'punchCombo'], ['קומבו קשה, פס מלא (5 ש׳)', hardCombo, 'punchHard']];
+  buttons(wrap, v2list);   // not in the sticky header: it keeps its 4 punch buttons + the auto toggle (header_rail_e2e)
+  const v2n = document.createElement('p'); v2n.className = 'hint'; v2n.textContent = 'חלשה / בינונית / חזקה: הכפתורים למעלה (30 / 55 / 80 / 95). כל מכה חמישית ברצף היא קומבו. הקומבו הקשה מחזיק את מילוי הריקוד מלא וחוזר להגדרה שלך בסופו.'; wrap.append(v2n);
+  const v2r = document.createElement('p'); v2r.className = 'hint mono'; v2r.id = 'v2read'; wrap.append(v2r);
   const hint = document.createElement('p'); hint.className = 'hint'; wrap.append(hint);
   const tabHint = { fight: 'תצוגה בלבד: הריקוד, המכה והאפקטים מורכבים כמו במשחק. לכוונון: "מכה" (ההבזק, העלייה, הצבע החזק והאפקטים) ו"ריקוד" (הסגנון, הגדילה והעמעום).',
     dance: 'כל מכה כאן רק מזינה את מילוי הריקוד ומעממת אותו; ההבזק, העלייה והאפקטים של המכה לא מצוירים (הם בלשונית "מכה").',
@@ -459,6 +485,8 @@ function fightUI() {
 function punchLayers(box) {
   mk('h5', 'subhead span', box).textContent = 'המכה עצמה';
   mk('p', 'hint span', box).textContent = 'כל שכבה של המכה בכרטיס: ההבזק, ההדהודים, העלייה, הצבע החזק, הניצוצות והפס הנופל. מדליקים ומכבים בכפתור שבראש הכרטיס, פותחים לכוונון. הערכים נשמרים כמו תמיד (הבזק והדהוד, עמוד עלייה). המכה מצוירת על פס חשוך, בלי הריקוד.';
+  const v2note = mk('p', 'hint span v2note', box, 'v2layersNote'); v2note.textContent = 'Punch v2 דולק (ברירת המחדל): ההבזק, ההדהודים, העמוד והפס הנופל שבכרטיסים האלה שייכים למכה הישנה ולא משפיעים. את המכה החדשה מכוונים בלשונית "Punch v2" (למעלה), ואת הישנה מחזירים בכיבוי המתג שם.';
+  layerHooks.push(() => { v2note.hidden = !(paramsOf('punch').v2 >= 1); });
   const modOf = (fx) => protos[fx]?.mod;
   const P = () => ({ flash: paramsOf('flash'), rise: paramsOf('rise'), ring: paramsOf('ring') });
   const sceneHex = () => toHex(riseColour(scene));
@@ -954,6 +982,19 @@ function loop(now) {
   const dt = Math.min(0.1, acc / 1000); acc = 0;
   frame(sim.paused ? 0 : dt, true);
 }
+/** The Punch v2 readout (punchv2.js): the composition left its columns' final frame and dance layer; fold them like the strip, and count. Only the punch tabs. */
+function v2Tick(dt, cols) {
+  if (stage.kind !== 'punch') return;
+  const f = foldTrace(N); TRACE.cols.length = 0;
+  if (!f || !(dt > 0)) return;
+  const nowPunch = sim.punches[sim.punches.length - 1];
+  const kc = coverCount(f.F, f.D, N);
+  coverMeter.add(sim.t, dt, kc >= COVER_FRAC * N, nowPunch?.id);
+  const el = $('v2read'); if (!el || !el.isConnected) return;
+  const r = v2Read();
+  el.textContent = `המכה האחרונה כיסתה את כל הפס ${r.lastMs.toFixed(0)} מ״ש (יעד: עד 100) · ב-5 השניות האחרונות הריקוד נראה ב-${r.share == null ? '—' : `${Math.round(r.share * 100)}%`} מהפריימים${r.danceOn ? '' : ' (כאן הריקוד כבוי: לשונית FIGHT יחד)'}`;
+}
+const v2Read = () => ({ lastMs: coverMeter.lastMs, share: coverMeter.danceShare, danceOn: TRACE.danceOn });
 /** One frame: the model, both sides, and (show) the canvases, the timeline cursor and the strip. `show` false = a replay step (seekTo). */
 function frame(dt, show) {
   try {
@@ -972,6 +1013,7 @@ function frame(dt, show) {
     // else only in the "all columns" view.
     const fold = m?.meta?.fold === 'max' && k > 1, colBytes = [b];
     if (k > 1 && (fold || view === 'cols')) for (let i = 1; i < k; i++) colBytes[i] = renderCol(m, inp, i, b);
+    v2Tick(dt, k);   // after every column has rendered: the readout folds their traces like the strip
     let strip = b;
     if (fold) { strip = new Uint8Array(b); for (let i = 1; i < k; i++) { const c = colBytes[i]; for (let j = 0; j < strip.length; j++) if (c[j] > strip[j]) strip[j] = c[j]; } }
     if (!show) return;
@@ -982,7 +1024,7 @@ function frame(dt, show) {
   } catch (e) { if (frames++ % 60 === 0) { say(`render error: ${e.message}`); console.error(e); } }
 }
 
-window.lab = { store, applyRemote: (k) => applyRemote(k), meterA: () => current?.meterStatus(), fightOf: () => sim?.fight, audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
+window.lab = { step: (dt, n) => { for (let i = 0; i < n; i++) frame(dt, true); }, v2: v2Read, v2Meter: coverMeter, hardCombo, punchKind: (power, kind) => punch(power, { kind }), store, applyRemote: (k) => applyRemote(k), meterA: () => current?.meterStatus(), fightOf: () => sim?.fight, audio: au, beatTime, get inp() { return lastInp; }, punch: (p) => punch(p), select: (id) => selectStage(id), get held() { return held; }, get sim() { return sim; }, side: (s) => { side = s; markSide(); }, take: () => ws.send(JSON.stringify({ type: 'lab_take' })), release: () => ws.send(JSON.stringify({ type: 'lab_release' })), shout };
 
 const src = await loadCfg();
 try { const r = await fetch('/music/beats.json', { cache: 'no-store' }); if (r.ok) grids = await r.json(); } catch { /* no grids */ }

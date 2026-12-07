@@ -35,6 +35,7 @@ const stageId = { v: 'fight' };
 const paramsOf = (name) => {   // lab.js paramsOf, verbatim logic
   const defs = MODS[name]?.params || [], saved = ST[`swlab:p:${name}`] || {}, out = {};
   for (const d of defs) out[d.key] = d.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(saved[d.key] ?? '') ? saved[d.key] : d.def) : Number.isFinite(saved[d.key]) ? saved[d.key] : d.def;
+  if (name === 'punch') out.v2 = 0;   // Punch v2 (7.12) is lab-only: the game is compared with the old composition
   return Object.assign(out, STAGE_OVERRIDES[stageId.v]?.[name]);
 };
 console.log('his live store (non-default keys per effect):');
