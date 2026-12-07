@@ -250,7 +250,10 @@ impl PunchV2 {
     fn on_punch(&mut self, p: &Punch) {
         let t = self.t;
         let intensity = if p.power.is_finite() { p.power.clamp(0.0, 100.0) } else { 0.0 };
-        let (power, s) = if p.strong {
+        // The tier comes from the punch's own power, as the lab's `powerKind` does, not from the host's `strong` flag: the brain passes the flag only when
+        // the strong role's accent is the strong punch and the sim's BrainLeds.punch never passes it, so a flag-driven tier made a strong punch medium
+        // on one host or the other. (The flag still drives the old look: Punch v2 off is untouched.)
+        let (power, s) = if intensity >= STRONG_FROM {
             (Power::Strong, 0.6 + 0.4 * ((intensity - STRONG_FROM) / (100.0 - STRONG_FROM)).clamp(0.0, 1.0))
         } else if p.festive > 0.0 || intensity >= MEDIUM_FROM {
             (Power::Medium, 0.2 + 0.3 * ((intensity - MEDIUM_FROM) / (STRONG_FROM - MEDIUM_FROM)).clamp(0.0, 1.0))

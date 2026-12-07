@@ -643,7 +643,7 @@ favourite look is `{v2: 1, rise_shape: 2}`. Off (default) every wire frame is by
 (hold 60 ms + fade 30 ms, level `v2_low` .35 to `v2_high` .68 by power), a white ring climbs through the dance and lands on LED 0, the
 dance is kicked on the punch (`v2_kick_size` .6, `v2_kick_ms` 300) and dimmed toward `v2_full_dim` .2 as the meter fills past
 `v2_full_from` .8, every 5th punch in a streak (`v2_combo_n`) starts a 500 ms scene-colour wave with no white. Five kinds: weak, medium,
-strong, beat, combo. A punch inside an earlier flash window starts no new flash. No echoes, nothing descends after the rise.
+strong, beat, combo. The tier is the punch's own power (>= 75 strong, >= 40 medium, the lab's `powerKind`), never the host's `strong` flag: the brain passes the flag only with the strong accent and the sim's `BrainLeds.punch` never does (test `punch_v2_tier_does_not_depend_on_the_hosts_strong_flag`). A punch inside an earlier flash window starts no new flash. No echoes, nothing descends after the rise.
 
 **How it is composed.** The dance is drawn outside the led crate (brain `BeatLayer`, sim `beatlayer.js`), so with v2 the host takes the
 base frame (`render_strip` / wasm `render_base`), draws the dance over it, then calls `v2_compose` (wasm `punch_v2_compose`; brain

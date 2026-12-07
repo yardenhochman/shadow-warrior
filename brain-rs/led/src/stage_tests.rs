@@ -991,3 +991,33 @@ fn the_open_choices_change_nothing_until_switched_on() {
         assert!(on.iter().zip(&base).any(|(a, b)| a != b), "{k} {v} changes the frames");
     }
 }
+
+/// Punch v2's tier comes from the punch's power, not from the host's `strong` flag. The brain's wled_manager passes the flag only when the strong role's accent is the
+/// strong punch (and the sim never does), so a strong-tier punch must look the same with the flag true or false: the lab's `powerKind` (>= 75).
+/// Drawn through `ArenaScene::render`, which composes v2 over the strip (`render_strip` alone leaves the v2 punch out).
+#[test]
+fn punch_v2_tier_does_not_depend_on_the_hosts_strong_flag() {
+    let l = layout();
+    let run = |power: f32, strong: bool| {
+        let mut sc = fight_rise();
+        assert!(sc.set_punch_param("v2", 1.0));
+        (0..40)
+            .map(|k| {
+                if k == 0 {
+                    sc.inputs().on_punch_scored(power, strong, false, 1.0);
+                }
+                let inputs = sc.begin_frame(DT);
+                sc.render(0, std::slice::from_ref(&l), &inputs, DT)
+            })
+            .collect::<Vec<_>>()
+    };
+    let peak = |fr: &[Vec<u8>]| fr.iter().flatten().copied().max().unwrap_or(0) as u32;
+    for power in [75.0, 90.0, 100.0] {
+        assert_eq!(run(power, false), run(power, true), "power {power}: the strong flag changes nothing under v2");
+    }
+    // the medium tier stays medium whatever the host says
+    assert_eq!(run(55.0, false), run(55.0, true), "power 55: a stray strong flag does not make a medium punch strong");
+    assert_eq!(run(74.0, false), run(74.0, true), "power 74 (just under the tier): still no influence of the flag");
+    let (m, s) = (run(55.0, false), run(90.0, false));
+    assert!(peak(&s[..4]) > peak(&m[..4]), "the strong punch is brighter than the medium one ({} vs {} of 255)", peak(&s[..4]), peak(&m[..4]));
+}
