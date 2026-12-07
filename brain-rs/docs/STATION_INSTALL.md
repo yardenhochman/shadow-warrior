@@ -280,6 +280,10 @@ On your build machine (podman machine running; `just image` once):
 - [ ] Sensor station Wi-Fi (provisioning, changing the network, Reprovision button, triple power-cycle, USB reflash):
       `station-fw/docs/FIELD_CONFIG.md`.
 - [ ] `systemctl is-active shadow-brain`; `sudo journalctl -u shadow-brain -f`.
+- [ ] Set the station's clock when it has no internet (the Orange Pi has no battery RTC and no NTP source on-site;
+      it restarts from the last time it saved, so it is stale by however long it was off). From a laptop whose clock is right:
+      `ssh warrior@<host> "sudo date -u -s @$(date +%s)"`. Check with `ssh warrior@<host> date`. Redo it after any
+      power loss that lasted a while. The event day track filter uses the date.
 - [ ] The service starts with no network and no microphone (verified); missing devices
       show up as errors under `hardware` in `GET /api/state`.
 - [ ] Stop it with `sudo systemctl stop shadow-brain` (SIGTERM): the brain then
