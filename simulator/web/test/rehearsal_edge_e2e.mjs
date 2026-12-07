@@ -166,7 +166,12 @@ async function emptyArena(label) {
   const lo = Math.min(...means), hi = Math.max(...means);
   check(hi > 0.02 && hi > 1.3 * lo, `${label}: the breath breathes (mean brightness ${lo.toFixed(3)} .. ${hi.toFixed(3)} over 5 s)`);
   check(log.length && log.at(-1).ctx === 'running', `${label}: the engine's AudioContext runs (${log.at(-1)?.ctx})`);
-  check(mn(log.slice(-10), 'wind') > AUDIBLE, `${label}: wind and crickets audible (RMS min ${f4(mn(log.slice(-10), 'wind'))}, last second)`);
+  // The wind is one seeded 60 s loop with gusts: its RMS at 10 Hz swings 0.009 .. 0.06 at full level (measured 7.12 over 2 loops,
+  // 1309 samples, median 0.037). The lowest single second (min of 10 samples) is 0.0094, below AUDIBLE, so a min over the last second
+  // fails whenever the check lands in a trough (the loop phase depends on how long the earlier stages ran: 0.0092 at 40a55df,
+  // 0.040 at d47d3ae, 0.031 at 4829c2f). The mean over the last 3 s never drops below 0.026 in the loop (2.6x the threshold).
+  const w3 = log.slice(-30).map((x) => x.a.wind ?? 0), wMean = w3.reduce((a, b) => a + b, 0) / Math.max(1, w3.length);
+  check(w3.length >= 25 && wMean > AUDIBLE, `${label}: wind and crickets audible (RMS mean ${f4(wMean)} over the last 3 s, loop minimum 0.026)`);
   check(mx(log, 'music') < SILENT && !log.at(-1)?.playing, `${label}: no music (RMS max ${f4(mx(log, 'music'))})`);
 }
 async function cooldownStage(round, tC0, { expectKo, presentAfter = true }) {
