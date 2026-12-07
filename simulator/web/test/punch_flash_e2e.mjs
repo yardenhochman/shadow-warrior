@@ -77,7 +77,7 @@ for (const drums of [3, 2]) {
     const strong = h.p >= 75;
     check(fl.length >= 2 && span >= 40 && fl[0] === wf[0] && fl.every((f) => f.level >= 0.85 && (!strong || f.white >= 0.7)), `drums ${drums}, power ${h.p}: ${fl.length} whole-strip flash frames over ${span.toFixed(0)} ms on the bridge socket, bright${strong ? ' and near-white' : ''} (level/white/top: ${desc})`);
     const after = wf.filter((f) => fl.length && f.t > fl[fl.length - 1].t);
-    check(after.length > 0 && !after[0].uni && after[0].hi < 120, `drums ${drums}, power ${h.p}: the frame after the flash is a normal one with the rise low (top LED ${after[0]?.hi})`);
+    check(after.length > 0 && !after[0].uni && after[0].hi < 140, `drums ${drums}, power ${h.p}: the frame after the flash is a normal one with the rise low (under 140: a power-95 rise is at ~125 by 150-170 ms; top LED ${after[0]?.hi})`);
     check(after.some((f) => !f.uni && f.hi > after[0].hi + 10), `drums ${drums}, power ${h.p}: then the rise climbs (top LEDs ${after.filter((f) => !f.uni).slice(0, 8).map((f) => f.hi).join(',')})`);
   }
   await browser.close();
