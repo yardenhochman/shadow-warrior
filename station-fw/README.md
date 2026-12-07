@@ -85,10 +85,24 @@ between the sound ports (the direction finder default; see `STATION_MIC_MM`).
   - target states 4-6 (background correction, firmware 2.44+) are passed through in
     `RadarEvent.state` but do not count as presence.
 
+## Station name
+
+A station can carry a name (1-24 characters of `A-Z a-z 0-9 - _`), so a board keeps its identity when
+parts are moved between systems. It lives in flash (NVS key `name`), survives re-provisioning and a
+reflash without a name, and is sent as `Msg::Name` (variant 5) after every `Hello`. The brain shows it
+as the station's name in its status (`Event::StationConnected.name`), falling back to `station-<id>`.
+
+- At flash time: `STATION_NAME=shadow-radar-1 just flash` stores it (a name given at build time replaces the stored one).
+- Over USB, any time: `just rename shadow-radar-1` (no argument: print the current name). This sends
+  `Command::SetName`, which the station accepts on the USB serial link only, never over Wi-Fi. The
+  confirmation is the log line `name: set to ... saved to flash`: frames do not reach the serial port
+  while Wi-Fi delivers, so the tool reads the log. Opening the port usually resets the board.
+- A brain that predates `Msg::Name` counts the frame as undecodable and carries on.
+
 ## Wire protocol (`station-proto`)
 
 A frame is `0x00 | COBS( postcard(Envelope{seq: u16, msg: Msg}) ++ crc32_le ) | 0x00`.
-CRC-32 is ISO-HDLC (`zlib.crc32`). `Msg` is `Hello | Radar | Audio | Direction | AudioChunk`.
+CRC-32 is ISO-HDLC (`zlib.crc32`). `Msg` is `Hello | Radar | Audio | Direction | AudioChunk | Name`.
 Variant and field order are part of the format: only append. `PROTO_VERSION` (now 1) goes in
 `Hello`, which is sent at boot, every 5 s and when the radar firmware is identified.
 `Msg::Direction` (variant 3) and `Msg::AudioChunk` (variant 4) were appended without a version
@@ -98,7 +112,7 @@ frame is at most 681 bytes on the wire.
 
 The host can send commands the other way, on the same UART: `0x00 | COBS(
 postcard(CommandEnvelope{seq: u16, cmd: Command}) ++ crc32_le ) | 0x00`, with `Command` =
-`StartAudio | StopAudio` (append-only too). The station ignores anything else on its RX, so
+`StartAudio | StopAudio | Reprovision | SetName` (append-only too). The station ignores anything else on its RX, so
 typing into a serial terminal is harmless. For this the firmware installs the IDF UART driver
 on UART0 at boot (16 KB TX ring, 1 KB RX ring) and routes the console through it. Log text
 and frames then go into the TX ring instead of busy-waiting on the FIFO. Each frame is one

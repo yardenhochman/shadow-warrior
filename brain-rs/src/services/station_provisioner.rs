@@ -537,7 +537,7 @@ mod tests {
                 Ok(c) => {
                     s.accepted = Some(c);
                     if s.joins {
-                        s.bus.publish(Event::StationConnected { station_id: Some(0x2a), fw_version: None });
+                        s.bus.publish(Event::StationConnected { station_id: Some(0x2a), fw_version: None, name: None });
                     }
                     Ok(())
                 }
@@ -651,7 +651,7 @@ mod tests {
         let bus = station.lock().unwrap().bus.clone();
         let t = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            bus.publish(Event::StationConnected { station_id: Some(0x99), fw_version: None });
+            bus.publish(Event::StationConnected { station_id: Some(0x99), fw_version: None, name: None });
         });
         let r = p.cycle(Instant::now()).await.unwrap();
         t.await.unwrap();

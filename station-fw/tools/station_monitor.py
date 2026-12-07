@@ -135,6 +135,11 @@ class Hello:
 
 
 @dataclass
+class Name:
+    name: str
+
+
+@dataclass
 class Radar:
     present: bool
     moving_dist_cm: int
@@ -223,6 +228,8 @@ def decode_envelope(body: bytes) -> tuple[int, object]:
         msg = Direction(r.varint(), r.f32(), r.f32(), r.f32(), r.f32())
     elif variant == 4:
         msg = AudioChunk(r.varint(), r.u8(), r.varint(), r.varint(), r.raw())
+    elif variant == 5:
+        msg = Name(r.string())
     else:
         raise ValueError(f"unknown variant {variant}")
     if not r.done():
@@ -244,6 +251,13 @@ def decode_frame(chunk: bytes) -> tuple[int, object]:
 
 CMD_START_AUDIO = 0
 CMD_STOP_AUDIO = 1
+CMD_SET_NAME = 3  # station_proto::Command::SetName(String): USB serial only
+NAME_MAX = 24
+
+
+def valid_name(name: str) -> bool:
+    """Same rule as station_proto::valid_name."""
+    return 1 <= len(name) <= NAME_MAX and name.isascii() and all(c.isalnum() or c in "-_" for c in name)
 
 
 def encode_varint(v: int) -> bytes:
@@ -258,9 +272,9 @@ def encode_varint(v: int) -> bytes:
             return bytes(out)
 
 
-def encode_command(seq: int, cmd: int) -> bytes:
-    """A framed station_proto::CommandEnvelope{seq, cmd} (unit variants only)."""
-    body = encode_varint(seq & 0xFFFF) + encode_varint(cmd)
+def encode_command(seq: int, cmd: int, payload: bytes = b"") -> bytes:
+    """A framed station_proto::CommandEnvelope{seq, cmd}; `payload` is the postcard bytes after the variant index."""
+    body = encode_varint(seq & 0xFFFF) + encode_varint(cmd) + payload
     raw = body + zlib.crc32(body).to_bytes(4, "little")
     return b"\x00" + cobs_encode(raw) + b"\x00"
 

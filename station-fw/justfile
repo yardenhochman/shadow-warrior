@@ -66,6 +66,10 @@ record label="clip" *args:
 selftest *args:
     uv run tools/selftest.py {{port_arg}} --baud {{baud}} {{args}}
 
+# Show (no argument) or set the station's name over USB; stored in flash, e.g. `just rename shadow-radar-1`
+rename *name:
+    uv run tools/station_name.py {{port_arg}} --baud {{baud}} {{name}}
+
 # Install the Xtensa toolchain and flashing tools if missing
 setup:
     command -v espup >/dev/null || cargo install espup --locked

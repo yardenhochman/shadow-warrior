@@ -253,6 +253,8 @@ impl StreamCtl {
 
 struct Shared {
     radar_fw: Mutex<Option<heapless::String<24>>>,
+    /// Station name (flash, or `STATION_NAME` at build time); sent after every Hello once set.
+    name: Mutex<Option<heapless::String<{ station_proto::NAME_MAX }>>>,
     radar_frames: AtomicU32,
     audio_reads: AtomicU32,
     audio_errors: AtomicU32,
@@ -308,6 +310,40 @@ fn hello(shared: &Shared, id: u32) -> Msg {
     })
 }
 
+/// Hello, followed by the station name when one is set (so a reader that attaches late learns both).
+fn send_hello(tx: &Tx, shared: &Shared, id: u32) {
+    send(tx, hello(shared, id));
+    let name = shared.name.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(n) = name {
+        send(tx, Msg::Name(n));
+    }
+}
+
+/// Settle the station name once flash is available: a `STATION_NAME` given at build time (flash time) is
+/// stored and wins over what was there; without it the stored name stays.
+fn init_name(shared: &Shared, nvs: &esp_idf_svc::nvs::EspDefaultNvsPartition) {
+    let built = option_env!("STATION_NAME").unwrap_or("");
+    let stored = net::load_name(nvs);
+    let name = if built.is_empty() {
+        stored
+    } else if !station_proto::valid_name(built) {
+        warn!("name: STATION_NAME {built:?} is not valid (1-{} of A-Z a-z 0-9 - _); ignored", station_proto::NAME_MAX);
+        stored
+    } else {
+        if stored.as_deref() != Some(built) {
+            net::save_name(nvs, built);
+        }
+        Some(built.to_string())
+    };
+    match name {
+        Some(n) => {
+            info!("name: {n}");
+            *shared.name.lock().unwrap_or_else(|p| p.into_inner()) = heapless::String::try_from(n.as_str()).ok();
+        }
+        None => info!("name: none set (flash with STATION_NAME=... or `just rename NAME` over USB)"),
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -335,6 +371,7 @@ fn main() -> anyhow::Result<()> {
     let p = Peripherals::take()?;
     let shared = Arc::new(Shared {
         radar_fw: Mutex::new(None),
+        name: Mutex::new(None),
         radar_frames: AtomicU32::new(0),
         audio_reads: AtomicU32::new(0),
         audio_errors: AtomicU32::new(0),
@@ -358,7 +395,7 @@ fn main() -> anyhow::Result<()> {
         radar_bad: AtomicU32::new(0),
         radar_identified: AtomicBool::new(false),
     });
-    send(&tx, hello(&shared, id));
+    send_hello(&tx, &shared, id);
 
     // --- audio: I2S0, BCLK 26, WS 25, DIN 33, no MCLK ---
     let i2s_cfg = StdConfig::new(
@@ -408,6 +445,9 @@ fn main() -> anyhow::Result<()> {
     let button_override = PinDriver::input(p.pins.gpio0, Pull::Up).map(|b| b.is_low()).unwrap_or(false);
     match (esp_idf_svc::eventloop::EspSystemEventLoop::take(), esp_idf_svc::nvs::EspDefaultNvsPartition::take()) {
         (Ok(sysloop), Ok(nvs)) => {
+            let _ = net::NVS.set(nvs.clone());
+            init_name(&shared, &nvs);
+            send_hello(&tx, &shared, id);
             let cfg = net::load_cfg(&nvs);
             let mut flag = net::take_prov_flag(&nvs);
             // Triple power-cycle gesture: three cold power-ons, each shorter than CYCLE_STABLE_MS, force provisioning.
@@ -517,7 +557,7 @@ fn main() -> anyhow::Result<()> {
             shared.probe_req.store(true, Ordering::Relaxed);
             run_selftest(&shared, &mut last_selftest, false);
         }
-        send(&tx, hello(&shared, id));
+        send_hello(&tx, &shared, id);
         let sent = tx.lock().unwrap_or_else(|p| p.into_inner()).sent;
         let t = now_us();
         let window_us = (t - last).max(1) as f32;
@@ -866,6 +906,14 @@ fn handle_command(env: &station_proto::CommandEnvelope, shared: &Shared, uart_ba
         }
         // Needs flash access and the key: only accepted from UDP, see `handle_reprovision`.
         Command::Reprovision { .. } => warn!("cmd: Reprovision ignored on this transport"),
+        // Physical access only: accepted on the USB serial link (`uart_baud` is set there), not on UDP.
+        Command::SetName(ref n) if uart_baud.is_none() => warn!("cmd: SetName {n:?} ignored on UDP (USB only)"),
+        Command::SetName(ref n) if !station_proto::valid_name(n.as_str()) => warn!("cmd: SetName {n:?} is not a valid name"),
+        Command::SetName(ref n) => {
+            let saved = net::NVS.get().is_some_and(|nvs| net::save_name(nvs, n.as_str()));
+            *shared.name.lock().unwrap_or_else(|p| p.into_inner()) = Some(n.clone());
+            info!("name: set to {n} (cmd seq {}){}", env.seq, if saved { ", saved to flash" } else { ", NOT saved (flash unavailable)" });
+        }
     }
 }
 
@@ -992,7 +1040,7 @@ fn radar_task(uart: UartDriver<'static>, out_pin: PinDriver<'static, Input>, tx:
                 let s: heapless::String<24> = v.to_string();
                 info!("radar: LD2410 firmware {s} (type {:#06x})", v.fw_type);
                 *shared.radar_fw.lock().unwrap_or_else(|p| p.into_inner()) = Some(s);
-                send(&tx, hello(&shared, id));
+                send_hello(&tx, &shared, id);
                 identified = true;
                 shared.radar_identified.store(true, Ordering::Relaxed);
             } else {

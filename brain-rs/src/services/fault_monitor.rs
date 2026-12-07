@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn dead_station_is_a_fault_only_when_it_is_the_microphone() {
         let reg = StatusRegistry::new();
-        reg.apply(&Event::StationConnected { station_id: None, fw_version: None }, t(0));
+        reg.apply(&Event::StationConnected { station_id: None, fw_version: None, name: None }, t(0));
         reg.apply(&Event::StationDisconnected { reason: "timeout".into() }, t(1));
         assert!(derive(&reg.snapshot()).is_empty(), "no station configured");
         reg.set_features(FeatureFlags { station_enabled: true, ..Default::default() });
@@ -259,7 +259,7 @@ mod tests {
         reg.set_features(FeatureFlags { audio_input: true, punch_starts_fight: false, ..Default::default() });
         assert_eq!(derive(&reg.snapshot()).len(), 1, "switch off: the red light as before");
         let reg = StatusRegistry::new();
-        reg.apply(&Event::StationConnected { station_id: None, fw_version: None }, t(0));
+        reg.apply(&Event::StationConnected { station_id: None, fw_version: None, name: None }, t(0));
         reg.apply(&Event::StationDisconnected { reason: "timeout".into() }, t(1));
         reg.set_features(FeatureFlags { station_enabled: true, station_stream_audio: true, punch_starts_fight: true, ..Default::default() });
         assert!(derive(&reg.snapshot()).is_empty(), "the station as the mic is no fault either");
@@ -311,7 +311,7 @@ mod tests {
             ..Default::default()
         });
         reg.apply(&Event::AudioDeviceConnected { device_name: "station".into() }, t(0));
-        reg.apply(&Event::StationConnected { station_id: None, fw_version: None }, t(0));
+        reg.apply(&Event::StationConnected { station_id: None, fw_version: None, name: None }, t(0));
         reg.apply(&Event::AudioDeviceDisconnected, t(1));
         reg.apply(&Event::StationDisconnected { reason: "x".into() }, t(1));
         let d = derive(&reg.snapshot());

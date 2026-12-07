@@ -470,7 +470,7 @@ async fn health_reports_station_audio_source_station_state_and_provisioning() {
         &api,
         vec![
             Event::AudioInputInfo { device_name: "sensor station".into(), sample_rate: 16000, pulse_source: None, external: true },
-            Event::StationConnected { station_id: Some(0xabcd), fw_version: Some("0.3".into()) },
+            Event::StationConnected { station_id: Some(0xabcd), fw_version: Some("0.3".into()), name: None },
             Event::StationRadar { present: true, distance_cm: Some(120), moving_energy: 5, static_energy: 7 },
             Event::StationLevel { rms_dbfs_l: -40.0, rms_dbfs_r: -42.5, peak_dbfs: -30.0 },
             Event::StationProvision { station: "station-abcd".into(), state: "failed".into(), detail: Some("no frames after provisioning".into()) },

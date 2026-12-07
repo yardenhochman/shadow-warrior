@@ -870,7 +870,7 @@ mod tests {
         let (_ftx, frx) = tokio::sync::watch::channel(None);
         svc.clone().start(frx);
         tokio::task::yield_now().await;
-        bus.publish(Event::StationConnected { station_id: None, fw_version: None });
+        bus.publish(Event::StationConnected { station_id: None, fw_version: None, name: None });
         for _ in 0..6 {
             bus.publish(Event::StationRadar { present: true, distance_cm: Some(300), moving_energy: 0, static_energy: 25 });
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -911,7 +911,7 @@ mod tests {
         let (_ftx, frx) = tokio::sync::watch::channel(None);
         svc.clone().start(frx);
         tokio::task::yield_now().await;
-        bus.publish(Event::StationConnected { station_id: None, fw_version: None });
+        bus.publish(Event::StationConnected { station_id: None, fw_version: None, name: None });
         wait_mode(&mut rx, SensorMode::Radar).await;
         bus.publish(Event::StationDisconnected { reason: "timeout".into() });
         wait_mode(&mut rx, SensorMode::NoSensorAuto).await;

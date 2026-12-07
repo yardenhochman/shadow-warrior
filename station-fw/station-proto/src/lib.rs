@@ -27,6 +27,14 @@ use serde::{Deserialize, Serialize};
 /// Bumped on any incompatible change to [`Msg`] or the framing.
 pub const PROTO_VERSION: u8 = 1;
 
+/// Longest station name (bytes). A name is 1..=NAME_MAX of ASCII letters, digits, `-` and `_`.
+pub const NAME_MAX: usize = 24;
+
+/// True for a name a station accepts: 1..=[`NAME_MAX`] bytes of ASCII letters, digits, `-` and `_`.
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= NAME_MAX && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// Stereo frames per [`AudioChunk`] (10 ms at 16 kHz).
 pub const AUDIO_CHUNK_FRAMES: usize = 160;
 /// Sample bytes per full [`AudioChunk`]: frames x 2 channels x 2 bytes.
@@ -170,6 +178,9 @@ pub enum Msg {
     Direction(Direction),
     /// Raw audio while streaming is on (see [`AudioChunk`]). Appended like `Direction`.
     AudioChunk(AudioChunk),
+    /// The station's name (see [`valid_name`]), sent after every `Hello` once one is set. Appended like
+    /// `Direction`: a reader that predates it rejects these frames as undecodable and keeps going.
+    Name(heapless::String<NAME_MAX>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,6 +204,9 @@ pub enum Command {
     /// station ignores a bad tag and any `seq` that is not newer than the last accepted one
     /// (see [`reprovision_valid`], [`seq_newer`]). Appended after proto v1 like the other additions.
     Reprovision { tag: [u8; REPROVISION_TAG_LEN] },
+    /// Store a new station name in flash and start sending it. Only accepted on the USB serial link (physical
+    /// access), ignored on UDP. Invalid names (see [`valid_name`]) are ignored. Appended after proto v1.
+    SetName(heapless::String<NAME_MAX>),
 }
 
 /// Length of the truncated HMAC-SHA256 tag of [`Command::Reprovision`].
@@ -438,6 +452,34 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn names_are_validated() {
+        for ok in ["shadow-radar-1", "a", "Station_2", "x".repeat(NAME_MAX).as_str()] {
+            assert!(valid_name(ok), "{ok}");
+        }
+        for bad in ["", "has space", "ümlaut", "dot.name", "x/y", "x".repeat(NAME_MAX + 1).as_str()] {
+            assert!(!valid_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn name_and_set_name_round_trip_and_keep_earlier_variants() {
+        let name: heapless::String<NAME_MAX> = "shadow-radar-1".try_into().unwrap();
+        let mut out = [0u8; 64];
+        let env = Envelope { seq: 9, msg: Msg::Name(name.clone()) };
+        let n = encode_frame(&env, &mut out).unwrap();
+        assert_eq!(decode_frame(&out[1..n - 1]).unwrap(), env);
+        let cmd = CommandEnvelope { seq: 4, cmd: Command::SetName(name) };
+        let n = encode_command(&cmd, &mut out).unwrap();
+        assert_eq!(decode_command(&out[1..n - 1]).unwrap(), cmd);
+        // wire format of the variants added earlier does not move
+        let mut b = [0u8; 8];
+        assert_eq!(postcard::to_slice(&CommandEnvelope { seq: 3, cmd: Command::StopAudio }, &mut b).unwrap(), &[3, 1]);
+        assert_eq!(postcard::to_slice(&Msg::Name("ab".try_into().unwrap()), &mut b).unwrap(), &[5, 2, b'a', b'b']);
+        let mut b = [0u8; 8];
+        assert_eq!(postcard::to_slice(&Command::SetName("ab".try_into().unwrap()), &mut b).unwrap(), &[3, 2, b'a', b'b']);
+    }
 
     fn hello() -> Envelope {
         Envelope {

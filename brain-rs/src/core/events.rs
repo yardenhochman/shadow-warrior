@@ -336,7 +336,8 @@ pub enum Event {
     // Sensor station (services/station_manager.rs). Sensor values only: the brain
     // decides what they mean. Radar, level and direction are throttled (about 2 / 2 / 5 Hz).
     /// First frame after a (re)connect, and again when the station's Hello arrives.
-    StationConnected { station_id: Option<u32>, fw_version: Option<String> },
+    /// `name` is the station's own name from its flash (`None` until it has reported one).
+    StationConnected { station_id: Option<u32>, fw_version: Option<String>, name: Option<String> },
     StationDisconnected { reason: String },
     StationError { error: String },
     /// `present` is the radar's own bool (targets 1..=3); distance is of the nearest

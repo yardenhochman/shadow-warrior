@@ -240,9 +240,11 @@ impl StatusRegistry {
                 h.audio_in.adaptive_offset_db = Some(*adaptive_offset_db);
             }
             Event::ShoutDetected { .. } => h.audio.seen(now),
-            Event::StationConnected { station_id, fw_version } => {
+            Event::StationConnected { station_id, fw_version, name } => {
                 let l = &mut h.station.link;
-                if let Some(id) = station_id {
+                if let Some(n) = name {
+                    l.name = Some(n.clone());
+                } else if let Some(id) = station_id {
                     l.name = Some(format!("station-{id:08x}"));
                 }
                 l.detail = fw_version.as_ref().map(|v| format!("fw {v}")).or(l.detail.take());

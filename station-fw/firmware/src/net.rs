@@ -146,6 +146,28 @@ pub fn take_prov_flag(nvs: &EspDefaultNvsPartition) -> bool {
     }
 }
 
+/// The NVS partition, shared so a `SetName` command on the serial link can save without owning it.
+pub static NVS: std::sync::OnceLock<EspDefaultNvsPartition> = std::sync::OnceLock::new();
+
+/// The station's name from flash (`None` when unset or not valid).
+pub fn load_name(nvs: &EspDefaultNvsPartition) -> Option<String> {
+    let h = EspNvs::new(nvs.clone(), NVS_NS, false).ok()?;
+    let mut buf = [0u8; 32];
+    let v = h.get_str("name", &mut buf).ok().flatten()?;
+    station_proto::valid_name(v).then(|| v.to_string())
+}
+
+/// Store the station's name. Survives `clear_cfg`: the name belongs to the board, not to a Wi-Fi setup.
+pub fn save_name(nvs: &EspDefaultNvsPartition, name: &str) -> bool {
+    match EspNvs::new(nvs.clone(), NVS_NS, true).and_then(|h| h.set_str("name", name)) {
+        Ok(()) => true,
+        Err(e) => {
+            warn!("net: could not save the station name: {e}");
+            false
+        }
+    }
+}
+
 /// Boot counter for the triple power-cycle gesture (`station_core::ble_policy::power_cycle_decision`).
 pub fn power_cycles(nvs: &EspDefaultNvsPartition) -> u8 {
     EspNvs::new(nvs.clone(), NVS_NS, false).ok().and_then(|h| h.get_u8("pcyc").ok().flatten()).unwrap_or(0)

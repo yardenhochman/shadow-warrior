@@ -131,6 +131,8 @@ pub struct StationState {
     last_frame: Option<Instant>,
     station_id: Option<u32>,
     fw_version: Option<String>,
+    /// The station's own name (`Msg::Name`), once it has sent one.
+    name: Option<String>,
     last_radar: Option<(Instant, bool)>,
     last_level: Option<Instant>,
     last_direction: Option<Instant>,
@@ -211,6 +213,14 @@ impl StationState {
                     out.push(self.connected_event());
                 }
             }
+            Msg::Name(n) => {
+                if self.name.as_deref() != Some(n.as_str()) {
+                    self.name = Some(n.as_str().to_string());
+                    if !first {
+                        out.push(self.connected_event());
+                    }
+                }
+            }
             Msg::Radar(r) => {
                 let ev = radar_event(&r);
                 let present = matches!(ev, Event::StationRadar { present: true, .. });
@@ -256,6 +266,7 @@ impl StationState {
         Out::Event(Event::StationConnected {
             station_id: self.station_id,
             fw_version: self.fw_version.clone(),
+            name: self.name.clone(),
         })
     }
 
@@ -730,8 +741,34 @@ mod tests {
         let o = st.on_frame(env(1, hello), t);
         assert!(matches!(
             events(&o)[0],
-            Event::StationConnected { station_id: Some(0x1234_abcd), fw_version: Some(v) } if v == "0.1.0"
+            Event::StationConnected { station_id: Some(0x1234_abcd), fw_version: Some(v), name: None } if v == "0.1.0"
         ));
+    }
+
+    #[test]
+    fn station_name_is_published_once_and_kept_across_hellos() {
+        let mut st = StationState::default();
+        let t = Instant::now();
+        st.on_frame(env(0, radar(true, 1)), t);
+        let hello = || {
+            Msg::Hello(Hello {
+                proto_version: PROTO_VERSION,
+                station_id: 0x1234_abcd,
+                fw_version: "0.1.0".try_into().unwrap(),
+                radar_fw: None,
+            })
+        };
+        let named = |o: &[Out]| matches!(&events(o)[..], [Event::StationConnected { name: Some(n), .. }] if n == "shadow-radar-1");
+        let o = st.on_frame(env(1, hello()), t);
+        assert!(matches!(&events(&o)[..], [Event::StationConnected { name: None, .. }]));
+        let o = st.on_frame(env(2, Msg::Name("shadow-radar-1".try_into().unwrap())), t);
+        assert!(named(&o), "name arrives: connected event carries it");
+        // same name again: nothing new to say
+        let o = st.on_frame(env(3, Msg::Name("shadow-radar-1".try_into().unwrap())), t);
+        assert!(events(&o).is_empty());
+        // the periodic Hello keeps republishing the stored name
+        let o = st.on_frame(env(4, hello()), t);
+        assert!(named(&o));
     }
 
     #[test]
