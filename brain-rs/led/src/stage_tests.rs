@@ -982,7 +982,11 @@ fn the_open_choices_change_nothing_until_switched_on() {
     ];
     assert!(inert.iter().all(|(k, _)| crate::layers::fight_fx::PUNCH_PARAMS.contains(k)), "every new key is listed in PUNCH_PARAMS");
     assert_eq!(run(&inert), base, "rise_shape 0 and flash_guard 0: the ring and guard values change nothing");
-    for (k, v) in [("rise_shape", 1.0), ("rise_shape", 2.0), ("flash_guard", 1.0)] {
+    // Punch v2: every v2_* tunable with `v2` 0 changes nothing, and `v2` 1 is a different look
+    let v2_keys: Vec<(&str, f32)> = crate::punch_v2::V2_KEYS.iter().filter(|k| **k != "v2").map(|k| (*k, 0.5)).collect();
+    assert!(v2_keys.iter().all(|(k, _)| crate::layers::fight_fx::PUNCH_PARAMS.contains(k)), "every v2 key is listed in PUNCH_PARAMS");
+    assert_eq!(run(&v2_keys), base, "v2 0: the v2 tunables change nothing");
+    for (k, v) in [("rise_shape", 1.0), ("rise_shape", 2.0), ("flash_guard", 1.0), ("v2", 1.0)] {
         let on = run(&[(k, v)]);
         assert!(on.iter().zip(&base).any(|(a, b)| a != b), "{k} {v} changes the frames");
     }

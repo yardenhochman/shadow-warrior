@@ -20,7 +20,7 @@ let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; console.log(`ok  ${m}`); };
 
 const pfx = TUNABLES.filter((t) => t.punchFx);
-ok(JSON.stringify(pfx.map((t) => [t.punchFx, t.def])) === JSON.stringify([['rise_shape', 0], ['flash_guard', 0], ['flash_guard_amp', 0.6], ['flash_guard_per_sec', 3]]), 'the led.punch_fx tunables and their defaults (off, guard values 0.6 / 3)');
+ok(JSON.stringify(pfx.map((t) => [t.punchFx, t.def])) === JSON.stringify([['rise_shape', 0], ['flash_guard', 0], ['flash_guard_amp', 0.6], ['flash_guard_per_sec', 3], ['v2', 0]]), 'the led.punch_fx tunables and their defaults (off, guard values 0.6 / 3, Punch v2 off)');
 ok(pfx.every((t) => t.key === `punch_fx_${t.punchFx}` && t.section === 'led'), 'each is led section, key punch_fx_<brain key> (main.js onTunable routes punch_fx_* to BrainLeds.updateFightLook)');
 
 // the defaults are the renderer's: setting them (the guard values with the guard on) renders the same bytes as not setting them

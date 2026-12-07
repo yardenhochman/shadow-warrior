@@ -287,7 +287,31 @@ impl LedRenderer {
 
     /// The next frame, `dt` seconds after the previous one: every column in order, each
     /// `leds * 3` RGB bytes from the bottom LED up.
+    ///
+    /// With Punch v2 on (`led.punch_fx.v2`, off by default) the punch (short flash, ring, combo wave) is composed over the strip here,
+    /// with no beat dance under it; a host that draws its own beat layer uses [`Self::render_base`], draws the dance over it and
+    /// calls [`Self::punch_v2_compose`] per column.
     pub fn render(&mut self, dt: f32) -> Vec<u8> {
+        self.render_base(dt);
+        if self.scene.punch_v2_on() {
+            for c in 0..self.strips.len() {
+                let off: usize = self.strips[..c].iter().map(|s| s.leds * 3).sum();
+                let n = self.strips[c].leds * 3;
+                let base: Vec<f32> = self.frame[off..off + n].iter().map(|&x| x as f32 / 255.0).collect();
+                let mut f = base.clone();
+                if self.scene.v2_compose(c, 0, &base, &mut f) {
+                    for (o, v) in self.frame[off..off + n].iter_mut().zip(f) {
+                        *o = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+            }
+        }
+        self.frame.clone()
+    }
+
+    /// Like `render`, but with Punch v2 on the strip WITHOUT the punch (flash, rings, wave) and the dance kick: draw the beat dance over
+    /// it, then call `punch_v2_compose` on each column. Without Punch v2 the same bytes as `render`.
+    pub fn render_base(&mut self, dt: f32) -> Vec<u8> {
         let inputs = self.scene.begin_frame(dt);
         self.frame.clear();
         for (c, strip) in self.strips.iter().enumerate() {
@@ -295,6 +319,24 @@ impl LedRenderer {
             self.frame.extend_from_slice(rgb);
         }
         self.frame.clone()
+    }
+
+    /// Punch v2 (`led.punch_fx.v2`) is on: the host composes it with `punch_v2_compose`.
+    pub fn punch_v2_on(&self) -> bool {
+        self.scene.punch_v2_on()
+    }
+
+    /// Punch v2 on column `col`: `base` is the column as `render_base` gave it (RGB 0..1, LED 0 first), `frame` that with the beat dance
+    /// drawn over it; `frame` becomes the column to show. False (and `frame` untouched): v2 is off, `col` is not a column or the
+    /// buffers differ in length.
+    pub fn punch_v2_compose(&mut self, col: u32, base: &[f32], frame: &mut [f32]) -> bool {
+        self.scene.v2_compose(col as usize, 0, base, frame)
+    }
+
+    /// The distance in ms to the nearest beat of the song that is playing, for the next punch reported (Punch v2's "on the beat"; a
+    /// negative or non-finite value = no song). Call it right before `punch`, `punch_scored` or `punch_festive`; the punch uses it up.
+    pub fn set_beat_ms(&mut self, ms: f32) {
+        self.scene.inputs().beat_for_next_punch(ms);
     }
 }
 

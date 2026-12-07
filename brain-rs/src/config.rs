@@ -1480,6 +1480,23 @@ mod load_tests {
         assert!(Config::default().led.punch_fx.is_empty(), "no punch_fx by default: Yarden's look");
     }
 
+    /// Punch v2 (docs/LEDS.md): the line Yarden's favourite look would be, and wrong-typed values reported as bad, not a panic.
+    #[test]
+    fn the_punch_v2_line_reaches_the_punch_look() {
+        let yaml = "led:\n  punch_fx: {v2: 1, rise_shape: 2, v2_hold: 50}\n";
+        let cfg = Config::from_sources(Figment::from(Yaml::string(yaml))).unwrap();
+        let (mut ok, bad) = cfg.led.punch_fx_pairs();
+        assert!(bad.is_empty(), "skipped {bad:?}");
+        ok.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(ok, vec![("rise_shape".into(), 2.0), ("v2".into(), 1.0), ("v2_hold".into(), 50.0)]);
+        let yaml = "led:\n  punch_fx: {v2: \"yes\", v2_hold: null, v2_fade: [1, 2], v2_nope: 1, v2_low: 0.4}\n";
+        let cfg = Config::from_sources(Figment::from(Yaml::string(yaml))).unwrap();
+        let (ok, mut bad) = cfg.led.punch_fx_pairs();
+        bad.sort();
+        assert_eq!(ok, vec![("v2_low".to_string(), 0.4)], "only the good number applies");
+        assert!(bad.len() >= 3, "the wrong-typed and unknown keys are reported: {bad:?}");
+    }
+
     #[test]
     fn configured_effect_replaces_default_not_merges() {
         let cfg = Config::from_sources(Figment::from(Yaml::string(REAL_YAML))).unwrap();

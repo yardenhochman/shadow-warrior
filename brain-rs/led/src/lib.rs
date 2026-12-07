@@ -31,6 +31,7 @@ pub mod layers;
 pub mod meter;
 mod px;
 pub mod presets;
+pub mod punch_v2;
 pub mod smooth;
 pub mod scenes;
 pub mod shout_fx;

@@ -692,6 +692,23 @@ impl BeatLayer {
         self.dt = dt;
     }
 
+    /// Milliseconds from music position `t` (seconds, the song that is playing) to its nearest beat; `None` without a grid. Punch v2's
+    /// "on the beat" asks it when a punch lands (`led.punch_fx.v2_beat_win`).
+    pub fn beat_distance_ms(&self, t: f64) -> Option<f64> {
+        let beats = &self.grid.as_ref()?.beats;
+        if !t.is_finite() {
+            return None;
+        }
+        let i = beats.partition_point(|b| *b < t);
+        let after = beats.get(i).map(|b| (b - t).abs());
+        let before = i.checked_sub(1).and_then(|j| beats.get(j)).map(|b| (t - b).abs());
+        match (before, after) {
+            (Some(a), Some(b)) => Some(a.min(b) * 1000.0),
+            (Some(a), None) | (None, Some(a)) => Some(a * 1000.0),
+            (None, None) => None,
+        }
+    }
+
     /// Will `draw_column` draw anything this frame?
     pub fn active(&self) -> bool {
         self.grid.is_some() && self.t.is_some()

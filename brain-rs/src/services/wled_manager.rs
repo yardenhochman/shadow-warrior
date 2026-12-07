@@ -1489,7 +1489,9 @@ impl Scene {
         let targets = shadow_warrior_led::meter::beat_targets(min_lit);
         b.layer.set_activity(&b.base, &targets, level, shadow_warrior_led::meter::beat_fallback(palette));
         // the beat and drum lights duck while a punch plays: the punch must read clean (Yarden 5.12)
-        b.layer.set_gain(shadow_warrior_led::meter::duck_with(extras.duck(), level) as f64);
+        // Punch v2 does not duck the dance (it kicks it, `ArenaScene::v2_compose`)
+        let duck = if scene.punch_v2_on() { 1.0 } else { shadow_warrior_led::meter::duck_with(extras.duck(), level) };
+        b.layer.set_gain(duck as f64);
         let now = b.source.clock.now();
         let file = now.as_ref().map(|(f, _)| f.clone());
         if file != b.file {
@@ -1554,6 +1556,10 @@ impl Scene {
                 // The `strong` accent itself is the renderer's own strong punch (same colour, echoes and sparks as its
                 // accent; only the spark pattern's seed differs), which keeps brain, crate and sim on one golden.
                 Some(Event::PunchScored { intensity, strong, timing, fall_sec, festive, .. }) => {
+                    // Punch v2's "on the beat": how far the nearest beat of the song that is playing is (no song: unknown)
+                    if let Some(ms) = beat.as_ref().and_then(|b| b.source.clock.now().and_then(|(_, t)| b.layer.beat_distance_ms(t))) {
+                        inputs.beat_for_next_punch(ms as f32);
+                    }
                     let accent = if strong { extras.roles.next_strong() } else { None };
                     // Below the strong tier a medium punch is festive (docs/GAME.md "Festive punch"): some echoes, sparks
                     // and the strong colour, growing with its power, as the simulator's BrainLeds.punch.
@@ -1616,6 +1622,8 @@ impl Scene {
                 let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
                 for (j, strip) in strips.iter().enumerate() {
                     let mut rgb = scene.render_strip(idx, j, strip, inputs, dt).to_vec();
+                    // Punch v2 (`led.punch_fx.v2`): the strip without its punch, the dance on it, then the punch over both (`v2_compose`)
+                    let v2_base: Option<Vec<f32>> = scene.punch_v2_on().then(|| rgb.iter().map(|&x| x as f32 / 255.0).collect());
                     // a punch flash holds the whole strip: nothing else is drawn on it (Yarden 5.12)
                     if !scene.flash_active(idx, j) {
                         let level = scene.meter().map_or(0.0, |m| m.background());
@@ -1631,6 +1639,16 @@ impl Scene {
                         } else {
                             b.layer.draw_column_bytes(&mut rgb, strip.column);
                             b.calm.reset();
+                        }
+                    }
+                    if let Some(base) = v2_base {
+                        let mut f: Vec<f32> = rgb.iter().map(|&x| x as f32 / 255.0).collect();
+                        if scene.v2_compose(idx, j, &base, &mut f) {
+                            for (o, v) in rgb.iter_mut().zip(f) {
+                                *o = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                            }
+                        } else {
+                            warn!("Punch v2: strip {idx}/{j} not composed (the buffers do not fit or the strip is not built); showing it without the punch");
                         }
                     }
                     shadow_warrior_led::layout::append_strip(&mut frame, &rgb, strip.reverse);

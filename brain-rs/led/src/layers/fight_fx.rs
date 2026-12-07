@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use crate::math::DetMath;
 use crate::presets::accent::Accent;
 use crate::px::Px;
+use crate::punch_v2::PunchV2Look;
 use crate::standby::{self, StripLevels};
 
 /// How the base punch's rise is drawn (the gallery's base variants; the shape is always flash, rise, fall).
@@ -217,6 +218,10 @@ pub struct FightFxStyle {
     pub ring: RingLook,
     /// Flash guardrails (`flash_guard`, default off = Yarden's flash as tuned): cap the punch flashes for photosensitivity and current.
     pub flash_guard: FlashGuard,
+    /// Punch v2 (`led.punch_fx.v2`, off by default, Yarden 7.12; [`crate::punch_v2`]). While it is on this layer draws none of the
+    /// punch's own parts (flash, echoes, rise, ring, sparks); the strip scene composes v2 over the dance. The explosion stays; the
+    /// timing segment only with `v2_desc_seg`.
+    pub v2: PunchV2Look,
 }
 
 /// How the rise after a punch is shown (`led.punch_fx.rise_shape`).
@@ -288,11 +293,15 @@ impl Default for FlashGuard {
 }
 
 /// The keys [`crate::arena::ArenaScene::set_punch_param`] knows (`led.punch_fx`).
-pub const PUNCH_PARAMS: [&str; 24] = [
+pub const PUNCH_PARAMS: [&str; 50] = [
     "amp0", "strong_amp", "strong_white", "festive_exp", "echo_gap", "echo_decay", "rise_strong", "rise_look", "rise_level", "rise_by_power", "rise_start_at", "rise_snap",
     // the open choices for 7.12 (docs/LEDS.md), all off / at Yarden's look by default
     "rise_shape", "ring_level", "ring_thick", "ring_soft", "ring_trail", "ring_trail_level", "ring_thick_by_power", "ring_bright_by_power", "ring_tint",
     "flash_guard", "flash_guard_amp", "flash_guard_per_sec",
+    // Punch v2 (docs/LEDS.md "Punch v2"; `crate::punch_v2::V2_KEYS`), `v2` 0 = off by default
+    "v2", "v2_hold", "v2_fade", "v2_low", "v2_high", "v2_weak_len", "v2_thick", "v2_strong_thick", "v2_fast", "v2_level", "v2_trail", "v2_ring_fade", "v2_height",
+    "v2_kick_size", "v2_kick_ms", "v2_full_from", "v2_full_dim", "v2_beat_ms", "v2_beat_win", "v2_combo_n", "v2_combo_gap", "v2_wave_ms", "v2_wave_width",
+    "v2_wave_level", "v2_desc_seg", "v2_desc_table",
 ];
 
 /// How the rise column is drawn.
@@ -344,6 +353,7 @@ impl Default for FightFxStyle {
             rise_shape: RiseShape::Column,
             ring: RingLook::default(),
             flash_guard: FlashGuard::default(),
+            v2: PunchV2Look::default(),
         }
     }
 }
@@ -576,6 +586,7 @@ impl Layer for FightFx {
         let inp = ctx.inputs;
         let lv = inp.fx;
         let mut st = self.style.clone();
+        let v2 = st.v2.on;
         let lab = st.rise_look == RiseLook::Lab;
         let lead = if lab { st.rise_start_at } else { 0.0 };
         // the activity meter's palette (tiers 2 and 3) crossfades the punch colours; [0, 0] keeps the style's own
@@ -595,7 +606,13 @@ impl Layer for FightFx {
             // the rise's own class: the flash and its echoes keep the strong class, the rise only with `rise_strong`
             let (r_strong, r_festive) = if st.rise_strong { (strong, festive) } else { (false, 0.0) };
             let rcol = mix3(st.base.colour().unwrap_or(st.base_color), st.strong_color, festive_mix(r_festive, st.festive_exp));
-            if lv.flash > 0.0 {
+            if v2 {
+                // Punch v2 draws the punch (`PunchV2`, over the dance): this layer keeps only the clock an explosion that follows waits for
+                if lv.flash > 0.0 {
+                    self.last_hit = t;
+                    self.last_peak = t + st.v2.flash_sec(false) + rise_up_sec(k);
+                }
+            } else if lv.flash > 0.0 {
                 // a new punch interrupts the last one: its flashes, rise and not yet started accents stop; the strip shows this punch
                 self.flashes.clear();
                 self.guard_forget_after(t);
@@ -639,7 +656,7 @@ impl Layer for FightFx {
                 self.last_hit = t;
                 self.last_peak = start + rise_up_sec(k);
             }
-            if lv.timing > 0.0 {
+            if lv.timing > 0.0 && (!v2 || st.v2.desc_seg) {
                 let fall = if p.fall_sec > 0.0 { p.fall_sec } else { st.fall_sec };
                 // nothing falls right after the hit: the segment enters at the top once the base punch is over (at the latest
                 // 60 % into its fall time) and still reaches the far end exactly `fall` seconds after the hit
@@ -662,7 +679,7 @@ impl Layer for FightFx {
         for c in inp.accents.iter() {
             let k = (c.power / 100.0).clamp(0.0, 1.0);
             match c.fx {
-                Accent::Strong if c.gain > 0.0 => {
+                Accent::Strong if c.gain > 0.0 && !v2 => {
                     let after = t - self.last_hit < 0.3;
                     let hit = if after { self.last_hit } else { t };
                     let amp = (st.strong_amp + (1.0 - st.strong_amp) * k) * c.gain.min(2.0);

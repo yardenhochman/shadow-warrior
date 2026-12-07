@@ -342,13 +342,62 @@ export class LedRenderer {
         wasm.ledrenderer_punch_scored(this.__wbg_ptr, intensity, strong, timed, fall_sec);
     }
     /**
+     * Punch v2 on column `col`: `base` is the column as `render_base` gave it (RGB 0..1, LED 0 first), `frame` that with the beat dance
+     * drawn over it; `frame` becomes the column to show. False (and `frame` untouched): v2 is off, `col` is not a column or the
+     * buffers differ in length.
+     * @param {number} col
+     * @param {Float32Array | number[]} base
+     * @param {Float32Array} frame
+     * @returns {boolean}
+     */
+    punch_v2_compose(col, base, frame) {
+        const val3 = +col;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayF32ToWasm0(base, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(frame, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.ledrenderer_punch_v2_compose(this.__wbg_ptr, val3, ptr0, len0, ptr1, len1, frame);
+        return ret !== 0;
+    }
+    /**
+     * Punch v2 (`led.punch_fx.v2`) is on: the host composes it with `punch_v2_compose`.
+     * @returns {boolean}
+     */
+    punch_v2_on() {
+        const ret = wasm.ledrenderer_punch_v2_on(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * The next frame, `dt` seconds after the previous one: every column in order, each
      * `leds * 3` RGB bytes from the bottom LED up.
+     *
+     * With Punch v2 on (`led.punch_fx.v2`, off by default) the punch (short flash, ring, combo wave) is composed over the strip here,
+     * with no beat dance under it; a host that draws its own beat layer uses [`Self::render_base`], draws the dance over it and
+     * calls [`Self::punch_v2_compose`] per column.
      * @param {number} dt
      * @returns {Uint8Array}
      */
     render(dt) {
         const ret = wasm.ledrenderer_render(this.__wbg_ptr, dt);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * Like `render`, but with Punch v2 on the strip WITHOUT the punch (flash, rings, wave) and the dance kick: draw the beat dance over
+     * it, then call `punch_v2_compose` on each column. Without Punch v2 the same bytes as `render`.
+     * @param {number} dt
+     * @returns {Uint8Array}
+     */
+    render_base(dt) {
+        const ret = wasm.ledrenderer_render_base(this.__wbg_ptr, dt);
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
@@ -370,6 +419,14 @@ export class LedRenderer {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * The distance in ms to the nearest beat of the song that is playing, for the next punch reported (Punch v2's "on the beat"; a
+     * negative or non-finite value = no song). Call it right before `punch`, `punch_scored` or `punch_festive`; the punch uses it up.
+     * @param {number} ms
+     */
+    set_beat_ms(ms) {
+        wasm.ledrenderer_set_beat_ms(this.__wbg_ptr, ms);
     }
     /**
      * `led.echo_zone` / 100 and `led.echo_fade_ms` (defaults 1 and 120): the strong punch's echoes cover `zone` (0.05..1) of the
@@ -452,7 +509,8 @@ export class LedRenderer {
     /**
      * `led.punch_fx`: one punch look knob (`amp0`, `strong_amp`, `strong_white`, `festive_exp`, `echo_gap`, `echo_decay`,
      * `rise_strong`, `rise_look`, `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap`; the open choices for 7.12: `rise_shape`,
-     * `ring_*`, `flash_guard`, `flash_guard_amp`, `flash_guard_per_sec`). False = unknown key or not finite.
+     * `ring_*`, `flash_guard`, `flash_guard_amp`, `flash_guard_per_sec`; Punch v2: `v2` and the 25 `v2_*` knobs of
+     * `punch_v2::V2_KEYS`). False = unknown key or not finite.
      * A change rebuilds the fight strips (an instant cut).
      * @param {string} key
      * @param {number} value

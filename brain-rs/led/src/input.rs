@@ -62,6 +62,8 @@ pub struct LiveInputs {
     fx: Option<FxLevels>,
     next_accent_id: u64,
     accents: Vec<AccentCall>,
+    /// Distance (ms) to the nearest beat the host measured for the punch it is about to report ([`Self::beat_for_next_punch`]).
+    next_beat_ms: Option<f32>,
 }
 
 impl LiveInputs {
@@ -102,15 +104,23 @@ impl LiveInputs {
 
     /// `PunchDetected { power }` (0..100). Delivered once, in the next [`Self::frame`].
     pub fn on_punch(&mut self, power: f32) {
+        let beat_ms = self.next_beat_ms.take(); // used up by this punch, dropped or not
         if !power.is_finite() {
             return;
         }
         let power = power.clamp(0.0, 100.0);
         self.next_punch_id += 1;
         if self.pending.len() < MAX_PENDING_PUNCHES {
-            self.pending.push(Punch::new(power, self.next_punch_id));
+            self.pending.push(Punch { beat_ms, ..Punch::new(power, self.next_punch_id) });
         }
         self.rage = (self.rage + power / 100.0 * RAGE_PER_FULL_PUNCH).min(1.0);
+    }
+
+    /// The distance in ms from now to the nearest beat of the song that is playing, for the NEXT punch reported (Punch v2's "on the
+    /// beat", `led.punch_fx.v2_beat_win`). Used up by that punch; a negative or non-finite value, or never calling it, means no song /
+    /// unknown (the punch is never "on the beat").
+    pub fn beat_for_next_punch(&mut self, ms: f32) {
+        self.next_beat_ms = (ms.is_finite() && ms >= 0.0).then_some(ms);
     }
 
     /// `PunchScored { intensity, strong, timing, fall_sec }`: the scoring has decided whether the punch is strong

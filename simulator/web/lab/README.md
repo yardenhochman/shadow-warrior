@@ -240,7 +240,7 @@ Side A (Rust / wasm) is unchanged and still shows today's game with its meter; t
 
 ## Punch v2 (lab proto, 7.12)
 
-A redesign of the whole-punch look, JS only (`punchv2.js`, the `v2` branch of `effects/punch.js`, a kick branch in `effects/dance.js`). It is NOT in the game yet:
+A redesign of the whole-punch look, JS only (`punchv2.js`, the `v2` branch of `effects/punch.js`, a kick branch in `effects/dance.js`). It is in the game since 7.12 behind `led.punch_fx.v2` (brain-rs/docs/LEDS.md "Punch v2"); the lab JS stays the spec:
 no Rust, no wasm. One switch "Punch v2" (`v2`), ON by default for a store that never set it; stored values are not changed. `v2` 0 gives exactly the old frames
 (`test/punch_v2_check.mjs` compares with git `4829c2f`, including Yarden's 6.12 fixture). Every value is a slider in the param tab "Punch v2" (groups below).
 

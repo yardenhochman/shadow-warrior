@@ -470,6 +470,15 @@ export class BrainLeds {
     return left > 0 ? 0.1 : Math.min(1, 0.1 + (0.9 * -left) / 0.25);
   }
 
+  /** Milliseconds from now to the nearest beat of the song that is playing, -1 = no song / no grid (Punch v2's "on the beat": the brain's `BeatLayer::beat_distance_ms`). */
+  beatDistanceMs() {
+    const m = this.music?.(), b = m?.file ? this.beatGrids[m.file]?.beats : null;
+    if (!b?.length || !Number.isFinite(m.t)) return -1;
+    let lo = 0, hi = b.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (b[mid] < m.t) lo = mid + 1; else hi = mid; }
+    return Math.min(Math.abs(b[lo] - m.t), lo > 0 ? Math.abs(b[lo - 1] - m.t) : Infinity) * 1000;
+  }
+
   /** `FightBarFull { n }` from the arena: the explosion (the bar refills from 0, play goes on; no preset cut). */
   fightBarFull(n) {
     if (!this.r || this.mode !== 'fight' || this.level('barfull') <= 0) return;
@@ -501,6 +510,7 @@ export class BrainLeds {
     if (this.gate.punch && this.strength.punch > 0) {
       const sc = scored || scorePunch(this.cfg, power, 1);
       const pw = clamp(sc.intensity * this.strength.punch, 0, 100);
+      this.r.set_beat_ms(this.beatDistanceMs()); // Punch v2's "on the beat" (led.punch_fx.v2); ignored while it is off
       // the base punch, always; a strong punch then gets the next effect in the gallery's strong role (none = no accent);
       // below it a medium punch is festive (Yarden 5.12): some echoes, sparks and the strong colour, growing with power
       if (!sc.strong && sc.festive > 0) this.r.punch_festive(pw, sc.festive, sc.timing > 1, this.cfg.timing_fall_sec ?? 1);
@@ -551,7 +561,9 @@ export class BrainLeds {
     if (pv) { energy = pv.energy(age); maxEnergy = 1; this.stepPreview(pv, age); }
     const dtc = Math.min(Math.max(dt, 0), 0.25); // the brain caps dt at 0.25 s
     let frame, flash = false;
-    if (r) { r.energy(energy, maxEnergy); frame = r.render(dtc); flash = r.flash_active(); } // under a one-shot moment FIGHT keeps running (its punches, rage)
+    // Punch v2 (led.punch_fx.v2, off by default): the renderer gives the strip WITHOUT the punch, the dance is drawn over it below, then `punch_v2_compose` puts the punch over both
+    const v2 = !!r && r.punch_v2_on();
+    if (r) { r.energy(energy, maxEnergy); frame = v2 ? r.render_base(dtc) : r.render(dtc); flash = r.flash_active(); } // under a one-shot moment FIGHT keeps running (its punches, rage)
     // a punch flash is the whole strip and nothing else (Yarden 5.12): it wins over a moment and the beat layer too
     if (mo) { const m = mo.render(dtc); if (!flash) frame = m; }
     const n = rig.n, k = Math.min(this.columns, rig.cols.length);
@@ -567,6 +579,7 @@ export class BrainLeds {
       scaleColumns(cols, pv ? (pv.kind === 'background' || pv.kind === 'fullbar' ? this.strength.background : 1) : (mode === 'shout' ? this.strength.background : 1));
     }
     this.lastLevel = sum / (255 * k * n * 3);
+    const v2base = v2 ? cols.map((a) => Float32Array.from(a)) : null; // the strip before the dance
     // FIGHT, or any state while a song plays (the Music view's jukebox, Yarden 4.12)
     const song = pv ? null : this.music();
     if (!flash && (pv ? (pv.kind === 'beat' || pv.kind === 'drums') : (this.beatOn && (mode === 'fight' || song)))) {
@@ -582,7 +595,7 @@ export class BrainLeds {
         // only its style object and boost are set here)
         const level = mode === 'fight' && r ? r.meter_background() : 0;
         this.meterBeat(mode === 'fight' && r ? r : null, level);
-        const duck = level > 0 ? r.meter_duck(this.punchDuck()) : this.punchDuck();
+        const duck = v2 ? 1 : level > 0 ? r.meter_duck(this.punchDuck()) : this.punchDuck(); // Punch v2 kicks the dance instead of ducking it
         // with the meter up the dance's light moves in eased envelopes (fast attack, ~110 ms release), as in the brain:
         // the real strip flickered on its frame cuts (Yarden 5.12)
         const before = level > 0 ? cols.map((a) => Float32Array.from(a)) : null;
@@ -591,6 +604,13 @@ export class BrainLeds {
         if (before) cols.forEach((a, c) => this.calm.apply(c, before[c], a, dtc, level));
         else this.calm.reset();
       }
+    }
+    if (v2) {
+      cols.forEach((a, c) => {
+        if (r.punch_v2_compose(c, v2base[c], a) || this.v2Warned?.has(c)) return;
+        (this.v2Warned ??= new Set()).add(c);
+        const m = `Punch v2: column ${c} not composed (the buffers do not fit or the strip is not built); shown without the punch`; console.warn(m); this.onLog?.(m);
+      });
     }
     return true;
   }

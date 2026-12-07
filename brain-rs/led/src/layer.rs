@@ -19,6 +19,9 @@ pub struct Punch {
     /// sparks and rise colour ramp toward the strong punch's (`layers::fight_fx::festive_*`). The simulator sets it from
     /// its `festive_from_power` tunable; the brain leaves it 0. A strong punch ignores it (always the full accents).
     pub festive: f32,
+    /// How far (ms) the nearest beat of the song that is playing was when the punch landed (Punch v2's "on the beat",
+    /// `punch_v2::PunchV2Look::beat_win_ms`); `None` = no song or the host does not know ([`crate::LiveInputs::beat_for_next_punch`]).
+    pub beat_ms: Option<f32>,
 }
 
 /// Power from which a punch is strong when only the power is known (`arena.strong_punch_power`, the heavy tier).
@@ -27,7 +30,7 @@ pub const STRONG_PUNCH_POWER: f32 = 75.0;
 impl Punch {
     /// A punch known only by its power: strong from [`STRONG_PUNCH_POWER`], no timing hit.
     pub fn new(power: f32, id: u64) -> Self {
-        Punch { power, id, strong: power >= STRONG_PUNCH_POWER, timed: false, fall_sec: 0.0, festive: 0.0 }
+        Punch { power, id, strong: power >= STRONG_PUNCH_POWER, timed: false, fall_sec: 0.0, festive: 0.0, beat_ms: None }
     }
 }
 

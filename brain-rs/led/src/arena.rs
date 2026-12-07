@@ -266,7 +266,8 @@ impl ArenaScene {
     /// `festive_exp`, `echo_gap`, `echo_decay` (see [`FightFxStyle`]), `rise_strong` (0/1), `rise_look` (0 = lab solid run, 1 = the
     /// game's old column), `rise_level`, `rise_by_power`, `rise_start_at`, `rise_snap` (0/1: whole duty levels of the home strip);
     /// the open choices for 7.12: `rise_shape` (0 column, 1 white ring, 2 both), `ring_*` (the ring's look, [`crate::layers::fight_fx::RingLook`]),
-    /// `flash_guard` (0/1), `flash_guard_amp`, `flash_guard_per_sec` ([`crate::layers::fight_fx::FlashGuard`]).
+    /// `flash_guard` (0/1), `flash_guard_amp`, `flash_guard_per_sec` ([`crate::layers::fight_fx::FlashGuard`]);
+    /// Punch v2: `v2` (0/1, off by default) and the lab's tunables `v2_*` ([`crate::punch_v2::V2_KEYS`]).
     /// False for an unknown key or a value that is not finite; a change rebuilds the fight strips (an instant cut).
     pub fn set_punch_param(&mut self, key: &str, v: f32) -> bool {
         if !v.is_finite() {
@@ -301,6 +302,12 @@ impl ArenaScene {
             "flash_guard" => fx.flash_guard.on = v > 0.0,
             "flash_guard_amp" => fx.flash_guard.max_amp = v.clamp(0.05, 1.0),
             "flash_guard_per_sec" => fx.flash_guard.per_sec = v.round().clamp(1.0, 10.0) as u32,
+            // Punch v2 (docs/LEDS.md "Punch v2"; the lab's v2 sliders): `v2` 0 = off, the default
+            k if k.starts_with("v2") => {
+                if !fx.v2.set(k, v) {
+                    return false;
+                }
+            }
             _ => return false,
         }
         let changed = format!("{before:?}") != format!("{:?}", style.fx);
@@ -506,11 +513,47 @@ impl ArenaScene {
     /// device reported its real count) rebuilds that strip.
     pub fn render(&mut self, idx: usize, strips: &[ColumnLayout], inputs: &Inputs, dt: f32) -> Vec<u8> {
         let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+        let v2 = self.punch_v2_on();
         for (j, strip) in strips.iter().enumerate() {
-            let rgb = self.render_strip(idx, j, strip, inputs, dt);
-            append_strip(&mut frame, rgb, strip.reverse);
+            if v2 {
+                // Punch v2 composes the punch over the strip (no beat layer here: a host that draws one calls `render_strip` and `v2_compose`)
+                let mut rgb = self.render_strip(idx, j, strip, inputs, dt).to_vec();
+                self.v2_compose_bytes(idx, j, &mut rgb);
+                append_strip(&mut frame, &rgb, strip.reverse);
+            } else {
+                let rgb = self.render_strip(idx, j, strip, inputs, dt);
+                append_strip(&mut frame, rgb, strip.reverse);
+            }
         }
         frame
+    }
+
+    /// Punch v2 (`led.punch_fx.v2`) is on. Then `render_strip` returns the strip WITHOUT the punch (flash, rings, wave) and the dance
+    /// kick: the host draws its beat layer over it and calls [`Self::v2_compose`]; [`Self::render`] does both without a beat layer.
+    pub fn punch_v2_on(&self) -> bool {
+        matches!(&self.strips, Strips::Fight { style, .. } if style.fx.v2.on)
+    }
+
+    /// Punch v2 on strip `j` of controller `idx`: `base` is what `render_strip` returned and `frame` that with the beat dance drawn
+    /// over it (RGB 0..1, LED 0 first, `leds * 3` floats each); on return `frame` is the strip to show. False (and `frame` untouched):
+    /// v2 is off, the strip is not built yet or the buffers do not fit.
+    pub fn v2_compose(&mut self, idx: usize, j: usize, base: &[f32], frame: &mut [f32]) -> bool {
+        let background = self.meter.as_ref().map_or(0.0, |m| m.background());
+        match &self.strips {
+            Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).is_some_and(|s| s.v2_compose(base, frame, background)),
+            _ => false,
+        }
+    }
+
+    /// [`Self::v2_compose`] on RGB bytes with no dance (the strip as `render_strip` returned it).
+    fn v2_compose_bytes(&mut self, idx: usize, j: usize, rgb: &mut [u8]) {
+        let base: Vec<f32> = rgb.iter().map(|&x| x as f32 / 255.0).collect();
+        let mut frame = base.clone();
+        if self.v2_compose(idx, j, &base, &mut frame) {
+            for (o, v) in rgb.iter_mut().zip(frame) {
+                *o = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
     }
 
     /// One strip, bottom LED first. `layout` says which column this is and how far from the bag.

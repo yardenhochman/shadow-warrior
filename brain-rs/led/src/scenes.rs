@@ -7,6 +7,7 @@ use super::presets::signatures::SignatureLayer;
 use super::presets::accent::AccentLayer;
 use super::presets::{Mode, PresetId, PresetLayer, ShoutLook};
 use super::layers::fight_fx::{FlashTakeover, RiseTop};
+use super::punch_v2::{Guard as V2Guard, PunchV2};
 use super::{Blend, ColumnLayout, Compositor, Inputs};
 
 /// Most one-shot layers alive at once in warming (it spawns none today).
@@ -140,6 +141,8 @@ pub struct FightScene {
     flashing: bool,
     /// The top of the punch column this frame (set by `FightFx`).
     rise_top: RiseTop,
+    /// Punch v2 of this strip (`led.punch_fx.v2`; `None` = off, the default).
+    v2: Option<PunchV2>,
 }
 
 impl FightScene {
@@ -153,6 +156,9 @@ impl FightScene {
         }
         let takeover: FlashTakeover = Default::default();
         let rise_top: RiseTop = Default::default();
+        let v2 = style.fx.v2.on.then(|| PunchV2::new(style.fx.v2.clone(), V2Guard { on: style.fx.flash_guard.on, max_amp: style.fx.flash_guard.max_amp, per_sec: style.fx.flash_guard.per_sec }));
+        // Punch v2 leaves out the effects table's extra effects (the heat ring's lower half moves down) unless `v2_desc_table`
+        let accents = !style.fx.v2.on || style.fx.v2.desc_table;
         let mut comp = Compositor::new(layout.leds, style.max_pulses);
         if let Some(preset) = style.preset {
             // The preset draws ambient, punches and shout ripples itself.
@@ -173,8 +179,10 @@ impl FightScene {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
             }
             comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::DimAdd, 1.0);
-            comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
-            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false, rise_top };
+            if accents {
+                comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
+            }
+            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false, rise_top, v2 };
         }
         comp.push(
             Box::new(Ember::new(style.ember.clone())),
@@ -207,7 +215,9 @@ impl FightScene {
             comp.push(Box::new(sig), Blend::DimAdd, 1.0);
         }
         comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::DimAdd, 1.0);
-        comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
+        if accents {
+            comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
+        }
         FightScene {
             comp,
             layout,
@@ -217,6 +227,7 @@ impl FightScene {
             flash_frame: Vec::new(),
             flashing: false,
             rise_top,
+            v2,
         }
     }
 
@@ -257,7 +268,22 @@ impl FightScene {
         }
     }
 
+    /// Punch v2 over `base` + the beat dance drawn on it: see [`PunchV2::compose`]. `background` is the activity meter's. False = v2 is off
+    /// on this strip or the buffers do not fit (`frame` untouched).
+    pub fn v2_compose(&self, base: &[f32], frame: &mut [f32], background: f32) -> bool {
+        let colour = self.style.fx.base.colour().unwrap_or(self.style.fx.base_color);
+        self.v2.as_ref().is_some_and(|v| v.compose(base, frame, background, colour))
+    }
+
+    /// Punch v2 is on for this strip.
+    pub fn v2_on(&self) -> bool {
+        self.v2.is_some()
+    }
+
     fn render_layers(&mut self, dt: f32, inputs: &Inputs) {
+        if let Some(v2) = self.v2.as_mut() {
+            v2.advance(dt, &inputs.punches, inputs.fx.flash);
+        }
         let seen = self.last_punch;
         if self.style.preset.is_some() {
             // the preset layer reads the punches itself

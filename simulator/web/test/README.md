@@ -26,6 +26,7 @@ the guard; that check catches a missing call. It does not catch a save done by a
 
 ## Open choices for 7.12 (brain-rs/docs/LEDS.md)
 
+* `node simulator/web/test/punch_v2_parity.mjs`, `punch_v2_off_identical.mjs`, `punch_v2_behaviour.mjs`, `punch_v2_e2e.mjs`: Punch v2 (brain-rs/docs/LEDS.md "Punch v2"): lab vs wasm frames, switch off byte-identical to the commit before the port, cover and ring behaviour, and the engine page on a scratch bridge (e2e takes `SIM_URL`, `CHROMIUM`).
 * `node simulator/web/test/rise_shape_parity.mjs`: the lab's white ring (`lab/effects/ring.js`) against the renderer's
   `led.punch_fx.rise_shape` 1 and 2, byte for byte.
 * `node simulator/web/test/open_choices.mjs`: the punch_fx tunables' defaults are the renderer's; Export YAML and the picks write
