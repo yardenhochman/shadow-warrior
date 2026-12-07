@@ -296,6 +296,14 @@ class Wled:
                 "bus_bri": self.bri, "brightness": self.brightness, "gamma": self.gamma}
 
 
+class BagHung(Exception):
+    """A BLE call outlived its outer bound."""
+
+    def __init__(self, what, waited):
+        super().__init__(f"{what} hung after {waited:.1f}s")
+        self.what, self.waited = what, waited
+
+
 class Bag:
     """BLE link to the punching bag with reconnect, fight-mode control and punch folding."""
 
@@ -347,60 +355,112 @@ class Bag:
             log.info("punch %.0f (%.2f m/s^2)", power, mag)
             self.hub.broadcast({"type": "punch", "power": round(power, 1), "accel": round(mag, 2), "n": self.punches})
 
+    # Outer bounds (s) on every BLE await: bleak's own timeouts do not cover an adapter that vanishes
+    # mid-call (BlueZ power-cycle 7.12 left find_device_by_name pending forever, bag stuck "scanning").
+    SCAN_TIMEOUT, SCAN_BOUND, CONNECT_BOUND, IO_BOUND, CLOSE_BOUND = 10, 15, 25, 10, 10
+    BACKOFF_MIN, BACKOFF_MAX = 2, 15
+
+    @staticmethod
+    async def _bounded(what, coro, limit):
+        """Await coro for at most `limit` s. On a hang raise BagHung and abandon the call: the stuck task is
+        cancelled but not awaited, because a call wedged in BlueZ may never finish cancelling either."""
+        task = asyncio.ensure_future(coro)
+        t0 = time.monotonic()
+        try:
+            done, _ = await asyncio.wait({task}, timeout=limit)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        if not done:
+            task.cancel()
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # no "never retrieved" noise
+            raise BagHung(what, time.monotonic() - t0)
+        return task.result()
+
     async def run(self):
         try:
             from bleak import BleakClient, BleakScanner
         except Exception as e:  # noqa: BLE001
             self._set("unavailable", f"bleak: {e}")
             return
-        backoff = 2
+        backoff = self.BACKOFF_MIN
         while True:
+            client = None
             try:
                 self._set("scanning")
-                dev = await BleakScanner.find_device_by_name(BAG_NAME, timeout=10)
+                try:
+                    dev = await self._bounded("scan", BleakScanner.find_device_by_name(BAG_NAME, timeout=self.SCAN_TIMEOUT),
+                                              self.SCAN_BOUND)
+                except BagHung as e:
+                    log.warning("bag: scan hung, retrying (waited %.1f s)", e.waited)
+                    dev = None
                 if dev is None:
                     self._set("not found", "bag off or out of range")
                     await asyncio.sleep(backoff)
-                    backoff = min(backoff * 2, 15)
+                    backoff = min(backoff * 2, self.BACKOFF_MAX)
                     continue
                 self._set("connecting", dev.address)
                 gone = asyncio.Event()
-                async with BleakClient(dev, disconnected_callback=lambda _c: gone.set(), timeout=15) as client:
-                    self.client = client
-                    self.fight_on = None
-                    # As brain-rs ble_manager.rs on connect: bags.alpha / bags.threshold from config.yaml.
-                    await client.write_gatt_char(ALPHA_UUID, struct.pack("<f", self.cfg_alpha), response=True)
-                    await client.write_gatt_char(THRESHOLD_UUID, struct.pack("<f", self.cfg_threshold), response=True)
-                    await client.start_notify(ACCEL_UUID, self._on_accel)
-                    self._set("connected", dev.address)
-                    backoff = 2
-                    while not gone.is_set():
-                        if self.fight_on != self.want_fight:
-                            want = self.want_fight
-                            await client.write_gatt_char(FIGHT_MODE_UUID, bytes([1 if want else 0]), response=True)
-                            await asyncio.sleep(0.4)  # the bag applies it in loop() and powers the IMU
-                            self.fight_on = bool((await client.read_gatt_char(FIGHT_MODE_UUID))[0])
-                            log.info("bag fight mode %s%s", "ON" if self.fight_on else "OFF",
-                                     "" if self.fight_on == want else " (bag refused: IMU init failed?)")
-                            if self.fight_on != want:
-                                self.fight_on = want  # don't hammer it; retried on the next change
-                            self.hub.broadcast_status()
-                        self._wake.clear()
-                        try:
-                            await asyncio.wait_for(self._wake.wait(), timeout=1.0)
-                        except asyncio.TimeoutError:
-                            pass
+                client = BleakClient(dev, disconnected_callback=lambda _c: gone.set(), timeout=15)
+                await self._bounded("connect", client.connect(), self.CONNECT_BOUND)
+                self.client = client
+                self.fight_on = None
+                # As brain-rs ble_manager.rs on connect: bags.alpha / bags.threshold from config.yaml.
+                await self._bounded("write alpha", client.write_gatt_char(ALPHA_UUID, struct.pack("<f", self.cfg_alpha), response=True), self.IO_BOUND)
+                await self._bounded("write threshold", client.write_gatt_char(THRESHOLD_UUID, struct.pack("<f", self.cfg_threshold), response=True), self.IO_BOUND)
+                await self._bounded("subscribe", client.start_notify(ACCEL_UUID, self._on_accel), self.IO_BOUND)
+                self._set("connected", dev.address)
+                backoff = self.BACKOFF_MIN
+                while not gone.is_set():
+                    if self.fight_on != self.want_fight:
+                        want = self.want_fight
+                        await self._bounded("write fight mode", client.write_gatt_char(FIGHT_MODE_UUID, bytes([1 if want else 0]), response=True), self.IO_BOUND)
+                        await asyncio.sleep(0.4)  # the bag applies it in loop() and powers the IMU
+                        self.fight_on = bool((await self._bounded("read fight mode", client.read_gatt_char(FIGHT_MODE_UUID), self.IO_BOUND))[0])
+                        log.info("bag fight mode %s%s", "ON" if self.fight_on else "OFF",
+                                 "" if self.fight_on == want else " (bag refused: IMU init failed?)")
+                        if self.fight_on != want:
+                            self.fight_on = want  # don't hammer it; retried on the next change
+                        self.hub.broadcast_status()
+                    self._wake.clear()
+                    try:
+                        await asyncio.wait_for(self._wake.wait(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        pass
+                await self._close(client)
+                client = None
                 self.client = None
                 self.fight_on = None
                 self._set("disconnected", "reconnecting")
             except asyncio.CancelledError:
                 raise
+            except BagHung as e:
+                log.warning("bag: %s hung, retrying (waited %.1f s)", e.what, e.waited)
+                await self._reset_after_error(client, f"{e.what} hung", backoff)
+                backoff = min(backoff * 2, self.BACKOFF_MAX)
             except Exception as e:  # noqa: BLE001
-                self.client = None
-                self.fight_on = None
-                self._set("error", str(e)[:120] or type(e).__name__)
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2, 15)
+                log.warning("bag: loop error, retrying: %r", e)
+                await self._reset_after_error(client, str(e)[:120] or type(e).__name__, backoff)
+                backoff = min(backoff * 2, self.BACKOFF_MAX)
+
+    async def _close(self, client):
+        """Disconnect without ever blocking the loop; a failure is logged and ignored."""
+        try:
+            await self._bounded("disconnect", client.disconnect(), self.CLOSE_BOUND)
+        except BagHung as e:
+            log.warning("bag: disconnect hung, abandoning (waited %.1f s)", e.waited)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.warning("bag: disconnect failed: %r", e)
+
+    async def _reset_after_error(self, client, detail, backoff):
+        self.client = None
+        self.fight_on = None
+        if client is not None:
+            await self._close(client)
+        self._set("error", detail)
+        await asyncio.sleep(backoff)
 
     async def threshold(self, value=None):
         """Read, or write then read, the firmware punch threshold (m/s^2, RAM only)."""
