@@ -59,8 +59,9 @@ try {
     check(s.moment === 'open' && s.preset === p && l.every((n) => n > 0), `${p} FIGHT opening (0.7 s): lit per column ${l}`);
     await shot(`${p}-open`);
     await sleep(1600);
-    s = await st(); l = await lit();
-    check(s.moment === null && s.mode === 'fight' && s.preset === p && l.every((n) => n > 0), `${p} FIGHT after the opening: lit per column ${l}`);
+    // the per-column maximum over 1.5 s: one instant of the fire preset's flicker can be dark in some columns (inferno: 14,0,0,11,14 and 0,0,0,0,0 seen in single samples, 49,46,53,47,49 in others)
+    s = await st(); l = await page.evaluate(async () => { const m = [0, 0, 0, 0, 0]; const t0 = performance.now(); while (performance.now() - t0 < 1500) { window.sim.rig.cols.forEach((c, k) => { let n = 0; for (let i = 0; i < c.length; i += 3) if (c[i] > 0.03 || c[i + 1] > 0.03 || c[i + 2] > 0.03) n++; m[k] = Math.max(m[k], n); }); await new Promise((r) => setTimeout(r, 40)); } return m; });
+    check(s.moment === null && s.mode === 'fight' && s.preset === p && l.every((n) => n > 0), `${p} FIGHT after the opening: lit per column (max over 1.5 s) ${l}`);
     await page.evaluate(() => { window.sim.punch(90); window.sim.punch(60); }); await sleep(150);
     await shot(`${p}-fight`);
     // knock the shadow out
