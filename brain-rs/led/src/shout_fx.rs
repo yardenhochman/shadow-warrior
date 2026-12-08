@@ -119,7 +119,7 @@ shout_params! {
         blink_n "blinkN" 2.0,
         blink_hz "blinkHz" 2.7,
         blink_off_ms "blinkOffMs" 150.0,
-        fire_sec "fireSec" 0.225,
+        fire_sec "fireSec" 0.37,
         mush_sec "mushSec" 0.5,
         cap_len "capLen" 45.0,
         stem_bri "stemBri" 0.45,

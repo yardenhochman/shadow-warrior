@@ -26,6 +26,8 @@ const P = Object.fromEntries(wasm.shout_fx_defaults().map((kv) => { const i = kv
 const blinkSec = wasm.shout_fire_sec([], [], true), endSec = wasm.shout_end_sec([], [], true);
 assert.ok(Math.abs(blinkSec - P.blinkN / Math.min(3, P.blinkHz)) < 1e-4, `blackouts ${blinkSec}`);
 assert.ok(Math.abs(endSec - (blinkSec + P.fireSec + P.mushSec + P.fwSec)) < 1e-4, `end ${endSec}`);
+assert.equal(P.fireSec, 0.37, `fireball default ${P.fireSec} s (Yarden 8.12: one blink beat, 0.37 s)`);
+assert.ok(Math.abs(P.fireSec - 1 / P.blinkHz) < 0.001, `fireball ${P.fireSec} s is one blink beat ${1 / P.blinkHz}`);
 assert.equal(P.fwSec, 1.25, `fireworks default ${P.fwSec} s (Yarden 8.12: 1.25 s)`);
 console.log(`defaults: blackouts ${blinkSec.toFixed(3)} s, fireball ${P.fireSec} s, mushroom ${P.mushSec} s, fireworks ${P.fwSec} s, end ${endSec.toFixed(3)} s`);
 

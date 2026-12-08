@@ -114,7 +114,7 @@ export const params = [
   { group: 'פיצוץ בסוף', key: 'blinkN', label: '1. כמה הבהובים לשחור לפני (0 בלי)', min: 0, max: 6, step: 1, def: 2 },
   { group: 'פיצוץ בסוף', key: 'blinkHz', label: '1. קצב ההבהובים (בשנייה, עד 3)', min: 0.5, max: 3, step: 0.1, def: 2.7 },
   { group: 'פיצוץ בסוף', key: 'blinkOffMs', label: '1. כמה זמן שחור בכל הבהוב (מילישניות)', min: 40, max: 300, step: 10, def: 150 },
-  { group: 'פיצוץ בסוף', key: 'fireSec', label: '2. כדור אש: משך (שניות)', min: 0, max: 2, step: 0.025, def: 0.225 },
+  { group: 'פיצוץ בסוף', key: 'fireSec', label: '2. כדור אש: משך (שניות)', min: 0, max: 2, step: 0.005, def: 0.37 },
   { group: 'פיצוץ בסוף', key: 'fireC1', type: 'color', label: '2. כדור אש: צבע 1', def: '#ff1e00' },
   { group: 'פיצוץ בסוף', key: 'fireC2', type: 'color', label: '2. כדור אש: צבע 2', def: '#ff8a00' },
   { group: 'פיצוץ בסוף', key: 'mushSec', label: '3. פטריה לבנה: משך (שניות)', min: 0, max: 3, step: 0.025, def: 0.5 },

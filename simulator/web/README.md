@@ -559,7 +559,7 @@ synthesised drum loop in its place.
   the fire 0.35 s later, with a screen ring and a synthesised riser, sub boom, gong, war
   drums and crowd swell on the same beat.
 - **Fight-start sound and the SHOUT end sequence** (Yarden 6.12: the explosion was heard ~4 s after the strip showed
-  it): with the lab SHOUT look the full bar plays the end sequence (blackouts, fireball, mushroom, fireworks, ~2.7 s since 8.12: fireworks 2.5 -> 1.25 s, same particles on a compressed clock, faded out at the end; ~4.0 s after 7.12, 4.7 s before)
+  it): with the lab SHOUT look the full bar plays the end sequence (blackouts, fireball, mushroom, fireworks, ~2.9 s since 8.12 (2.865 s: fireball 0.225 -> 0.37 s = one blink beat, same shape; fireball start and sound cue unchanged): fireworks 2.5 -> 1.25 s, same particles on a compressed clock, faded out at the end; ~4.0 s after 7.12, 4.7 s before)
   before FIGHT. The moment the renderer starts it (`LedRenderer::shout_end_age`), main.js schedules the fight-start sound
   (header picker, default *Explosion* `blast`) on the AudioContext clock (`ctx.getOutputTimestamp`) so its hit lands on
   the fireball's first frame: the renderer's own `shout_fire_sec` (the blackouts' length) minus the sound's hit offset

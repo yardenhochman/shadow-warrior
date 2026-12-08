@@ -91,7 +91,7 @@ One energy bar, **1000 points**.
   (loud: about 10.0 s). Cost 1 = off. Talk fill (capped far below) is not affected. Both are live tunables (dashboard arena
   tuning, the sim's Controls / config.js) and `arena:` keys in `brain-rs/config.yaml`.
 - **Full bar -> FIGHT after the end sequence (6.12):** a full SHOUT bar plays the SHOUT look's end sequence (blackouts,
-  fireball, white mushroom, fireworks; `led.shout_fx`, `LedConfig::shout_end_sec`, about 2.7 s with Yarden's values: 2.72 s since 8.12 = blackouts 0.74 + fireball 0.225 + mushroom 0.5 + fireworks 1.25; was 4.7 s, 3.97 s after 7.12) and FIGHT
+  fireball, white mushroom, fireworks; `led.shout_fx`, `LedConfig::shout_end_sec`, about 2.9 s with Yarden's values: 2.865 s since 8.12 = blackouts 0.74 + fireball 0.37 (one blink beat, 1 / 2.7 Hz; was 0.225) + mushroom 0.5 + fireworks 1.25; was 4.7 s, 3.97 s after 7.12, 2.72 s earlier on 8.12) and FIGHT
   starts when it is over. Meanwhile the bar stays full: no drain and no new points. A SHOUT left meanwhile (presence lost,
   OFF) gets no FIGHT. With `led.shout_lab_look` off there is no end sequence and FIGHT starts at once.
 - **Talk fill (5.12):** so that people see the installation react to ordinary talk, voice between `talk_fill_min_db`
