@@ -108,6 +108,10 @@ def main():
         f"{{ [ ! -d /etc/update-motd.d ] || sudo install -m 755 ~/{STAGE}/motd-shadow-brain /etc/update-motd.d/40-shadow-brain; }}",
         "sudo systemctl daemon-reload",
         "sudo systemctl enable shadow-brain",
+        # PipeWire (the microphone and speaker output) is a user service: without lingering it does not
+        # start after a power cut until someone logs in. Idempotent. Bluetooth must start on boot too.
+        f"sudo loginctl enable-linger {u}",
+        "sudo systemctl enable bluetooth",
     ]
     if not a.no_restart:
         steps.append("sudo systemctl restart shadow-brain")

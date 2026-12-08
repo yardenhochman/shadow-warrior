@@ -110,6 +110,8 @@ async fn run() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
+    // systemd watchdog pings (only when the unit has WatchdogSec=; a no-op otherwise).
+    core::watchdog::spawn();
     info!("🥊 Shadow Warrior Brain starting...");
     info!("Configuration loaded from the database {}", database_url);
     if flags.reset_config {

@@ -20,6 +20,16 @@ ExecStart=/opt/shadow-brain/shadow-warrior-brain
 # core/panic_exit.rs; a clean exit 0 from a finished main would otherwise stay down).
 Restart=always
 RestartSec=5
+# Last-resort net for a wedged (not crashed) brain: core/watchdog.rs pings every 10 s, and stops
+# if the main or the realtime runtime stops running tasks. The pings come from tasks that do
+# nothing else, so no legitimate long operation can trigger it. SIGKILL: no core dump on the SD card.
+WatchdogSec=60
+NotifyAccess=main
+WatchdogSignal=SIGKILL
+# PipeWire (per-user, socket-activated) is what the microphone and the speaker output open
+# against; the brain starts after user@UID but a missing socket would make it open a raw ALSA
+# fallback and stay on it. Wait up to 60 s for the socket, then start anyway.
+ExecStartPre=-/bin/sh -c 'n=0; while [ ! -S /run/user/@UID@/pipewire-0 ] && [ $$n -lt 60 ]; do n=$$((n+1)); sleep 1; done'
 # SIGTERM makes the brain disconnect the bag (bounded 3 s) before exiting.
 TimeoutStopSec=10
 
