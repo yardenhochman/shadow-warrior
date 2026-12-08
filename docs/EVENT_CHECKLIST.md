@@ -51,6 +51,7 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 ## Power and current
 
 - [ ] Setup day (Wed 9.12) has no site power for us: power points serve only the community café and the gate (Burnerot letter #8, 7.12). Every test in this list on 9.12 needs our own power source. Who brings it: ______
+- Plan (Yarden 8.12): on Wed 9.12 only the pegs go in; no installation test that day. Power and every test in this list happen Thursday 10.12 in the morning. Where and when the installation gets power on Thursday: ______
 - [ ] Gate on 9.12 is open 12:00 to 23:00, physical ID required. Forecast for 9.12: 7 to 11 °C, gusts about 43 km/h, 48% chance of rain: rain cover for the station, PSUs and connectors; columns secured for wind
 - [ ] First white flash and a hard combo on all 5 columns: no dimming of the whole strip, no PSU or fuse trouble
 - [ ] If anything dims or trips: read `/json/info` `leds.pwr` on the WLED controller during a combo and write it here: ______
@@ -71,6 +72,7 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] PipeWire restarted (`systemctl --user restart pipewire` as the service user): the journal says `the audio server restarted`, then the microphone and the music return (a track already playing stays silent until the next fight). If the mic delivers nothing or no output opens a minute later, the brain exits and systemd restarts it
 - [ ] Bag adapter unusable for 10 minutes after it worked (BlueZ wedged, adapter unplugged): the brain exits and systemd restarts it; the bag reconnects after
 - [ ] A frozen brain (not crashed) is killed by the systemd watchdog 60 s after it stops running tasks, and restarted
+- [ ] Known gap: a corrupt `shadow_warrior.db` after a hard power cut makes the brain exit at start and restart every 5 s with the game dead; nothing recreates the file. By hand: move the file aside and start the brain again. Keep a copy of the good DB on the station
 - [ ] Power pulled on one column only: that column dark, the rest play; returns on its own
 - [ ] Router or network lost: yellow middle light (WLED shows it itself), game resumes when the network is back
 - [ ] Bluetooth speaker off and on: music returns without a restart (`speaker-status`, `speaker-pair` if not)
