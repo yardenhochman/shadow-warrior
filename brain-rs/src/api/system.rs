@@ -98,6 +98,17 @@ fn settime_error(errno: Option<i32>) -> String {
     }
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct VersionInfo {
+    pub version: &'static str,
+    pub git: &'static str,
+}
+
+/// GET /api/version - crate version and the git commit this binary was built from
+pub async fn version_get() -> Json<ApiResponse<VersionInfo>> {
+    Json(ApiResponse::success(VersionInfo { version: crate::version::PKG, git: crate::version::GIT }))
+}
+
 /// GET /api/system/time - the system clock as the brain sees it
 pub async fn time_get() -> Json<ApiResponse<TimeNow>> {
     Json(ApiResponse::success(TimeNow { epoch_ms: now_epoch_ms() }))

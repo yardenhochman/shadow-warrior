@@ -280,6 +280,9 @@ On your build machine (podman machine running; `just image` once):
 - [ ] Sensor station Wi-Fi (provisioning, changing the network, Reprovision button, triple power-cycle, USB reflash):
       `station-fw/docs/FIELD_CONFIG.md`.
 - [ ] `systemctl is-active shadow-brain`; `sudo journalctl -u shadow-brain -f`.
+- [ ] Which build runs: `/opt/shadow-brain/shadow-warrior-brain --version` (`0.1.0 (abc123def)`; `-dirty` means the
+      deploying checkout had uncommitted changes to tracked files), `GET /api/version`, the dashboard footer, or the first
+      journal line after a restart. `just deploy` stamps the commit of the checkout it builds from.
 - [ ] Self-recovery (all in `deploy/shadow-brain.service`, installed by `deploy.py`): `Restart=always` with no start limit, so a crash,
       a panic (exit 101) or a clean exit always comes back 5 s later; `WatchdogSec=60` kills and restarts a wedged brain; the unit waits up
       to 60 s for PipeWire's socket after boot; `deploy.py` enables lingering (PipeWire without a login) and `bluetooth`. The brain exits on

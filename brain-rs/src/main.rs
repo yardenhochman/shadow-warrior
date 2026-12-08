@@ -4,6 +4,7 @@ mod core;
 mod led;
 mod models;
 mod services;
+mod version;
 #[cfg(test)]
 mod integration_tests;
 #[cfg(test)]
@@ -51,6 +52,10 @@ fn main() -> Result<()> {
 async fn run() -> Result<()> {
     // Offline shout evaluation over WAV files: no services, no hardware.
     let args: Vec<String> = std::env::args().collect();
+    if matches!(args.get(1).map(String::as_str), Some("--version" | "-V")) {
+        println!("shadow-warrior-brain {}", version::long());
+        return Ok(());
+    }
     if args.get(1).map(String::as_str) == Some("eval-wav") {
         return services::wav_eval::cli(&args[2..]);
     }
@@ -189,6 +194,7 @@ async fn run() -> Result<()> {
     info!("Arena manager initialized");
 
     // Start hardware managers
+    info!("shadow-warrior-brain {}", version::long());
     info!("Starting hardware managers...");
     let health_registry = Arc::new(core::status_registry::StatusRegistry::with_stale_after(
         std::time::Duration::from_secs(config.server.health_stale_sec),
@@ -499,6 +505,7 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/audio/record/stop", post(api::audio::record_stop))
         .route("/api/audio/record/status", get(api::audio::record_status))
         .route("/api/audio/volume", post(api::audio::volume_set))
+        .route("/api/version", get(api::system::version_get))
         .route("/api/system/time", get(api::system::time_get).post(api::system::time_set))
         .route("/api/audio/tuning", get(api::audio::tuning_get).post(api::audio::tuning_set))
         .route("/api/audio/tuning/reset", post(api::audio::tuning_reset))
@@ -553,7 +560,7 @@ impl StartFlags {
                 "--port" => f.port = Some(val("--port")?.parse().map_err(|_| anyhow::anyhow!("--port: not a port number"))?),
                 "--bind" => f.bind = Some(val("--bind")?),
                 other => anyhow::bail!(
-                    "unknown argument {other}\nflags: --reset-config  --seed-config PATH (env SEED_CONFIG)  --port N  --bind ADDR\nsubcommands: config, eval-wav, shout-replay"
+                    "unknown argument {other}\nflags: --version  --reset-config  --seed-config PATH (env SEED_CONFIG)  --port N  --bind ADDR\nsubcommands: config, eval-wav, shout-replay"
                 ),
             }
         }

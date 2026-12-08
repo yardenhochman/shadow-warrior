@@ -157,6 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderConnection();
     refreshState();
     initStationClock();
+    showBrainVersion();
     connectEventStream();
     connectLogStream();
     startUpdateLoop();
@@ -924,6 +925,16 @@ function paintStationClock() {
     const bad = Math.abs(delta) > CLOCK_WARN_MS;
     diff.textContent = bad ? `${fmtClockDiff(delta)}: set it before the event (the music day filter uses the date)` : fmtClockDiff(delta);
     diff.className = 'health-note ' + (bad ? 'warn' : 'ok');
+}
+async function showBrainVersion() {
+    const el = $('brainVersion');
+    if (!el) return;
+    try {
+        const v = await api('GET', '/api/version');
+        el.textContent = `v${v.version} ${v.git}`;
+    } catch (e) {
+        el.textContent = 'version unknown';
+    }
 }
 async function refreshStationClock() {
     try {
