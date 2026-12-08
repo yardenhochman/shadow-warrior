@@ -50,6 +50,8 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 
 ## Power and current
 
+- [ ] Setup day (Wed 9.12) has no site power for us: power points serve only the community café and the gate (Burnerot letter #8, 7.12). Every test in this list on 9.12 needs our own power source. Who brings it: ______
+- [ ] Gate on 9.12 is open 12:00 to 23:00, physical ID required. Forecast for 9.12: 7 to 11 °C, gusts about 43 km/h, 48% chance of rain: rain cover for the station, PSUs and connectors; columns secured for wind
 - [ ] First white flash and a hard combo on all 5 columns: no dimming of the whole strip, no PSU or fuse trouble
 - [ ] If anything dims or trips: read `/json/info` `leds.pwr` on the WLED controller during a combo and write it here: ______
 - [ ] Every PSU, injection point and fuse as on the power map (clickup/2-power.md); touch check of connectors after 10 minutes of fighting
