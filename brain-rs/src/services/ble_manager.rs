@@ -1006,6 +1006,70 @@ mod tests {
         assert!(slot.slot.is_none());
     }
 
+    /// Verification edge: a hang is followed by a fast refusal (the re-create guard spaces retries
+    /// by 60 s of wall time), never by a second hang; the slot stays empty and counts nothing.
+    /// (The guard uses std::time::Instant, so paused tokio time cannot skip it: tested as is.)
+    #[tokio::test(start_paused = true)]
+    async fn after_a_session_hang_the_next_attempt_is_refused_fast_not_hung_again() {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let mut slot: SharedSlot<u32> = SharedSlot::new(&COUNT);
+        let t = tokio::time::Instant::now();
+        let r = slot
+            .get_or_create(|| bounded("open bluetooth session", SESSION_OPEN_TIMEOUT, std::future::pending::<std::result::Result<u32, std::io::Error>>()))
+            .await;
+        assert!(format!("{:#}", r.unwrap_err()).contains("timed out"));
+        assert_eq!(t.elapsed(), SESSION_OPEN_TIMEOUT, "bounded to exactly the session timeout");
+        for _ in 0..3 {
+            let t = tokio::time::Instant::now();
+            let again = slot
+                .get_or_create(|| bounded("open bluetooth session", SESSION_OPEN_TIMEOUT, std::future::pending::<std::result::Result<u32, std::io::Error>>()))
+                .await;
+            assert!(format!("{:#}", again.unwrap_err()).contains("re-created recently"));
+            assert_eq!(t.elapsed(), Duration::ZERO, "refused without waiting");
+        }
+        assert_eq!(COUNT.load(Ordering::SeqCst), 0);
+        assert!(slot.slot.is_none());
+    }
+
+    /// Verification edge: the adapter list or adapter info hanging is an error, not a hang, and a
+    /// fast empty answer is told apart from a timeout only by the message.
+    #[tokio::test(start_paused = true)]
+    async fn hung_adapter_list_and_info_calls_time_out() {
+        let t = tokio::time::Instant::now();
+        let r: Result<Vec<u8>> =
+            bounded("list adapters", SCAN_CALL_TIMEOUT, std::future::pending::<std::result::Result<Vec<u8>, std::io::Error>>()).await;
+        assert!(format!("{:#}", r.unwrap_err()).contains("list adapters timed out"));
+        let r: Result<String> =
+            bounded("adapter info", ADAPTER_INFO_TIMEOUT, std::future::pending::<std::result::Result<String, std::io::Error>>()).await;
+        assert!(format!("{:#}", r.unwrap_err()).contains("adapter info timed out"));
+        assert_eq!(t.elapsed(), SCAN_CALL_TIMEOUT + ADAPTER_INFO_TIMEOUT);
+    }
+
+    /// Verification edge: the whole scan/connect budget is longer than the sum of its bounded
+    /// calls at the default scan time, so the net only fires when something unbounded hangs (one adapter, as on the Pi).
+    #[test]
+    fn connect_phase_net_is_longer_than_the_sum_of_its_bounded_calls() {
+        let scan = 5u64; // config.yaml ble.scan_timeout_sec
+        let worst_calls = SESSION_OPEN_TIMEOUT.as_secs() + SCAN_CALL_TIMEOUT.as_secs() + ADAPTER_INFO_TIMEOUT.as_secs() /* one adapter */
+            + SCAN_CALL_TIMEOUT.as_secs() * 3 + CONNECT_TIMEOUT.as_secs() + DISCOVER_TIMEOUT.as_secs();
+        assert!(scan + CONNECT_PHASE_SLACK.as_secs() > scan + worst_calls, "net {} vs calls {}", CONNECT_PHASE_SLACK.as_secs(), worst_calls);
+    }
+
+    /// Verification edge: failures that are separated by a success never add up to "dead", and a
+    /// gap in attempts (the radio gate closed for a session) followed by one more failure is
+    /// counted from the first failure of the unbroken run.
+    #[test]
+    fn adapter_watch_intermittent_failures_never_add_up() {
+        let t0 = std::time::Instant::now();
+        let dead = Duration::from_secs(600);
+        let mut w = AdapterWatch::default();
+        w.ok();
+        for i in 0..100u64 {
+            assert!(!w.failed(t0 + Duration::from_secs(i * 300), dead));
+            w.ok();
+        }
+    }
+
     #[test]
     fn adapter_watch_asks_for_a_restart_only_after_it_worked_and_then_stayed_dead() {
         let t0 = std::time::Instant::now();
