@@ -1,11 +1,14 @@
 // The SHOUT end sequence as the strip gets it (Yarden 7.12: fire rising and white falling at half their old length, same
-// look; f3d0f0c). Through the committed wasm, on 5 columns, at the wire's frame rate (about 35 fps) with a seeded +-30 %
+// look; f3d0f0c. 8.12: the fireworks at half their old length too, 2.5 -> 1.25 s). Through the committed wasm, on 5 columns, at the wire's frame rate (about 35 fps) with a seeded +-30 %
 // jitter on each frame's dt, the bar filling and then held full. Per column it checks:
 //   * the blackouts, fireball and mushroom phases start and last as the renderer's defaults say (fireSec, mushSec), within
 //     one frame, and the whole sequence ends at shout_end_sec (when the game enters FIGHT);
 //   * the fireball is visible in at least 5 frames, reaches the top LED, is red/orange (no blue) at full brightness;
 //   * the white cap reaches its full length (capLen) at full white, and the stem/cap fade out before the fireworks;
-//   * no all-black frame between the fireball's first frame and the end of the sequence (no dead gap before FIGHT);
+//   * the fireworks last fwSec = 1.25 s (the old 2.5 s fails), and fade out over their last fifth: the last frames are dim
+//     and the sequence's last frame is not a cut-off;
+//   * no all-black frame between the fireball's first frame and the end of the sequence except at most the 2 last (the fade's
+//     tail): no dead gap before FIGHT;
 //   * all columns are in the same phase on every frame.
 //   node simulator/web/test/shout_end_timing.mjs
 // A bug this still misses: the real WLED's frame pacing over UDP, and the speakers' latency against it (shout_blast_sound_e2e
@@ -23,6 +26,7 @@ const P = Object.fromEntries(wasm.shout_fx_defaults().map((kv) => { const i = kv
 const blinkSec = wasm.shout_fire_sec([], [], true), endSec = wasm.shout_end_sec([], [], true);
 assert.ok(Math.abs(blinkSec - P.blinkN / Math.min(3, P.blinkHz)) < 1e-4, `blackouts ${blinkSec}`);
 assert.ok(Math.abs(endSec - (blinkSec + P.fireSec + P.mushSec + P.fwSec)) < 1e-4, `end ${endSec}`);
+assert.equal(P.fwSec, 1.25, `fireworks default ${P.fwSec} s (Yarden 8.12: 1.25 s)`);
 console.log(`defaults: blackouts ${blinkSec.toFixed(3)} s, fireball ${P.fireSec} s, mushroom ${P.mushSec} s, fireworks ${P.fwSec} s, end ${endSec.toFixed(3)} s`);
 
 let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
@@ -43,10 +47,12 @@ const last = frames.at(-1).age;
 assert.ok(Math.abs(last - endSec) <= maxDt + 1e-3, `the sequence's last frame at ${last.toFixed(3)} s, expected about ${endSec.toFixed(3)} s`);
 
 const phase = (a) => (a < blinkSec ? 'blink' : a < blinkSec + P.fireSec ? 'fire' : a < blinkSec + P.fireSec + P.mushSec ? 'mush' : 'fw');
+const fw = frames.filter((f) => phase(f.age) === 'fw');
 const fire = frames.filter((f) => phase(f.age) === 'fire'), mush = frames.filter((f) => phase(f.age) === 'mush');
 const span = (fs) => fs.at(-1).age - fs[0].age;
 assert.ok(fire.length >= 5, `the fireball shows in ${fire.length} frames at ${FPS} fps (at least 5)`);
 assert.ok(Math.abs(span(fire) - P.fireSec) <= 2 * maxDt, `fireball spans ${span(fire).toFixed(3)} s, expected about ${P.fireSec}`);
+assert.ok(Math.abs(span(fw) - P.fwSec) <= 2 * maxDt, `fireworks span ${span(fw).toFixed(3)} s, expected about ${P.fwSec}`);
 assert.ok(Math.abs(span(mush) - P.mushSec) <= 2 * maxDt, `mushroom spans ${span(mush).toFixed(3)} s, expected about ${P.mushSec}`);
 
 const rgb = (fr, i) => [fr[i * 3], fr[i * 3 + 1], fr[i * 3 + 2]];
@@ -63,7 +69,14 @@ for (let c = 0; c < COLS; c++) {
   const lastMush = mush.at(-1).cols[c].reduce((a, v) => Math.max(a, v), 0);
   assert.ok(lastMush < 40, `col ${c}: the mushroom has not faded by its end (max byte ${lastMush})`);
   // no dead gap: every frame from the fireball to the end has something lit
-  const dark = frames.filter((f) => f.age >= blinkSec && f.cols[c].every((v) => v === 0)).map((f) => f.age.toFixed(3));
+  const peakOf = (f) => f.cols[c].reduce((a, v) => Math.max(a, v), 0);
+  const dark = frames.filter((f) => f.age >= blinkSec && f.age < endSec - 2 * maxDt && f.cols[c].every((v) => v === 0)).map((f) => f.age.toFixed(3));
   assert.deepEqual(dark, [], `col ${c}: all-black frames after the fireball started (s into the sequence)`);
+  let trailing = 0; for (let k = frames.length - 1; k >= 0 && peakOf(frames[k]) === 0; k--) trailing++;
+  assert.ok(trailing <= 2, `col ${c}: ${trailing} all-black frames at the end of the sequence before FIGHT (at most 2)`);
+  // fireworks end by fading, not by a cut: the last 3 frames are dimmer than any frame in the first 60 % of the phase's peak
+  const early = Math.max(...fw.filter((f) => f.age < blinkSec + P.fireSec + P.mushSec + 0.6 * P.fwSec).map(peakOf));
+  const lastPeak = Math.max(...frames.slice(-3).map(peakOf));
+  assert.ok(lastPeak < 0.25 * early, `col ${c}: the fireworks end at brightness ${lastPeak} of ${early}: cut off, not faded`);
 }
-console.log(`ok: ${COLS} columns at ${FPS} fps +-30 %: fireball ${fire.length} frames / ${span(fire).toFixed(3)} s, mushroom ${mush.length} frames / ${span(mush).toFixed(3)} s, last frame ${last.toFixed(3)} s of ${endSec.toFixed(3)}; same phase on every column; no black frame after the fireball`);
+console.log(`ok: ${COLS} columns at ${FPS} fps +-30 %: fireball ${fire.length} frames / ${span(fire).toFixed(3)} s, mushroom ${mush.length} frames / ${span(mush).toFixed(3)} s, last frame ${last.toFixed(3)} s of ${endSec.toFixed(3)}; same phase on every column; fireworks ${fw.length} frames / ${span(fw).toFixed(3)} s fade out; no black gap after the fireball`);

@@ -275,7 +275,7 @@ a solid fill from LED 0 to the bar (whitening, full white from `fullWhiteAt`, a 
 or shimmer, toward black or colours; `flickOver`), sparks (`sparkSync` 0 = random per column), rising bolts (`boltSync`
 1 = the same bolts on every column, shared state advanced once a frame in `ArenaScene::begin_frame`), the colour cycle, and
 at a full bar the end sequence (`blinkN` whole-strip blackouts at most 3 a second, fireball, white mushroom, fireworks).
-The arena starts FIGHT only after it (`LedConfig::shout_end_sec`, docs/GAME.md). `ShoutFxParams::fire_at` (wasm `shout_fire_sec`) is when its fireball starts (after the blackouts): the simulator times the fight-start sound's hit on it (simulator/web/README.md). Flash caps: whole-line flicker and colour
+The arena starts FIGHT only after it (`LedConfig::shout_end_sec`, docs/GAME.md). Fireworks (8.12): `fwSec` 1.25 s; the particles' physics (speed, drag, gravity, life) is written for `FW_REF_SEC` 2.5 s and runs `2.5 / fwSec` times faster, so the phase length scales the same fireworks, and the last fifth of it fades to black (no cut-off before FIGHT). `ShoutFxParams::fire_at` (wasm `shout_fire_sec`) is when its fireball starts (after the blackouts): the simulator times the fight-start sound's hit on it (simulator/web/README.md). Flash caps: whole-line flicker and colour
 jumps at most 3/s, head-only flicker at most 8/s (the lab proto itself does not cap the flicker rate).
 
 - **Params:** the lab's keys and units, no renaming. Defaults = Yarden's tuned values of 6.12 (`ShoutFxParams::default`): the

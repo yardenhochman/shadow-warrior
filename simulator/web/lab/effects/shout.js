@@ -121,7 +121,7 @@ export const params = [
   { group: 'פיצוץ בסוף', key: 'mushColor', type: 'color', label: '3. פטריה: צבע', def: '#ffffff' },
   { group: 'פיצוץ בסוף', key: 'capLen', label: '3. פטריה: גודל הכיפה (נורות)', min: 5, max: 120, step: 1, def: 45 },
   { group: 'פיצוץ בסוף', key: 'stemBri', label: '3. פטריה: בהירות הגבעול', min: 0, max: 1, step: 0.05, def: 0.45 },
-  { group: 'פיצוץ בסוף', key: 'fwSec', label: '4. זיקוקים: משך (שניות)', min: 0, max: 6, step: 0.1, def: 2.5 },
+  { group: 'פיצוץ בסוף', key: 'fwSec', label: '4. זיקוקים: משך (שניות)', min: 0, max: 6, step: 0.05, def: 1.25 },
   { group: 'פיצוץ בסוף', key: 'fwBursts', label: '4. זיקוקים: כמה פיצוצים', min: 1, max: 40, step: 1, def: 15 },
   { group: 'פיצוץ בסוף', key: 'fwParts', label: '4. זיקוקים: ניצוצות בכל פיצוץ', min: 2, max: 30, step: 1, def: 10 },
   { group: 'פיצוץ בסוף', key: 'fwSpeed', label: '4. זיקוקים: מהירות פיזור (נורות בשנייה)', min: 10, max: 200, step: 5, def: 70 },
@@ -326,6 +326,8 @@ function capLiftHead(p, inp, n, lit, lift, body, pix, out) {
 // 2. fireball: red/orange rising from LED 0 to the top in a flickering gradient.
 // 3. white mushroom: a stem climbing from the bottom and a bright cap at the top growing down, then fading.
 // 4. fireworks: bursts at random heights throwing particles up and down, slowed by drag, pulled down, fading.
+// The fireworks' physics is written for this phase length (2.5 s until 8.12); fwSec plays it faster or slower.
+const FW_REF_SEC = 2.5, FW_END_FADE = 0.2;
 function blastFrame(p, s, n, dt, out, blinkSec) {
   let t = s.blastAge;
   const put = (i, c, k) => { if (i < 0 || i >= n || k <= 0) return; const o = i * 3; out[o] = Math.min(1, out[o] + c[0] * k); out[o + 1] = Math.min(1, out[o + 1] + c[1] * k); out[o + 2] = Math.min(1, out[o + 2] + c[2] * k); };
@@ -367,11 +369,17 @@ function blastFrame(p, s, n, dt, out, blinkSec) {
     const at = n * (0.25 + 0.7 * Math.random()), c = cols[Math.floor(Math.random() * cols.length)];
     for (let k = 0; k < p.fwParts; k++) s.fw.push({ x: at, v: (Math.random() * 2 - 1) * p.fwSpeed, age: 0, life: 0.6 + Math.random() * 0.9, c });
   }
-  for (const f of s.fw) { f.age += dt; f.v = f.v * Math.exp(-2.5 * dt) - p.fwGravity * dt; f.x += f.v * dt; }
+  // Yarden 8.12: fwSec 2.5 -> 1.25 s. The particles' physics (life, drag, gravity, speed) is written for FW_REF_SEC; the phase
+  // runs it FW_REF_SEC / fwSec times faster: the same fireworks in less time, not a truncated one.
+  const fdt = dt * FW_REF_SEC / Math.max(1e-3, p.fwSec);
+  for (const f of s.fw) { f.age += fdt; f.v = f.v * Math.exp(-2.5 * fdt) - p.fwGravity * fdt; f.x += f.v * fdt; }
   s.fw = s.fw.filter((f) => f.age < f.life && f.x > -2);
   for (const f of s.fw) {
     const k = (1 - f.age / f.life) ** 1.3 * (f.age < 0.05 ? 1 : 0.7 + 0.3 * Math.random());   // fading, twinkling
     const i = Math.floor(f.x), fr = f.x - i;
     put(i, f.c, k * (1 - fr)); put(i + 1, f.c, k * fr);
   }
+  // the last FW_END_FADE of the phase fades what is left to black, so FIGHT does not start on a cut-off
+  const left = clamp((p.fwSec - t) / Math.max(1e-3, p.fwSec * FW_END_FADE), 0, 1);
+  if (left < 1) { const g = smooth(left); for (let i = 0; i < out.length; i++) out[i] *= g; }
 }

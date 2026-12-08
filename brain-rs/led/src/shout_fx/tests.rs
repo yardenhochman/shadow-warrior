@@ -22,7 +22,7 @@ fn defaults_are_yardens_tuned_values() {
     assert_eq!((p.cap_on, p.cap_max_lift, p.cap_base_lift, p.cap_rise_ms, p.cap_fall_ms), (1.0, 0.1, 0.35, 80.0, 350.0));
     assert_eq!(p.cyc_c3, hex_rgb("#40ff14").unwrap());
     // blinks 2 / 2.7 Hz + fireball + mushroom + fireworks
-    assert!((p.end_sec() - (2.0 / 2.7 + 0.225 + 0.5 + 2.5)).abs() < 1e-5, "{}", p.end_sec());
+    assert!((p.end_sec() - (2.0 / 2.7 + 0.225 + 0.5 + 1.25)).abs() < 1e-5, "{}", p.end_sec());
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn end_sequence_phases_timings_and_blackout_rate() {
         assert_eq!(phases, [EndPhase::Blink, EndPhase::Fireball, EndPhase::Mushroom, EndPhase::Fireworks], "{blink_hz}");
         assert_eq!(blackouts, 3, "{blink_hz} Hz");
         assert!(fx.blast_age().is_none(), "the sequence ends after end_sec");
-        assert!((end - (3.0 / blink_hz.min(3.0) + 0.225 + 0.5 + 2.5)).abs() < 1e-4);
+        assert!((end - (3.0 / blink_hz.min(3.0) + 0.225 + 0.5 + 1.25)).abs() < 1e-4);
     }
 }
 
@@ -331,4 +331,60 @@ fn the_trail_fills_the_gap_dimly_when_asked() {
     for j in 0..3 {
         assert!((trail[j] as f32 - fill[j] as f32 * 0.5).abs() <= 1.0, "channel {j}: {trail:?} vs {fill:?}");
     }
+}
+
+/// Yarden 8.12: the fireworks play 1.25 s (were 2.5 s), the same fireworks twice as fast, and fade out at the end: the
+/// sequence's last frame is not a cut-off and no dark gap is left before FIGHT.
+#[test]
+fn fireworks_last_half_their_old_length_and_end_faded() {
+    let pc = ShoutFxParams::default().clamped();
+    assert!((pc.fw_sec - 1.25).abs() < 1e-6, "fireworks {} s, not the new 1.25 s", pc.fw_sec);
+    let mut fx = ShoutFx::new(180, 5);
+    let mut sh = ShoutShared::new(5);
+    run(&mut fx, &mut sh, &pc, 0.95, 1.0);
+    let end = pc.end_sec();
+    let mut fw: Vec<(f32, u8)> = Vec::new(); // (age, brightest byte) of every fireworks frame
+    let mut t = 0.0f32;
+    while t < end + 0.3 {
+        let f = fx.render(&pc, None, 1.0, DT, &sh, ShoutDrive::default()).to_vec();
+        sh.advance(&pc, 1.0, 180, DT);
+        t += DT;
+        if let Some(a) = fx.blast_age() {
+            if end_phase(&pc, a) == Some(EndPhase::Fireworks) {
+                fw.push((a, f.iter().copied().max().unwrap()));
+            }
+        }
+    }
+    let span = fw.last().unwrap().0 - fw[0].0;
+    assert!((span - 1.25).abs() <= 2.0 * DT, "fireworks span {span} s, not about 1.25 s");
+    // no dark gap: the fireworks are lit throughout except the last two frames (the fade's tail)
+    let dark: Vec<f32> = fw[..fw.len() - 2].iter().filter(|(_, m)| *m == 0).map(|(a, _)| *a).collect();
+    assert!(dark.is_empty(), "all-black fireworks frames before the end: {dark:?}");
+    // clean end: the last frame is dim next to the first 60 % of the phase
+    let early = fw.iter().filter(|(a, _)| *a < fw[0].0 + 0.75).map(|(_, m)| *m).max().unwrap();
+    let last = fw.last().unwrap().1;
+    assert!(early > 100 && last < early / 4, "fireworks end at {last} after a peak of {early}: cut off, not faded");
+    assert!(fx.blast_age().is_none(), "the sequence is over after end_sec");
+}
+
+/// The same fireworks, played faster: a particle flies as far in a 1.25 s phase as in the old 2.5 s one (same physics,
+/// time compressed), so the shorter phase is not a truncated one.
+#[test]
+fn shorter_fireworks_reach_as_far_as_the_old_length() {
+    let reach = |fw_sec: f32| {
+        let pc = ShoutFxParams { fw_sec, blink_n: 0.0, fire_sec: 0.0, mush_sec: 0.0, fw_bursts: 1.0, fw_parts: 30.0, ..ShoutFxParams::default() }.clamped();
+        let mut fx = ShoutFx::new(180, 1);
+        let mut sh = ShoutShared::new(1);
+        run(&mut fx, &mut sh, &pc, 0.95, 0.5);
+        let mut lit_at_half = 0usize;
+        let mut t = 0.0f32;
+        while t < fw_sec * 0.5 {
+            let f = fx.render(&pc, None, 1.0, 1.0 / 120.0, &sh, ShoutDrive::default()).to_vec();
+            t += 1.0 / 120.0;
+            lit_at_half = f.chunks(3).filter(|p| p.iter().any(|b| *b > 0)).count();
+        }
+        lit_at_half
+    };
+    let (old, new) = (reach(2.5) as f32, reach(1.25) as f32);
+    assert!(old > 3.0 && (new - old).abs() <= 0.5 * old, "lit LEDs halfway through: old length {old}, new length {new}");
 }

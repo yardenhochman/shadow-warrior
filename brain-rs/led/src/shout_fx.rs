@@ -123,7 +123,7 @@ shout_params! {
         mush_sec "mushSec" 0.5,
         cap_len "capLen" 45.0,
         stem_bri "stemBri" 0.45,
-        fw_sec "fwSec" 2.5,
+        fw_sec "fwSec" 1.25,
         fw_bursts "fwBursts" 15.0,
         fw_parts "fwParts" 10.0,
         fw_speed "fwSpeed" 70.0,
@@ -190,6 +190,10 @@ pub const MAX_HEAD_FLICK_HZ: f32 = 8.0;
 /// A bar at least this full fires the end sequence (the lab's 0.999); it re-arms below [`REARM_BELOW`].
 const FIRE_AT: f32 = 0.999;
 const REARM_BELOW: f32 = 0.9;
+/// The fireworks' physics is written for this phase length (Yarden's 2.5 s until 8.12); `fw_sec` plays it faster or slower.
+const FW_REF_SEC: f32 = 2.5;
+/// The share of the fireworks phase, at its end, over which what is left fades to black.
+const FW_END_FADE: f32 = 0.2;
 
 impl ShoutFxParams {
     /// Seconds the end sequence lasts (shout.js `endSec`): the game waits this long after a full bar before FIGHT.
@@ -887,6 +891,10 @@ impl ShoutFx {
                 self.fw.push(Firework { x: at, v, age: 0.0, life, c });
             }
         }
+        // Yarden 8.12: fwSec 2.5 -> 1.25 s. The particles' physics (life, drag, gravity, speed) is written for the
+        // reference length FW_REF_SEC; the phase runs it `FW_REF_SEC / fw_sec` times faster, so a shorter phase is the same
+        // fireworks in less time, not a truncated one.
+        let dt = dt * FW_REF_SEC / p.fw_sec.max(1e-3);
         let drag = (-2.5 * dt).exp_d();
         for f in &mut self.fw {
             f.age += dt;
@@ -901,6 +909,14 @@ impl ShoutFx {
             let fr = f.x - i;
             put(out, n, i as i64, f.c, k * (1.0 - fr));
             put(out, n, i as i64 + 1, f.c, k * fr);
+        }
+        // the last FW_END_FADE of the phase fades what is still flying to black, so FIGHT does not start on a cut-off
+        let left = ((p.fw_sec - t) / (p.fw_sec * FW_END_FADE).max(1e-3)).clamp(0.0, 1.0);
+        if left < 1.0 {
+            let g = smooth(left);
+            for v in out.iter_mut() {
+                *v *= g;
+            }
         }
     }
 }
