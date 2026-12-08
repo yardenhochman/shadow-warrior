@@ -35,6 +35,20 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DISCOVER_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bound for adapter calls that should answer at once (start/stop scan, list peripherals).
 const SCAN_CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bound for opening the D-Bus session (`Manager::new`): bluetoothd/dbus wedged must not hang the
+/// reconnect loop while it holds the adapter lock.
+const SESSION_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// Bound for one `adapter_info()` read.
+const ADAPTER_INFO_TIMEOUT: Duration = Duration::from_secs(3);
+/// Bound for taking the notification stream from the peripheral.
+const NOTIFY_STREAM_TIMEOUT: Duration = Duration::from_secs(5);
+/// Safety net around the whole locked scan/connect phase (every call in it is bounded on its own;
+/// the scan sleep is added): if it still overruns, something unbounded hangs and the attempt is
+/// abandoned so the loop carries on.
+const CONNECT_PHASE_SLACK: Duration = Duration::from_secs(60);
+/// An adapter that worked earlier in this process and then fails every attempt for this long is
+/// wedged (BlueZ hung, adapter gone, D-Bus session dead): exit so systemd starts a clean process.
+const ADAPTER_DEAD_AFTER: Duration = Duration::from_secs(600);
 
 /// Run a btleplug call with a deadline; a hang becomes an error naming `what`.
 pub(crate) async fn bounded<T, E, F>(what: &str, dur: Duration, fut: F) -> Result<T>
@@ -160,7 +174,7 @@ static SHARED_MANAGER: tokio::sync::Mutex<SharedSlot<Manager>> =
 /// non-zero so systemd (Restart=always) starts a fresh process with no leaked connections.
 pub(crate) async fn shared_manager() -> Result<Manager> {
     let mut g = SHARED_MANAGER.lock().await;
-    match g.get_or_create(|| async { Ok(Manager::new().await?) }).await {
+    match g.get_or_create(|| bounded("open bluetooth session", SESSION_OPEN_TIMEOUT, Manager::new())).await {
         Ok(m) => Ok(m),
         Err(e) => {
             let msg = format!("{e:#}");
@@ -177,6 +191,43 @@ pub(crate) async fn shared_manager() -> Result<Manager> {
 #[allow(dead_code)]
 pub(crate) async fn invalidate_shared_manager() {
     SHARED_MANAGER.lock().await.invalidate();
+}
+
+/// The Bluetooth adapter itself could not be used (no session, no adapter, scan refused, or the
+/// scan/connect phase overran). Not raised when the bag is simply not found or not connectable.
+#[derive(Debug)]
+pub(crate) struct AdapterUnavailable(pub String);
+
+impl std::fmt::Display for AdapterUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AdapterUnavailable {}
+
+/// Tracks whether the adapter is usable, to decide when a restart is the only cure.
+/// Exits only if the adapter worked at least once in this process: a station that never had a
+/// working adapter would otherwise restart in a loop for nothing.
+#[derive(Default)]
+pub(crate) struct AdapterWatch {
+    ever_ok: bool,
+    failing_since: Option<std::time::Instant>,
+}
+
+impl AdapterWatch {
+    /// A scan completed: the adapter works.
+    pub(crate) fn ok(&mut self) {
+        self.ever_ok = true;
+        self.failing_since = None;
+    }
+
+    /// An attempt failed on the adapter. True once it has failed continuously for `dead_after`
+    /// after having worked before.
+    pub(crate) fn failed(&mut self, now: std::time::Instant, dead_after: Duration) -> bool {
+        let since = *self.failing_since.get_or_insert(now);
+        self.ever_ok && now.duration_since(since) >= dead_after
+    }
 }
 
 pub struct BleManager {
@@ -197,6 +248,7 @@ pub struct BleManager {
     shutting_down: Arc<AtomicBool>,
     /// Wakes the fight-mode writer; the latest `fight_wanted` wins, so a hung write never queues up.
     fight_notify: Arc<tokio::sync::Notify>,
+    adapter_watch: Arc<std::sync::Mutex<AdapterWatch>>,
 }
 
 impl BleManager {
@@ -211,6 +263,7 @@ impl BleManager {
             fight_wanted: Arc::new(AtomicBool::new(false)),
             shutting_down: Arc::new(AtomicBool::new(false)),
             fight_notify: Arc::new(tokio::sync::Notify::new()),
+            adapter_watch: Arc::new(std::sync::Mutex::new(AdapterWatch::default())),
         }
     }
 
@@ -286,6 +339,8 @@ impl BleManager {
                             self.event_bus.publish(Event::BleConnectionError {
                                 error: format!("notifications: {e}"),
                             });
+                            // A link without a listener counts no punches: drop it and reconnect.
+                            self.mark_disconnected("notifications failed").await;
                         }
                     }
                     Err(e) => {
@@ -293,6 +348,7 @@ impl BleManager {
                         self.event_bus.publish(Event::BleConnectionError {
                             error: format!("{e:#}"),
                         });
+                        self.check_adapter_dead(&e);
                     }
                 }
             }
@@ -302,12 +358,30 @@ impl BleManager {
         }
     }
 
+    /// Exit for a systemd restart when the adapter has been unusable for [`ADAPTER_DEAD_AFTER`]
+    /// after working earlier in this process. Does nothing for a bag that is merely absent.
+    fn check_adapter_dead(&self, e: &anyhow::Error) {
+        if e.downcast_ref::<AdapterUnavailable>().is_none() {
+            return;
+        }
+        let dead = self.adapter_watch.lock().unwrap().failed(std::time::Instant::now(), ADAPTER_DEAD_AFTER);
+        if dead {
+            error!(
+                "ble: the Bluetooth adapter has been unusable for {} s ({e:#}); exiting so systemd restarts the brain",
+                ADAPTER_DEAD_AFTER.as_secs()
+            );
+            std::process::exit(1);
+        }
+    }
+
     /// Resolve the configured adapter (default: first).
     async fn pick_adapter(&self, manager: &Manager) -> Result<Adapter> {
-        let adapters = manager.adapters().await?;
+        let adapters = bounded("list adapters", SCAN_CALL_TIMEOUT, manager.adapters()).await?;
         let mut names = Vec::with_capacity(adapters.len());
         for a in &adapters {
-            names.push(a.adapter_info().await.unwrap_or_else(|_| "unknown".into()));
+            names.push(
+                bounded("adapter info", ADAPTER_INFO_TIMEOUT, a.adapter_info()).await.unwrap_or_else(|_| "unknown".into()),
+            );
         }
         let wanted = self.config.read().await.adapter.clone();
         let idx = select_adapter(&names, wanted.as_deref()).map_err(anyhow::Error::msg)?;
@@ -318,33 +392,54 @@ impl BleManager {
     /// Connect to the punching bag. Every btleplug call is bounded; ADAPTER_LOCK covers only the
     /// scan and the connect/discover phase, not the property reads and parameter writes after it.
     async fn connect(&self) -> Result<()> {
+        let scan_timeout = self.config.read().await.scan_timeout_sec;
         let (manager, adapter, peripheral) = {
             let _adapter_guard = ADAPTER_LOCK.lock().await;
-            let manager = shared_manager().await?;
-            let adapter = self.pick_adapter(&manager).await?;
+            let phase = async {
+                let adapter_phase = async {
+                    let manager = shared_manager().await?;
+                    let adapter = self.pick_adapter(&manager).await?;
 
-            info!("Starting BLE scan...");
-            bounded("start scan", SCAN_CALL_TIMEOUT, adapter.start_scan(ScanFilter::default()))
+                    info!("Starting BLE scan...");
+                    bounded("start scan", SCAN_CALL_TIMEOUT, adapter.start_scan(ScanFilter::default()))
+                        .await
+                        .context("Failed to start scan")?;
+
+                    sleep(Duration::from_secs(scan_timeout)).await;
+                    let _ = bounded("stop scan", SCAN_CALL_TIMEOUT, adapter.stop_scan()).await;
+
+                    let peripherals =
+                        bounded("list peripherals", SCAN_CALL_TIMEOUT, adapter.peripherals()).await?;
+                    Ok::<_, anyhow::Error>((manager, adapter, peripherals))
+                }
                 .await
-                .context("Failed to start scan")?;
+                .map_err(|e| anyhow::Error::new(AdapterUnavailable(format!("{e:#}"))))?;
+                let (manager, adapter, peripherals) = adapter_phase;
+                // A completed scan shows the adapter works, whether or not the bag is there.
+                self.adapter_watch.lock().unwrap().ok();
+                info!("Found {} peripherals", peripherals.len());
 
-            let scan_timeout = self.config.read().await.scan_timeout_sec;
-            sleep(Duration::from_secs(scan_timeout)).await;
-            let _ = bounded("stop scan", SCAN_CALL_TIMEOUT, adapter.stop_scan()).await;
+                // Find device matching name patterns
+                let peripheral = self.find_matching_peripheral(&peripherals).await?;
 
-            let peripherals = bounded("list peripherals", SCAN_CALL_TIMEOUT, adapter.peripherals()).await?;
-            info!("Found {} peripherals", peripherals.len());
-
-            // Find device matching name patterns
-            let peripheral = self.find_matching_peripheral(&peripherals).await?;
-
-            bounded("connect", CONNECT_TIMEOUT, peripheral.connect())
-                .await
-                .context("Failed to connect to device")?;
-            bounded("discover services", DISCOVER_TIMEOUT, peripheral.discover_services())
-                .await
-                .context("Failed to discover services")?;
-            (manager, adapter, peripheral)
+                bounded("connect", CONNECT_TIMEOUT, peripheral.connect())
+                    .await
+                    .context("Failed to connect to device")?;
+                bounded("discover services", DISCOVER_TIMEOUT, peripheral.discover_services())
+                    .await
+                    .context("Failed to discover services")?;
+                Ok::<_, anyhow::Error>((manager, adapter, peripheral))
+            };
+            let budget = Duration::from_secs(scan_timeout) + CONNECT_PHASE_SLACK;
+            match tokio::time::timeout(budget, phase).await {
+                Ok(r) => r?,
+                Err(_) => {
+                    return Err(anyhow::Error::new(AdapterUnavailable(format!(
+                        "scan/connect phase overran {} s (a bluetooth call is hung)",
+                        budget.as_secs()
+                    ))))
+                }
+            }
         };
 
         let props = bounded("read properties", GATT_TIMEOUT, peripheral.properties()).await?;
@@ -454,16 +549,19 @@ impl BleManager {
         let mut punch_gate = PunchGate::new(Duration::from_millis(self.config.read().await.punch_refractory_ms));
 
         let handle = tokio::spawn(async move {
-            let mut notification_stream = match peripheral_clone.notifications().await {
-                Ok(stream) => stream,
-                Err(e) => {
-                    error!("Failed to get notification stream: {}", e);
-                    event_bus.publish(Event::BleConnectionError {
-                        error: format!("notification stream: {e}"),
-                    });
-                    return;
-                }
-            };
+            let mut notification_stream =
+                match bounded("notification stream", NOTIFY_STREAM_TIMEOUT, peripheral_clone.notifications()).await {
+                    Ok(stream) => stream,
+                    Err(e) => {
+                        error!("Failed to get notification stream: {e:#}");
+                        event_bus.publish(Event::BleConnectionError {
+                            error: format!("notification stream: {e:#}"),
+                        });
+                        // Connected but deaf would never recover: drop the link so the loop reconnects.
+                        manager.mark_disconnected("notification stream unavailable").await;
+                        return;
+                    }
+                };
 
             loop {
                 use futures::StreamExt;
@@ -671,6 +769,7 @@ impl BleManager {
             fight_wanted: self.fight_wanted.clone(),
             shutting_down: self.shutting_down.clone(),
             fight_notify: self.fight_notify.clone(),
+            adapter_watch: self.adapter_watch.clone(),
         }
     }
 }
@@ -890,6 +989,46 @@ mod tests {
             .await
             .unwrap_err();
         assert!(format!("{e:#}").contains("boom"));
+    }
+
+    /// A `Manager::new()` that never answers (D-Bus wedged) is bounded, leaves the slot empty, and
+    /// does not count as a created session.
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_session_open_times_out_and_leaves_the_slot_empty() {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let mut slot: SharedSlot<u32> = SharedSlot::new(&COUNT);
+        let r = slot
+            .get_or_create(|| bounded("open bluetooth session", SESSION_OPEN_TIMEOUT, std::future::pending::<std::result::Result<u32, std::io::Error>>()))
+            .await;
+        let msg = format!("{:#}", r.unwrap_err());
+        assert!(msg.contains("open bluetooth session") && msg.contains("timed out"), "{msg}");
+        assert_eq!(COUNT.load(Ordering::SeqCst), 0);
+        assert!(slot.slot.is_none());
+    }
+
+    #[test]
+    fn adapter_watch_asks_for_a_restart_only_after_it_worked_and_then_stayed_dead() {
+        let t0 = std::time::Instant::now();
+        let dead = Duration::from_secs(600);
+        let mut never = AdapterWatch::default();
+        assert!(!never.failed(t0, dead));
+        assert!(!never.failed(t0 + Duration::from_secs(7200), dead), "never worked: a restart cannot help, no loop");
+
+        let mut w = AdapterWatch::default();
+        w.ok();
+        assert!(!w.failed(t0, dead));
+        assert!(!w.failed(t0 + Duration::from_secs(599), dead), "short outage");
+        w.ok(); // recovered: the clock restarts
+        assert!(!w.failed(t0 + Duration::from_secs(700), dead));
+        assert!(!w.failed(t0 + Duration::from_secs(1299), dead));
+        assert!(w.failed(t0 + Duration::from_secs(1300), dead), "10 minutes of failures after it worked");
+    }
+
+    #[test]
+    fn adapter_unavailable_is_recognised_through_anyhow() {
+        let e = anyhow::Error::new(AdapterUnavailable("no adapter".into()));
+        assert!(e.downcast_ref::<AdapterUnavailable>().is_some());
+        assert!(anyhow::anyhow!("No device found matching patterns").downcast_ref::<AdapterUnavailable>().is_none());
     }
 
     #[test]
