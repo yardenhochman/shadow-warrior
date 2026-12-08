@@ -56,6 +56,11 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] If anything dims or trips: read `/json/info` `leds.pwr` on the WLED controller during a combo and write it here: ______
 - [ ] Every PSU, injection point and fuse as on the power map (clickup/2-power.md); touch check of connectors after 10 minutes of fighting
 
+## Transport and bag base (open, from Yarden 8.12)
+
+- [ ] Car: a Citroën Berlingo that Avishai rents (Shlomo Sixt). Does the 2.5 m Perspex ride inside or on the roof (straps)? ______
+- [ ] The bag base is filled with water on site. Base volume in litres: ______. Water carried in containers or by hose, plus the orange funnel; distance to the nearest water point (Burnerot letter #6 mentions water points): ______
+
 ## Recovery (do each once on site)
 
 - [ ] Microphone pulled while in SHOUT: arena goes OFF with the red middle light after the grace time and says why on the dashboard
