@@ -573,6 +573,16 @@ synthesised drum loop in its place.
   FIGHT entry. At FIGHT entry the strip still flashes the fight-start burst (Controls `light.fightstart`) after the
   fireworks. Test: `test/shout_blast_sound_e2e.mjs` (hit within 100 ms of the first fireball frame sent to the bridge,
   first and second explosion, once per bar-full, cut-short cases).
+  **Light delay on the real strip** (tunable `light_delay_ms`, Controls, Simulator only, default 40 ms, 0..300, 8.12): on the real
+  strip the explosion's sound was heard before the red light, because the hit was scheduled on the *drawn* fireball frame and the
+  light needs time to reach the LEDs. Measured (headless engine, scratch bridge, local UDP sink, 17 bar-fulls): the fireball's first
+  UDP packet leaves the bridge a median 30 ms after the moment the hit is scheduled for (hit minus packet: min -53 / max -9 ms, n=17; render frame to packet: min 5 / median 21.5 / max 41; the bridge itself about
+  1 ms, the rest is the page's 35 fps strip sampler folding the frame into the next send plus the render quantisation); WLED's own
+  packet-to-pixel time and Wi-Fi are an estimate of ~10 ms (WLED `udp.cpp` calls `strip.show()` as the DNRGB packet arrives; 180 LEDs
+  clock out in ~5 ms). main.js adds the delay to the cue's hit time (`openCueFrame`); the sound's own hit has no audible lead-in (its
+  first sample above -30 dB comes 10 ms after the nominal hit). Only frame-cued sounds use it (this one); punch sounds and the
+  FIGHT-entry sound play when they happen. The `SHOUT end sequence started` log line shows the delay applied. 0 = the old timing.
+  Test: `test/shout_blast_light_delay_e2e.mjs` (hit minus the first fireball UDP packet at a local sink = delay - path).
 
 ### brain-rs bugs found while porting (sim fixes are on by default)
 

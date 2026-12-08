@@ -363,6 +363,10 @@ export const TUNABLES = [
   { section: 'sim', key: 'out_floor', def: 0, min: 0, max: 60, step: 1, int: true, name: 'Strip output: dim floor', unit: '0-255',
     help: 'Real strip only: a light at or below this level (and not fading from a brighter one) goes dark, so the dither does not shimmer it between 0 and one duty level. 0 = off.',
     more: 'The led crate\'s smooth.rs, with "Strip output: release". The bridge keeps an LED the page shows at 24 or more lit at one level at least; this removes the dimmer ones first.' },
+  // 8.12 (Yarden, real strip: "the explosion sound comes a little before the red light"): sounds cued to a strip frame wait for the light's trip
+  { section: 'sim', key: 'light_delay_ms', def: 40, min: 0, max: 300, step: 5, int: true, name: 'Light delay on the real strip', unit: 'ms',
+    help: 'How long the real strip lags the picture, so the explosion sound can wait for it. The SHOUT-end explosion sound is delayed by this much after the fireball is drawn. Raise it if you hear the boom before the red light, lower it if the light comes first. 0 = no delay (the sound lands on the drawn frame).',
+    more: 'Measured on the PC (test/shout_blast_light_delay_e2e.mjs): the fireball\'s first UDP packet leaves the bridge a median 30 ms after the moment the sound is scheduled for (the page\'s 35 fps strip sampler, 2 to 40 ms, plus the bridge, about 1 ms), and WLED shows it about 10 ms later (an estimate: WLED draws a DNRGB packet as it arrives, 180 LEDs take 5 ms to clock out, plus Wi-Fi). Only sounds cued to a strip frame use it (today the explosion at the SHOUT end sequence\'s fireball); punch sounds and the FIGHT-entry sound play when they happen. Applies at once, also on the PC engine. Sim only, not exported.' },
   { section: 'sim', key: 'hat_sparkle', def: 1, min: 0, max: 1, step: 0.05, name: 'Dance hi-hat sparkle', unit: '0-1',
     help: 'Strength of the random hi-hat twinkle on lit columns in the dance drum mode (3). 0 = none.',
     more: 'The twinkle redraws about 14 % of the LEDs at random every frame. Sim only, not exported.' },

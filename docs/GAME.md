@@ -428,7 +428,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Part | Control | Pick | Code | Default |
 |---|---|---|---|---|
 | Explosion | Fight start explosion | `ctl/str.light.fightstart` | brainleds.js `enter` | on |
-| Opening sound | Fight start sound (+ its choice); mixer `open` | `ctl.sound.open`, `prefs.fightOpen`, `vol.open` | sfx.js `arenaOpen` | on, blast |
+| Opening sound | Fight start sound (+ its choice); mixer `open` | `ctl.sound.open`, `prefs.fightOpen`, `vol.open` | sfx.js `arenaOpen` (in the SHOUT end sequence its hit waits `light_delay_ms`, default 40 ms, after the drawn fireball: the real strip lags the picture) | on, blast |
 | Music | Fight music; mixer `music` | `ctl.sound.music`, `vol.music` | music.js (next track each fight) | on, 1 |
 | Track section | Music page sections | `music/segments.json` (not picks) | segments.js | whole track |
 | Preset | LED effect preset | `prefs.brainPreset` | brainleds.js `enter` | random |

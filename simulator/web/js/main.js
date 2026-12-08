@@ -1350,9 +1350,11 @@ function openCueFrame() {
     const fire = brainLeds.shoutFireSec();
     if (fire < 0) return;
     openCue = { start: t - age * 1000, fireAt: t + (fire - age) * 1000, shown: false, played: false, hitPerf: 0 };
-    const o = sfx.arenaOpen(openCue.fireAt);
+    // light_delay_ms: the real strip lags the drawn frame (bridge + WLED), so the hit waits that long after the fireball frame; 0 = the frame itself
+    const lightDelay = Math.max(0, Number(cfg.light_delay_ms) || 0);
+    const o = sfx.arenaOpen(lightDelay ? openCue.fireAt + lightDelay : openCue.fireAt);
     if (o) { openCue.played = true; openCue.hitPerf = o.hitPerf; }
-    gameLog(`SHOUT end sequence started (bar full); fireball in ${((fire - age) * 1000).toFixed(0)} ms; explosion sound '${sfx.openId}' ${o ? `heard in ${(o.hitPerf - t).toFixed(0)} ms (output latency ${o.latencyMs.toFixed(0)} ms, scheduled ${o.hitIn.toFixed(0)} ms ahead)` : 'not played now (sound off or just played): it plays at FIGHT entry'}`);
+    gameLog(`SHOUT end sequence started (bar full); fireball in ${((fire - age) * 1000).toFixed(0)} ms; explosion sound '${sfx.openId}' ${o ? `heard in ${(o.hitPerf - t).toFixed(0)} ms (light delay on the strip ${lightDelay} ms, output latency ${o.latencyMs.toFixed(0)} ms, scheduled ${o.hitIn.toFixed(0)} ms ahead)` : 'not played now (sound off or just played): it plays at FIGHT entry'}`);
   } else if (!openCue.shown && age >= brainLeds.shoutFireSec()) {
     openCue.shown = true;
     gameLog(`fireball on the strip ${(t - openCue.start).toFixed(0)} ms into the end sequence${openCue.played ? ` (${(t - openCue.hitPerf).toFixed(0)} ms after the explosion's hit is heard)` : ''}`);
