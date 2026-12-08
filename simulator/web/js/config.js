@@ -2,7 +2,7 @@
 // `section` + `key` are the config.yaml location; `int` keys are integers in Rust.
 // Keys with section "sim" exist only in the simulator and are never exported.
 
-import { PICKS } from './picks_load.js';
+import { PICKS, ENGINE_PAGE } from './picks_load.js';
 
 export const SECTIONS = {
   arena: 'Game flow',
@@ -390,6 +390,7 @@ export function base() {
 const OLD_DEFAULTS = { shadow_hp: [250] };
 export function loadTunables() {
   const o = base();
+  if (ENGINE_PAGE) return o; // the engine starts from the picks (picks_load.js ENGINE_PAGE)
   try {
     const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
     for (const [k, olds] of Object.entries(OLD_DEFAULTS)) if (olds.includes(saved[k])) delete saved[k];

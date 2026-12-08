@@ -16,7 +16,7 @@
 //   light.punchflash/strongpunch/timing/barfull  the FIGHT stage effects of brain-rs led/layers/fight_fx.rs (BrainLeds.gate / strength -> set_fx_levels)
 //   leds.moments      BrainLeds.moments: the preset's idle look, fight start and victory (MomentRenderer); off by default
 
-import { PICKS } from './picks_load.js';
+import { PICKS, ENGINE_PAGE } from './picks_load.js';
 
 export const STORAGE_KEY = 'sw-sim-controls-v1';
 
@@ -245,6 +245,7 @@ export function matches(rec, query = '', tag = '') {
 export function loadState(storage) {
   const s = allOn();
   for (const id of ITEM_IDS) if (typeof PICKS.ctl[id] === 'boolean') s[id] = PICKS.ctl[id]; // Yarden's saved picks, then this browser's own
+  if (ENGINE_PAGE && !storage) return s; // the engine starts from the picks (picks_load.js ENGINE_PAGE)
   try {
     const raw = (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY);
     const o = raw ? JSON.parse(raw) : null;
@@ -313,6 +314,7 @@ export const defaultStrengths = () => Object.fromEntries(STRENGTH_IDS.map((id) =
 export function loadStrengths(storage) {
   const s = defaultStrengths();
   for (const id of STRENGTH_IDS) if (Number.isFinite(PICKS.str[id])) s[id] = Math.min(STRENGTH_MAX, Math.max(0, PICKS.str[id]));
+  if (ENGINE_PAGE && !storage) return s; // the engine starts from the picks
   try {
     const o = JSON.parse((storage ?? globalThis.localStorage)?.getItem(STRENGTH_KEY) || 'null');
     if (o && typeof o === 'object') for (const id of STRENGTH_IDS) if (Number.isFinite(o[id])) s[id] = Math.min(STRENGTH_MAX, Math.max(0, o[id]));

@@ -89,7 +89,7 @@ let stopped = false; try { stopped = localStorage.getItem(STOP_KEY) === '1'; } c
 if (typeof window.__swEngineStopped === 'boolean') stopped = window.__swEngineStopped;
 sfx.stopped = stopped;
 for (const [id, v] of Object.entries(PICKS.vol)) if (sfx.mix[id]) sfx.mix[id].vol = v;
-for (const [id, m] of Object.entries(prefs.mix || {})) if (sfx.mix[id] && m) sfx.mix[id] = { on: m.on !== false, vol: Number.isFinite(m.vol) ? m.vol : 1 };
+for (const [id, m] of Object.entries(ENGINE_REQUESTED ? {} : prefs.mix || {})) if (sfx.mix[id] && m) sfx.mix[id] = { on: m.on !== false, vol: Number.isFinite(m.vol) ? m.vol : 1 };
 const ambience = new LiveAmbience(sfx);
 const playlist = new Playlist(sfx); sfx.playlist = playlist;
 // The fight's song ends the fight (brain: MusicTrackEnded -> FightEnded SongFinished -> COOLDOWN; docs/GAME.md). Not for the Music
@@ -979,7 +979,7 @@ function onTunable(key) {
 }
 // Controls panel state (controls.js): every sound and light layer on/off. All on = today's behaviour.
 let ctlState = loadControls();
-try { if (localStorage.getItem(CTL_KEY) == null) for (const it of CTL_ITEMS) if (it.mixId && !it.defaultOff) ctlState[it.id] = sfx.mix[it.mixId].on; } catch { /* no storage: defaults */ } // default-off items (the shout chime, 5.12) stay off: a fresh mixer has every channel on
+try { if (ENGINE_REQUESTED || localStorage.getItem(CTL_KEY) == null) for (const it of CTL_ITEMS) if (it.mixId && !it.defaultOff) ctlState[it.id] = sfx.mix[it.mixId].on; } catch { /* no storage: defaults */ } // default-off items (the shout chime, 5.12) stay off: a fresh mixer has every channel on
 for (const [id, v] of Object.entries(PICKS.ctl)) if (id in ctlState && typeof v === 'boolean') ctlState[id] = v; // a fresh profile starts from the picks
 let ctlUi = null;
 /** Beat dance / drum hits: the layer switch AND the tunable (0 = off, 1 as is, 2 stronger, 3 subtler). */
