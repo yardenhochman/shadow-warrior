@@ -64,9 +64,13 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 ## Recovery (do each once on site)
 
 - [ ] Microphone pulled while in SHOUT: arena goes OFF with the red middle light after the grace time and says why on the dashboard
-- [ ] Microphone plugged back: shouts count again (a mic lost while running is not restarted by the brain: if it does not come back, `sudo systemctl restart shadow-brain`)
+- [ ] Microphone plugged back: shouts count again (the brain reopens it by itself; if it still does not come back after a minute, `sudo systemctl restart shadow-brain`)
 - [ ] Emergency only if the mic is dead for the event: `arena.punch_starts_fight true` (service stopped, set, start; off again the same way)
 - [ ] Power pulled on the whole rig and restored: brain, WLED and speaker come back by themselves; STANDBY within a few minutes, no hands on the station
+- [ ] Brain process killed (`sudo pkill -9 shadow-warrior-brain` on the station): back in about 10 s on its own (`Restart=always`, no start limit). Any panic ends the process the same way (exit 101, line `FATAL panic` in the journal)
+- [ ] PipeWire restarted (`systemctl --user restart pipewire` as the service user): the journal says `the audio server restarted`, then the microphone and the music return (a track already playing stays silent until the next fight). If the mic delivers nothing or no output opens a minute later, the brain exits and systemd restarts it
+- [ ] Bag adapter unusable for 10 minutes after it worked (BlueZ wedged, adapter unplugged): the brain exits and systemd restarts it; the bag reconnects after
+- [ ] A frozen brain (not crashed) is killed by the systemd watchdog 60 s after it stops running tasks, and restarted
 - [ ] Power pulled on one column only: that column dark, the rest play; returns on its own
 - [ ] Router or network lost: yellow middle light (WLED shows it itself), game resumes when the network is back
 - [ ] Bluetooth speaker off and on: music returns without a restart (`speaker-status`, `speaker-pair` if not)
