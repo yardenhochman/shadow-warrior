@@ -907,14 +907,19 @@ function fmtClockDiff(ms) {            // ms = this device minus the Pi; > 0: th
     const parts = d ? [`${d} d`, `${h} h`] : h ? [`${h} h`, `${m} min`] : m ? [`${m} min`, `${s} s`] : [`${s} s`];
     return `Pi is ${parts.join(' ')} ${ms > 0 ? 'behind' : 'ahead'}`;
 }
+// ISO order, 24 h, this device's time zone ("2026-12-08 13:09:12"): the same on every phone locale.
+function fmtClock(ms) {
+    const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
 function paintStationClock() {
     const pi = $('clockPi'), me = $('clockBrowser'), diff = $('clockDiff');
     if (!pi || !me || !diff) return;
     const now = Date.now();
-    me.textContent = new Date(now).toLocaleString();
+    me.textContent = fmtClock(now);
     if (clockState.piMs == null) { pi.textContent = 'unknown'; diff.textContent = ''; diff.className = 'health-note'; return; }
     const piNow = clockState.piMs + (performance.now() - clockState.fetchedAt);
-    pi.textContent = new Date(piNow).toLocaleString();
+    pi.textContent = fmtClock(piNow);
     const delta = now - piNow;
     const bad = Math.abs(delta) > CLOCK_WARN_MS;
     diff.textContent = bad ? `${fmtClockDiff(delta)}: set it before the event (the music day filter uses the date)` : fmtClockDiff(delta);
