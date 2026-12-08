@@ -126,6 +126,18 @@ impl<T: Clone + Send + 'static> Hub<T> {
         }
     }
 
+    /// Whether an output is open right now.
+    pub fn is_open(&self) -> bool {
+        lock(&self.0.state).value.is_some()
+    }
+
+    /// Treat the current output as failed (its audio server restarted without any stream error):
+    /// the supervisor drops it and opens a new one. No-op while none is open.
+    pub fn report_current_failure(&self) {
+        let generation = lock(&self.0.state).generation;
+        self.report_error(generation);
+    }
+
     /// A stream error from generation `generation`. Stale generations and repeats are ignored,
     /// so an error flood costs one lock each and triggers exactly one reopen.
     pub fn report_error(&self, generation: u64) {
@@ -204,6 +216,19 @@ fn hub() -> &'static Hub<Mixer> {
             Ok(Opened { value, guard: Box::new(sink) })
         })
     })
+}
+
+/// The audio server restarted: reopen the output against the new daemon. The streams of the old
+/// one deliver nothing and report no error. No-op if no output was ever opened.
+pub fn reopen_output() {
+    if let Some(h) = HUB.get() {
+        h.report_current_failure();
+    }
+}
+
+/// False only when an output was opened before and none is open now (reopen failing or pending).
+pub fn output_is_open() -> bool {
+    HUB.get().map_or(true, |h| h.is_open())
 }
 
 /// The process-wide mixer without waiting; an error while the output is (re)opening.
@@ -292,6 +317,23 @@ mod tests {
         assert_eq!(hub.try_get(), Some(2));
         assert_eq!(f.opens.lock().unwrap().len(), 2);
         assert_eq!(f.drops.load(Ordering::SeqCst), 1);
+    }
+
+    /// An audio server restart raises no stream error: `report_current_failure` stands in for it.
+    #[test]
+    fn a_server_restart_reopens_the_current_output_once() {
+        let (hub, f) = fake(0);
+        assert_eq!(hub.get(Duration::from_secs(5)).unwrap(), 1);
+        assert!(hub.is_open());
+        hub.report_current_failure();
+        hub.report_current_failure();
+        wait_for(|| hub.try_get() == Some(2));
+        assert_eq!(f.drops.load(Ordering::SeqCst), 1, "the old output is dropped");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(f.opens.lock().unwrap().len(), 2, "one reopen for two reports");
+        // Nothing open (down or still opening): no-op, no panic.
+        let (idle, _) = fake(0);
+        idle.report_current_failure();
     }
 
     #[test]

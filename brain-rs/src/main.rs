@@ -218,6 +218,8 @@ async fn run() -> Result<()> {
     if config.arena.punch_starts_fight {
         tracing::warn!("EMERGENCY switch arena.punch_starts_fight is ON: a punch in SHOUT starts the fight and a lost microphone does not turn the arena OFF");
     }
+    // Reopens the microphone and the speaker output when PipeWire restarts under the running brain.
+    let _audio_watch = services::audio_watch::spawn(audio_manager.clone());
     // Default output sink (PipeWire/Pulse) for the dashboard's speaker card.
     let _sinks = services::audio_output::spawn(event_bus.clone(), Some(config_store.clone()), config.speaker.volume);
     let _mdns = (!config.server.mdns_name.is_empty()).then(|| {

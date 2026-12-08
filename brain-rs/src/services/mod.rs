@@ -3,6 +3,7 @@ pub mod arena_manager;
 pub mod arena_tuning;
 pub mod audio_frontend;
 pub mod audio_manager;
+pub mod audio_watch;
 pub mod audio_tuning;
 pub mod audio_output;
 pub mod audio_source;

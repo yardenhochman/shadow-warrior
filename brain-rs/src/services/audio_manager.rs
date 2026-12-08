@@ -40,6 +40,8 @@ pub struct AudioManager {
     arena_follower: AtomicBool,
     /// The shout detector task runs once; it outlives capture restarts.
     detector_running: AtomicBool,
+    /// The sensor station's feed replaces the local microphone (`attach_external`).
+    external_feed: AtomicBool,
     /// Callback / sample / error counters (performance diagnostics).
     input_stats: Arc<AudioInputStats>,
 }
@@ -65,6 +67,7 @@ impl AudioManager {
             arena_state: Arc::new(std::sync::Mutex::new(ArenaState::Off)),
             arena_follower: AtomicBool::new(false),
             detector_running: AtomicBool::new(false),
+            external_feed: AtomicBool::new(false),
             input_stats: Arc::default(),
         }
     }
@@ -179,7 +182,10 @@ impl AudioManager {
 
         stream.play()?;
 
-        *self._stream.write().await = Some(stream);
+        // A stream left over from before a lost server may block while it is dropped: never here.
+        if let Some(old) = self._stream.write().await.replace(stream) {
+            drop_in_background(old);
+        }
         self.connected.store(true, Ordering::Relaxed);
 
         // An alias device ("default", "pipewire") is a PipeWire/Pulse node: say which one.
@@ -226,10 +232,40 @@ impl AudioManager {
         .await;
     }
 
+    /// The audio server (PipeWire) restarted: the capture stream is attached to the dead daemon
+    /// and delivers nothing, with no error callback, so `connected` would stay true for ever. Treat
+    /// it as the device loss it is: drop the stream and tell the health registry, and the capture
+    /// supervisor reopens the microphone against the new daemon. False when there is no local
+    /// stream (input disabled, or the sensor station's feed, which does not use the audio server).
+    pub fn input_lost_with_server(&self) -> bool {
+        let old = match self._stream.try_write() {
+            Ok(mut g) => g.take(),
+            Err(_) => return false,
+        };
+        let Some(old) = old else { return false };
+        drop_in_background(old);
+        self.event_bus.publish(Event::AudioError { error: "audio server restarted: microphone stream lost".into() });
+        if self.connected.swap(false, Ordering::Relaxed) {
+            self.event_bus.publish(Event::AudioDeviceDisconnected);
+        }
+        true
+    }
+
+    /// Callbacks delivered by the microphone since the brain started (stalls show as no growth).
+    pub fn input_callbacks(&self) -> u64 {
+        self.input_stats.totals().callbacks
+    }
+
+    /// Whether a local microphone stream is supposed to be running (not the station's feed).
+    pub fn wants_local_input(&self) -> bool {
+        self.config.try_read().map_or(true, |c| c.input) && !self.external_feed.load(Ordering::Relaxed)
+    }
+
     /// Use an external audio feed (the sensor station's 16 kHz stream) instead of a
     /// local microphone: same front-end and shout detector, fed through
     /// [`push_external`](Self::push_external). Replaces `start()`.
     pub async fn attach_external(&self, source_name: &str, sample_rate: u32) {
+        self.external_feed.store(true, Ordering::Relaxed);
         *self.actual_sample_rate.write().await = sample_rate;
         *self.actual_channels.write().await = 1;
         self.input_stats.stream_started(sample_rate);
@@ -614,6 +650,13 @@ impl AudioManager {
 }
 
 /// Claim the single clip-writer slot; false if a clip is still being written.
+/// Drop a capture stream on its own thread: closing a stream whose audio server is gone can block.
+fn drop_in_background(stream: Stream) {
+    if let Err(e) = std::thread::Builder::new().name("audio-in-drop".into()).spawn(move || drop(stream)) {
+        warn!("cannot start the thread that closes the old microphone stream: {e}");
+    }
+}
+
 fn try_claim(busy: &std::sync::atomic::AtomicBool) -> bool {
     use std::sync::atomic::Ordering::*;
     busy.compare_exchange(false, true, AcqRel, Acquire).is_ok()
@@ -753,6 +796,20 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 4, "reopened after the loss");
         assert!(connected.load(Ordering::Relaxed));
         task.abort();
+    }
+
+    /// With no capture stream (input disabled, microphone never found, station feed) a restarted
+    /// audio server changes nothing: no event, no state change.
+    #[tokio::test]
+    async fn server_restart_without_a_local_stream_is_a_no_op() {
+        let bus: SharedEventBus = Arc::new(EventBus::new(16));
+        let mut rx = bus.subscribe();
+        let am = AudioManager::new(crate::config::Config::default().audio, bus);
+        assert!(!am.input_lost_with_server());
+        assert!(rx.try_recv().is_none());
+        assert!(am.wants_local_input());
+        am.attach_external("station", 16000).await;
+        assert!(!am.wants_local_input(), "the station feed is not judged by the local microphone");
     }
 
     /// cpal's ALSA backend reports an overrun found by `avail()` as `BufferUnderrun`, but one
