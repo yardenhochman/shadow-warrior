@@ -32,7 +32,7 @@ across restarts. At boot, and when the last remote disconnects, a Controls state
 isolation (a few layers of one Plan step on, the rest off) goes back to the picks or the defaults (5.12: a stale Plan
 page left the engine muted for hours). On stop (SIGTERM; the unit uses `KillMode=mixed`, so only node gets it) the script waits until the page's
 last settings write is 6 s old, at most 8 s, so a value set just before a restart is on disk. When the page crashes, closes or never loads, the script exits non-zero and systemd
-restarts it after 5 s. The page reconnects to the bridge by itself.
+restarts it after 5 s. The page reconnects to the bridge by itself. Every page (engine, game, lab) uses `web/js/reconnect.js`: retry forever (0.5, 1, 2, then every 4 s), a dead or silent socket is dropped (the bridge sends a status every second), a tab that is shown again retries at once; a page open before a bridge restart needs that code loaded once (one reload). `web/test/reconnect_e2e.mjs` restarts a scratch bridge under an open game and lab page.
 
 The engine starts with nothing playing. A remote presses play.
 

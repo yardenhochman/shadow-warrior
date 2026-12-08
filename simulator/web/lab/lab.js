@@ -2,6 +2,7 @@
 // B = a JS proto file (effects/<stage>.js) that hot-reloads on save. Both are previewed through the bridge's pipeline (pipeline.js);
 // "Take over strip" sends the chosen side to the real strip through the bridge while the game is held (bridge.py Hub lab_*).
 // README.md in this folder: how to run it, add an effect, and port a proto to brain-rs/led.
+import { keepConnected } from '../js/reconnect.js';
 import { StripPipe, toBytes } from './pipeline.js';
 import { Current } from './current.js';
 import { SCENES, hsv, riseColour } from './fxlib.js';
@@ -208,19 +209,24 @@ function draw(canvas, bytes, pipe) {
 
 // ---------------------------------------------------------------- the bridge link: take over / release the real strip
 let ws = null, held = false, status = null;
+const connLabel = (up) => { $('conn').textContent = up ? 'bridge ✓' : 'bridge ✗'; $('conn').className = up ? 'pill ok' : 'pill bad'; };
 function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws?proto=2&role=lab`);
-  ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { $('conn').textContent = 'bridge ✓'; $('conn').className = 'pill ok'; };
-  ws.onclose = () => { $('conn').textContent = 'bridge ✗'; $('conn').className = 'pill bad'; setHeld(false); setTimeout(connect, 2000); };
-  ws.onmessage = (e) => {
+  // js/reconnect.js: the same retry loop as the game page (capped backoff, silence watchdog, retry on tab shown); role=lab is in the URL
+  keepConnected({
+    url: () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws?proto=2&role=lab`,
+    onSocket: (s) => { ws = s; },
+    onOpen: () => connLabel(true),
+    onClose: () => { connLabel(false); setHeld(false); },
+    onMessage: (e) => onBridgeMessage(e),
+  });
+}
+function onBridgeMessage(e) {
     if (typeof e.data !== 'string') return; // relayed engine frames
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === 'status') { status = m; setBus(m.wled); setHeld(!!m.lab?.mine); showStrip(); }
     else if (m.type === 'lab') { setHeld(!!m.held); if (m.error) say(`הפס: ${m.error}`); else say(m.held ? 'הפס אצל המעבדה (המשחק מושהה)' : 'הפס חזר למשחק'); }
     else if (m.type === 'punch' && $('bagIn').checked && stage.kind !== 'standby') punch(Number(m.power) || 50);
     else if (m.type === 'engine_state' && m.cfg) { cfg = { ...defaults(), ...m.cfg }; if (m.ctl) ctl = m.ctl; punchRefresh?.(); }
-  };
 }
 function setHeld(on) {
   held = on;

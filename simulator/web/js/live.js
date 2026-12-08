@@ -2,6 +2,7 @@
 // real WLED strip and take real punches from the bag. Active only when the page is
 // served by the bridge with ?live=1 (the bridge's / redirects there), so the static
 // GitHub Pages build never opens a socket.
+import { keepConnected } from './reconnect.js';
 import { COLUMNS } from './wled.js';
 import { OutputSmoother } from './led-wasm/shadow_warrior_led_wasm.js';
 
@@ -123,16 +124,22 @@ export class LiveLink {
   }
 
   connect() {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws?proto=${REMOTE_PROTO}${ENGINE_REQUESTED ? '&role=engine' : ''}`);
-    ws.binaryType = 'arraybuffer';
-    this.ws = ws;
-    ws.onopen = () => { this.connected = true; this.log?.(BRAIN_REQUESTED ? 'Live bridge connected: showing the brain\'s LED frames' : 'Live bridge connected: LED frames go to the real strip', 'state'); this.onStatus?.(this); };
-    ws.onclose = () => {
-      if (this.connected) this.log?.('Live bridge disconnected, retrying', 'ignored');
-      this.connected = false; this.onStatus?.(this);
-      setTimeout(() => this.connect(), 2000);
-    };
-    ws.onmessage = (e) => {
+    // js/reconnect.js: the retry loop (capped backoff, silence watchdog, retry on tab shown); this page's role and protocol are in the URL
+    this.link = keepConnected({
+      url: () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/ws?proto=${REMOTE_PROTO}${ENGINE_REQUESTED ? '&role=engine' : ''}`,
+      log: (m) => this.log?.(m, 'ignored'),
+      onSocket: (ws) => { this.ws = ws; },
+      onOpen: () => { this.connected = true; this.log?.(BRAIN_REQUESTED ? 'Live bridge connected: showing the brain\'s LED frames' : 'Live bridge connected: LED frames go to the real strip', 'state'); this.onStatus?.(this); },
+      onClose: (ws, was) => {
+        this.connected = false;
+        if (was) this.log?.('Live bridge disconnected, retrying', 'ignored');
+        this.onStatus?.(this);
+      },
+      onMessage: (e) => this.onWsMessage(e),
+    });
+  }
+
+  onWsMessage(e) {
       if (e.data instanceof ArrayBuffer) {
         // Brain mode: [tag, seq u32 BE, RGB x count] from the brain (UDP) or WLED's live view.
         const b = new Uint8Array(e.data);
@@ -150,7 +157,6 @@ export class LiveLink {
       } else if (m.type === 'punch') {
         this.onPunch?.(m);
       } else this.onMessage?.(m); // engine_state / cmd / cmd_result (engine.js, remote.js)
-    };
   }
 
   /** Send a JSON message to the bridge; false when not connected. */
