@@ -157,7 +157,7 @@ static SHARED_MANAGER: tokio::sync::Mutex<SharedSlot<Manager>> =
     tokio::sync::Mutex::const_new(SharedSlot::new(&SESSIONS_CREATED));
 
 /// The shared btleplug Manager. On a D-Bus connection-limit error, log once at ERROR and exit
-/// non-zero so systemd (Restart=on-failure) starts a fresh process with no leaked connections.
+/// non-zero so systemd (Restart=always) starts a fresh process with no leaked connections.
 pub(crate) async fn shared_manager() -> Result<Manager> {
     let mut g = SHARED_MANAGER.lock().await;
     match g.get_or_create(|| async { Ok(Manager::new().await?) }).await {

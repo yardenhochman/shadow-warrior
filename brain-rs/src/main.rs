@@ -35,6 +35,8 @@ use crate::services::{
 };
 
 fn main() -> Result<()> {
+    // First: a panic in any task or thread must end the process so systemd restarts it.
+    core::panic_exit::install();
     let rt = core::rt::build_main()?;
     // Realtime loops (LED, station DSP) get their own threads; kept alive until exit.
     let realtime = core::rt::install_realtime()?;

@@ -6,6 +6,9 @@ Description=Shadow Warrior brain
 Wants=bluetooth.service user@@UID@.service
 # user@UID is the lingering user session that runs PipeWire (Bluetooth audio, ALSA default).
 After=bluetooth.service sound.target user@@UID@.service
+# Never give up restarting: the default (5 starts in 10 s) cannot trigger at RestartSec=5, but a
+# lockout would leave the game dead for the night, so it is switched off explicitly.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -13,7 +16,9 @@ User=@USER@
 Environment=XDG_RUNTIME_DIR=/run/user/@UID@
 WorkingDirectory=/opt/shadow-brain
 ExecStart=/opt/shadow-brain/shadow-warrior-brain
-Restart=on-failure
+# always, not on-failure: any exit but `systemctl stop` is a dead game (a panic exits 101, see
+# core/panic_exit.rs; a clean exit 0 from a finished main would otherwise stay down).
+Restart=always
 RestartSec=5
 # SIGTERM makes the brain disconnect the bag (bounded 3 s) before exiting.
 TimeoutStopSec=10
