@@ -296,7 +296,7 @@ export const TUNABLES = [
     help: 'Seconds a full meter takes to empty once the punching stops. Tier 0 (fire) comes back about this long after the last punch.',
     more: 'The brain config key led.meter_drain_sec. The meter falls toward what the punching sustains at most this fast; a short pause between punches costs little, a stop drains it.' },
   { section: 'led', key: 'fullstrip_sec', def: 3, min: 0.5, max: 30, step: 0.5, name: 'Full strip: time to full', unit: 's',
-    help: 'Seconds of punching (once a second or more, power 30+, from anyone) until the beat dance fills the whole strip. Lower = it fills faster.',
+    help: 'Seconds of punching (once a second or more, power 30+, from anyone) until the beat dance reaches its full-strip look: it rests at 80 % of the strip and the beats and kicks lift it to the top for a moment (9.12). Lower = it gets there faster.',
     more: 'The brain config key led.fullstrip_sec (Yarden 6.12, "when players are hitting and active, the dancing lights fill the WHOLE strip"). Its own fast follower, not the activity meter level: a punch of power 30+ keeps it climbing for 1.25 s, so punching once a second climbs without a pause; the growth is eased (smoothstep), no jumps. Needs "Activity meter: highest tier" 1 or more (0 = off). The tiers and colours keep their own timing.' },
   { section: 'led', key: 'fullstrip_drain_sec', def: 4, min: 1.5, max: 30, step: 0.5, name: 'Full strip: drain time', unit: 's',
     help: 'Seconds from the last punch until the beat dance is back to the lower part of the strip. It holds for 1.25 s (the gap that still counts as punching), then shrinks smoothly.',

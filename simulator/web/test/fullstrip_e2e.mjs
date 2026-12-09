@@ -2,8 +2,10 @@
 // lights fill the WHOLE strip"; docs/GAME.md "Activity meter"). Engine page (?engine=1&picks=0), Controls allOn(), beat_dance 2,
 // music playing (Doom at 40 s), the default meter (highest tier 1, fires), for drum_hits 3 (dance) and 2 (instruments):
 //  (a) idle: the dance is the lower part (p90 coverage < 0.5);
-//  (b) power 50 once a second for 4 s (5 punches): from 3.3 s after the first punch until 1.2 s after the last one EVERY frame has
-//      >= 95 % of its LEDs lit (brightest channel > 10 %), the frames between beats included;
+//  (b) power 50 once a second for 4 s (5 punches): from 3.3 s after the first punch until 1.2 s after the last one EVERY frame still has
+//      >= 75 % of its LEDs lit (brightest channel > 10 %), the frames between beats included, but (Yarden 9.12: "never fill the bar all
+//      the way with the dancing lights, then you can't see them") no stretch of frames has >= 95 % lit for longer than 0.4 s: the dance
+//      rests at ~80 % and only the beats, kicks and the punch flash fill the strip for a moment;
 //  (c) after the last punch the coverage falls under half within 2.5-4.6 s (drain ~4 s, eased: no frame-to-frame coverage
 //      drop over 0.25) and stays under half;
 //  (d) during the fill and the drain no frame-to-frame jump in the background level (the meter status) above 0.1.
@@ -11,7 +13,7 @@
 //   SIM_URL=http://127.0.0.1:<port>/simulator/web/index.html PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium node simulator/web/test/fullstrip_e2e.mjs
 // FULLSTRIP_DUMP=<dir> also writes the captured frames (fullstrip-drums<N>.json) for the time-strip pictures.
 // Needs the untracked music/*.mp3 and music/beats.json (skips clearly without the audio).
-// A bug this still misses: a strip that is lit on the wire but too dim to read on the real LEDs after the bridge's gamma and
+// A bug this still misses: a stretch of full-strip frames shorter than the frame gaps of a loaded page (it samples ~30 fps), a strip that is lit on the wire but too dim to read on the real LEDs after the bridge's gamma and
 // brightness (10 % on the wire is ~1 % duty at gamma 2.2), and the colour of the full strip (coverage only).
 import { createRequire } from 'module';
 import { existsSync, writeFileSync } from 'fs';
@@ -82,8 +84,11 @@ for (const drums of (process.env.FULLSTRIP_DRUMS || '3,2').split(',').map(Number
   check(idle.length > 40 && p90(idle) < 0.5, `drums ${drums}: idle the dance is the lower part (p90 coverage ${p90(idle).toFixed(2)}, ${idle.length} frames)`);
   const full = win(tp[0] + 3300, last + 1200);
   const worst = Math.min(...full.map((f) => f.c));
-  const under = full.filter((f) => f.c < 0.95).length;
-  check(full.length > 40 && worst >= 0.95, `drums ${drums}: power 50 once a second, from 3.3 s on every frame >= 95 % lit (min ${(worst * 100).toFixed(1)} %, ${under}/${full.length} frames under)`);
+  const under = full.filter((f) => f.c < 0.75).length;
+  check(full.length > 40 && worst >= 0.75, `drums ${drums}: power 50 once a second, from 3.3 s on every frame still >= 75 % lit (min ${(worst * 100).toFixed(1)} %, ${under}/${full.length} frames under)`);
+  let stretch = 0, longestFull = 0, startFull = 0;
+  for (const f of full) { if (f.c >= 0.95) { if (!stretch) startFull = f.t; stretch = f.t - startFull; longestFull = Math.max(longestFull, stretch); } else stretch = 0; }
+  check(longestFull <= 400, `drums ${drums}: and it never stays >= 95 % lit for more than 0.4 s (longest stretch ${longestFull.toFixed(0)} ms: the beats and the punch flash only)`);
   const after = win(last, last + 6000);
   const down = after.find((f) => f.c < 0.5);
   const back = down ? (down.t - last) / 1000 : null;

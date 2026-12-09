@@ -165,11 +165,13 @@ export const beatField = (own, target, level) => { const k = Math.min(1, Math.ma
 export const beatFallback = (w, own = BEAT_FALLBACK) => (w[0] === 0 && w[1] === 0 ? null : mixPalette({ base: own, strong: own }, w).base);
 /** meter.rs duck_with: the beat duck while a punch plays (the plain duck 0.1 .. 1) at the background level. */
 export const duckWith = (duck, level) => Math.max(duck, DUCK_FULL * Math.min(1, Math.max(0, level)));
+/** meter.rs REST_HEIGHT: the dance rests at this share of the strip at a full meter and peaks to the whole strip on beats (Yarden 9.12). */
+export const REST_HEIGHT = Math.fround(0.8); // f32, as the wasm hands it to brainleds.js
 /** meter.rs beat_targets(min_lit): the beat style fields the background level moves, and where it moves them. */
 export function beatTargets(minLit) {
   const m = Number.isFinite(minLit) ? Math.min(1, Math.max(0, minLit)) : 0;
-  return [['floor', 1], ['reach', 0.15], ['boostReach', 0.15], ['rest', m * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
-    ['danceFightLo', 1], ['danceFightHi', 1], ['danceFightLoPunch', 1], ['danceFightDim', 1], ['danceFightBeatDim', m], ['danceFightBed', m]];
+  return [['floor', REST_HEIGHT], ['reach', 0.15], ['boostReach', 0.15], ['rest', m * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
+    ['danceFightLo', REST_HEIGHT], ['danceFightHi', 1], ['danceFightLoPunch', REST_HEIGHT], ['danceFightDim', 1], ['danceFightBeatDim', m], ['danceFightBed', m]];
 }
 
 /** meter.rs ENV_*: the background's eased light (fast attack, ~110 ms release), used while the meter background is up. */

@@ -50,8 +50,8 @@ const duckAt = (at, frames) => {
 // them to brainleds.js): each frame the style moves from the base toward the targets and the boost is at least the lift, as
 // brainleds.js meterBeat() does and the brain's BeatLayer::set_activity.
 const MIN_LIT = Math.fround(0.6);
-const FULL_TARGETS = [['floor', 1], ['reach', 0.15], ['boostReach', 0.15], ['rest', MIN_LIT * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
-  ['danceFightLo', 1], ['danceFightHi', 1], ['danceFightLoPunch', 1], ['danceFightDim', 1], ['danceFightBeatDim', MIN_LIT], ['danceFightBed', MIN_LIT]]
+const FULL_TARGETS = [['floor', 0.8], ['reach', 0.15], ['boostReach', 0.15], ['rest', MIN_LIT * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
+  ['danceFightLo', 0.8], ['danceFightHi', 1], ['danceFightLoPunch', 0.8], ['danceFightDim', 1], ['danceFightBeatDim', MIN_LIT], ['danceFightBed', MIN_LIT]]
   .map(([k, v]) => [k, Math.fround(v)]);
 function run(sc) {
   const { style = 'stronger', latency = 0, reach, gr, pos, punches = {}, gains = {}, k = 4, every = 5, level = null } = sc;

@@ -18,7 +18,7 @@ const ranges = (key, label, def = [0, 1]) => [
 ];
 
 export const meta = { title: 'מילוי הפס: הריקוד גדל לכל הפס', strips: 5, fold: 'max', seqSec: 3,
-  note: 'כשמכים בקצב (מכה כל ~שנייה בעוצמה 30+), ריקוד הביט של FIGHT גדל מהחלק התחתון לכל הפס, פועם חזק יותר ולא נכבה בין ביטים. כאן בצד B רמת המילוי (0 עד 1) בידיים; במשחק (צד A) היא עולה ויורדת לפי המכות עצמן. סגנון הריקוד בלשונית "ריקוד", שבה היא נמצאת (סוג גדילה: מפורטת).',
+  note: 'כשמכים בקצב (מכה כל ~שנייה בעוצמה 30+), ריקוד הביט של FIGHT גדל מהחלק התחתון עד 80% מהפס (ובביטים ובקיקים עד הראש, לרגע), פועם חזק יותר ולא נכבה בין ביטים. כאן בצד B רמת המילוי (0 עד 1) בידיים; במשחק (צד A) היא עולה ויורדת לפי המכות עצמן. סגנון הריקוד בלשונית "ריקוד", שבה היא נמצאת (סוג גדילה: מפורטת).',
   buttons: '"מכה" נותנת מכה אחת (עוצמה 30+ מזינה את המילוי האוטומטי). "ביד / אוטומטי" בוחר אם רמת המילוי שווה לסליידר או נגזרת מהמכות לפי מילוי הרקע (fullstrip_sec וחבריו).',
   axis: { max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => `${Math.round(v * 100)}%`, label: 'רמת מילוי הפס (background)', at: () => AGE.bg },
   timeline: [
@@ -35,7 +35,7 @@ export const params = [
   { group: G_FOLLOW, key: 'fullHoldSec', label: 'שניות שמכה שומרת על הפס פעיל (FULL_HOLD_SEC)', min: 0.3, max: 4, step: 0.05, def: 1.25, help: 'פער בין מכות שעדיין נחשב רצף. קבוע בקוד: 1.25.' },
   { group: G_FOLLOW, key: 'ease', label: 'החלקת המילוי (smoothstep, 0 לא, 1 כן)', min: 0, max: 1, step: 1, def: 1, names: ['ליניארי', 'smoothstep'], help: 'במשחק הרמה עוברת smoothstep כך שהגדילה והריקון מתחילים ונגמרים בעדינות.' },
   ...ranges('h', G_H),
-  { group: G_H, key: 'floorT', label: 'רצפת האור (floor) ביעד', min: 0, max: 1, step: 0.01, def: 1, help: '1 = האור מגיע עד הראש גם בין ביטים. במשחק: 1.' },
+  { group: G_H, key: 'floorT', label: 'רצפת האור (floor) ביעד', min: 0, max: 1, step: 0.01, def: 0.8, help: 'הגובה שהאור נח בו בין ביטים כשהפס מלא (1 = עד הראש, ואז לא רואים את הריקוד). הביטים והקיקים עדיין מגיעים לראש לרגע. במשחק: 0.8 (REST_HEIGHT, 9.12).' },
   { group: G_H, key: 'reachT', label: 'כמה גבוה מגיע הגל (reach) ביעד', min: 0, max: 1, step: 0.01, def: 0.15 },
   { group: G_H, key: 'boostReachT', label: 'גובה נוסף במכה (boostReach) ביעד', min: 0, max: 1, step: 0.01, def: 0.15 },
   ...ranges('pump', G_PUMP),
@@ -50,7 +50,9 @@ export const params = [
   { group: G_COL, key: 'fbOwn', label: 'צבע משלי לרקע (0 צבע הסצנה, 1 הצבע שלמטה)', min: 0, max: 1, step: 1, def: 0 },
   { group: G_COL, key: 'fbColor', type: 'color', label: 'צבע הרקע בין ביטים (fallback)', def: '#ff5a10', onPick: () => ({ fbOwn: 1 }), help: 'הצבע שהריקוד מראה כשאין מתחתיו אור. אפשר גם שחור.' },
   ...ranges('dance', G_DANCE),
-  { group: G_DANCE, key: 'danceLoT', label: 'בהירות העמודות הכבויות (danceFightLo/Hi/LoPunch/Dim) ביעד', min: 0, max: 1, step: 0.05, def: 1, help: 'רק בריקוד עמודות (תופים = 3). במשחק: 1 (הגובה נשאר על כל הפס).' },
+  { group: G_DANCE, key: 'danceLoT', label: 'גובה המנוחה של העמודות (danceFightLo ו-danceFightLoPunch) ביעד', min: 0, max: 1, step: 0.05, def: 0.8, help: 'רק בריקוד עמודות (תופים = 3). הגובה שהעמודות חוזרות אליו בין ביטים כשהפס מלא. במשחק: 0.8 (REST_HEIGHT, 9.12).' },
+  { group: G_DANCE, key: 'danceHiT', label: 'גובה השיא של העמודות בביט (danceFightHi) ביעד', min: 0, max: 1, step: 0.05, def: 1, help: 'רק בריקוד עמודות (תופים = 3). בביט העמודות קופצות לכאן: במשחק 1 (כל הפס, לרגע).' },
+  { group: G_DANCE, key: 'danceDimT', label: 'בהירות העמודות בין מכות (danceFightDim) ביעד', min: 0, max: 1, step: 0.05, def: 1, help: 'רק בריקוד עמודות (תופים = 3). במשחק: 1.' },
   { group: G_DANCE, key: 'danceBedT', label: 'אור לעמודות שהתבנית משאירה כבויות (danceFightBed) כחלק מ-min_lit', min: 0, max: 1, step: 0.05, def: 1, help: 'ביעד: min_lit כפול זה. במשחק: 1 (בדיוק min_lit).' },
   { group: G_ENV, key: 'envOn', label: 'פעיל (0 כבוי, 1 פעיל)', min: 0, max: 1, step: 1, def: 1, help: 'האור של הריקוד על הרקע עובר ריכוך (עלייה מהירה, דעיכה איטית) כדי שהפס האמיתי לא יהבהב מכיבויים חדים.' },
   { group: G_ENV, key: 'envAttack', label: 'עלייה בשניות (ENV_ATTACK_SEC)', min: 0.005, max: 0.3, step: 0.005, def: 0.035 },
@@ -71,7 +73,7 @@ export const growth = (p, key, bg) => (p[`${key}On`] > 0 ? (p[`${key}To`] > p[`$
 export function targets(p) {
   const m = p.minLit;
   return [['floor', p.floorT, 'h'], ['reach', p.reachT, 'h'], ['boostReach', p.boostReachT, 'h'], ['rest', m * p.restMul, 'rest'], ['pump', p.pumpT, 'pump'], ['kickH', p.kickHT, 'pump'], ['zoneTint', p.zoneTintT, 'col'],
-    ['danceFightLo', p.danceLoT, 'dance'], ['danceFightHi', p.danceLoT, 'dance'], ['danceFightLoPunch', p.danceLoT, 'dance'], ['danceFightDim', p.danceLoT, 'dance'], ['danceFightBeatDim', m, 'dance'], ['danceFightBed', m * p.danceBedT, 'dance']];
+    ['danceFightLo', p.danceLoT, 'dance'], ['danceFightHi', p.danceHiT, 'dance'], ['danceFightLoPunch', p.danceLoT, 'dance'], ['danceFightDim', p.danceDimT, 'dance'], ['danceFightBeatDim', m, 'dance'], ['danceFightBed', m * p.danceBedT, 'dance']];
 }
 class Envelope {   // meter.rs BackgroundEnvelope with this tab's constants
   constructor() { this.env = new Map(); }

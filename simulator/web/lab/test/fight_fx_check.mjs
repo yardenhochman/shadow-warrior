@@ -201,6 +201,11 @@ try {
   execFileSync('tar', ['-xf', join(dir, 'old.tar'), '-C', dir]);
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
   const base = join(dir, 'simulator/web/lab');
+  // 9.12: the dance now RESTS at 0.8 of the strip at a full meter (meter.rs REST_HEIGHT, Yarden: "never fill the bar all the way with the dancing lights"): floor, danceFightLo and
+  // danceFightLoPunch targets are 0.8 instead of 1. The old tree gets the same three numbers, so everything else is still compared frame for frame with ce6ea84.
+  const oldMeter = join(base, 'meter.js'); let oldSrc = readFileSync(oldMeter, 'utf8');
+  for (const k of ['floor', 'danceFightLo', 'danceFightLoPunch']) { const next = oldSrc.replace(`['${k}', 1]`, `['${k}', Math.fround(0.8)]`); if (next === oldSrc) throw new Error(`old meter.js has no ['${k}', 1] target to patch`); oldSrc = next; }
+  writeFileSync(oldMeter, oldSrc);
   OLDTREE = { meter: await import(join(base, 'meter.js')), fight: await import(join(base, 'effects/fight.js')), punch: await import(join(base, 'effects/punch.js')), rise: await import(join(base, 'effects/rise.js')),
     flash: await import(join(base, 'effects/flash.js')), tierfx: await import(join(base, 'effects/tierfx.js')) };
 } catch (e) { check(false, `could not load the old version ${OLD} from git: ${e.message}`); }

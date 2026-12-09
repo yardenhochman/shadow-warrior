@@ -15,12 +15,13 @@
 //! Sustained strong punching (power 85, two a second) reaches tier 1 after about 4 s, tier 2 after 10 s and tier 3 after
 //! 16 s; tier 0 is back about 2.5 s after the last punch (tests below).
 //!
-//! **Full strip (Yarden 6.12, "when players are hitting and active, the dancing lights fill the WHOLE strip"):** the beat
+//! **Full strip (Yarden 6.12, "when players are hitting and active, the dancing lights fill the WHOLE strip"; 9.12: they now REST at
+//! [`REST_HEIGHT`] (80 %) and only the beats and kicks lift them to the whole strip for a moment):** the beat
 //! dance's growth into the background ([`ActivityMeter::background`]) has its own fast follower, not the slow level above.
 //! Any punch of power [`FULL_POWER`] (30) or more, from anyone, keeps it "active" for [`FULL_HOLD_SEC`] (a gap that still
 //! counts as punching once a second). While active it climbs linearly to full over `led.fullstrip_sec` (3); once the punches
 //! stop it falls back so it is empty `led.fullstrip_drain_sec` (4) after the last punch. The strip shows it through a
-//! smoothstep, so the growth and the drain start and end eased, never jump. At full the dance covers the whole strip and never
+//! smoothstep, so the growth and the drain start and end eased, never jump. At full the dance rests at 80 % of the strip, reaches the whole strip on the beats and never
 //! goes dark between beats: it pumps between `led.fullstrip_min_lit` (0.6) of its beat brightness and full ([`beat_targets`]).
 //! The dance fill [`ActivityMeter::full`] is the table's second gate (the follower when the punch lands).
 //!
@@ -95,30 +96,35 @@ pub const FULL_POWER: f32 = 30.0;
 pub const FULL_HOLD_SEC: f32 = 1.25;
 /// At a full meter the beat layer's punch boost never falls below this (a taller, brighter pump; scaled by the level).
 const BEAT_LIFT_FULL: f32 = 0.6;
+/// The height the beat dance rests at once the meter is full, as a share of the strip (Yarden 9.12: "never fill the bar all the
+/// way with the dancing lights, then you can't see them; at most 80% or so; while dancing it's fine if they fill momentarily, just
+/// not stay full for seconds"). The beats and kicks still lift it to the whole strip for a moment (`reach`, `boostReach`,
+/// `danceFightHi` 1); between them it falls back to this.
+pub const REST_HEIGHT: f32 = 0.8;
 /// The beat dance as the background of the fight (Yarden 5.12 evening, "around punches the whole strip is lit, by the
 /// participation level"; 6.12 "the WHOLE strip"): each beat style field (the simulator's beatlayer.js name) moves from its
 /// own value toward its target here by the background level ([`ActivityMeter::background`]). At 0 the dance is today's (the
-/// lower part); at 1 it covers the whole strip, pumps harder and never goes dark between beats: `min_lit`
+/// lower part); at 1 it rests at [`REST_HEIGHT`] of the strip and peaks to the whole strip on the beats, pumps harder and never goes dark between beats: `min_lit`
 /// (`led.fullstrip_min_lit`) is its brightness between beats as a share of the beat. Wave modes (`drum_hits` 0-2): `floor`
 /// (1 = the glow reaches the top even between beats), `reach`, `boostReach`, `rest` (`min_lit / 2`: the light between beats,
 /// added to the pump), `pump`, `kickH`, and `zoneTint` (instruments, `drum_hits` 2: the columns take the scene's colour
 /// instead of their instrument's, so the background is the punches' palette); dance mode (`drum_hits` 3): the
-/// `danceFight*` fields (the lit height stays at the whole strip, `danceFightBeatDim` = `min_lit` and `danceFightBed` lights
+/// `danceFight*` fields (the lit height rests at [`REST_HEIGHT`] and peaks at the whole strip, `danceFightBeatDim` = `min_lit` and `danceFightBed` lights
 /// the columns the pattern leaves dark at `min_lit`; its colours are the song section's palettes in beatlayer.js / dance.rs
 /// and do not follow the tier palette).
 pub fn beat_targets(min_lit: f32) -> [(&'static str, f32); 13] {
     let m = if min_lit.is_finite() { min_lit.clamp(0.0, 1.0) } else { 0.0 };
     [
-        ("floor", 1.0),
+        ("floor", REST_HEIGHT),
         ("reach", 0.15),
         ("boostReach", 0.15),
         ("rest", m * 0.5),
         ("pump", 1.0),
         ("kickH", 0.6),
         ("zoneTint", 0.85),
-        ("danceFightLo", 1.0),
+        ("danceFightLo", REST_HEIGHT),
         ("danceFightHi", 1.0),
-        ("danceFightLoPunch", 1.0),
+        ("danceFightLoPunch", REST_HEIGHT),
         ("danceFightDim", 1.0),
         ("danceFightBeatDim", m),
         ("danceFightBed", m),
@@ -628,6 +634,19 @@ mod tests {
         // max tier 0: nothing at all
         let mut m = ActivityMeter::new(MeterStyle { max_tier: 0, ..MeterStyle::default() });
         assert!(backgrounds(&mut m, 90.0, 0.5, 6.0).iter().all(|&b| b == 0.0), "max tier 0 = no background");
+    }
+
+    #[test]
+    fn the_dance_rests_at_eighty_percent_at_a_full_meter_and_may_peak_to_the_whole_strip() {
+        // Yarden 9.12: "never fill the bar all the way with the dancing lights ... at most 80% or so; momentarily full is fine"
+        let t: std::collections::HashMap<&str, f32> = beat_targets(0.6).into_iter().collect();
+        for k in ["floor", "danceFightLo", "danceFightLoPunch"] {
+            assert_eq!(t[k], 0.8, "{k}: the resting height");
+        }
+        assert_eq!(t["danceFightHi"], 1.0, "the dance mode's beat peak is still the whole strip");
+        assert!(t["floor"] + t["reach"] + t["boostReach"] >= 1.0, "the wave modes' beats and kicks still reach the top");
+        assert_eq!(t["danceFightDim"], 1.0);
+        assert_eq!(t["pump"], 1.0);
     }
 
     #[test]

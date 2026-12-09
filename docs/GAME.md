@@ -248,8 +248,12 @@ One energy bar, **1000 points**.
   - **The background** (5.12 evening: "around punches the whole strip is lit, by the participation level"; 6.12: "when players
     are hitting and active, the dancing lights fill the WHOLE strip"): the beat dance is the fight's background. Idle it is the
     lower part dancing to the music. It has its own fast follower, not the slow tier level: any punch of power 30+, from anyone,
-    keeps it climbing for 1.25 s, so about 3 s of punching once a second (`led.fullstrip_sec`, 3) fills the WHOLE strip, and it
-    stays full while the punching goes on. At full it keeps pumping on the beat but never goes dark: between beats it stays at
+    keeps it climbing for 1.25 s, so about 3 s of punching once a second (`led.fullstrip_sec`, 3) brings the dance to its full-strip
+    look, and it stays there while the punching goes on. **It rests at 80 % of the strip, not 100 %** (Yarden 9.12: "never fill the bar
+    all the way with the dancing lights, because then you can't see them; at most 80% or so; while dancing it's fine if they fill
+    momentarily, just not stay full for seconds"): between beats the glow sits at 0.8 (`meter::REST_HEIGHT`: `floor`, `danceFightLo`
+    and `danceFightLoPunch`), and the beats and kicks still lift it to the top for a moment. In the instruments mode (`drum_hits` 2)
+    the melody column's glow is scaled x1.6 by the wave table, so it can still stay near the top while a melody plays. At full it keeps pumping on the beat but never goes dark: between beats it stays at
     `led.fullstrip_min_lit` (0.6) of the beat's brightness, and in dance mode the columns the pattern leaves dark glow at that
     level too. After the last punch it holds 1.25 s, then shrinks smoothly; it is back to the lower part
     `led.fullstrip_drain_sec` (4 s) after the last punch. Growth and drain are eased (smoothstep), no jumps; it ducks less around

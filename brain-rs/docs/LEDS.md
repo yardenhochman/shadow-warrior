@@ -700,8 +700,12 @@ effects table ("FIGHT punch look from the lab" above), not from the tier; the ti
   power `meter::FULL_POWER` (30)+ restarts a `FULL_HOLD_SEC` (1.25 s) window; inside it a linear value climbs by
   `1 / led.fullstrip_sec` per second, after it falls so it is empty `led.fullstrip_drain_sec` after the last punch;
   `background()` is its smoothstep. It moves the beat style fields in `meter::beat_targets(led.fullstrip_min_lit)` toward their
-  full-strip values (`floor` 1, `pump` 1, `rest` min_lit/2, `kickH`, `zoneTint` 0.85, `danceFightLo/Hi/LoPunch` 1,
-  `danceFightDim` 1, `danceFightBeatDim` and `danceFightBed` min_lit: the whole height, no dark column between beats), sets
+  full-strip values (`floor` `meter::REST_HEIGHT` 0.8, `pump` 1, `rest` min_lit/2, `kickH`, `zoneTint` 0.85, `danceFightLo` and
+  `danceFightLoPunch` 0.8, `danceFightHi` 1, `danceFightDim` 1, `danceFightBeatDim` and `danceFightBed` min_lit: the dance rests at
+  80 % of the strip and peaks to the whole height on beats and kicks (Yarden 9.12: "never fill the bar all the way with the dancing
+  lights, you can't see them"), no dark column between beats; `reach`/`boostReach` 0.15 still lift the wave modes' glow over the top on a kick;
+  in dance mode the beat peak is the song's energy height `0.55 + 0.45 x energy`, so a calm section peaks below 1; instruments mode keeps
+  the melody column, scaled x1.6, near the top while a melody plays), sets
   the dance's fallback colour to the tier palette (`meter::beat_fallback`), keeps its punch boost at least `0.6 x level` and
   lifts the punch duck to `0.85 x level` (`meter::duck_with`). Brain: `BeatLayer::set_activity` from wled_manager
   `begin_beat`; sim: `BrainLeds.meterBeat` sets beatlayer.js's style object and boost (beatlayer.js untouched; the targets

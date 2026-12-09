@@ -76,7 +76,7 @@ export const UI = {
     pumpOn: 'W sw !', pumpFrom: 'W % dual=pumpTo', pumpTo: 'W % dual=pumpFrom', pumpT: 'L %', kickHT: 'L %', lift: 'L x',
     restOn: 'W sw !', restFrom: 'W % dual=restTo', restTo: 'W % dual=restFrom', minLit: 'L %', restMul: 'L %',
     colOn: 'W sw !', colFrom: 'W % dual=colTo', colTo: 'W % dual=colFrom', zoneTintT: 'C %', fbOwn: 'C sw', fbColor: 'C col',
-    danceOn: 'W sw !', danceFrom: 'W % dual=danceTo', danceTo: 'W % dual=danceFrom', danceLoT: 'L %', danceBedT: 'L %',
+    danceOn: 'W sw !', danceFrom: 'W % dual=danceTo', danceTo: 'W % dual=danceFrom', danceLoT: 'L %', danceHiT: 'L %', danceDimT: 'L %', danceBedT: 'L %',
     envOn: 'W sw !', envAttack: 'T s', envRelease: 'T s', envFullAt: 'W %', envMaxRise: 'T u:שינויי_רמה/שנייה',
   },
   cooldown: {
