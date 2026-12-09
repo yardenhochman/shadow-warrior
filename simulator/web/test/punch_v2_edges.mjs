@@ -31,6 +31,7 @@ const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4
 function run({ leds = 180, cols = 1, preset = 'inferno', params = [], dt = 1 / 240, frames = 384, script = null, v2 = 1, dance = false }) {
   const r = new w.LedRenderer(cols, leds, 'fight', preset); r.set_fx_levels(1, 1, 1, 1, 0);
   if (v2) r.set_punch_param('v2', 1);
+  r.set_punch_param('v2_beat_win', 60); // the busy script has an on-the-beat punch: the 7.12 window (the default is 0 since 9.12)
   for (const [k, v] of params) r.set_punch_param(k, v);
   const sc = script ?? [[2, 20, 0], [30, 55, 0], [60, 90, 0], [100, 80, 10], [140, 60, 0], [150, 60, 0], [160, 60, 0], [170, 60, 0], [180, 60, 0], [250, 100, 0]];
   const out = [];

@@ -3,8 +3,7 @@
 // never addressed) and each run's wire frames are compared with the wire frames of the same run without the punch (spatial dither, so equal input = equal bytes: checked first).
 // The punch's light = the near-white LEDs it adds. Per scenario: from ~130 ms after the first punch (flash over) the ring's top LED must not travel DOWN (2+ frames in a row, 3+ LED
 // each: a second punch's new ring restarting at the bottom is one jump, not a travel), and no whole-strip frame later than 150 ms after the last punch.
-// Scenarios: light 30 / medium 55 / strong 90 off the beat, two punches 150 ms apart, and with the song's beat layer. REPORTED, not asserted: the beat kind (a punch within v2_beat_win 60 ms of
-// a beat) sends a second ring DOWN from the top (by design of 7.12; v2_beat_win 0 turns it off): the script prints its travel-down run.
+// Scenarios: light 30 / medium 55 / strong 90 off the beat, two punches 150 ms apart, and with the song's beat layer. The on-beat cases are asserted too: v2_beat_win defaults to 0 since 9.12, so a punch within 60 ms of a beat is no longer the beat kind (which sent a second ring DOWN from the top).
 //   node simulator/web/test/punch_no_descent_wire.mjs [port 8797] [v2 0|1]
 // A bug this still misses: WLED's own colour handling, the page's real frame rate under load (frames here are paced, not the page's), punches whose ring is hidden by a bright dance (the music scenarios use a near-white overlay vs the same song).
 import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process'; import { createSocket } from 'node:dgram'; import os from 'node:os';
@@ -109,12 +108,11 @@ async function runScen(s, base, opts = {}) {
 for (const s of scen) {
   const r = await runScen(s, baseline);
   console.log(`  [${s.name}] v2on=${r.g.on} missing wire frames ${r.miss}; frames with a white ring ${r.d.n}; ring top reached ${r.d.top}; largest single step down ${r.d.single} LED; travel-down run (frames in a row) ${r.d.travel}; echo flash frames ${r.echo}; ring top per frame: ${r.seq}`);
-  if (s.beat) results.push({ name: s.name, travel: r.d.travel });
-  else check(r.miss === 0 && r.d.travel < 2 && r.echo === 0 && (s.script.length > 1 || r.d.single <= 1), `${s.name}: flash then rising only, nothing travels down (travel-down run ${r.d.travel}, echo frames ${r.echo}, ring frames ${r.d.n})`);
+  check(r.miss === 0 && r.d.travel < 2 && r.echo === 0 && (s.script.length > 1 || r.d.single <= 1), `${s.name}: flash then rising only, nothing travels down (travel-down run ${r.d.travel}, echo frames ${r.echo}, ring frames ${r.d.n})`);
 }
 // with real music (beat layer, a song)
 const song = { beats, file, t0: 20 };
 const bS = await play(gen([], SECS, { song }).frames);
-for (const [pn, pw, beat] of [['medium 55 off beat', 55, false], ['strong 90 off beat', 90, false], ['strong 90 ON beat', 90, true]]) { const r = await runScen({ name: pn, script: [[300, pw, { beat }]] }, bS, { song }); console.log(`  [music, ${pn}] white-ring overlay vs the same song without a punch: ring frames ${r.d.n}, top ${r.d.top}, largest step down ${r.d.single}, travel-down run ${r.d.travel}, echo ${r.echo}; ring tops: ${r.seq}`); if (!beat) check(r.d.n >= 2 && r.d.travel < 2 && r.echo === 0, `music, ${pn}: no travelling-down ring (ring frames ${r.d.n})`); }
+for (const [pn, pw, beat] of [['medium 55 off beat', 55, false], ['strong 90 off beat', 90, false], ['strong 90 ON beat', 90, true]]) { const r = await runScen({ name: pn, script: [[300, pw, { beat }]] }, bS, { song }); console.log(`  [music, ${pn}] white-ring overlay vs the same song without a punch: ring frames ${r.d.n}, top ${r.d.top}, largest step down ${r.d.single}, travel-down run ${r.d.travel}, echo ${r.echo}; ring tops: ${r.seq}`); check(r.d.n >= 2 && r.d.travel < 2 && r.echo === 0, `music, ${pn}: no travelling-down ring (ring frames ${r.d.n})`); }
 try { ws.close(); } catch {} try { process.kill(-bridge.pid); } catch {} sink.close(); fs.rmSync(state, { recursive: true, force: true });
 console.log(bad ? `${bad} FAILED` : 'all ok'); process.exit(bad ? 1 : 0);

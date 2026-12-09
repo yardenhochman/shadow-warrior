@@ -40,7 +40,7 @@ export const PARAMS = [
   { group: G.full, key: 'v2FullFrom', label: 'מד נחשב מלא מ- (full from)', min: 0.3, max: 1, step: 0.05, def: 0.8, when: W, help: 'מילוי הריקוד מהרמה הזאת ומעלה: ההבזק יורד לבהירות החלשה והעמוד מעומעם.' },
   { group: G.full, key: 'v2FullDim', label: 'עמעום העמוד המלא (full column dim)', min: 0, max: 0.8, step: 0.05, def: 0.2, when: W, help: 'כמה מהריקוד המלא מעומעם כשהמד מלא, כדי שהריקוד ייראה מבעד למכה. 0 = בלי עמעום.' },
   { group: G.beat, key: 'v2BeatMs', label: 'זמן עד המפגש באמצע, מ״ש (meet time)', min: 100, max: 800, step: 10, def: 300, when: W, help: 'מכה על הביט: שתי טבעות, אחת מכל קצה, נפגשות באמצע הפס בזמן הזה.' },
-  { group: G.beat, key: 'v2BeatWin', label: 'חלון "על הביט", מ״ש (beat window)', min: 0, max: 200, step: 5, def: 60, when: W, help: 'מכה שנוחתת עד כמה מ״ש מביט של שיר שמתנגן באמת נחשבת "על הביט" אוטומטית (בלי ניגון: רק הכפתור "על הביט"). 0 = רק הכפתור.' },
+  { group: G.beat, key: 'v2BeatWin', label: 'חלון "על הביט", מ״ש (beat window)', min: 0, max: 200, step: 5, def: 0, when: W, help: 'מכה שנוחתת עד כמה מ״ש מביט של שיר שמתנגן באמת נחשבת "על הביט" אוטומטית (בלי ניגון: רק הכפתור "על הביט"). 0 = רק הכפתור.' },
   { group: G.combo, key: 'v2ComboN', label: 'כל מכה מספר N ברצף (combo every N)', min: 2, max: 12, step: 1, def: 5, when: W, help: 'כל N-ית מכה ברצף היא קומבו: גל בצבע הסצנה לאורך כל הפס, בלי לבן.' },
   { group: G.combo, key: 'v2ComboGap', label: 'רווח מקסימלי ברצף, שניות (streak gap)', min: 0.3, max: 3, step: 0.1, def: 1.2, when: W, help: 'מכה שבאה אחרי יותר מהזמן הזה מהקודמת פותחת רצף חדש.' },
   { group: G.combo, key: 'v2WaveMs', label: 'זמן הגל, מ״ש (wave time)', min: 150, max: 1500, step: 10, def: 500, when: W, help: 'כמה זמן לוקח לגל לעבור את כל הפס.' },

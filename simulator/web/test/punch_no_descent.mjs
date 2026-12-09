@@ -4,10 +4,9 @@
 // (same dt, same inputs, so the dance / ember / meter cancel). Per punch kind (weak 30, medium 55, strong 90, strong 100, combo = 5th punch of a streak,
 // on the beat) at 240 fps on a dark strip, from the end of the flash on:
 //   leading edge = the highest LED whose overlay is above 0.06; centroid = the overlay-weighted mean LED index (overlay above 0.02).
-// Checked: with defaults Punch v2 is on; every kind but the beat one: after the flash the leading edge and the centroid never move down (more than 1 LED /
+// Checked: with defaults Punch v2 is on; every kind, the on-the-beat punch too (v2_beat_win defaults to 0 since 9.12): after the flash the leading edge and the centroid never move down (more than 1 LED /
 // 1.5 LED of a fading tail's rounding) until the overlay is gone; no whole-strip frame later than the flash window (no echo); the old look (switch 0) DOES
-// descend by this measure (the measure can fail). Reported, not hidden: the beat kind's second ring starts at the top and travels DOWN to meet the first
-// (by design of 7.12: `v2_beat_win` 0 = no punch counts as on the beat), and what the dance does after its kick.
+// descend by this measure (the measure can fail). The beat kind's second ring (starts at the top, travels DOWN) only comes back with v2_beat_win > 0 (checked), and what the dance does after its kick is reported.
 //   node simulator/web/test/punch_no_descent.mjs
 // A bug this still misses: the bridge's gamma / dither and WLED (punch_no_descent_e2e.mjs measures the bytes at a fake WLED sink), and punches that land
 // while a previous overlay is still alive (overlays of two punches add up: only single punches are measured, and the two-punch case is in punch_v2_measure.mjs).
@@ -86,7 +85,7 @@ const P0 = 100; // ms: the punch (the first of each script)
 const KINDS = [
   ['weak 30', [[P0, 30]], true], ['medium 55', [[P0, 55]], true], ['strong 90', [[P0, 90]], true], ['strong 100', [[P0, 100]], true],
   ['combo (5th punch of a streak, 55)', [0, 1, 2, 3, 4].map((k) => [P0 + 250 * k, 55]), true],
-  ['on the beat 80', [[P0, 80, { beat: true }]], false],
+  ['on the beat 80', [[P0, 80, { beat: true }]], true],
 ];
 const TOL_EDGE = 1, TOL_CEN = 1.5;
 const res = {};
@@ -109,12 +108,15 @@ for (const [name, script, strict] of KINDS) {
   if (strict) check(d.dEdge <= TOL_EDGE && d.dCen <= TOL_CEN && late === 0, msg + (d.endK <= ke + 5 ? ' (nothing is left after the flash: no ring for this kind)' : ''));
   else info(msg);
 }
-// the beat kind: precise report
+// the beat kind (a punch within v2_beat_win of a beat): off by default since 9.12 (v2_beat_win 0), so an on-beat punch is the same picture as the same punch off the beat;
+// with the window set back to 60 the second ring DOWN from the top returns (the tunable still works, and the measure sees it)
 {
-  const r = res['on the beat 80'];
-  info(`on the beat 80: KNOWN, by design (7.12): two rings, one from LED 0 up and one from the top LED down, meeting in the middle in v2_beat_ms (350 ms); the downward ring moves the leading edge down by ${r.d.dEdge} LED; v2_beat_win 0 = no punch counts as on the beat`);
-  const off = (() => { const c = { ...cfg0, punch_fx: { v2_beat_win: 0 } }; const script = [[P0, 80, { beat: true }]]; const A = run(c, script, 2.3), B = run(c, script, 2.3, { punches: false }); const m = overlay(A.out, B.out); const k0 = Math.round(P0 * FPS / 1000) + 1; let ke = k0; while (ke < m.length && m[ke].covered >= 0.9 * N) ke++; return descent(m, ke); })();
-  check(off.dEdge <= TOL_EDGE, `on the beat 80 with v2_beat_win 0 (the beat kind switched off): the overlay's edge moves down by at most ${off.dEdge} LED`);
+  const on = run(cfg0, [[P0, 80, { beat: true }]], 2.3), offb = run(cfg0, [[P0, 80]], 2.3);
+  check(on.out.every((f, k) => f.every((v, i) => v === offb.out[k][i])), 'on the beat 80 renders frame for frame like 80 off the beat (default v2_beat_win 0)');
+  const c = { ...cfg0, punch_fx: { v2_beat_win: 60 } }; const script = [[P0, 80, { beat: true }]];
+  const A = run(c, script, 2.3), B = run(c, script, 2.3, { punches: false }); const m = overlay(A.out, B.out); const k0 = Math.round(P0 * FPS / 1000) + 1; let ke = k0; while (ke < m.length && m[ke].covered >= 0.9 * N) ke++;
+  const d = descent(m, ke);
+  check(d.dEdge > 5, `v2_beat_win 60 brings the beat kind (second ring down from the top) back: the edge moves down ${d.dEdge} LED (so the measure is not vacuous for it)`);
 }
 // the measure can fail: the old look (switch 0) descends (its rise column falls back, its echoes flash again)
 {

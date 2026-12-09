@@ -5,8 +5,7 @@
 //   put back together; column 0 of the fake 720-LED strip = 180 LEDs). In each: from 120 ms after the punch (flash over) to 700 ms, the top LED of the near-white thin run (the ring) never moves down
 //   (one LED of rounding). The kind of each punch (on the beat or not) is read from what the page hands the renderer (set_beat_ms <= v2_beat_win 60 ms = the beat kind).
 // Checks: the engine runs Punch v2 with defaults (cfg.punch_fx_v2 1, renderer punch_v2_on); every medium / strong punch that is not the beat kind has a ring that climbs in both
-// views and never moves down; no whole-strip near-white frame later than 150 ms after any punch (no echo); the wire sees the same rings as the page. Reported: the beat-kind punches, whose
-// second ring comes from the top and moves down by design (7.12; `v2_beat_win` 0 switches the kind off).
+// views and never moves down; no whole-strip near-white frame later than 150 ms after any punch (no echo); the wire sees the same rings as the page. Punches within 60 ms of a beat are measured like the others (v2_beat_win defaults to 0 since 9.12: no top ring moving down), and none may show a ring moving down.
 //   PLAYWRIGHT_CORE=... CHROMIUM=/usr/bin/chromium SW_PORT=8786 node simulator/web/test/punch_no_descent_e2e.mjs
 // A bug this still misses: WLED's own colour handling and the strip; punches while an earlier ring is alive (two rings add up); the page's frame rate on a loaded machine (frames are
 // timestamped, a slow page shows fewer of them).
@@ -111,7 +110,7 @@ for (const [k, p] of punches.entries()) {
   sum.push(`#${k + 1} power ${p.power.toFixed(0)}${isBeat ? ' BEAT' : ''}${p.barFull ? ' BAR-FULL' : ''}: page ring ${A.n} frames top ${A.top} down ${A.down}; wire ${W.n} frames top ${W.top} down ${W.down}; echo frames page ${echo(p.ws, 40)} wire ${echo(p.wire, 14)}`);
   const skipFull = p.barFull || afterFull; afterFull = !!p.barFull; // the bar-full explosion (white flash, shockwave from the bag height both ways) lasts into the next punch
   if (skipFull) continue;
-  if (isBeat) { beatKind++; if (A.down > 3 || W.down > 3) beatDown++; continue; }
+  if (isBeat) { beatKind++; if (A.down > 3 || W.down > 3) beatDown++; }
   if (p.power < 40) continue;
   check(echo(p.ws, 40) === 0 && echo(p.wire, 14) === 0, `punch ${k + 1} (power ${p.power.toFixed(0)}): no whole-strip white frame later than 150 ms (page ${echo(p.ws, 40)}, wire ${echo(p.wire, 14)})`);
   // a loaded machine gives the page few frames: a punch with fewer than 2 ring frames in a view cannot show a move and is not counted (at least 6 of each view must be)
@@ -120,7 +119,8 @@ for (const [k, p] of punches.entries()) {
 }
 check(usablePage >= 1 && usableWire >= 3, `enough punches to measure: ${usablePage} with a ring in 2+ page frames, ${usableWire} in 2+ frames at the fake WLED (at least 1 and 3; fewer = the machine is too loaded for the page's frame rate: in a quiet run the page has about 30 frames a second and every punch counts)`);
 for (const s of sum) info(s);
-info(`${beatKind} of ${punches.length} punches were the beat kind (set_beat_ms <= 60 ms): ${beatDown} of them showed a ring moving down (the top ring of the beat kind, by design of 7.12; v2_beat_win 0 switches the kind off)`);
+info(`${beatKind} of ${punches.length} punches were the beat kind (set_beat_ms <= 60 ms): ${beatDown} of them showed a ring moving down`);
+check(beatDown === 0, `no punch near a beat (<= 60 ms) shows a ring moving down (${beatDown} of ${beatKind})`);
 check(punches.length === 14 && punches.filter((p) => p.ws.length > 20 && p.wire.length > 20).length === punches.length, `every punch has page frames and wire frames (${punches.map((p) => `${p.ws.length}/${p.wire.length}`).join(' ')})`);
 console.log(results.join('\n'));
 console.log(problems.length ? `${problems.length} PROBLEMS` : 'NO PROBLEMS');

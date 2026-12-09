@@ -68,7 +68,7 @@ function lab(script, frames) {
 /** The game's frames, brain-style (punch_scored with the strong flag + the strong accent) or sim-style (the real BrainLeds class). */
 function game(script, frames, rise = 0) {
   const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120); r.set_punch_param('rise_snap', 1);
-  r.set_fight_table('x_heat_on', 0); r.set_punch_param('v2', 1); if (rise) r.set_punch_param('rise_shape', rise);
+  r.set_fight_table('x_heat_on', 0); r.set_punch_param('v2', 1); r.set_punch_param('v2_beat_win', 60); /* lab side onBeat is given; 7.12 window, default 0 since 9.12 */ if (rise) r.set_punch_param('rise_shape', rise);
   const out = [];
   for (let k = 1; k <= frames; k++) {
     for (const [, power, o = {}] of script.filter(([ms]) => Math.round(ms * FPS / 1000) + 1 === k)) {

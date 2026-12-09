@@ -61,7 +61,7 @@ pub struct PunchV2Look {
     pub kick_ms: f32,
     pub full_from: f32,
     pub full_dim: f32,
-    /// On the beat: ms until the two rings meet; how close (ms) to a beat of the playing song a punch counts as on it (0 = never).
+    /// On the beat: ms until the two rings meet; how close (ms) to a beat of the playing song a punch counts as on it (0 = never, the default since 9.12: no ring travels down).
     pub beat_ms: f32,
     pub beat_win_ms: f32,
     /// Combo: every N-th punch of a streak, the longest gap inside a streak (s), the wave's time (ms), width (LEDs) and brightness.
@@ -97,7 +97,7 @@ impl Default for PunchV2Look {
             full_from: 0.8,
             full_dim: 0.2,
             beat_ms: 300.0,
-            beat_win_ms: 60.0,
+            beat_win_ms: 0.0,
             combo_n: 5.0,
             combo_gap: 1.2,
             wave_ms: 500.0,
@@ -606,6 +606,32 @@ mod tests {
         let l = PunchV2Look::default();
         assert!(l.on, "on by default (Yarden 8.12)");
         assert_eq!((l.hold_ms, l.fade_ms, l.low, l.high, l.thick, l.level, l.kick_size, l.kick_ms, l.full_from, l.full_dim, l.combo_n, l.wave_ms), (60.0, 30.0, 0.35, 0.68, 3.0, 0.9, 0.6, 300.0, 0.8, 0.2, 5.0, 500.0));
+    }
+
+    #[test]
+    fn an_on_beat_punch_is_the_same_picture_as_off_the_beat_by_default_and_has_the_top_ring_with_a_window() {
+        assert_eq!(PunchV2Look::default().beat_win_ms, 0.0, "the beat kind is off by default (Yarden 8.12: no descending light)");
+        let picture = |look: PunchV2Look, beat: Option<f32>| {
+            let mut p = PunchV2::new(look, Guard { on: false, max_amp: 0.6, per_sec: 3 });
+            let mut hit = punch(55.0, 1, false);
+            hit.beat_ms = beat;
+            p.advance(DT, &[hit], 1.0);
+            let mut frames = Vec::new();
+            for _ in 0..40 {
+                p.advance(DT, &[], 1.0);
+                frames.push(dark(&p));
+            }
+            (p.hits[0].kind, frames)
+        };
+        let (k_on, on) = picture(PunchV2Look::default(), Some(10.0));
+        let (k_off, off) = picture(PunchV2Look::default(), Some(400.0));
+        assert_eq!((k_on, k_off), (Kind::Medium, Kind::Medium));
+        assert_eq!(on, off, "same frames on and off the beat");
+        let mut look = PunchV2Look::default();
+        assert!(look.set("v2_beat_win", 60.0));
+        let (k, with_win) = picture(look, Some(10.0));
+        assert_eq!(k, Kind::Beat, "a window brings the beat kind back");
+        assert_ne!(with_win, off);
     }
 
     #[test]

@@ -213,7 +213,7 @@ for (const k of Object.keys(KINDS)) dark[k] = run(NEW, 'punch', {}, one(k), { fr
   check(wavePunches > 0 && strk.some((f) => f.t > 1.3 && f.t < 1.7 && litCount(f.F, 0.1) > 0 && V2.coverOf(f.F, null, N) === false), 'a streak of strong punches 0.3 s apart: the 5th shows the wave, no flash');
   // a punch that lands on a beat of the song (the lab asks only while a song plays) looks like the beat kind: two rings
   const k0 = SONG.beats.findIndex((b) => b > 20.3), tb = SONG.beats[k0] - 20 + 0.01;
-  const onb = run(NEW, 'punch', {}, [{ t: tb, power: 55 }], { frames: Math.round((tb + 0.6) * 60), park: 0, beats: true }), offb = run(NEW, 'punch', {}, [{ t: tb + 0.2, power: 55 }], { frames: Math.round((tb + 0.8) * 60), park: 0, beats: true });
+  const win60 = { punch: { v2BeatWin: 60 } }, onb = run(NEW, 'punch', win60, [{ t: tb, power: 55 }], { frames: Math.round((tb + 0.6) * 60), park: 0, beats: true }), offb = run(NEW, 'punch', win60, [{ t: tb + 0.2, power: 55 }], { frames: Math.round((tb + 0.8) * 60), park: 0, beats: true });
   const twoRings = (res, t0) => res.some((f) => f.t > t0 + 0.12 && f.t < t0 + 0.3 && (() => { let lo = 0, hi = 0; for (let i = 0; i < N; i++) if (lum(f.F, i) > 0.5) (i < 90 ? lo++ : hi++); return lo > 0 && hi > 0; })());
   check(twoRings(onb, tb) && !twoRings(offb, tb + 0.2), `a punch 10 ms after a beat of the song (beats: ${SONG.beats[k0].toFixed(2)} s) shows two rings; one 210 ms after it (off the beat) shows one`);
 }

@@ -36,11 +36,12 @@ const topLit = (f, th, n = N) => { let t = -1; for (let i = 0; i < n; i++) if (l
 const peakOf = (f) => Math.max(...f) / 255;
 
 /** A renderer, optionally with Punch v2 on; `script` [[frame, power, opts]] at `fps`; returns the frames (bytes) and flash_active per frame. */
-function run({ script, frames, fps = 240, v2 = 1, params = [], leds = N, cols = 1, preset = 'inferno', cut = null }) {
+function run({ script, frames, fps = 240, v2 = 1, win = 60, params = [], leds = N, cols = 1, preset = 'inferno', cut = null }) {
   const r = new w.LedRenderer(cols, leds, 'fight', preset), dt = 1 / fps, out = [], flash = [];
   r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120); r.set_punch_param('rise_snap', 1);
   r.set_fight_table('x_heat_on', 0);
   r.set_punch_param('v2', v2 ? 1 : 0); // explicit both ways: Punch v2 is the default since 8.12
+  if (win != null) r.set_punch_param('v2_beat_win', win); // the tests of the beat kind pin the 7.12 window of 60 ms; the default is 0 since 9.12 (`win: null` = the default)
   for (const [k, v] of params) if (!r.set_punch_param(k, v)) throw new Error(`rejected ${k}`);
   for (let f = 0; f < frames; f++) {
     for (const [, power, o = {}] of script.filter(([ff]) => ff === f)) {
@@ -240,8 +241,10 @@ const at = (ms, fps = 240) => Math.round((ms / 1000) * fps);
   check(JSON.stringify(none.out) !== JSON.stringify(beat.out), 'a punch landing 10 ms from a beat is not the same as one with no song: the on-the-beat kind');
   const same = (a, b) => JSON.stringify(a.out) === JSON.stringify(b.out);
   check(same(run({ script: [[at(50), 80, { beatMs: 61 }]], frames: at(1000) }), none) && !same(run({ script: [[at(50), 80, { beatMs: 59 }]], frames: at(1000) }), none), '61 ms from a beat (window 60) is not on the beat, 59 ms is');
-  const used = (() => { const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_punch_param('v2', 1); r.set_beat_ms(10); r.punch_scored(80, true, false, 1); r.punch_scored(80, true, false, 1); r.free(); return true; })();
+  const used = (() => { const r = new w.LedRenderer(1, N, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_punch_param('v2', 1); r.set_punch_param('v2_beat_win', 60); r.set_beat_ms(10); r.punch_scored(80, true, false, 1); r.punch_scored(80, true, false, 1); r.free(); return true; })();
   const second = run({ script: [[at(50), 80, { beat: true }], [at(1500), 80]], frames: at(2500) }), plain = run({ script: [[at(50), 80], [at(1500), 80]], frames: at(2500) });
   check(used && JSON.stringify(second.out.slice(at(1500))) === JSON.stringify(plain.out.slice(at(1500))), 'a beat distance is used up by its punch: the next punch with no new distance is not on the beat')
+  { const d1 = run({ script: [[at(50), 80, { beat: true }]], frames: at(1000), win: null }), d0 = run({ script: [[at(50), 80]], frames: at(1000), win: null });
+    check(JSON.stringify(d1.out) === JSON.stringify(d0.out), 'default v2_beat_win (0): a punch 10 ms from a beat renders the same bytes as one with no song (no beat kind, no ring from the top)'); }
 }
 console.log(bad ? `${bad} FAILED` : 'all ok'); process.exit(bad ? 1 : 0);
