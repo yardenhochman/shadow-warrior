@@ -1497,6 +1497,17 @@ mod load_tests {
         assert!(bad.len() >= 3, "the wrong-typed and unknown keys are reported: {bad:?}");
     }
 
+    /// 8.12: Punch v2 is the default punch. The station's config.yaml must not switch it off (no `v2` key in its punch_fx line), and the one line that does ({v2: 0}) reaches the renderer.
+    #[test]
+    fn the_station_config_leaves_punch_v2_on_and_v2_0_reaches_the_look() {
+        let cfg = Config::from_sources(Figment::from(Yaml::string(REAL_YAML))).unwrap();
+        let (ok, bad) = cfg.led.punch_fx_pairs();
+        assert!(bad.is_empty(), "config.yaml punch_fx skipped {bad:?}");
+        assert!(!ok.iter().any(|(k, _)| k == "v2"), "config.yaml must not set `v2` (the built-in default, on, applies): {ok:?}");
+        let off = Config::from_sources(Figment::from(Yaml::string("led:\n  punch_fx: {v2: 0}\n"))).unwrap();
+        assert_eq!(off.led.punch_fx_pairs().0, vec![("v2".to_string(), 0.0)]);
+    }
+
     #[test]
     fn configured_effect_replaces_default_not_merges() {
         let cfg = Config::from_sources(Figment::from(Yaml::string(REAL_YAML))).unwrap();
