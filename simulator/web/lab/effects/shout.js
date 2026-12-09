@@ -86,6 +86,8 @@ export const params = [
   { group: 'מעבר צבעים', key: 'cycHz', label: 'קצב בסוף הטווח (בקפיצה מוגבל ל-3)', min: 0.05, max: 6, step: 0.05, def: 1.75 },
   { group: 'מעבר צבעים', key: 'cycCurve', label: 'עקומת ההאצה (1 שווה, גבוה = מאיץ בעיקר בסוף)', min: 0.3, max: 4, step: 0.1, def: 1.5 },
   { group: 'מעבר צבעים', key: 'cycWave', label: 'אורך הגל (נורות, סגנון 2)', min: 10, max: 180, step: 5, def: 60 },
+  { group: 'מעבר צבעים', key: 'cycSlowAt', label: 'מאט מרמה (1 = לא מאט)', min: 0, max: 1, step: 0.01, def: 0.9, help: 'מרמת המילוי הזאת ועד סוף המעבר (נפסק ב-) המעבר לא מאיץ אלא נרגע לקצב איטי: צבע אחד כל "שניות לצבע". הוא מתחיל להאט קצת לפני (CYC_SLOW_BAND, 5% מהפס), בלי קפיצה בצבע. 1 = כבוי: המעבר כמו שהיה. עד הרמה הזאת פחות 5% הכול בדיוק כמו קודם.' },
+  { group: 'מעבר צבעים', key: 'cycSlowSec', label: 'שניות לצבע בהאטה', min: 0.1, max: 3, step: 0.05, def: 0.5, help: 'בסוף המילוי (מ"מאט מרמה"): צבע אחד כל כך הרבה שניות (קצב = 1 / (כמה צבעים × זה)). 0.5 = לפחות חצי שנייה לצבע. 9.12.' },
   // The flying white edge (Yarden 6.12, "a hat in the wind"): the EXISTING white head at the top of the fill (same size, colour,
   // flicker) lifts off the bar with the shout's multiplier; no second white line. In the Rust renderer since 6.12 (shout_fx.rs, same keys, shout_cap_parity.mjs); off = the frames are unchanged.
   { group: G_CAP, key: 'capOn', label: 'הקצה הלבן עף (0 כבוי, 1 דולק)', min: 0, max: 1, step: 1, def: 1, names: ['כבוי', 'דולק'],
@@ -145,6 +147,14 @@ function flick(p, x) {
 }
 
 // Strength 0..1 of an effect with its own range: off outside [from, end], growing from `from` to `peak` along `curve`.
+/** The colour cycle's rate near a full bar (brain-rs shout_fx.rs cyc_rate; Yarden 9.12: "toward the end slower, at least half a second per colour"): `hz` eases (smoothstep over CYC_SLOW_BAND below cycSlowAt) to one colour per cycSlowSec and stays there until cycEnd; cycSlowAt >= 1 = off, below the band it is `hz` itself. */
+export const CYC_SLOW_BAND = 0.05;
+export function cycRate(p, x, hz) {
+  if (p.cycSlowAt >= 1) return hz;
+  const s = clamp((x - (p.cycSlowAt - CYC_SLOW_BAND)) / CYC_SLOW_BAND, 0, 1);
+  if (s <= 0) return hz;
+  return lerp(hz, 1 / (Math.max(1, p.cycCount) * Math.max(0.05, p.cycSlowSec)), s * s * (3 - 2 * s));
+}
 function strength(x, from, peak, end, curve) {
   if (x < from || x > end) return null;
   return clamp((x - from) / Math.max(1e-3, peak - from), 0, 1) ** curve;
@@ -208,7 +218,7 @@ export function render(t, inp, out) {
   const cyc = p.cycMode > 0 ? strength(x, p.cycAt, p.cycEnd, p.cycEnd, p.cycCurve) : null;
   let cycCols = null;
   if (cyc != null) {
-    let hz = lerp(p.cycHzMin, p.cycHz, cyc);
+    let hz = cycRate(p, x, lerp(p.cycHzMin, p.cycHz, cyc));
     if (p.cycMode === 3) hz = Math.min(hz, 3);   // whole-strip colour jumps: at most 3 a second (photosensitivity)
     s.cph = ((s.cph ?? 0) + dt * hz) % 1;
     cycCols = [p.cycC1, p.cycC2, p.cycC3].slice(0, p.cycCount).map(hexRgb);

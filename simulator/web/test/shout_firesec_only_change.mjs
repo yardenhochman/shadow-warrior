@@ -22,6 +22,7 @@ try {
   const DT = 0.005;
   const run = (m, fire) => {
     const r = new m.LedRenderer(3, 180, 'shout', 'classic'); if (fire != null) r.shout_fx_set('fireSec', String(fire));
+    r.shout_fx_set('cycSlowAt', '1'); // 9.12: the colour cycle's slow end is another change (shout_cycle_slow.mjs); off here (the old wasm has no such key: refused), so only fireSec differs
     const out = []; let t = 0;
     for (let k = 0; k < 1500; k++) { t += DT; r.energy(Math.min(1, t / 0.8) * 1000, 1000); const fr = r.render(DT).slice(); out.push({ age: r.shout_end_age(0), fr }); if (k > 200 && out.at(-1).age < 0 && out.some((x) => x.age >= 0)) break; }
     return out;

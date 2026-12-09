@@ -9,7 +9,9 @@
 //!   column, 0 = random per column);
 //! * **rising bolts** (`bolt*`): a bright head climbing from LED 0 with a fading tail (`boltSync` 1 = the same bolts on every
 //!   column, 0 = per column);
-//! * **colour cycle** (`cyc*`): the fill moving between 2-3 colours (whole line, a rising wave, or jumps of at most 3/s);
+//! * **colour cycle** (`cyc*`): the fill moving between 2-3 colours (whole line, a rising wave, or jumps of at most 3/s); its rate
+//!   accelerates along `cycCurve`, but from `cycSlowAt` (0.9; 1 = off) it eases down to one colour per `cycSlowSec` (0.5 s) and stays there
+//!   until `cycEnd` (Yarden 9.12: "toward the end slower, at least half a second per colour", [`cyc_rate`]);
 //! * **end sequence** at a full bar (`blast` > 0): `blinkN` whole-strip blackouts at most 3/s that cover every effect, a
 //!   red/orange fireball, a white mushroom (stem + swelling cap), fireworks. [`ShoutFxParams::end_sec`] is its length: the
 //!   game starts FIGHT only after it.
@@ -115,6 +117,8 @@ shout_params! {
         cyc_hz "cycHz" 1.75,
         cyc_curve "cycCurve" 1.5,
         cyc_wave "cycWave" 60.0,
+        cyc_slow_at "cycSlowAt" 0.9,
+        cyc_slow_sec "cycSlowSec" 0.5,
         blast "blast" 2.2,
         blink_n "blinkN" 2.0,
         blink_hz "blinkHz" 2.7,
@@ -187,6 +191,8 @@ fn rgb_hex(c: [f32; 3]) -> String {
 pub const MAX_STRIP_FLASH_HZ: f32 = 3.0;
 /// Head-only flicker (one LED): at most this many dips a second.
 pub const MAX_HEAD_FLICK_HZ: f32 = 8.0;
+/// The fill band (a share of the bar) over which the colour cycle eases down to its slow end rate, ending at `cycSlowAt`.
+pub const CYC_SLOW_BAND: f32 = 0.05;
 /// A bar at least this full fires the end sequence (the lab's 0.999); it re-arms below [`REARM_BELOW`].
 const FIRE_AT: f32 = 0.999;
 const REARM_BELOW: f32 = 0.9;
@@ -237,7 +243,7 @@ impl ShoutFxParams {
             spark_life 0.05 1.5, spark_crackle 0.0 20.0, bolt_sync 0.0 1.0, bolt_on 0.0 1.0, bolt_at 0.0 1.0, bolt_peak_at 0.0 1.0,
             bolt_end 0.0 1.0, bolt_curve 0.3 4.0, bolt_rate_min 0.0 10.0, bolt_rate 0.0 10.0, bolt_random 0.0 1.0, bolt_speed_var 0.0 0.8,
             bolt_speed 10.0 400.0, bolt_tail 2.0 60.0, cyc_mode 0.0 3.0, cyc_count 2.0 3.0, cyc_at 0.0 1.0, cyc_end 0.0 1.0, cyc_mix 0.0 1.0,
-            cyc_hz_min 0.0 6.0, cyc_hz 0.0 6.0, cyc_curve 0.3 4.0, cyc_wave 10.0 180.0, blast 0.0 10.0, blink_n 0.0 6.0, blink_hz 0.5 3.0,
+            cyc_hz_min 0.0 6.0, cyc_hz 0.0 6.0, cyc_curve 0.3 4.0, cyc_wave 10.0 180.0, cyc_slow_at 0.0 1.0, cyc_slow_sec 0.1 3.0, blast 0.0 10.0, blink_n 0.0 6.0, blink_hz 0.5 3.0,
             blink_off_ms 0.0 300.0, fire_sec 0.0 2.0, mush_sec 0.0 3.0, cap_len 1.0 180.0, stem_bri 0.0 1.0, fw_sec 0.0 6.0,
             fw_bursts 0.0 40.0, fw_parts 0.0 30.0, fw_speed 0.0 200.0, fw_gravity 0.0 200.0, cap_on 0.0 1.0, cap_max_lift 0.0 0.5,
             cap_base_lift 0.0 1.0, cap_rise_ms 0.0 1000.0, cap_fall_ms 0.0 2000.0, cap_curve 0.3 4.0, cap_gap 0.0 1.0, cap_trail_bri 0.0 1.0,
@@ -315,6 +321,22 @@ fn flick(p: &ShoutFxParams, x: f32) -> Option<(f32, f32)> {
     let k = ((x - p.ramp_at) / (1.0 - p.ramp_at).max(1e-3)).clamp(0.0, 1.0);
     let k = k * k;
     Some((lerp(p.hz_mid, p.hz_fast, k), lerp(mid, p.depth_fast, k)))
+}
+
+/// The colour cycle's rate (cycles of the whole palette per second) at bar level `x` once the slow end is applied (Yarden 9.12: "toward the
+/// end slower, at least half a second per colour"): `hz` (the rate of the old curve) eases, smoothstep over the [`CYC_SLOW_BAND`] below `cycSlowAt`,
+/// to one palette colour per `cycSlowSec` (`1 / (cycCount x cycSlowSec)`) and stays there up to `cycEnd`. The phase integrates this rate, so the
+/// colour never jumps. `cycSlowAt` 1 or more is off; below `cycSlowAt - CYC_SLOW_BAND` the rate is `hz` exactly.
+fn cyc_rate(p: &ShoutFxParams, x: f32, hz: f32) -> f32 {
+    if p.cyc_slow_at >= 1.0 {
+        return hz;
+    }
+    let s = ((x - (p.cyc_slow_at - CYC_SLOW_BAND)) / CYC_SLOW_BAND).clamp(0.0, 1.0);
+    if s <= 0.0 {
+        return hz;
+    }
+    let slow = 1.0 / (p.cyc_count.max(1.0) * p.cyc_slow_sec.max(0.05));
+    lerp(hz, slow, s * s * (3.0 - 2.0 * s))
 }
 
 fn cyc_colour(cols: &[[f32; 3]], u: f32, hard: bool) -> [f32; 3] {
@@ -690,7 +712,7 @@ impl ShoutFx {
         // colour cycle: its own range; the rate grows from cycHzMin to cycHz along cycCurve
         let cyc = if p.cyc_mode > 0.0 { strength(x, p.cyc_at, p.cyc_end, p.cyc_end, p.cyc_curve) } else { None };
         let cyc_cols: Option<Vec<[f32; 3]>> = cyc.map(|k| {
-            let mut hz = lerp(p.cyc_hz_min, p.cyc_hz, k);
+            let mut hz = cyc_rate(p, x, lerp(p.cyc_hz_min, p.cyc_hz, k));
             if p.cyc_mode as u32 == 3 {
                 hz = hz.min(MAX_STRIP_FLASH_HZ); // whole-strip colour jumps (photosensitivity)
             }

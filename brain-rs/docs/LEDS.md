@@ -277,13 +277,20 @@ or shimmer, toward black or colours; `flickOver`), sparks (`sparkSync` 0 = rando
 at a full bar the end sequence (`blinkN` whole-strip blackouts at most 3 a second, fireball, white mushroom, fireworks).
 The arena starts FIGHT only after it (`LedConfig::shout_end_sec`, docs/GAME.md). Fireball (8.12): `fireSec` 0.37 s = one blink beat at `blinkHz` 2.7 (was 0.225 s, which was gone faster than the blinks before it); same shape and colours, played over the longer time. Fireworks (8.12): `fwSec` 1.25 s; the particles' physics (speed, drag, gravity, life) is written for `FW_REF_SEC` 2.5 s and runs `2.5 / fwSec` times faster, so the phase length scales the same fireworks, and the last fifth of it fades to black (no cut-off before FIGHT). `ShoutFxParams::fire_at` (wasm `shout_fire_sec`) is when its fireball starts (after the blackouts): the simulator times the fight-start sound's hit on it (simulator/web/README.md). Flash caps: whole-line flicker and colour
 jumps at most 3/s, head-only flicker at most 8/s (the lab proto itself does not cap the flicker rate).
+- **Colour cycle slows near a full bar (9.12, `cycSlowAt` 0.9, `cycSlowSec` 0.5):** the cycle runs from `cycAt` 0.5 to `cycEnd` 0.99 and
+  its rate rose along `cycCurve` from `cycHzMin` 0.3 to `cycHz` 1.75 cycles/s, i.e. one colour per 0.19 s at 99 % (Yarden: "toward the
+  end slower, at least half a second per colour, but only toward the transition to the white blink, about 2 seconds"). From `cycSlowAt`
+  up to `cycEnd` the rate is now `1 / (cycCount x cycSlowSec)` (one colour per 0.5 s with 3 colours), reached with a smoothstep over the
+  5 % of the bar below `cycSlowAt` (`CYC_SLOW_BAND`; the phase integrates the rate, so no colour jumps). `cycSlowAt` 1 = off. Below
+  `cycSlowAt - 0.05` every frame is byte for byte what it was; the end sequence (white at 0.995, blinks, fireball, fireworks, `end_sec`
+  2.861) does not move. His saved look has neither key, so the defaults apply. Test: `simulator/web/test/shout_cycle_slow.mjs`.
 
 - **Params:** the lab's keys and units, no renaming. Defaults = Yarden's tuned values of 6.12 (`ShoutFxParams::default`): the
   lab defaults with the keys he saved on top: `whiten` 0.42 (the fill whitens up to 42 % by the end of the range; full
   white from 99.5 % as before), `flickStyle` 2 (only the head dips) with `rampAt` 0.85 (and `hzMid` 8, `headWhite` 1,
   which equal the old defaults), and the flying white head below. The orphan `elec*` keys of his lab store belong to an
-  older iteration and are ignored. The fixture `simulator/web/test/fixtures/yarden_lab_shout_6_12.json` pins all 94
-  values, so a later default change cannot silently move his look.
+  older iteration and are ignored. The fixture `simulator/web/test/fixtures/yarden_lab_shout_6_12.json` pins the 94 values of 6.12
+  (the two cycle keys of 9.12 are not in it: the defaults apply), so a later default change cannot silently move his look.
   Live: brain `led.shout_fx` (an object of lab keys over the defaults: `shadow-warrior-brain config set led.shout_fx
   '<the export's params object>'`, read at the next SHOUT; unknown keys are logged), sim `cfg.shout_fx` (same object;
   `BrainLeds.pushShoutFx`). To make a lab export the new default instead, put its values into `shout_params!` in

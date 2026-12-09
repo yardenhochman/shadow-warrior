@@ -31,7 +31,7 @@ export const UI = {
     boltOn: 'W sw !', boltSync: 'L sw', boltColor: 'C col', boltAt: 'W % dual=boltEnd', boltEnd: 'W % dual=boltAt', boltPeakAt: 'W %', boltCurve: 'T curve',
     boltRateMin: 'T dual=boltRate u:ברקים/שנייה', boltRate: 'T dual=boltRateMin u:ברקים/שנייה', boltRandom: 'L %', boltSpeedVar: 'L %', boltSpeed: 'T u:נורות/שנייה', boltTail: 'L led',
     cycMode: 'L seg', cycCount: 'C seg', cycC1: 'C col', cycC2: 'C col', cycC3: 'C col', cycAt: 'W % dual=cycEnd', cycEnd: 'W % dual=cycAt', cycMix: 'C %',
-    cycHzMin: 'T dual=cycHz u:מחזורים/שנייה', cycHz: 'T dual=cycHzMin u:מחזורים/שנייה', cycCurve: 'T curve', cycWave: 'L led',
+    cycHzMin: 'T dual=cycHz u:מחזורים/שנייה', cycHz: 'T dual=cycHzMin u:מחזורים/שנייה', cycCurve: 'T curve', cycWave: 'L led', cycSlowAt: 'W %', cycSlowSec: 'T s',
     capOn: 'W sw !', capMaxLift: 'L %', capBaseLift: 'L %', capRiseMs: 'T ms', capFallMs: 'T ms', capCurve: 'T curve', capGap: 'L seg', capTrailBri: 'L %', capSnap: 'L sw',
     capAt: 'W % dual=capEnd', capEnd: 'W % dual=capAt',
     blast: 'W sw !', blinkN: 'L step u:הבהובים', blinkHz: 'T u:פעמים/שנייה', blinkOffMs: 'T ms', fireSec: 'T s', fireC1: 'C col', fireC2: 'C col',

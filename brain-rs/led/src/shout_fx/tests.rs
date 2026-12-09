@@ -15,7 +15,7 @@ fn run(fx: &mut ShoutFx, shared: &mut ShoutShared, p: &ShoutFxParams, energy: f3
 #[test]
 fn defaults_are_yardens_tuned_values() {
     let p = ShoutFxParams::default();
-    assert_eq!(ShoutFxParams::KEYS.len(), 94, "every lab key, the flying white head's too");
+    assert_eq!(ShoutFxParams::KEYS.len(), 96, "every lab key, the flying white head's too");
     assert_eq!((p.bolt_sync, p.spark_sync, p.cyc_mode, p.flick_style, p.blink_n), (0.0, 0.0, 1.0, 2.0, 2.0));
     // his saved values (6.12): whitening 42 %, flicker only the head and accelerating from 85 %, the white head flies up to 10 %
     assert_eq!((p.whiten, p.ramp_at, p.hz_mid, p.head_white), (0.42, 0.85, 8.0, 1.0));
@@ -387,4 +387,102 @@ fn shorter_fireworks_reach_as_far_as_the_old_length() {
     };
     let (old, new) = (reach(2.5) as f32, reach(1.25) as f32);
     assert!(old > 3.0 && (new - old).abs() <= 0.5 * old, "lit LEDs halfway through: old length {old}, new length {new}");
+}
+
+// ---- the colour cycle slows down near a full bar (Yarden 9.12: "toward the end slower, at least half a second per colour")
+
+#[test]
+fn cyc_slow_keys_default_to_0_9_and_half_a_second_and_are_clamped() {
+    let p = ShoutFxParams::default();
+    assert_eq!((p.cyc_slow_at, p.cyc_slow_sec), (0.9, 0.5));
+    assert!(ShoutFxParams::KEYS.contains(&"cycSlowAt") && ShoutFxParams::KEYS.contains(&"cycSlowSec"));
+    let c = |at: f32, sec: f32| ShoutFxParams { cyc_slow_at: at, cyc_slow_sec: sec, ..ShoutFxParams::default() }.clamped();
+    assert_eq!((c(5.0, 9.0).cyc_slow_at, c(5.0, 9.0).cyc_slow_sec), (1.0, 3.0));
+    assert_eq!((c(-1.0, 0.0).cyc_slow_at, c(-1.0, 0.0).cyc_slow_sec), (0.0, 0.1));
+    assert_eq!((c(f32::NAN, f32::NAN).cyc_slow_at, c(f32::NAN, f32::NAN).cyc_slow_sec), (0.9, 0.5), "non-finite: the defaults");
+    let mut q = ShoutFxParams::default();
+    assert!(q.set("cycSlowAt", ParamValue::Num(1.0)) && q.set("cycSlowSec", ParamValue::Num(0.8)));
+    assert_eq!((q.cyc_slow_at, q.cyc_slow_sec), (1.0, 0.8));
+}
+
+#[test]
+fn the_cycle_rate_eases_to_one_colour_per_slow_sec_and_is_untouched_below_the_band() {
+    let p = ShoutFxParams::default().clamped();
+    let old = |x: f32| lerp(p.cyc_hz_min, p.cyc_hz, ((x - p.cyc_at) / (p.cyc_end - p.cyc_at)).clamp(0.0, 1.0).powf_d(p.cyc_curve));
+    // today's curve accelerates to 1.75 Hz = 0.19 s per colour at the end of the cycle
+    assert!(1.0 / (3.0 * old(0.989)) < 0.2);
+    // below cycSlowAt - band: bit for bit today's rate
+    for i in 0..=850 {
+        let x = i as f32 / 1000.0;
+        assert_eq!(cyc_rate(&p, x, old(x)).to_bits(), old(x).to_bits(), "x {x}");
+    }
+    // from cycSlowAt on: one colour per 0.5 s (3 colours -> 1 / 1.5 Hz), up to cycEnd
+    for x in [0.9, 0.93, 0.96, 0.989] {
+        let sec = 1.0 / (3.0 * cyc_rate(&p, x, old(x)));
+        assert!((sec - 0.5).abs() < 1e-4, "x {x}: {sec} s per colour");
+    }
+    // in between: never above today's rate, never below the slow one, and falling once the ease is under way (the curve itself still rises a little at the band's start)
+    let slow = 1.0 / 1.5;
+    let band: Vec<(f32, f32)> = (850..=900).map(|i| (i as f32 / 1000.0, cyc_rate(&p, i as f32 / 1000.0, old(i as f32 / 1000.0)))).collect();
+    assert!(band.iter().all(|&(x, r)| r <= old(x) + 1e-6 && r >= slow - 1e-6), "{band:?}");
+    assert!(band.iter().filter(|b| b.0 >= 0.87).collect::<Vec<_>>().windows(2).all(|w| w[1].1 <= w[0].1 + 1e-6), "{band:?}");
+    assert!(band.windows(2).all(|w| (w[0].1 - w[1].1).abs() < 0.1), "no step above 0.1 Hz per 0.001 of the bar");
+    // two colours: 1 / (2 x 0.5) = 1 Hz; off: untouched all the way
+    let two = ShoutFxParams { cyc_count: 2.0, ..ShoutFxParams::default() }.clamped();
+    assert!((cyc_rate(&two, 0.95, old(0.95)) - 1.0).abs() < 1e-5);
+    let off = ShoutFxParams { cyc_slow_at: 1.0, ..ShoutFxParams::default() }.clamped();
+    for i in 0..=1000 {
+        let x = i as f32 / 1000.0;
+        assert_eq!(cyc_rate(&off, x, old(x)).to_bits(), old(x).to_bits());
+    }
+}
+
+/// Seconds between the palette's colour boundaries (the phase crossing a multiple of 1/3) while the bar goes from `a` to `b` in `secs`.
+fn colour_gaps(p: &ShoutFxParams, a: f32, b: f32, secs: f32) -> Vec<f32> {
+    let mut fx = ShoutFx::new(60, 5);
+    let sh = ShoutShared::new(5);
+    // fill to `a` first (at the same colour-cycle history as a real shout: from 0.5 up), then the measured stretch
+    let (pre, steps) = (3.0, (secs / DT).round() as usize);
+    for i in 0..(pre / DT) as usize {
+        let e = a * (i as f32 * DT / pre);
+        fx.render_f32(p, None, e, DT, &sh, ShoutDrive::default());
+    }
+    let (mut last, mut t, mut out) = (fx.cph * 3.0, 0.0f32, Vec::new());
+    let mut since = None::<f32>;
+    for i in 0..steps {
+        let e = a + (b - a) * (i as f32 / steps as f32);
+        fx.render_f32(p, None, e, DT, &sh, ShoutDrive::default());
+        t += DT;
+        let now = fx.cph * 3.0;
+        if now.floor() != last.floor() {
+            if let Some(s) = since {
+                out.push(t - s);
+            }
+            since = Some(t);
+        }
+        last = now;
+    }
+    out
+}
+
+#[test]
+fn colour_changes_from_0_9_to_0_99_are_at_least_half_a_second_apart_and_off_means_today() {
+    let p = ShoutFxParams::default().clamped();
+    let g = colour_gaps(&p, 0.9, 0.99, 3.0);
+    assert!(g.len() >= 4, "{g:?}");
+    assert!(g.iter().all(|x| (x - 0.5).abs() < 2.0 * DT), "0.5 s per colour: {g:?}");
+    let off = ShoutFxParams { cyc_slow_at: 1.0, ..ShoutFxParams::default() }.clamped();
+    let g = colour_gaps(&off, 0.9, 0.99, 3.0);
+    assert!(g.iter().all(|x| *x < 0.3), "off: today's fast cycle {g:?}");
+    // the phase never jumps: per frame it moves by at most today's per-frame step
+    let (mut a, mut b) = (ShoutFx::new(60, 5), ShoutFx::new(60, 5));
+    let sh = ShoutShared::new(5);
+    for i in 0..(6.0 / DT) as usize {
+        let e = 0.5 + 0.49 * (i as f32 * DT / 6.0);
+        let (pa, pb) = (a.cph, b.cph);
+        a.render_f32(&p, None, e, DT, &sh, ShoutDrive::default());
+        b.render_f32(&off, None, e, DT, &sh, ShoutDrive::default());
+        let step = |x: f32, y: f32| (x - y).rem_euclid(1.0);
+        assert!(step(a.cph, pa) <= step(b.cph, pb) + 1e-6, "frame {i}: the slow run's phase step must not exceed the old one");
+    }
 }

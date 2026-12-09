@@ -18,7 +18,10 @@ import * as wasm from '../js/led-wasm/shadow_warrior_led_wasm.js';
 const here = fileURLToPath(new URL('.', import.meta.url));
 wasm.initSync({ module: readFileSync(here + '../js/led-wasm/shadow_warrior_led_wasm_bg.wasm') });
 const fixturePath = process.argv[2] ?? here + 'fixtures/yarden_lab_shout_6_12.json';
-const FIX = JSON.parse(readFileSync(fixturePath, 'utf8')).params;
+const FIX_FILE = JSON.parse(readFileSync(fixturePath, 'utf8')).params;
+// keys added after the fixture was cut (6.12): his saved look has none of them, so the lab's defaults apply (cycSlowAt / cycSlowSec, 9.12)
+const NEWER = ['cycSlowAt', 'cycSlowSec'];
+const FIX = { ...Object.fromEntries(lab.params.filter((d) => NEWER.includes(d.key)).map((d) => [d.key, d.def])), ...FIX_FILE };
 
 const N = 180, DT = 1 / 30;
 const rustDefs = Object.fromEntries(wasm.shout_fx_defaults().map((kv) => { const i = kv.indexOf('='); const k = kv.slice(0, i), v = kv.slice(i + 1); return [k, v.startsWith('#') ? v : Number(v)]; }));
@@ -28,7 +31,7 @@ const ok = (c, m) => { checks++; assert.ok(c, m); };
 
 // (a) his effective values are the renderer's defaults, key by key (colours as hex, numbers within float rounding)
 assert.deepEqual(Object.keys(rustDefs).sort(), labKeys.slice().sort(), 'the renderer has every lab key and no other');
-assert.deepEqual(Object.keys(FIX).sort(), labKeys.slice().sort(), 'the fixture lists every lab key');
+assert.deepEqual(Object.keys(FIX_FILE).sort(), labKeys.filter((k) => !NEWER.includes(k)).sort(), 'the fixture lists every lab key but the ones added since (they take the defaults)');
 for (const k of labKeys) {
   const a = rustDefs[k], b = FIX[k];
   // `blast` is only an on switch in the renderer (> 0; the lab's 1, the Rust table's 2.2)
