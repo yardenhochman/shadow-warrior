@@ -48,3 +48,9 @@ live checkout (`verify_all_check.mjs` proves the refusals), and its last row fai
 A bug it still misses: the real strip, the speakers and the bag. Tests that need a running brain-rs or hardware (`brain.mjs`, `live.mjs`) are listed as "not run" with the reason.
 Any test that starts its own bridge sets `SW_BRIDGE_STATE_DIR` to a scratch directory: a bridge without it would read and write `~/.local/state/sw-bridge/lab-state.json`,
 Yarden's saved lab values.
+
+## Independent verification of the 9.12 changes (dance rest 80 %, SHOUT colour cycle, FIGHT look pin)
+
+* `node simulator/web/test/verify_9dec_frames.mjs`: BrainLeds frames (what the strip gets: layout 'one' = the per-LED max over the five columns) of 1c2bb39 vs this checkout in two child processes: dance height on the strip for punches every 0.15-0.6 s at power 30/60/100, drum_hits 2 and 3 (red for drums 2 at 9469b86, see its header); SHOUT colour cycle (slow / fast / stalled / jumping / dropping fills, cycSlowAt 1 byte-identical, end sequence and end_sec unchanged, hostile param values); FIGHT look pin (every non-FIGHT state byte-identical with and without it, FIGHT byte-identical to a global neon_dojo pin, mid-fight set / clear, unknown name). `VERIFY_DUMP=<dir>` keeps wire frames for `verify_9dec_wire.mjs <dir> [port]` (scratch bridge + fake WLED sink, the dance on the bytes the sink receives).
+* `verify_9dec_pin_e2e.mjs [port]`: the engine page + scratch bridge: the fight look through the engine's command handler, two rounds, mid-fight set / clear polled every 50 ms, unknown name logged, the save-picks payload and localStorage never hold it (the POST is intercepted).
+
