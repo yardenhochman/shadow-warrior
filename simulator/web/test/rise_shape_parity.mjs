@@ -63,7 +63,7 @@ function harness(shape, ringOver = {}) {
 }
 const newRenderer = (keys) => {
   const r = new w.LedRenderer(1, N, 'fight', 'inferno');
-  r.set_punch_param('rise_snap', 1);
+  r.set_punch_param('rise_snap', 1); r.set_punch_param('v2', 0); // the old punch: Punch v2 is the default since 8.12
   for (const [k, v] of Object.entries(keys)) assert.ok(r.set_punch_param(k, v), `the renderer knows led.punch_fx.${k} (run \`just wasm\` in brain-rs/ if not)`);
   r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120);
   r.set_fight_table('x_heat_on', 0); // the rise alone, no heat ring (fight_lab_parity.mjs compares the ring of the effects table)

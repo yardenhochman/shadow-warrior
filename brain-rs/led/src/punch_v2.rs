@@ -1,5 +1,5 @@
 //! Punch v2 (Yarden 7.12): the lab's new punch (`simulator/web/lab/punchv2.js`, `effects/punch.js` `renderV2`, README "Punch v2")
-//! in the game, behind `led.punch_fx.v2` (0 = off, the default: nothing of this runs and every frame is the one of before).
+//! in the game, behind `led.punch_fx.v2` (1 = on, the default since 8.12; 0 = off: nothing of this runs and every frame is the one of before).
 //!
 //! "The white flash is over the top and will dazzle players, and when the meter is full the beat dance is almost invisible."
 //! A punch owns the WHOLE strip for at most about 90 ms (a short flash, 0.35..0.68 of white, never 1.0); after that it lives on
@@ -76,10 +76,10 @@ pub struct PunchV2Look {
 }
 
 impl Default for PunchV2Look {
-    /// The lab's defaults (7.12), switch off.
+    /// The lab's defaults (7.12), switch ON (the default punch since 8.12; `v2` 0 = the old punch).
     fn default() -> Self {
         PunchV2Look {
-            on: false,
+            on: true,
             hold_ms: 60.0,
             fade_ms: 30.0,
             low: 0.35,
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn the_defaults_are_the_labs() {
         let l = PunchV2Look::default();
-        assert!(!l.on, "off by default");
+        assert!(l.on, "on by default (Yarden 8.12)");
         assert_eq!((l.hold_ms, l.fade_ms, l.low, l.high, l.thick, l.level, l.kick_size, l.kick_ms, l.full_from, l.full_dim, l.combo_n, l.wave_ms), (60.0, 30.0, 0.35, 0.68, 3.0, 0.9, 0.6, 300.0, 0.8, 0.2, 5.0, 500.0));
     }
 

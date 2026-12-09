@@ -218,7 +218,7 @@ pub struct FightFxStyle {
     pub ring: RingLook,
     /// Flash guardrails (`flash_guard`, default off = Yarden's flash as tuned): cap the punch flashes for photosensitivity and current.
     pub flash_guard: FlashGuard,
-    /// Punch v2 (`led.punch_fx.v2`, off by default, Yarden 7.12; [`crate::punch_v2`]). While it is on this layer draws none of the
+    /// Punch v2 (`led.punch_fx.v2`, on by default since 8.12, Yarden 7.12; [`crate::punch_v2`]). While it is on this layer draws none of the
     /// punch's own parts (flash, echoes, rise, ring, sparks); the strip scene composes v2 over the dance. The explosion stays; the
     /// timing segment only with `v2_desc_seg`.
     pub v2: PunchV2Look,
@@ -298,7 +298,7 @@ pub const PUNCH_PARAMS: [&str; 50] = [
     // the open choices for 7.12 (docs/LEDS.md), all off / at Yarden's look by default
     "rise_shape", "ring_level", "ring_thick", "ring_soft", "ring_trail", "ring_trail_level", "ring_thick_by_power", "ring_bright_by_power", "ring_tint",
     "flash_guard", "flash_guard_amp", "flash_guard_per_sec",
-    // Punch v2 (docs/LEDS.md "Punch v2"; `crate::punch_v2::V2_KEYS`), `v2` 0 = off by default
+    // Punch v2 (docs/LEDS.md "Punch v2"; `crate::punch_v2::V2_KEYS`), `v2` 1 = on by default (8.12)
     "v2", "v2_hold", "v2_fade", "v2_low", "v2_high", "v2_weak_len", "v2_thick", "v2_strong_thick", "v2_fast", "v2_level", "v2_trail", "v2_ring_fade", "v2_height",
     "v2_kick_size", "v2_kick_ms", "v2_full_from", "v2_full_dim", "v2_beat_ms", "v2_beat_win", "v2_combo_n", "v2_combo_gap", "v2_wave_ms", "v2_wave_width",
     "v2_wave_level", "v2_desc_seg", "v2_desc_table",
@@ -999,6 +999,11 @@ impl Layer for FightFx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The punch of before 8.12: these tests are of its flash, rise, ring and echoes; Punch v2 is the default now.
+    fn old_style() -> FightFxStyle {
+        FightFxStyle { v2: PunchV2Look { on: false, ..PunchV2Look::default() }, ..FightFxStyle::default() }
+    }
     use crate::layer::{FxLevels, Inputs, Punch};
 
     const N: usize = 180;
@@ -1014,7 +1019,7 @@ mod tests {
 
     /// The same for a column `bag_distance` (0..1) from the bag: its rise starts up to 80 ms later.
     fn column_frames(base: BaseLook, power: f32, fps: f32, bag_distance: f32) -> Vec<Vec<f32>> {
-        let mut fx = FightFx::new(FightFxStyle { base, bag_distance, ..FightFxStyle::default() });
+        let mut fx = FightFx::new(FightFxStyle { base, bag_distance, ..old_style() });
         let idle = Inputs { fx: FxLevels { timing: 0.0, ..FxLevels::ON }, ..Default::default() };
         let hit = Inputs { punches: vec![Punch { strong: false, ..Punch::new(power, 1) }], ..idle.clone() };
         (0..fps as usize)
@@ -1113,9 +1118,9 @@ mod tests {
     #[test]
     fn the_ring_follows_the_rise_head_instead_of_or_over_the_column() {
         let punch = [(0usize, 80.0f32, false)];
-        let col = script(FightFxStyle::default(), &punch, 30, 30.0);
-        let ring = script(FightFxStyle { rise_shape: RiseShape::Ring, ..FightFxStyle::default() }, &punch, 30, 30.0);
-        let both = script(FightFxStyle { rise_shape: RiseShape::Both, ..FightFxStyle::default() }, &punch, 30, 30.0);
+        let col = script(old_style(), &punch, 30, 30.0);
+        let ring = script(FightFxStyle { rise_shape: RiseShape::Ring, ..old_style() }, &punch, 30, 30.0);
+        let both = script(FightFxStyle { rise_shape: RiseShape::Both, ..old_style() }, &punch, 30, 30.0);
         let mut seen = 0;
         for k in 0..30 {
             let Some(top) = run_top(&col[k].0) else { continue };
@@ -1153,7 +1158,7 @@ mod tests {
     fn the_flash_guard_caps_the_rate_and_the_brightness() {
         const FPS: f32 = 120.0;
         let plain: Vec<(usize, f32, bool)> = (0..12).map(|i| (i * 30, 60.0, false)).collect(); // 4 punches a second for 3 s
-        let style = |on: bool| FightFxStyle { flash_guard: FlashGuard { on, ..FlashGuard::default() }, echo_fade_sec: 0.0, ..FightFxStyle::default() };
+        let style = |on: bool| FightFxStyle { flash_guard: FlashGuard { on, ..FlashGuard::default() }, echo_fade_sec: 0.0, ..old_style() };
         let brightest = |fr: &[(Vec<[f32; 4]>, Option<[f32; 3]>)]| fr.iter().filter_map(|f| f.1).map(|c| c[0].max(c[1]).max(c[2])).fold(0.0f32, f32::max);
         let off = script(style(false), &plain, 400, FPS);
         assert_eq!(most_in_one_second(&flash_onsets(&off), FPS), 4, "guard off: 4 flashes a second");

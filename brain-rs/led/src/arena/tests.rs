@@ -16,8 +16,13 @@ fn fnv(h: &mut u32, bytes: &[u8]) {
     }
 }
 
+/// golden.txt is the punch of before 8.12 (Punch v2 became the default then): the golden styles switch it off explicitly.
+fn old_punch(style: SceneStyle) -> SceneStyle {
+    SceneStyle { punch_fx: vec![("v2".into(), 0.0)], ..style }
+}
+
 fn run(mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
-    run_script("script.json", &SceneStyle::older_shout(), mode, preset, controllers)
+    run_script("script.json", &old_punch(SceneStyle::older_shout()), mode, preset, controllers)
 }
 
 fn run_script(script: &str, style: &SceneStyle, mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
@@ -68,7 +73,7 @@ fn script_frames_match_the_golden_hashes() {
         got += &format!("{} classic mixed-layout {}\n", mode.as_str(), run(mode, None, &mixed));
     }
     // led.heavy_signatures on: testdata/signatures.json (14 heavies) in the fight, every look
-    let sig = SceneStyle { heavy_signatures: true, ..SceneStyle::older_shout() };
+    let sig = old_punch(SceneStyle { heavy_signatures: true, ..SceneStyle::older_shout() });
     let run_sig = |p, lay: &[Vec<ColumnLayout>]| run_script("signatures.json", &sig, Mode::Fight, p, lay);
     for p in std::iter::once(None).chain(PresetId::ALL.into_iter().map(Some)) {
         got += &format!("fight {} heavy-signatures {}\n", p.map_or("classic", PresetId::name), run_sig(p, &columns));
@@ -253,4 +258,18 @@ fn the_shout_build_up_off_draws_the_frames_from_before_it() {
         let (a, b) = (sc.begin_frame(0.033), sc_off.begin_frame(0.033));
         assert_eq!(sc.render_strip(0, 0, &lay, &a, 0.033).to_vec(), sc_off.render_strip(0, 0, &lay, &b, 0.033).to_vec(), "frame {f}");
     }
+}
+
+/// Punch v2 is THE punch since 8.12 (Yarden: no light descends after a punch): on by default in a FIGHT scene, and `led.punch_fx.v2` 0
+/// (the sim's "Punch v2" switch) brings the old punch back.
+#[test]
+fn punch_v2_is_the_default_and_can_be_switched_off() {
+    let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle::default(), None);
+    assert!(sc.punch_v2_on(), "on by default");
+    assert!(sc.set_punch_param("v2", 0.0));
+    assert!(!sc.punch_v2_on(), "v2 0 = the old punch");
+    assert!(sc.set_punch_param("v2", 1.0));
+    assert!(sc.punch_v2_on());
+    let off = ArenaScene::new(Mode::Fight, &SceneStyle { punch_fx: vec![("v2".into(), 0.0)], ..SceneStyle::default() }, None);
+    assert!(!off.punch_v2_on(), "the style's v2 0 reaches the scene");
 }

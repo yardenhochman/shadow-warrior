@@ -39,6 +39,8 @@ try {
   await page.waitForFunction(() => window.sim?.engine && window.sim.live?.connected, null, { timeout: 20000 });
   await page.waitForFunction(() => window.sim.playlist?.tracks?.length > 0, null, { timeout: 30000 });
   await page.evaluate(async () => {
+    const { LedRenderer } = await import('./js/led-wasm/shadow_warrior_led_wasm.js');
+    const sb = LedRenderer.prototype.set_beat_ms; LedRenderer.prototype.set_beat_ms = function (v) { window.__beat = v; return sb.call(this, v); };
     const cmd = (m) => window.sim.engine.onMessage({ type: 'cmd', ...m });
     const { allOn } = await import('./js/controls.js');
     cmd({ cmd: 'controls', state: allOn() });
@@ -61,12 +63,19 @@ try {
   const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 
   if (process.env.DBG) globalThis.__dbg = true;
+  check((await page.evaluate(() => window.sim.cfg.punch_fx_v2)) === 1, 'Punch v2 is on by default (cfg.punch_fx_v2 1, since 8.12)');
+  await tun({ punch_fx_v2: 0 }); await sleep(300);   // the old punch, for the comparison below
   const off = await grab(85); await sleep(2500);
-  check(Math.round(coverMs(off, covLoose)) > 300, `v2 off (the default): a power-85 punch covers the whole strip ${coverMs(off, covLoose).toFixed(0)} ms`);
+  check(Math.round(coverMs(off, covLoose)) > 300, `v2 switched off: a power-85 punch covers the whole strip ${coverMs(off, covLoose).toFixed(0)} ms (the old punch)`);
   const st = await tun({ punch_fx_v2: 1, punch_fx_rise_shape: 2 });
   check(st.v2 === 1 && st.shape === 2, `the engine took the tunables punch_fx_v2 = 1 and punch_fx_rise_shape = 2 (cfg ${JSON.stringify(st)})`);
   await sleep(300);
-  const on = await grab(85); await sleep(2500);
+  // the beat kind (a punch within 60 ms of a beat) sends a second ring DOWN from the top by design (7.12): this check is about the plain ring, so a beat-kind punch is repeated
+  let on = null;
+  for (let k = 0; k < 10; k++) {
+    await page.evaluate(() => { window.__beat = null; }); on = await grab(85); const b = await page.evaluate(() => window.__beat); await sleep(2500);
+    if (!(b != null && b >= 0 && b <= 60)) break;
+  }
   check(coverMs(on) > 0 && coverMs(on) <= 130, `v2 on: a power-85 punch covers the whole strip ${coverMs(on).toFixed(0)} ms (<= 130 at the page's frame rate; off, lit at all: ${coverMs(off, covLoose).toFixed(0)})`);
   // no echoes: 150 ms after the punch no whole-strip frame; a ring climbs; nothing falls
   const late = on.fr.filter((f) => f.t - on.t0 > 150 && cov(f.f)).length;

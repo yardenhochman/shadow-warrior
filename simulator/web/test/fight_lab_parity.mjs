@@ -27,7 +27,8 @@ const dir = path.resolve(here, '../js/led-wasm');
 const w = await import(path.join(dir, 'shadow_warrior_led_wasm.js'));
 w.initSync({ module: fs.readFileSync(path.join(dir, 'shadow_warrior_led_wasm_bg.wasm')) });
 // The lab snaps the rise to the strip's duty levels; the renderer's default is the plain colour (the brain on a station), the sim's BrainLeds turns it on.
-const snapped = (r) => { r.set_punch_param('rise_snap', 1); return r; };
+// Punch v2 (the default since 8.12) is off here: this test compares the old punch with the lab's old punch.
+const snapped = (r) => { r.set_punch_param('rise_snap', 1); r.set_punch_param('v2', 0); return r; };
 assert.ok(typeof w.LedRenderer.prototype.set_fight_table === 'function', 'the committed led-wasm build is older than the punch look knobs (brain-rs/led-wasm/src/punch_look.rs): run `just wasm` in brain-rs/');
 const fixture = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/yarden_lab_6_12.json'), 'utf8'));
 const cfg = defaults(), N = 180, DT = 1 / 30;

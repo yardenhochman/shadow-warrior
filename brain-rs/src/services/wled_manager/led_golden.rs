@@ -39,19 +39,31 @@ fn event(e: &serde_json::Value) -> Event {
     }
 }
 
+/// The default LED config with the punch of before 8.12 (`led.punch_fx.v2` 0): golden.txt pins that look; Punch v2 is the default now.
+fn old_punch() -> LedConfig {
+    with_old_punch(&LedConfig::default())
+}
+
+/// `led` with `led.punch_fx.v2` 0 unless the config sets it: the tests of the old punch (flash, rise, falling segment, echoes) use it.
+pub(super) fn with_old_punch(led: &LedConfig) -> LedConfig {
+    let mut led = led.clone();
+    led.punch_fx.entry("v2".to_string()).or_insert(serde_json::json!(0));
+    led
+}
+
 /// Hash of every frame of the script for one state / preset (`None` = classic look), each
 /// controller's frame in turn.
 fn run(state: ArenaState, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
     // the older SHOUT look: led/testdata/golden.txt is shared with the led crate's own arena test (brain == renderer); the lab
     // look has its own golden there (`arena::tests::lab_shout_golden`)
-    run_script(script(), &LedConfig { shout_lab_look: false, ..LedConfig::default() }, state, preset, controllers)
+    run_script(script(), &LedConfig { shout_lab_look: false, ..old_punch() }, state, preset, controllers)
 }
 
 /// The heavy-signature script (`led/testdata/signatures.json`) with `led.heavy_signatures` on.
 fn run_signatures(preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("led/testdata/signatures.json");
     let s = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let led = LedConfig { heavy_signatures: true, ..LedConfig::default() };
+    let led = LedConfig { heavy_signatures: true, ..old_punch() };
     run_script(s, &led, ArenaState::Fight, preset, controllers)
 }
 
@@ -175,7 +187,7 @@ fn beat_layer_off_leaves_the_frames_byte_identical() {
     let d = LedConfig::default();
     assert!(d.beat_layer && d.beat_dance == 2 && d.drum_hits == 2, "on by default, the sim's mode 2 with Yarden's drum pick");
     assert_eq!(d.beat_latency, 0.0);
-    let off = LedConfig { beat_layer: false, ..d };
+    let off = with_old_punch(&LedConfig { beat_layer: false, ..d });
     let (source, _) = beat_source("song.mp3");
     for (preset, controllers) in [(None, columns()), (Some(PresetId::Inferno), mixed())] {
         assert_eq!(

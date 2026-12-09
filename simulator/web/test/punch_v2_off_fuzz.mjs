@@ -49,6 +49,7 @@ function scenario() {
 function drive(w, sc, isNew, inert) {
   const r = new w.LedRenderer(sc.cols, sc.leds, 'fight', sc.preset), dt = 1 / sc.fps, out = [];
   r.set_fx_levels(...sc.levels); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120);
+  if (isNew) r.set_punch_param('v2', 0); // Punch v2 is the default since 8.12: this test is about the switch OFF
   for (const [k, v] of sc.params) r.set_punch_param(k, v);
   if (isNew && inert) for (const [k, v] of V2_INERT) if (!r.set_punch_param(k, v)) throw new Error(`rejected ${k}`);
   for (let f = 0; f < sc.frames; f++) {

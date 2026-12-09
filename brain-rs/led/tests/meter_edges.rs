@@ -257,7 +257,7 @@ fn a_new_fight_starts_empty_and_shout_has_no_meter() {
 
 /// A FIGHT scene in inferno at meter tier `tier` (sustained punching at power 95), on one `n`-LED strip.
 fn at_tier(tier: u32, n: usize) -> (ArenaScene, ColumnLayout) {
-    let st = SceneStyle { meter: style(tier), ..SceneStyle::default() };
+    let st = SceneStyle { meter: style(tier), punch_fx: vec![("v2".into(), 0.0)], ..SceneStyle::default() }; // the old punch (Punch v2 is the default since 8.12): the flash is the whole strip
     let lay = ColumnLayout::new(0, 1, n, false);
     let mut sc = ArenaScene::new(Mode::Fight, &st, Some(PresetId::Inferno));
     for k in 0..(26.0 / DT) as usize {

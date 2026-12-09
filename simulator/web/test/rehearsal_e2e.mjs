@@ -90,6 +90,8 @@ await page.addInitScript(() => {
 const T0 = Date.now();
 await page.goto(`${BASE}simulator/web/index.html?live=1&engine=1&picks=0#arena`);
 await page.waitForFunction(() => window.sim?.engine && window.sim.live?.connected && window.sim.playlist.available, null, { timeout: 30000 });
+// this rehearsal measures the old punch's rise column ("a harder punch rises higher"); Punch v2 is the default since 8.12 and has its own tests (punch_v2_e2e, punch_no_descent_e2e)
+await page.evaluate(() => window.sim.engine.onMessage({ type: 'cmd', cmd: 'tunables', values: { punch_fx_v2: 0 } }));
 // the sampler: state, game, music and the audio buses 10 times a second (a bus is tapped once the page made it: tapping
 // creates nothing, so a missing AudioContext at boot stays visible)
 await page.evaluate(() => {

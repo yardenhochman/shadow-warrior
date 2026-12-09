@@ -31,6 +31,7 @@ try {
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/live/picks')) problems.push(`a picks save was sent: ${r.url()}`); });
   await page.goto(URL);
   await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE', null, { timeout: 20000 });
+  await page.evaluate(() => { window.sim.cfg.punch_fx_v2 = 0; window.sim.brainLeds.updateFightLook(); }); // this test is of the old punch; Punch v2 is the default since 8.12
 
   const shot = async (sel, name) => {
     const box = await page.evaluate((sel) => {

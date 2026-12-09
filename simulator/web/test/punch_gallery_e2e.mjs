@@ -96,6 +96,8 @@ try {
   const r = await open(PAGE, 390, 844, 'phone');
   check(await until(() => r.evaluate(() => window.sim.remote?.active), 5000), 'phone page is a remote');
   const cmd = (c) => r.evaluate((c) => window.sim.remote.cmd(c), c);
+  // the gallery plays the old punch's base looks and accents; under Punch v2 (the default since 8.12) the punch layer draws none of them: the engine is put on the old punch
+  await cmd({ cmd: 'tunables', values: { punch_fx_v2: 0 } });
   const catalogue = await r.evaluate(async () => (await import('./js/brainleds.js')).PUNCH_FX.map((f) => ({ id: f.id, kind: f.kind, name: f.name, desc: f.desc })));
   check(catalogue.length === 48 && catalogue.every((f) => f.desc), `the gallery lists ${catalogue.length} effects (4 base looks, 44 accents), each with a description`);
 

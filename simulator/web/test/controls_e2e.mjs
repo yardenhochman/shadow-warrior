@@ -132,12 +132,15 @@ const toState = async (page, s) => { await page.evaluate((x) => window.sim.jump(
   const total = (ms) => page.evaluate(async (ms) => { const t0 = performance.now(); let sum = 0; while (performance.now() - t0 < ms) { await new Promise((r) => requestAnimationFrame(r)); for (const a of window.sim.rig.cols) for (const v of a) sum += v; } return sum; }, ms);
   const run = async (id, v, ms) => { await setStr(id, v); await jsclick(page, `[data-preview="${id}"]`); return total(ms); };
   await page.evaluate(() => { window.sim.brainLeds.pin = 'classic'; }); // same base look every run
-  for (const [id, ms] of [['light.shout', 700], ['light.punch', 900], ['light.meter', 1200], ['light.beat', 1600], ['light.drums', 1600]]) {
+  for (const [id, ms] of [['light.shout', 700], ['light.punch', 900], ['light.meter', 700 /* the SHOUT end sequence starts 0.74 s in; its fireball (0.37 s since 8.12, was 0.225) is bright whatever the strength, so the window stops before it */], ['light.beat', 1600], ['light.drums', 1600]]) {
     await preset(page, 'silentlights'); // everything light on; idle glow would add the same constant to each run
     await setStr('light.idle', 0);
     const a0 = await run(id, 0, ms), a1 = await run(id, 1, ms), a2 = await run(id, 2, ms);
     await setStr(id, 1);
-    check(a1 > 0 && a0 < a1 && a2 >= a1 * 0.9, `${id} preview: 0 % (${a0.toFixed(0)}) < 100 % (${a1.toFixed(0)}) <= 200 % (${a2.toFixed(0)})`);
+    // Punch v2 (the default punch since 8.12): the flash is capped (0.35..0.68) and a stronger punch is a shorter, faster ring, so 200 % (a strong punch) carries about 87 % of
+    // the light of 100 % (a medium one) over the preview: the order 0 < 100 % holds and 200 % stays within 25 % of it; every other layer scales as before
+    const floor = id === 'light.punch' ? 0.75 : 0.9;
+    check(a1 > 0 && a0 < a1 && a2 >= a1 * floor, `${id} preview: 0 % (${a0.toFixed(0)}) < 100 % (${a1.toFixed(0)}) <= 200 % (${a2.toFixed(0)}, at least ${(floor * 100).toFixed(0)} % of 100 %)`);
   }
   await setStr('light.idle', 1);
   await jsclick(page, '[data-preview="light.cooldown"]'); await sleep(300);

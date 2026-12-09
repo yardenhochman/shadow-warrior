@@ -54,7 +54,7 @@ for (const drums of [3, 2]) {
     const cmd = (m) => window.sim.engine.onMessage({ type: 'cmd', ...m });
     const { allOn } = await import('./js/controls.js');
     cmd({ cmd: 'controls', state: allOn() });
-    cmd({ cmd: 'tunables', values: { beat_dance: 2, drum_hits: drums, festive_from_power: 40, strong_punch_power: 75, punch_flash_ms: 130 } });
+    cmd({ cmd: 'tunables', values: { beat_dance: 2, drum_hits: drums, festive_from_power: 40, strong_punch_power: 75, punch_flash_ms: 130, punch_fx_v2: 0 /* the old punch: Punch v2 is the default since 8.12 */ } });
     cmd({ cmd: 'sensor', on: true });
   }, drums);
   // FIGHT plays its own song: wait until it is playing (the beat dance and drum hits draw over it)

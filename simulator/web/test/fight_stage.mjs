@@ -35,6 +35,7 @@ const OLDER_LOOK = { rise_look: 1, rise_strong: 1, strong_white: 0.85, amp0: 0.8
 function fight(preset = 'classic', fx = [1, 1, 1, 1, 0]) {
   const r = new wasm.LedRenderer(1, N, 'fight', preset);
   r.set_fx_levels(...fx);
+  r.set_punch_param('v2', 0); // these tests are of the old punch; Punch v2 is the default since 8.12
   for (const [k, v] of Object.entries(OLDER_LOOK)) assert.ok(r.set_punch_param(k, v), `wasm knows punch param ${k} (run just wasm)`);
   r.set_fight_table('x_heat_on', 0);
   return r;

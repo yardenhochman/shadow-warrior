@@ -34,6 +34,7 @@ await page.addInitScript(() => {
 });
 await page.goto(URL);
 await page.waitForFunction(() => window.sim && window.sim.state === 'IDLE' && window.sim.live?.connected, null, { timeout: 15000 });
+  await page.evaluate(() => { window.sim.cfg.punch_fx_v2 = 0; window.sim.brainLeds.updateFightLook(); }); // this test is of the old punch; Punch v2 is the default since 8.12
 await page.evaluate(() => window.sim.jump('FIGHT')); await sleep(2500);
 const frames = () => page.evaluate(() => window.__frames);
 const punchAt = (p) => page.evaluate((p) => { const t = performance.now(); window.sim.punch(p); return t; }, p);

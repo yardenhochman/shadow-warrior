@@ -59,7 +59,7 @@ try {
     // goes through the 60 ms output envelope (smooth.rs, Yarden 6.12), so it is no longer byte-equal to a render. The envelope
     // is switched off here to compare the layout (max over the columns) on its own; the envelope has its own checks
     // (punch_flash_e2e, punch_frames_e2e).
-    cmd({ cmd: 'tunables', values: { synth_shout_db: 69, out_release_ms: 0, out_floor: 0 } });
+    cmd({ cmd: 'tunables', values: { synth_shout_db: 69, out_release_ms: 0, out_floor: 0, punch_fx_v2: 0 } }); // punch_fx_v2 0: under Punch v2 (the default since 8.12) the FIGHT wire frame is the renderer's base plus the beat dance plus the punch, not a render's bytes; this check compares the column layout alone
     cmd({ cmd: 'preset', pin: 'ice_ghost' });
     cmd({ cmd: 'sensor', on: true });
   });

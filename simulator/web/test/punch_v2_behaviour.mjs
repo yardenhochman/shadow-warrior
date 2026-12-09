@@ -40,7 +40,7 @@ function run({ script, frames, fps = 240, v2 = 1, params = [], leds = N, cols = 
   const r = new w.LedRenderer(cols, leds, 'fight', preset), dt = 1 / fps, out = [], flash = [];
   r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(1, 120); r.set_punch_param('rise_snap', 1);
   r.set_fight_table('x_heat_on', 0);
-  if (v2) r.set_punch_param('v2', 1);
+  r.set_punch_param('v2', v2 ? 1 : 0); // explicit both ways: Punch v2 is the default since 8.12
   for (const [k, v] of params) if (!r.set_punch_param(k, v)) throw new Error(`rejected ${k}`);
   for (let f = 0; f < frames; f++) {
     for (const [, power, o = {}] of script.filter(([ff]) => ff === f)) {

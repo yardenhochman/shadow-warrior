@@ -561,7 +561,7 @@ export class BrainLeds {
     if (pv) { energy = pv.energy(age); maxEnergy = 1; this.stepPreview(pv, age); }
     const dtc = Math.min(Math.max(dt, 0), 0.25); // the brain caps dt at 0.25 s
     let frame, flash = false;
-    // Punch v2 (led.punch_fx.v2, off by default): the renderer gives the strip WITHOUT the punch, the dance is drawn over it below, then `punch_v2_compose` puts the punch over both
+    // Punch v2 (led.punch_fx.v2, on by default since 8.12): the renderer gives the strip WITHOUT the punch, the dance is drawn over it below, then `punch_v2_compose` puts the punch over both
     const v2 = !!r && r.punch_v2_on();
     if (r) { r.energy(energy, maxEnergy); frame = v2 ? r.render_base(dtc) : r.render(dtc); flash = r.flash_active(); } // under a one-shot moment FIGHT keeps running (its punches, rage)
     // a punch flash is the whole strip and nothing else (Yarden 5.12): it wins over a moment and the beat layer too

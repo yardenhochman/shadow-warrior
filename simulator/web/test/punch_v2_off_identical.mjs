@@ -33,6 +33,7 @@ function drive(w, sc, isNew, inert) {
   const r = new w.LedRenderer(sc.cols ?? 1, sc.leds ?? 180, sc.mode ?? 'fight', sc.preset ?? 'inferno');
   const fps = sc.fps ?? 30, dt = 1 / fps;
   r.set_fx_levels(...(sc.levels ?? [1, 1, 1, 1, 0])); r.set_fight_fx(3, false, 130); r.set_echo_style(...(sc.echo ?? [1, 120]));
+  if (isNew) r.set_punch_param('v2', 0); // Punch v2 is the default since 8.12: this test is about the switch OFF (a scenario's params may set it on)
   if (sc.snap !== false) r.set_punch_param('rise_snap', 1);
   if (sc.table) for (const [k, v] of sc.table) r.set_fight_table(k, v);
   for (const [k, v] of sc.params ?? []) if (!r.set_punch_param(k, v)) throw new Error(`rejected ${k}`);
@@ -89,8 +90,9 @@ compare('flash level 2, ambient 1', { cols: 2, frames: 80, levels: [2, 2, 2, 2, 
 compare('effects table: heat ring on, hail on', { cols: 3, frames: 120, table: [['x_heat_on', 1], ['x_hail_on', 1]], punches: MIX });
 // the activity meter filled by hard punching (the dance follower: background up to 1), then drained
 compare('hard combo, 10 s, the meter fills', { cols: 5, frames: 400, punches: Array.from({ length: 28 }, (_, i) => P(2 + i * 10, 88, true)) });
-// SHOUT and its bar
-compare('SHOUT with energy and voice', { cols: 5, mode: 'shout', frames: 150, energy: (f) => Math.min(1, f / 120), shout: (f) => (f % 30 === 0 ? 0.9 : 0) });
+// SHOUT and its bar. 140 frames at 30 fps stop before the end sequence's fireball (full bar at frame 120 + 0.74 s of blackouts): the fireball lasts one blink
+// beat since 8.12 (fireSec 0.37), which is not what BASE drew; everything up to it (bar fill, voice, blackouts) still has to be byte-identical.
+compare('SHOUT with energy and voice', { cols: 5, mode: 'shout', frames: 140, energy: (f) => Math.min(1, f / 120), shout: (f) => (f % 30 === 0 ? 0.9 : 0) });
 // the comparison can fail: with the switch ON the new build's frames differ from the old build's (flash, ring, kick all change bytes)
 {
   const sc = { frames: 120, punches: [P(2, 80)] };

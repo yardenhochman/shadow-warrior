@@ -169,6 +169,7 @@ One energy bar, **1000 points**.
   Code: js/beatlayer.js `dance()` with `punchReach` (set by js/brainleds.js in FIGHT); tests: test/beatlayer.mjs 7b, 7c and
   test/fight_beat_reach_e2e.mjs. brain-rs ports dance mode with this FIGHT pump (`led.drum_hits` 3; src/led/beat/layer/dance.rs,
   byte-exact against the sim in `led::beat::layer::tests`).
+- **Punch v2 is THE punch since 8.12** (Yarden: "remove the descending light after a punch; only a rising light: a flash, then the ring that rises"): `led.punch_fx.v2` is 1 by default, so the next bullet (flash, rise column, echoes, falling segment) describes the old punch, which `led.punch_fx: {v2: 0}` (Controls: "Punch v2: the new punch" off) brings back. v2: a short dim flash, one white ring rising through the dance, nothing falling; details in brain-rs/docs/LEDS.md "Punch v2".
 - **Every punch, in every preset (5.12):** exactly one base effect: a short **flash** at the hit (`led.punch_flash_ms`, 130 ms
   since 6.12, when 80 ms read as a flicker on the real strip; one column at 30 fps shows it in 4 frames) that is **the whole strip and nothing else** (Yarden 5.12 evening: "the flash
   itself, and only it, on the whole strip"): for its length every LED shows one colour, with no preset base, beat dance, drum hit or

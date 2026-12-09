@@ -581,7 +581,8 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
     config.wled.effects.fight.effect = "realtime".into();
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
-    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port));
+    // the old punch (Punch v2 has been the default since 8.12): this test measures the flash and the rise's head
+    let wled = Arc::new(WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port).with_led_config(super::led_golden::with_old_punch(&crate::config::LedConfig::default())));
     // three columns: column 1 hangs at the bag (distance 0), column 2 is the outermost
     *wled.controllers.write().await = vec![WledController {
         ip: "127.0.0.1".into(),

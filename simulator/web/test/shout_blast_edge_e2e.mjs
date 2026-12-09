@@ -34,6 +34,8 @@ try {
     const { LedRenderer, shout_fx_defaults } = await import('./js/led-wasm/shadow_warrior_led_wasm.js');
     const render = LedRenderer.prototype.render;
     LedRenderer.prototype.render = function (dt) { const f = render.call(this, dt); T.renders.push({ at: performance.now(), age: this.shout_end_age(0), s: window.sim.state, lvl: window.sim.sfx.outLevel() }); return f; };
+    const renderBase = LedRenderer.prototype.render_base; // FIGHT with Punch v2 (the default since 8.12) renders with render_base
+    LedRenderer.prototype.render_base = function (dt) { const f = renderBase.call(this, dt); T.renders.push({ at: performance.now(), age: this.shout_end_age(0), s: window.sim.state, lvl: window.sim.sfx.outLevel() }); return f; };
     const sfx = window.sim.sfx, orig = sfx.arenaOpen;
     // every arenaOpen call: whether it played and where its hit lands (output timestamp mapped to performance.now())
     sfx.arenaOpen = function (a) {

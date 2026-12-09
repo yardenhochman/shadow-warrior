@@ -37,7 +37,7 @@ export { fightfx };
 // today's flash / strong colours there (white, cyan) and the old rise column takes the strong colour of the game (cyan).
 export const OLDER_LOOK = { rise_look: 1, rise_strong: 1, strong_white: 0.85, amp0: 0.85, strong_amp: 0.6, echo_gap: 0.11, echo_decay: 0.55, festive_exp: 1.5 };
 // and the effects table without its heat ring (default on for power 75+ since e2b35d6): its expanding ring from the strong punch is not in these protos' frames
-export function pinOlderLook(r) { for (const [k, v] of Object.entries(OLDER_LOOK)) if (!r.set_punch_param(k, v)) throw new Error(`the wasm build does not know punch param ${k}: run \`just wasm\``); r.set_fight_table('x_heat_on', 0); return r; }
+export function pinOlderLook(r) { r.set_punch_param('v2', 0); /* Punch v2 is the game's default since 8.12; these checks are of the older punch */ for (const [k, v] of Object.entries(OLDER_LOOK)) if (!r.set_punch_param(k, v)) throw new Error(`the wasm build does not know punch param ${k}: run \`just wasm\``); r.set_fight_table('x_heat_on', 0); return r; }
 export function oldLookWasm(name, mod) {
   const over = { ...OLD_NUMERIC[name], ...(name === 'rise' ? { strongColor: '#00e5ff' } : {}) };
   return { ...mod, params: mod.params.map((d) => (d.key in over ? { ...d, def: over[d.key] } : d)) };

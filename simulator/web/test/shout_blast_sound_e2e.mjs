@@ -60,6 +60,8 @@ try {
     const { LedRenderer, shout_fx_defaults } = await import('./js/led-wasm/shadow_warrior_led_wasm.js');
     const render = LedRenderer.prototype.render;
     LedRenderer.prototype.render = function (dt) { const f = render.call(this, dt); T.renders.push({ at: performance.now(), age: this.shout_end_age(0), s: window.sim.state, lvl: window.sim.sfx.outLevel() }); return f; };
+    const renderBase = LedRenderer.prototype.render_base; // FIGHT with Punch v2 (the default since 8.12) renders with render_base
+    LedRenderer.prototype.render_base = function (dt) { const f = renderBase.call(this, dt); T.renders.push({ at: performance.now(), age: this.shout_end_age(0), s: window.sim.state, lvl: window.sim.sfx.outLevel() }); return f; };
     const bus = window.sim.arena.eventBus;
     bus.subscribe((e) => { if (e.type === 'EnergyFull' || e.type === 'StateChanged' || e.type === 'FightStarted') T.events.push({ at: performance.now(), type: e.type, to: e.to }); });
     const kv = Object.fromEntries(shout_fx_defaults().map((s) => s.split('=')));

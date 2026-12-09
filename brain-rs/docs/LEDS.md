@@ -601,7 +601,7 @@ picks.json holds the changed tunables and config.yaml gets one line `led.punch_f
 | White ring instead of / with the rise column | `led.punch_fx.rise_shape`: 0 column, 1 ring, 2 both; the ring's look `ring_level` 1, `ring_thick` 3, `ring_soft` .5, `ring_trail` 8, `ring_trail_level` .5, `ring_thick_by_power` .5, `ring_bright_by_power` .3, `ring_tint` 0 | 0 (column) | "Punch rise: shape" (`punch_fx_rise_shape`): column / ring / both |
 | SHOUT bar top-segment cost | `arena.energy_top_cost` | 7.5 (whole bar about 19.9 s of normal shouting, about 10 s at the loudest) | "SHOUT bar top segment cost" in the SHOUT bar's Controls item: buttons 3 (the value until 6.12 evening, commit e2b35d6 changed it; bar about 13.4 s) and 7.5 |
 | Flash limits | `led.punch_fx.flash_guard` 0/1, `flash_guard_amp`, `flash_guard_per_sec` | 0 (off); guard values .6 and 3 | "Punch flash: guard" off / on, "brightness cap", "flashes per second" |
-| Punch v2 (the lab's new punch) | `led.punch_fx.v2` 0/1 and 25 `v2_*` tunables (below) | 0 (the old punch) | "Punch v2: the new punch" (`punch_fx_v2`) |
+| Punch v2 (the lab's new punch, THE punch since 8.12) | `led.punch_fx.v2` 0/1 and 25 `v2_*` tunables (below) | 1 (on; 0 = the old punch) | "Punch v2: the new punch" (`punch_fx_v2`) |
 | Rise colour snap (station side) | `led.punch_fx.rise_snap` 0/1 | brain 0; the simulator pushes 1 | none (see below) |
 
 * **The ring** (`fight_fx.rs` `RingLook`, `draw_ring`): the port of the lab's `lab/effects/ring.js` at its defaults, which follow the
@@ -636,10 +636,13 @@ Tests for all four: `simulator/web/test/open_choices.mjs` (defaults equal the re
 applies live, nothing is saved), brain `config::load_tests::the_picked_punch_fx_line_reaches_the_punch_look`. What none of them shows:
 how the ring and a capped flash look on the real strip, which is the decision for 7.12.
 
-### Punch v2 (`led/src/punch_v2.rs`, Yarden 7.12)
+### Punch v2 (`led/src/punch_v2.rs`, Yarden 7.12; the default punch since 8.12)
 
-The port of the lab prototype `simulator/web/lab/punchv2.js` (lab commits 4172952, 40a55df). `led.punch_fx: {v2: 1}` turns it on; his
-favourite look is `{v2: 1, rise_shape: 2}`. Off (default) every wire frame is byte-identical to before. On: a punch is a short flash
+The port of the lab prototype `simulator/web/lab/punchv2.js` (lab commits 4172952, 40a55df). **Since 8.12 it is THE punch** (Yarden: "remove the
+descending light after a punch; only a rising light: a flash, then the ring that rises"): `led.punch_fx.v2` defaults to 1 in the Rust
+(`PunchV2Look::default`), the sim (`punch_fx_v2` def 1) and the lab. `led.punch_fx: {v2: 0}` (Controls: "Punch v2: the new punch" off) brings the
+old punch back (flash, rise column, echoes, falling timing segment); with it off every wire frame is byte-identical to before the port, and the tests
+of the old look (`golden.txt`, the stage tests) set it off explicitly. `rise_shape` does nothing while v2 is on. On: a punch is a short flash
 (hold 60 ms + fade 30 ms, level `v2_low` .35 to `v2_high` .68 by power), a white ring climbs through the dance and lands on LED 0, the
 dance is kicked on the punch (`v2_kick_size` .6, `v2_kick_ms` 300) and dimmed toward `v2_full_dim` .2 as the meter fills past
 `v2_full_from` .8, every 5th punch in a streak (`v2_combo_n`) starts a 500 ms scene-colour wave with no white. Five kinds: weak, medium,
@@ -651,7 +654,7 @@ base frame (`render_strip` / wasm `render_base`), draws the dance over it, then 
 bar-full explosion stays. Every other `v2_*` key is clamped to the lab slider's range; an unknown key or non-finite value is refused
 like any punch_fx key.
 
-**Turn it on.** Simulator: Controls, "Punch v2: the new punch" (`punch_fx_v2`), plus "Punch rise: shape" `punch_fx_rise_shape` 2 for his
+**Turn it on / off.** It is on by default (8.12). Simulator: Controls, "Punch v2: the new punch" (`punch_fx_v2`), plus "Punch rise: shape" `punch_fx_rise_shape` 2 for his
 look. The PC engine takes the same as a command on `/live/ws`: `{"type":"cmd","cmd":"tunables","values":{"punch_fx_v2":1,"punch_fx_rise_shape":2}}`
 (a remote page's Controls send it); "Save my picks" then writes the `led.punch_fx` line. Station: `shadow-warrior-brain config set led.punch_fx '{"v2":1,"rise_shape":2}'`
 or a `punch_fx: {v2: 1, rise_shape: 2}` line in the `led:` section of config.yaml.
@@ -673,7 +676,7 @@ a hard combo at full meter; tolerance 2e-3, measured worst 1.3e-5), `punch_v2_of
 byte-identical to the commit before the port), `punch_v2_behaviour.mjs` (whole-strip cover per kind at 240 fps: 50 / 83 / 83 / 83 ms,
 two strong punches 50 ms apart 83 ms, no echoes, ring monotone, dance visible in a hard combo at full meter, edge inputs without panic),
 `punch_v2_e2e.mjs` (engine page on a scratch bridge with a real song), Rust `punch_v2::tests`, `stage_tests::the_open_choices_change_nothing_until_switched_on`,
-`config::load_tests::the_punch_v2_line_reaches_the_punch_look`. What none shows: the look on the real strip and the brain's own
+`config::load_tests::the_punch_v2_line_reaches_the_punch_look`, `arena::tests::punch_v2_is_the_default_and_can_be_switched_off`; the "no descending light" measurement of 8.12: `punch_no_descent.mjs` (pre-bridge frames, punch overlay by difference with a run without the punch) and `punch_no_descent_e2e.mjs` (page frames and the bytes at a fake WLED behind a scratch bridge). **Known, by design of 7.12, still descending:** the beat kind (a punch within `v2_beat_win` 60 ms of a beat, about 3 of 10 punches while a song plays) sends a second ring DOWN from the top to meet the rising one in the middle in `v2_beat_ms` 350 ms; `v2_beat_win` 0 turns the kind off (those punches are then medium / strong rings). The dance's kick (300 ms, taller and brighter) and the activity boost relax back to the normal dance, which is the dance returning to its size, not a travelling light. What none shows: the look on the real strip and the brain's own
 `wled_manager` composition on the station (only its compile and the shared `v2_compose` are tested).
 
 ### Activity meter (`led/src/meter.rs`, FIGHT, Yarden 5.12)

@@ -18,6 +18,7 @@ const same = (a, b) => a.length === b.length && a.every((f, k) => f.length === b
 function run({ cols = 1, leds = 180, preset = 'inferno', params = [], punches = [], frames = 120, fps = 30, flips = [], echo = [1, 0], snap = true }) {
   const r = new w.LedRenderer(cols, leds, 'fight', preset);
   r.set_fx_levels(1, 1, 1, 1, 0); r.set_fight_fx(3, false, 130); r.set_echo_style(echo[0], echo[1]);
+  r.set_punch_param('v2', 0); // the old punch's open choices: Punch v2 is the default since 8.12
   if (snap) r.set_punch_param('rise_snap', 1);
   for (const [k, v] of params) if (!r.set_punch_param(k, v)) throw new Error(`rejected ${k}=${v}`);
   const out = [], flash = [];

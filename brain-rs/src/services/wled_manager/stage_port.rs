@@ -40,6 +40,7 @@ fn scored_with(cfg: &crate::config::ArenaConfig, power: f32) -> Event {
 impl Rig {
     /// FIGHT (or `state`) with the classic look, one 180-LED column, roles from `led`, an optional beat on a 120 bpm grid.
     fn new(state: ArenaState, led: &LedConfig, beat: bool) -> Rig {
+        let led = &super::led_golden::with_old_punch(led); // these tests measure the old punch; Punch v2 is the default since 8.12
         let bus = Arc::new(EventBus::new(256));
         let rx = bus.subscribe();
         let mut scene = Scene::with_presets(state, led, Arc::new(PresetSelector::classic()));

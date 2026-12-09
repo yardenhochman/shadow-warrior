@@ -38,6 +38,7 @@ fn punch_events(power: f32) -> [Event; 2] {
 impl Run {
     /// FIGHT with every preset enabled (so it starts in inferno), a 120 bpm beat, one 180-LED column.
     fn new(led: &LedConfig) -> Run {
+        let led = &super::led_golden::with_old_punch(led); // these tests measure the old punch; Punch v2 is the default since 8.12
         let bus = Arc::new(EventBus::new(256));
         let rx = bus.subscribe();
         let sel = Arc::new(PresetSelector::from_config(led, None));

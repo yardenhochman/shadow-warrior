@@ -11,7 +11,10 @@ const N: usize = 180;
 const FLASH: usize = 4;
 
 fn scene(mode: Mode, preset: Option<PresetId>) -> ArenaScene {
-    ArenaScene::new(mode, &SceneStyle::older_shout(), preset)
+    // these tests are of the old punch (flash, rise, falling segment, echoes): Punch v2 has been the default since 8.12, so it is off here
+    let mut style = SceneStyle::older_shout();
+    style.punch_fx.push(("v2".into(), 0.0));
+    ArenaScene::new(mode, &style, preset)
 }
 
 /// One frame of the single strip; `f(&mut scene)` feeds the inputs first.
@@ -836,7 +839,7 @@ fn storm_shout_has_no_rain_above_the_bar() {
 fn echo_zone_and_fade_leave_the_rest_of_the_strip_alone() {
     let l = layout();
     let run = |echoes: u32, zone: f32, fade_ms: f32| -> Vec<Vec<[f32; 3]>> {
-        let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle { strong_echoes: echoes, ..SceneStyle::older_shout() }, None);
+        let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle { strong_echoes: echoes, punch_fx: vec![("v2".into(), 0.0)], ..SceneStyle::older_shout() }, None);
         sc.set_echo_style(zone, fade_ms);
         sc.set_punch_param("rise_look", 1.0); // the lab's solid run replaces the echo light under it
         for _ in 0..30 {

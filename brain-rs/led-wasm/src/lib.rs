@@ -288,7 +288,7 @@ impl LedRenderer {
     /// The next frame, `dt` seconds after the previous one: every column in order, each
     /// `leds * 3` RGB bytes from the bottom LED up.
     ///
-    /// With Punch v2 on (`led.punch_fx.v2`, off by default) the punch (short flash, ring, combo wave) is composed over the strip here,
+    /// With Punch v2 on (`led.punch_fx.v2`, on by default since 8.12) the punch (short flash, ring, combo wave) is composed over the strip here,
     /// with no beat dance under it; a host that draws its own beat layer uses [`Self::render_base`], draws the dance over it and
     /// calls [`Self::punch_v2_compose`] per column.
     pub fn render(&mut self, dt: f32) -> Vec<u8> {

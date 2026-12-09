@@ -302,7 +302,7 @@ impl ArenaScene {
             "flash_guard" => fx.flash_guard.on = v > 0.0,
             "flash_guard_amp" => fx.flash_guard.max_amp = v.clamp(0.05, 1.0),
             "flash_guard_per_sec" => fx.flash_guard.per_sec = v.round().clamp(1.0, 10.0) as u32,
-            // Punch v2 (docs/LEDS.md "Punch v2"; the lab's v2 sliders): `v2` 0 = off, the default
+            // Punch v2 (docs/LEDS.md "Punch v2"; the lab's v2 sliders): `v2` 1 = on, the default since 8.12; 0 = the old punch
             k if k.starts_with("v2") => {
                 if !fx.v2.set(k, v) {
                     return false;
