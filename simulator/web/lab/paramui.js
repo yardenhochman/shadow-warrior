@@ -47,7 +47,7 @@ export const UI = {
     dance: 'W sw', flash: 'W sw', flashFrom: 'W pow dual=flashTo', flashTo: 'W pow dual=flashFrom', rise: 'W sw', ring: 'W sw', riseFrom: 'W pow dual=riseTo', riseTo: 'W pow dual=riseFrom', tier: 'W sw',
     duck: 'L %', duckPad: 'T s', duckRecover: 'T s', duckFrom: 'W pow dual=duckTo', duckTo: 'W pow dual=duckFrom',
     // Punch v2 (punchv2.js)
-    v2: 'W sw !', v2Hold: 'T ms', v2Fade: 'T ms', v2Low: 'L', v2High: 'L', v2WeakLen: 'T u:%', v2Thick: 'L led', v2StrongThick: 'L x', v2Fast: 'T x', v2Level: 'L', v2Trail: 'L led',
+    v2: 'W sw !', v2Hold: 'T ms', v2Fade: 'T ms', v2Low: 'L', v2High: 'L', v2WeakLen: 'T u:%', v2Thick: 'L led', v2Level: 'L', v2Trail: 'L led',
     v2RingFade: 'T ms', v2Height: 'L x', v2KickSize: 'L', v2KickMs: 'T ms', v2FullFrom: 'W', v2FullDim: 'L', v2BeatMs: 'T ms', v2BeatWin: 'W ms', v2ComboN: 'W step u:מכות',
     v2ComboGap: 'W s', v2WaveMs: 'T ms', v2WaveWidth: 'L led', v2WaveLevel: 'L', v2DescCol: 'W sw', v2DescRing: 'W sw', v2DescTable: 'W sw', v2DescSeg: 'W sw',
   },

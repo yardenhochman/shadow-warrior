@@ -11,7 +11,7 @@
 //   5. VARIETY: weak = short dim flash + small kick; medium = flash + one ring; strong = brighter flash + faster, thicker ring + big kick;
 //      on the beat = two rings from both ends that meet in the middle; combo (every N-th punch of a streak) = a wave in the scene's colour, no white.
 //   6. NO DESCENT: the falling rise column, the white ring's way back down and the falling timing segment are off; each has its own switch.
-import { clamp, smooth, riseColour, riseHeight, riseUpSec } from './fxlib.js';
+import { clamp, smooth, riseColour } from './fxlib.js';
 
 export const KINDS = ['weak', 'medium', 'strong', 'beat', 'combo'];
 const G = {
@@ -28,19 +28,17 @@ export const PARAMS = [
   { group: G.flash, key: 'v2Low', label: 'בהירות הבזק חלשה (flash low)', min: 0.05, max: 0.9, step: 0.01, def: 0.35, when: W, help: 'בהירות ההבזק של המכה הכי חלשה, וגם בפס מלא. לעולם לא 1.0.' },
   { group: G.flash, key: 'v2High', label: 'בהירות הבזק חזקה (flash high)', min: 0.05, max: 0.9, step: 0.01, def: 0.68, when: W, help: 'בהירות ההבזק של המכה הכי חזקה. מקסימום 0.9, כדי שלא יסנוור.' },
   { group: G.flash, key: 'v2WeakLen', label: 'אורך הבזק במכה חלשה, % (weak flash length)', min: 20, max: 100, step: 5, def: 60, when: W, help: 'מכה חלשה מבזיקה קצר יותר: האחוז הזה מהאחיזה ומהדעיכה.' },
-  { group: G.ring, key: 'v2Thick', label: 'עובי הטבעת, נורות (ring thickness)', min: 1, max: 10, step: 0.5, def: 3, when: W, help: 'כמה נורות רחבה הטבעת הלבנה במכה בינונית.' },
-  { group: G.ring, key: 'v2StrongThick', label: 'מכה חזקה: עובי ×', min: 1, max: 3, step: 0.1, def: 1.6, when: W, help: 'מכה חזקה מקבלת טבעת עבה יותר בפקטור הזה.' },
-  { group: G.ring, key: 'v2Fast', label: 'מכה חזקה: מהירות ×', min: 1, max: 3, step: 0.1, def: 1.5, when: W, help: 'מכה חזקה מטפסת מהר יותר בפקטור הזה (זמן הטיפוס הרגיל: 0.30 עד 0.16 שניות לפי העוצמה).' },
+  { group: G.ring, key: 'v2Thick', label: 'עובי הטבעת, נורות (ring thickness)', min: 1, max: 10, step: 0.5, def: 3, when: W, help: 'כמה נורות רחבה הטבעת הלבנה (בכל עוצמה).' },
   { group: G.ring, key: 'v2Level', label: 'בהירות הטבעת (ring level)', min: 0.1, max: 1, step: 0.05, def: 0.9, when: W, help: 'בהירות הטבעת הלבנה, מתווספת מעל הריקוד. הטבעת פס דק שבהיר יותר מההבזק (0.35 עד 0.68), ואפשר להנמיך אותה.' },
   { group: G.ring, key: 'v2Trail', label: 'אורך הזנב, נורות (ring trail)', min: 0, max: 40, step: 1, def: 8, when: W, help: 'זנב דועך מתחת לטבעת בזמן העלייה. 0 = בלי זנב.' },
-  { group: G.ring, key: 'v2RingFade', label: 'דעיכה בראש, מ״ש (ring fade at the top)', min: 20, max: 600, step: 10, def: 140, when: W, help: 'בראש העלייה הטבעת נשארת במקומה ונמוגה. היא לא יורדת בחזרה.' },
-  { group: G.ring, key: 'v2Height', label: 'גובה העלייה × (ring height)', min: 0.3, max: 1.2, step: 0.05, def: 1, when: W, help: 'מכפיל את הגובה שהטבעת מגיעה אליו (15% מהפס במכה חלשה עד 95% בחזקה מאוד).' },
+  { group: G.ring, key: 'v2RingFade', label: 'דעיכה בראש, מ״ש (ring fade at the top)', min: 20, max: 600, step: 10, def: 140, when: W, help: 'באמצע הפס (סוף העלייה) הטבעת נשארת במקומה ונמוגה. היא לא יורדת בחזרה.' },
+  { group: G.ring, key: 'v2Height', label: 'גובה העלייה × (ring height)', min: 0.3, max: 1.2, step: 0.05, def: 1, when: W, help: 'מכפיל את הגובה שהטבעת מגיעה אליו, בכל עוצמה. 1 = אמצע הפס (כמו הטבעת שירדה מלמעלה פעם).' },
   { group: G.kick, key: 'v2KickSize', label: 'גודל הבעיטה (kick size)', min: 0, max: 2, step: 0.05, def: 0.6, when: W, help: 'כמה הריקוד מתבהר ומתגבה ברגע המכה (0 = בלי בעיטה). מכה חזקה נותנת את הבעיטה המלאה, חלשה כ-40% ממנה.' },
   { group: G.kick, key: 'v2KickMs', label: 'אורך הבעיטה, מ״ש (kick length)', min: 50, max: 1000, step: 10, def: 300, when: W, help: 'כמה זמן הבעיטה דועכת בחזרה לריקוד הרגיל.' },
   { group: G.full, key: 'v2FullFrom', label: 'מד נחשב מלא מ- (full from)', min: 0.3, max: 1, step: 0.05, def: 0.8, when: W, help: 'מילוי הריקוד מהרמה הזאת ומעלה: ההבזק יורד לבהירות החלשה והעמוד מעומעם.' },
   { group: G.full, key: 'v2FullDim', label: 'עמעום העמוד המלא (full column dim)', min: 0, max: 0.8, step: 0.05, def: 0.2, when: W, help: 'כמה מהריקוד המלא מעומעם כשהמד מלא, כדי שהריקוד ייראה מבעד למכה. 0 = בלי עמעום.' },
-  { group: G.beat, key: 'v2BeatMs', label: 'זמן עד המפגש באמצע, מ״ש (meet time)', min: 100, max: 800, step: 10, def: 300, when: W, help: 'מכה על הביט: שתי טבעות, אחת מכל קצה, נפגשות באמצע הפס בזמן הזה.' },
-  { group: G.beat, key: 'v2BeatWin', label: 'חלון "על הביט", מ״ש (beat window)', min: 0, max: 200, step: 5, def: 0, when: W, help: 'מכה שנוחתת עד כמה מ״ש מביט של שיר שמתנגן באמת נחשבת "על הביט" אוטומטית (בלי ניגון: רק הכפתור "על הביט"). 0 = רק הכפתור.' },
+  { group: G.beat, key: 'v2BeatMs', label: 'זמן עד המפגש באמצע, מ״ש (meet time)', min: 100, max: 800, step: 10, def: 300, when: W, help: 'כמה זמן הטבעת עולה מהתחתית עד גובהה, בכל מכה (בינונית וחזקה). במכה על הביט: שתי טבעות, אחת מכל קצה, נפגשות באמצע הפס בזמן הזה.' },
+  { group: G.beat, key: 'v2BeatWin', label: 'חלון "על הביט", מ״ש (beat window)', min: 0, max: 200, step: 5, def: 0, when: W, help: 'מכה שנוחתת עד כמה מ״ש מביט של שיר שמתנגן באמת נחשבת "על הביט" אוטומטית (בלי ניגון: רק הכפתור "על הביט"). 0 = אף פעם לא אוטומטית: רק הכפתור "על הביט" במעבדה (במשחק עצמו אין כפתור, אז 0 = בלי מכה על הביט).' },
   { group: G.combo, key: 'v2ComboN', label: 'כל מכה מספר N ברצף (combo every N)', min: 2, max: 12, step: 1, def: 5, when: W, help: 'כל N-ית מכה ברצף היא קומבו: גל בצבע הסצנה לאורך כל הפס, בלי לבן.' },
   { group: G.combo, key: 'v2ComboGap', label: 'רווח מקסימלי ברצף, שניות (streak gap)', min: 0.3, max: 3, step: 0.1, def: 1.2, when: W, help: 'מכה שבאה אחרי יותר מהזמן הזה מהקודמת פותחת רצף חדש.' },
   { group: G.combo, key: 'v2WaveMs', label: 'זמן הגל, מ״ש (wave time)', min: 150, max: 1500, step: 10, def: 500, when: W, help: 'כמה זמן לוקח לגל לעבור את כל הפס.' },
@@ -156,9 +154,9 @@ export function addRings(out, n, t, pu, kind, p, fp) {
   try { return ringInto(g, n, a, pu, kind, p); } finally { for (let i = 0; i < out.length; i++) if (g[i] > 0) out[i] = Math.min(1, out[i] + g[i]); }
 }
 function ringInto(out, n, a, pu, kind, p) {
-  const k = clamp((pu.intensity ?? pu.power ?? 0) / 100, 0, 1), strong = kind === 'strong', fade = p.v2RingFade / 1000, lvl = p.v2Level * (0.75 + 0.25 * k);
-  const th = p.v2Thick * (strong ? p.v2StrongThick : 1), half = th / 2, tr = p.v2Trail;
-  const tu = kind === 'beat' ? p.v2BeatMs / 1000 : riseUpSec(k) / (strong ? p.v2Fast : 1);
+  const k = clamp((pu.intensity ?? pu.power ?? 0) / 100, 0, 1), fade = p.v2RingFade / 1000, lvl = p.v2Level * (0.75 + 0.25 * k);
+  const half = p.v2Thick / 2, tr = p.v2Trail;
+  const tu = p.v2BeatMs / 1000;   // one ring look for every power (Yarden 9.12: the ring that came down from the top looked better): v2BeatMs to the middle, eased out; the power shows in the brightness, the flash and the kick
   const u = clamp(a / tu, 0, 1), alive = a < tu ? 1 : 1 - smooth((a - tu) / fade);
   if (alive <= 0) return;
   if (kind === 'beat') {
@@ -167,7 +165,7 @@ function ringInto(out, n, a, pu, kind, p) {
     addBand(out, n, hi, half, -1, lvl * alive * smooth(lo / (half + 1)), tr);   // the top ring comes in from the other end (its trail is above it)
     return;
   }
-  const h = Math.min(1, riseHeight(k) * p.v2Height) * (n - 1), pos = h * ease(u);
+  const h = Math.min(1, 0.5 * p.v2Height) * (n - 1), pos = h * ease(u);
   addBand(out, n, pos, half, 1, lvl * alive * smooth(pos / (half + 1)), tr);
 }
 /** The combo's wave: a soft band in the scene's colour that crosses the whole strip from LED 0 to the top in v2WaveMs (no white): it mixes the dance toward the colour. */

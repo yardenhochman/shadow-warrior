@@ -3,7 +3,7 @@
 //!
 //! "The white flash is over the top and will dazzle players, and when the meter is full the beat dance is almost invisible."
 //! A punch owns the WHOLE strip for at most about 90 ms (a short flash, 0.35..0.68 of white, never 1.0); after that it lives on
-//! THROUGH the dance: a thin white ring climbs the strip (the dance shows above and below it) and fades out AT THE TOP, the dance
+//! THROUGH the dance: a thin white ring climbs from LED 0 to the middle (the dance shows above and below it) and fades out THERE, the dance
 //! is kicked (brighter and taller for 300 ms) instead of ducked, and a full meter dims the dance column a little so it shows through
 //! the flash. Five kinds, decided by the punch and never at random: weak, medium, strong, on the beat (two rings from both ends that
 //! meet in the middle) and combo (every 5th punch of a streak: a wave in the scene's colour, no white). Nothing descends after the
@@ -25,8 +25,8 @@ use crate::layer::Punch;
 use crate::math::DetMath;
 
 /// The keys [`PunchV2Look::set`] knows (`led.punch_fx`, the lab's `v2*` params).
-pub const V2_KEYS: [&str; 26] = [
-    "v2", "v2_hold", "v2_fade", "v2_low", "v2_high", "v2_weak_len", "v2_thick", "v2_strong_thick", "v2_fast", "v2_level", "v2_trail", "v2_ring_fade", "v2_height",
+pub const V2_KEYS: [&str; 24] = [
+    "v2", "v2_hold", "v2_fade", "v2_low", "v2_high", "v2_weak_len", "v2_thick", "v2_level", "v2_trail", "v2_ring_fade", "v2_height",
     "v2_kick_size", "v2_kick_ms", "v2_full_from", "v2_full_dim", "v2_beat_ms", "v2_beat_win", "v2_combo_n", "v2_combo_gap", "v2_wave_ms", "v2_wave_width",
     "v2_wave_level", "v2_desc_seg", "v2_desc_table",
 ];
@@ -47,11 +47,8 @@ pub struct PunchV2Look {
     pub low: f32,
     pub high: f32,
     pub weak_len: f32,
-    /// Ring: width in LEDs of a medium punch's, the strong one's factor, how much faster a strong punch climbs, brightness, trail LEDs,
-    /// ms the ring fades at the top, factor on the height it reaches.
+    /// Ring: width in LEDs, brightness, trail LEDs, ms the ring fades where it ends, factor on the height it reaches (1 = the middle of the strip).
     pub thick: f32,
-    pub strong_thick: f32,
-    pub fast: f32,
     pub level: f32,
     pub trail: f32,
     pub ring_fade_ms: f32,
@@ -86,8 +83,6 @@ impl Default for PunchV2Look {
             high: 0.68,
             weak_len: 60.0,
             thick: 3.0,
-            strong_thick: 1.6,
-            fast: 1.5,
             level: 0.9,
             trail: 8.0,
             ring_fade_ms: 140.0,
@@ -123,8 +118,6 @@ impl PunchV2Look {
             "v2_high" => self.high = v.clamp(0.05, 0.9),
             "v2_weak_len" => self.weak_len = v.clamp(20.0, 100.0),
             "v2_thick" => self.thick = v.clamp(1.0, 10.0),
-            "v2_strong_thick" => self.strong_thick = v.clamp(1.0, 3.0),
-            "v2_fast" => self.fast = v.clamp(1.0, 3.0),
             "v2_level" => self.level = v.clamp(0.1, 1.0),
             "v2_trail" => self.trail = v.clamp(0.0, 40.0),
             "v2_ring_fade" => self.ring_fade_ms = v.clamp(20.0, 600.0),
@@ -419,12 +412,13 @@ impl PunchV2 {
         if a < 0.0 {
             return;
         }
-        let strong = h.kind == Kind::Strong;
         let fade = l.ring_fade_ms / 1000.0;
         let lvl = l.level * (0.75 + 0.25 * h.k);
-        let half = l.thick * if strong { l.strong_thick } else { 1.0 } / 2.0;
+        let half = l.thick / 2.0;
         let tr = l.trail;
-        let tu = if h.kind == Kind::Beat { l.beat_ms / 1000.0 } else { rise_up_sec(h.k) / if strong { l.fast } else { 1.0 } };
+        // One ring look for every power (Yarden 9.12: the ring that came down from the top looked better than the one that rises): `beat_ms`
+        // to the middle, eased out; the power shows in the brightness, the flash and the kick, not in the ring's speed or width.
+        let tu = l.beat_ms / 1000.0;
         let u = (a / tu).clamp(0.0, 1.0);
         let alive = if a < tu { 1.0 } else { 1.0 - smooth((a - tu) / fade) };
         if alive <= 0.0 {
@@ -438,7 +432,7 @@ impl PunchV2 {
             add_band(&mut g, n, lo, half, 1.0, amp, tr);
             add_band(&mut g, n, hi, half, -1.0, amp, tr);
         } else {
-            let top = (rise_height(h.k) * l.height).min(1.0) * (n as f32 - 1.0);
+            let top = (0.5 * l.height).min(1.0) * (n as f32 - 1.0);
             let pos = top * ease(u);
             add_band(&mut g, n, pos, half, 1.0, lvl * alive * smooth(pos / (half + 1.0)), tr);
         }
@@ -486,15 +480,6 @@ fn smooth(x: f32) -> f32 {
 
 fn ease(u: f32) -> f32 {
     1.0 - (1.0 - u) * (1.0 - u)
-}
-
-/// Seconds a rise of power `k` (0..1) climbs and the height it reaches (fraction of the strip): the rise column's own numbers (`fxlib.js`).
-fn rise_up_sec(k: f32) -> f32 {
-    0.30 - 0.14 * k
-}
-
-fn rise_height(k: f32) -> f32 {
-    0.15 + 0.80 * k
 }
 
 /// Ring weight at distance `d` LEDs from its centre: 1 inside, a soft fall to 0 (ring.js core, soft .5).
@@ -632,6 +617,47 @@ mod tests {
         let (k, with_win) = picture(look, Some(10.0));
         assert_eq!(k, Kind::Beat, "a window brings the beat kind back");
         assert_ne!(with_win, off);
+    }
+
+    #[test]
+    fn the_rising_ring_is_the_old_descending_ring_mirrored_at_every_power() {
+        // Yarden 9.12: the ring that came down from the top (the beat kind's upper ring) looked better than the rising one; the rising ring is now that ring from LED 0.
+        let run = |power: f32, beat: Option<f32>| {
+            let mut look = PunchV2Look::default();
+            assert!(look.set("v2_beat_win", 60.0));
+            let mut p = PunchV2::new(look, Guard { on: false, max_amp: 0.6, per_sec: 3 });
+            let mut hit = punch(power, 1, power >= 70.0);
+            hit.beat_ms = beat;
+            p.advance(DT, &[hit], 1.0);
+            let mut frames = Vec::new();
+            for _ in 0..60 {
+                p.advance(DT, &[], 1.0);
+                frames.push(dark(&p));
+            }
+            frames
+        };
+        for power in [45.0, 55.0, 90.0] {
+            let (normal, beat) = (run(power, Some(400.0)), run(power, Some(10.0)));
+            let mut head_prev = -1.0f32;
+            let mut ring_frames = 0;
+            for (a, b) in normal.iter().zip(&beat) {
+                if a.iter().all(|v| (v - a[0]).abs() < 1e-6) {
+                    continue; // the whole-strip flash (the beat kind's differs only in the dance kick, not in the flash)
+                }
+                for i in 0..85 {
+                    let (up, down) = (a[i * 3], b[(N - 1 - i) * 3]);
+                    assert!((up - down).abs() < 1e-4, "power {power} LED {i}: the rising ring {up} vs the old descending ring mirrored {down}");
+                }
+                let top = (0..N).rev().find(|&i| a[i * 3] > 0.3);
+                if let Some(t) = top {
+                    ring_frames += 1;
+                    assert!(t as f32 >= head_prev - 3.0, "power {power}: the ring's top moved down ({head_prev} -> {t})"); // the fade at the middle dims the soft edge a LED or two
+                    head_prev = head_prev.max(t as f32);
+                    assert!(t <= 92, "power {power}: the ring ends at the middle, top {t}");
+                }
+            }
+            assert!(ring_frames >= 15, "power {power}: {ring_frames} frames show the ring (60 fps: about 0.3 s up + fade)");
+        }
     }
 
     #[test]

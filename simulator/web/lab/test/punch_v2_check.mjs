@@ -176,10 +176,10 @@ for (const k of Object.keys(KINDS)) dark[k] = run(NEW, 'punch', {}, one(k), { fr
   const ringOnly = (res) => res.filter((f) => f.t > T0 + 0.095), maxTop = (res) => Math.max(...ringOnly(res).map((f) => topLit(f.F)));
   const tu = (k) => 0.30 - 0.14 * k;
   const t95 = (res) => ringOnly(res).find((f) => topLit(f.F) >= 0.9 * maxTop(res)).t - T0;
-  check(maxTop(d('strong')) > maxTop(d('medium')) && t95(d('strong')) < t95(d('medium')), `strong climbs higher (${maxTop(d('strong'))} vs ${maxTop(d('medium'))}) and faster (${(t95(d('strong')) * 1000).toFixed(0)} vs ${(t95(d('medium')) * 1000).toFixed(0)} ms to 90 %)`);
+  check(Math.abs(maxTop(d('strong')) - maxTop(d('medium'))) <= 1 && Math.abs(t95(d('strong')) - t95(d('medium'))) < 0.04 && maxTop(d('strong')) >= 85 && maxTop(d('strong')) <= 95, `strong and medium share one ring look (Yarden 9.12): same height (${maxTop(d('strong'))} vs ${maxTop(d('medium'))}, the middle of the strip) and the same speed (${(t95(d('strong')) * 1000).toFixed(0)} vs ${(t95(d('medium')) * 1000).toFixed(0)} ms to 90 %)`);
   const widthMid = (res) => { const f = res.find((x) => x.t > T0 + 0.13 && x.t < T0 + 0.25 && topLit(x.F) > 30); return f ? litCount(f.F, 0.5) : 0; };
-  const thin = run(NEW, 'punch', P({ v2Trail: 0 }), one('medium'), { frames: 140, park: 0 }), thick = run(NEW, 'punch', P({ v2Trail: 0, v2StrongThick: 1.6 }), one('strong'), { frames: 140, park: 0 });
-  check(widthMid(thick) > widthMid(thin), `strong ring is thicker than medium (${widthMid(thick)} vs ${widthMid(thin)} LEDs above 0.5, no trail)`);
+  const thin = run(NEW, 'punch', P({ v2Trail: 0 }), one('medium'), { frames: 140, park: 0 }), thick = run(NEW, 'punch', P({ v2Trail: 0 }), one('strong'), { frames: 140, park: 0 });
+  check(widthMid(thick) === widthMid(thin), `strong ring is as wide as medium (${widthMid(thick)} vs ${widthMid(thin)} LEDs above 0.5, no trail)`);
   const rt = run(NEW, 'punch', P({ v2Thick: 8, v2Trail: 0 }), one('medium'), { frames: 140, park: 0 });
   check(widthMid(rt) > widthMid(thin) + 2, `thickness slider: 8 LED ring is wider than 3 (${widthMid(rt)} vs ${widthMid(thin)})`);
   // beat: two rings, meet in the middle

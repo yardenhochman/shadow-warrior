@@ -169,7 +169,7 @@ const at = (ms, fps = 240) => Math.round((ms / 1000) * fps);
 {
   const panics = [];
   const guard = (what, f) => { try { return f(); } catch (e) { if (e instanceof WebAssembly.RuntimeError || /unreachable|panicked/.test(String(e?.message))) panics.push(`${what}: ${e}`); return undefined; } };
-  const KEYS = ['v2', 'v2_hold', 'v2_fade', 'v2_low', 'v2_high', 'v2_weak_len', 'v2_thick', 'v2_strong_thick', 'v2_fast', 'v2_level', 'v2_trail', 'v2_ring_fade', 'v2_height', 'v2_kick_size', 'v2_kick_ms', 'v2_full_from', 'v2_full_dim', 'v2_beat_ms', 'v2_beat_win', 'v2_combo_n', 'v2_combo_gap', 'v2_wave_ms', 'v2_wave_width', 'v2_wave_level', 'v2_desc_seg', 'v2_desc_table'];
+  const KEYS = ['v2', 'v2_hold', 'v2_fade', 'v2_low', 'v2_high', 'v2_weak_len', 'v2_thick', 'v2_level', 'v2_trail', 'v2_ring_fade', 'v2_height', 'v2_kick_size', 'v2_kick_ms', 'v2_full_from', 'v2_full_dim', 'v2_beat_ms', 'v2_beat_win', 'v2_combo_n', 'v2_combo_gap', 'v2_wave_ms', 'v2_wave_width', 'v2_wave_level', 'v2_desc_seg', 'v2_desc_table'];
   const VALUES = [NaN, Infinity, -Infinity, -1, -1e30, 0, 1e-30, 0.5, 1, 2.5, 1e30, '1', '0.5', 'abc', '', null, undefined, {}, [], [3], true, false];
   let tried = 0, rejected = 0, finiteOk = true;
   for (const k of KEYS) for (const v of VALUES) {

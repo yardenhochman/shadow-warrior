@@ -116,7 +116,7 @@ for (const [name, c] of KINDS) {
 }
 // the sliders: a changed one reaches the renderer (a key wired to the wrong field fails), each at a non-default value
 {
-  const sliders = { v2Hold: 80, v2Fade: 10, v2Low: 0.2, v2High: 0.9, v2WeakLen: 100, v2Thick: 6, v2StrongThick: 2.5, v2Fast: 2, v2Level: 0.6, v2Trail: 20, v2RingFade: 400, v2Height: 0.6, v2KickSize: 1.4, v2KickMs: 600, v2FullFrom: 0.5, v2FullDim: 0.6, v2BeatMs: 500, v2BeatWin: 5, v2ComboN: 3, v2ComboGap: 0.3, v2WaveMs: 900, v2WaveWidth: 70, v2WaveLevel: 0.5 };
+  const sliders = { v2Hold: 80, v2Fade: 10, v2Low: 0.2, v2High: 0.9, v2WeakLen: 100, v2Thick: 6, v2Level: 0.6, v2Trail: 20, v2RingFade: 400, v2Height: 0.6, v2KickSize: 1.4, v2KickMs: 600, v2FullFrom: 0.5, v2FullDim: 0.6, v2BeatMs: 500, v2BeatWin: 5, v2ComboN: 3, v2ComboGap: 0.3, v2WaveMs: 900, v2WaveWidth: 70, v2WaveLevel: 0.5 };
   for (const [k, v] of Object.entries(sliders)) {
     const d = both({ script: [[3, 85], [27, 55], [51, 40], [75, 90, { beat: true }], [99, 70], [123, 30]], frames: 300, overrides: { [k]: v } });
     check(d.worst <= TOL, `slider ${k} = ${v}: renderer follows the lab, worst diff ${d.worst.toExponential(2)}${d.worst > TOL ? ` at ${d.worstAt}` : ''}`);
