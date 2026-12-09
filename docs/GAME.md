@@ -252,8 +252,11 @@ One energy bar, **1000 points**.
     look, and it stays there while the punching goes on. **It rests at 80 % of the strip, not 100 %** (Yarden 9.12: "never fill the bar
     all the way with the dancing lights, because then you can't see them; at most 80% or so; while dancing it's fine if they fill
     momentarily, just not stay full for seconds"): between beats the glow sits at 0.8 (`meter::REST_HEIGHT`: `floor`, `danceFightLo`
-    and `danceFightLoPunch`), and the beats and kicks still lift it to the top for a moment. In the instruments mode (`drum_hits` 2)
-    the melody column's glow is scaled x1.6 by the wave table, so it can still stay near the top while a melody plays. At full it keeps pumping on the beat but never goes dark: between beats it stays at
+    and `danceFightLoPunch`), and the beats and kicks still lift it to the top for a moment. Measured on the strip the rig shows (the
+    per-LED max over the five columns) in the instruments mode (`drum_hits` 2, the default): resting height 0.83, above 0.85 for at most
+    0.1-0.2 s at a time, the top LED lit in about a third of the frames and never for more than 0.27 s in a row, peaks 0.95 (the first
+    round left the melody column, scaled x1.6, at 0.96-1.0 and the strip above 0.85 for 1-5 s: the glow followed a hit's whole slowly
+    fading strength; now only the part above `liftKnee` 0.4 lifts it, `meter::LIFT_KNEE`, `REACH_FULL`). At full it keeps pumping on the beat but never goes dark: between beats it stays at
     `led.fullstrip_min_lit` (0.6) of the beat's brightness, and in dance mode the columns the pattern leaves dark glow at that
     level too. After the last punch it holds 1.25 s, then shrinks smoothly; it is back to the lower part
     `led.fullstrip_drain_sec` (4 s) after the last punch. Growth and drain are eased (smoothstep), no jumps; it ducks less around

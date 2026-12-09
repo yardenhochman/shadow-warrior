@@ -36,8 +36,9 @@ export const params = [
   { group: G_FOLLOW, key: 'ease', label: 'החלקת המילוי (smoothstep, 0 לא, 1 כן)', min: 0, max: 1, step: 1, def: 1, names: ['ליניארי', 'smoothstep'], help: 'במשחק הרמה עוברת smoothstep כך שהגדילה והריקון מתחילים ונגמרים בעדינות.' },
   ...ranges('h', G_H),
   { group: G_H, key: 'floorT', label: 'רצפת האור (floor) ביעד', min: 0, max: 1, step: 0.01, def: 0.8, help: 'הגובה שהאור נח בו בין ביטים כשהפס מלא (1 = עד הראש, ואז לא רואים את הריקוד). הביטים והקיקים עדיין מגיעים לראש לרגע. במשחק: 0.8 (REST_HEIGHT, 9.12).' },
-  { group: G_H, key: 'reachT', label: 'כמה גבוה מגיע הגל (reach) ביעד', min: 0, max: 1, step: 0.01, def: 0.15 },
+  { group: G_H, key: 'reachT', label: 'כמה גבוה מגיע הגל (reach) ביעד', min: 0, max: 1, step: 0.01, def: 0.45, help: 'בסגנונות הגל (תופים 0-2): כמה מרים הגל מעל הרצפה מכה חזקה מאוד, אחרי שהברך (liftKnee) כבר ירדה ממנה. במשחק: 0.45 (REACH_FULL, 9.12), כדי שמכה חזקה עדיין מגיעה לראש.' },
   { group: G_H, key: 'boostReachT', label: 'גובה נוסף במכה (boostReach) ביעד', min: 0, max: 1, step: 0.01, def: 0.15 },
+  { group: G_H, key: 'liftKneeT', label: 'ברך ההרמה (liftKnee) ביעד', min: 0, max: 1, step: 0.01, def: 0.4, help: 'בסגנונות הגל (תופים 0-2): רק החלק של עוצמת המכה שמעל הערך הזה מרים את האור מעל הרצפה. 0 = כל העוצמה מרימה: הזנב הארוך של הדעיכה (בעיקר בעמודת הלחן) החזיק את הפס כמעט מלא שניות. במשחק: 0.4 (LIFT_KNEE, 9.12).' },
   ...ranges('pump', G_PUMP),
   { group: G_PUMP, key: 'pumpT', label: 'עומק הפעימה (pump) ביעד', min: 0, max: 1, step: 0.01, def: 1 },
   { group: G_PUMP, key: 'kickHT', label: 'גובה הקיק (kickH) ביעד', min: 0, max: 1, step: 0.01, def: 0.6 },
@@ -72,7 +73,7 @@ export const growth = (p, key, bg) => (p[`${key}On`] > 0 ? (p[`${key}To`] > p[`$
 /** The beat-style fields at `bg` (meter.rs beat_targets with this tab's targets and ranges): [[field, target, group]]. */
 export function targets(p) {
   const m = p.minLit;
-  return [['floor', p.floorT, 'h'], ['reach', p.reachT, 'h'], ['boostReach', p.boostReachT, 'h'], ['rest', m * p.restMul, 'rest'], ['pump', p.pumpT, 'pump'], ['kickH', p.kickHT, 'pump'], ['zoneTint', p.zoneTintT, 'col'],
+  return [['floor', p.floorT, 'h'], ['reach', p.reachT, 'h'], ['boostReach', p.boostReachT, 'h'], ['liftKnee', p.liftKneeT, 'h'], ['rest', m * p.restMul, 'rest'], ['pump', p.pumpT, 'pump'], ['kickH', p.kickHT, 'pump'], ['zoneTint', p.zoneTintT, 'col'],
     ['danceFightLo', p.danceLoT, 'dance'], ['danceFightHi', p.danceHiT, 'dance'], ['danceFightLoPunch', p.danceLoT, 'dance'], ['danceFightDim', p.danceDimT, 'dance'], ['danceFightBeatDim', m, 'dance'], ['danceFightBed', m * p.danceBedT, 'dance']];
 }
 class Envelope {   // meter.rs BackgroundEnvelope with this tab's constants

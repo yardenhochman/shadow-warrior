@@ -12,7 +12,7 @@ for (const minLit of [0, 0.3, 0.6, 1]) {
   const rust = Object.fromEntries(w.meter_beat_targets(minLit).map((s) => { const [k, v] = s.split('='); return [k, Number(v)]; }));
   const js = Object.fromEntries(fx.targets({ ...D, minLit }).map(([k, v]) => [k, v]));
   const keys = Object.keys(rust);
-  check(keys.length === 13 && keys.every((k) => Math.abs(rust[k] - js[k]) < 1e-5) && Object.keys(js).length === keys.length, `min_lit ${minLit}: the 13 targets equal the game's (${keys.map((k) => `${k}=${rust[k].toFixed(2)}`).slice(0, 4).join(' ')} ...)`);
+  check(keys.length === 14 && keys.every((k) => Math.abs(rust[k] - js[k]) < 1e-5) && Object.keys(js).length === keys.length, `min_lit ${minLit}: the 14 targets equal the game's (${keys.map((k) => `${k}=${rust[k].toFixed(2)}`).slice(0, 4).join(' ')} ...)`);
 }
 // 2. the follower: punch power P every `every` s for `secs` s, then silence; JS background = Rust meter_background() every frame
 function follow(power, every, secs, total, over = {}) {

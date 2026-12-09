@@ -3,9 +3,11 @@
 // (own wasm instance, seeded Math.random, a fake clock) through the sim's real BrainLeds and live.js stripFrame (layout 'one' = what the real strip gets: the per-LED
 // max over the five columns). Nothing live: no bridge, no ports, no audio.
 //   node simulator/web/test/verify_9dec_frames.mjs            (VERIFY_DUMP=<dir> keeps the new build's wire frames for verify_9dec_wire.mjs)
-// Status at 9469b86 (the verifier's run of 9.12): everything passes except the two drums 2 (instruments, the engine's default drum_hits) dance checks: measured on the strip (the live engine's
-// layout is 'one', every LED is the max over the five columns) the tallest column (the middle one, 0.96-1.0) keeps the dance at 0.82-0.91 at rest and above 0.85 for 1-5 s of a 3 s..6 s punching window on most song
-// positions (the median column, which dance_rest80.mjs measures, rests at 0.83-0.84). Those two FAIL lines are the defect, not a test problem. The idle/warming frames after a pinned fight with moments + a song + the
+// History: at 9469b86 (the verifier's run of 9.12) everything passed except the two drums 2 (instruments, the engine's default drum_hits) dance checks: measured on the strip (the live engine's
+// layout is 'one', every LED is the max over the five columns) the tallest column (the middle, melody one, 0.96-1.0) kept the dance at 0.82-0.91 at rest and above 0.85 for 1-5 s of a 3 s..6 s punching window on most song
+// positions, and a dim glow >= 15 % reached the top LED the whole time (dance_rest80.mjs then measured the median column, 0.83-0.84, and so hid it). Cause: the wave glow's height followed a hit's whole, slowly
+// decaying strength (floor + hit x (reach + boostReach) x column factor, x1.6 on the melody column), so some column was always above its floor. Fixed by the beat style field `liftKnee` (meter::LIFT_KNEE 0.4: only
+// the part of a hit above it lifts the glow) with `reach` 0.45 at a full strip. Now all lines pass, plus the top-LED check (dark between beats). The idle/warming frames after a pinned fight with moments + a song + the
 // fight-start opening differ (the beat layer's colour tint outlives the fight); reported as info (LIMIT).
 // A bug this still misses: what the bridge's gamma / WLED does to those bytes (verify_9dec_wire.mjs sends them through a scratch bridge into a fake WLED sink), and a
 // page under load (frames here are rendered at an exact 30 fps).
@@ -44,7 +46,7 @@ if (process.argv[2] === '--child') {
     b.r.punch_v2_compose = (c, base, a) => { (fr ??= [])[c] = { base: Float32Array.from(base), dance: Float32Array.from(a) }; return orig(c, base, a); };
     b.beat.s = { ...beatStyle('stronger'), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth }; b.beat.drums = sc.drums;
     const rig = { n: N, cols: Array.from({ length: 5 }, () => new Float32Array(N * 3)) }, f = new Uint8Array(N * 3);
-    const res = { h50: [], h15: [], medcol: [], cov: [], hash: [], bg: [], frames: sc.keep ? [] : null };
+    const res = { h50: [], h15: [], medcol: [], cov: [], hash: [], bg: [], top: [], frames: sc.keep ? [] : null };
     b.__t = 0; let next = sc.first ?? 0.1;
     const total = Math.round(sc.secs / DT0);
     for (let k = 0; k < total; k++) {
@@ -57,6 +59,7 @@ if (process.argv[2] === '--child') {
       for (let c = 0; c < 5; c++) { let pk = 0; const e = new Float32Array(N); for (let i = 0; i < N; i++) { e[i] = Math.max(0, lum(fr[c].dance, i) - lum(fr[c].base, i)); d[i] = Math.max(d[i], e[i]); pk = Math.max(pk, e[i]); } let t = -1; if (pk >= 0.15) for (let i = 0; i < N; i++) if (e[i] >= pk / 2) t = i; colH.push((t + 1) / N); }
       let pk = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, d[i]);
       let t50 = -1, t15 = -1; for (let i = 0; i < N; i++) { if (pk >= 0.15 && d[i] >= pk / 2) t50 = i; if (d[i] >= 0.15) t15 = i; }
+      res.top.push(d[N - 1]); // the dance's own light on the top LED of the strip (per-LED max over the columns)
       res.h50.push((t50 + 1) / N); res.h15.push((t15 + 1) / N); colH.sort((x, y) => x - y); res.medcol.push(colH[2]);
       stripFrame(rig, N, false, f, 'one', null);
       let lit = 0; for (let i = 0; i < N; i++) if (Math.max(f[i * 3], f[i * 3 + 1], f[i * 3 + 2]) > 25.5) lit++;
@@ -210,7 +213,7 @@ for (const drums of [2, 3]) {
   const rows = [];
   for (const every of [0.15, 0.2, 0.3, 0.6]) for (const power of [30, 60, 100]) {
     const k = `dance d${drums} e${every} p${power} loud`, o = OLD[k], n = NEW[k];
-    const m = (A) => { const h = A.h50.slice(FROM, TO), v = A.h15.slice(FROM, TO); return { rest: Math.min(...h), rest15: Math.min(...v), peak: Math.max(...A.h50.slice(FROM, TO)), run85: longest(A.h50, 0.85, FROM), run85b: longest(A.h50.slice(0, TO), 0.85, FROM), run15: longest(A.h15.slice(0, TO), 0.9, FROM), bg: A.bg[Math.round(5 * FPS)], medRest: Math.min(...A.medcol.slice(FROM, TO)), cov95: longest(A.cov.slice(0, TO), 0.95, FROM) }; };
+    const m = (A) => { const h = A.h50.slice(FROM, TO), v = A.h15.slice(FROM, TO); return { rest: Math.min(...h), rest15: Math.min(...v), peak: Math.max(...A.h50.slice(FROM, TO)), run85: longest(A.h50, 0.85, FROM), run85b: longest(A.h50.slice(0, TO), 0.85, FROM), run15: longest(A.h15.slice(0, TO), 0.9, FROM), bg: A.bg[Math.round(5 * FPS)], medRest: Math.min(...A.medcol.slice(FROM, TO)), cov95: longest(A.cov.slice(0, TO), 0.95, FROM), topLit: A.top.slice(FROM, TO).filter((x) => x >= 0.15).length / (TO - FROM), topRun: longest(A.top.slice(0, TO), 0.15, FROM), topMax: Math.max(...A.top.slice(FROM, TO)) }; };
     rows.push({ every, power, o: m(o), n: m(n) });
   }
   for (const r of rows) info(`drums ${drums} every ${r.every} p${r.power}: BASE rest ${r.o.rest.toFixed(2)} run>0.85 ${r.o.run85.toFixed(0)}ms | NEW rest(50%) ${r.n.rest.toFixed(3)} rest(any light) ${r.n.rest15.toFixed(3)} medcol-rest ${r.n.medRest.toFixed(3)} peak ${r.n.peak.toFixed(3)} run>0.85 ${r.n.run85.toFixed(0)}ms (dance-any>0.9: ${r.n.run15.toFixed(0)}ms, final strip >95% lit: ${r.n.cov95.toFixed(0)}ms) bg ${r.n.bg.toFixed(2)}`);
@@ -224,6 +227,12 @@ for (const drums of [2, 3]) {
   if (drums === 2) check(worstRun <= 330, `drums ${drums}: NEW longest run of frames with the dance above 0.85 <= ~300 ms in all 12 (worst ${worstRun.toFixed(0)} ms)`);
   else { check(worstRun <= 600, `drums ${drums}: NEW longest run of frames with the dance above 0.85 is momentary (<= 600 ms; worst ${worstRun.toFixed(0)} ms: a beat pump, brief says ~300 ms)`); info(`drums ${drums}: strict reading: worst run above 0.85 is ${worstRun.toFixed(0)} ms against the brief's ~300 ms`); }
   check(minPeak >= (drums === 2 ? 0.95 : 0.9), `drums ${drums}: peaks still reach the top (lowest per-scenario peak ${minPeak.toFixed(3)})`);
+  // 9.12 second round: the TOP LED. A dim glow of >= 15 % on the top LED the whole time is what made the bar look filled (the 50 % measure above hides it): the top LED may light on
+  // a beat but must be dark between beats: lit in at most half of the frames and never for more than ~400 ms in a row (BASE: lit 96-100 % of the frames, 3.1 s in a row on the loud part).
+  const topLit = Math.max(...rows.map((r) => r.n.topLit)), topRun = Math.max(...rows.map((r) => r.n.topRun)), baseTop = Math.min(...rows.map((r) => r.o.topLit));
+  info(`drums ${drums}: top LED (dance light >= 15 %): lit in at most ${(topLit * 100).toFixed(0)} % of the frames of 3..6.1 s (BASE at least ${(baseTop * 100).toFixed(0)} %), longest lit run ${topRun.toFixed(0)} ms, brightest ${Math.max(...rows.map((r) => r.n.topMax)).toFixed(2)}`);
+  if (drums === 2) check(baseTop >= 0.5, `drums ${drums}: BASE lights the top LED in most frames (lowest share ${baseTop.toFixed(2)}): the measure sees the complaint`);
+  check(topLit <= 0.5 && topRun <= 400, `drums ${drums}: NEW top LED dark between beats: lit in <= 50 % of the frames (worst ${topLit.toFixed(2)}) and <= 400 ms in a row (worst ${topRun.toFixed(0)} ms) in all 12`);
   const n0 = NEW[`dance d${drums} nopunch`], o0 = OLD[`dance d${drums} nopunch`];
   check(same(n0.hash, o0.hash), `drums ${drums}: no punches: all ${n0.hash.length} strip frames byte-identical to ${BASE}`);
   const ns = NEW[`dance d${drums} single`], os_ = OLD[`dance d${drums} single`], fd = firstDiff(ns.hash, os_.hash);

@@ -70,6 +70,7 @@ export const BEAT_STYLE = {
   floor: 0.16,        // share of the column the lower lights cover at rest
   reach: 0.12,        // extra height on a full beat
   boostReach: 0.30,   // extra height on a full beat at full boost
+  liftKnee: 0,        // wave modes: the glow's height only follows a beat/hit strength above this (0 = all of it; the activity meter raises it so a full strip rests at floor and only strong hits lift it, Yarden 9.12)
   rest: 0.06,         // light between beats (keeps the lower lights "on")
   pump: 0.55,         // brightness of a full beat
   boostGain: 0.9,     // pump x (1 + boostGain x boost)
@@ -380,7 +381,7 @@ export class BeatLayer {
       const col = zone ? ZONE_COLOR[zone].map((x, j) => x * (1 - s.zoneTint) + tc[j] * s.zoneTint) : tc;
       const zr = zone === 'mel' ? 1.6 : zone === 'hat' ? 0.6 : 1;
       const kc = zone ? Math.max(s.zoneBeat * this.kick[c], this.ze[c] * (zone === 'hat' ? s.hat : zone === 'mel' ? s.mel : 0.85)) : this.kick[c];
-      const h = s.floor + kc * (s.reach + s.boostReach * Math.min(1, boost)) * zr; // top of the glow, share of the column
+      const h = s.floor + Math.max(0, kc - (s.liftKnee ?? 0)) * (s.reach + s.boostReach * Math.min(1, boost)) * zr; // top of the glow, share of the column (only the part of kc above liftKnee lifts it)
       const lvl = ((part === 'drums' ? 0 : s.rest) + s.pump * kc) * gain;
       const inner = Math.abs(c - (k - 1) / 2) <= k / 4;
       const hi = Math.min(n, Math.ceil((h + s.edge) * n) + 1);

@@ -16,6 +16,7 @@ import { FightState, fxRowsOf, maxExtraOf, fxTableParams, sceneCols, sceneHues, 
 import { EFFECTS } from '../tierset.js';
 import { StripPipe } from '../pipeline.js';
 import { scorePunch } from '../../js/scoring.js';
+import { patchOldTreeLiftKnee } from './rest80_patch.mjs';
 import { defaults } from '../../js/config.js';
 import * as FIGHT from '../effects/fight.js';
 import * as PUNCH from '../effects/punch.js';
@@ -206,6 +207,7 @@ try {
   const oldMeter = join(base, 'meter.js'); let oldSrc = readFileSync(oldMeter, 'utf8');
   for (const k of ['floor', 'danceFightLo', 'danceFightLoPunch']) { const next = oldSrc.replace(`['${k}', 1]`, `['${k}', Math.fround(0.8)]`); if (next === oldSrc) throw new Error(`old meter.js has no ['${k}', 1] target to patch`); oldSrc = next; }
   writeFileSync(oldMeter, oldSrc);
+  patchOldTreeLiftKnee(dir); // 9.12 second round: the wave glow's liftKnee / reach 0.45 at a full meter (not under test here either)
   OLDTREE = { meter: await import(join(base, 'meter.js')), fight: await import(join(base, 'effects/fight.js')), punch: await import(join(base, 'effects/punch.js')), rise: await import(join(base, 'effects/rise.js')),
     flash: await import(join(base, 'effects/flash.js')), tierfx: await import(join(base, 'effects/tierfx.js')) };
 } catch (e) { check(false, `could not load the old version ${OLD} from git: ${e.message}`); }

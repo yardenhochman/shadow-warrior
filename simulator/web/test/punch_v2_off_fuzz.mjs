@@ -82,7 +82,8 @@ console.log(`${fails ? 'FAIL' : 'ok  '} fights: ${N} random scenarios x2 builds-
 let other = 0, otherFrames = 0;
 const cmp = (name, a, b) => { other++; otherFrames += a.length; const ok = a.length === b.length && a.every((f, i) => f.equals(b[i])); if (!ok) { fails++; console.log(`FAIL ${name}`); } };
 for (const preset of PRESETS) for (const [cols, leds] of [[1, 1], [5, 180], [3, 17]]) {
-  const mk = (w) => { const r = new w.LedRenderer(cols, leds, 'shout', preset), o = []; for (let f = 0; f < 240; f++) { r.energy(Math.min(1, f / 200), 1); r.shout(f % 40 === 0 ? 0.9 : f % 40 < 8 ? 0.4 : 0); if (f === 100) r.punch_scored(90, true, false, 1); o.push(Buffer.from(r.render(1 / 60))); } r.free(); return o; };
+  const mk = (w) => { const r = new w.LedRenderer(cols, leds, 'shout', preset), o = []; if (w === NEW) r.shout_fx_set('cycSlowAt', '1'); // 1b26450 (9.12) eases the SHOUT colour cycle down near a full bar; BASE has the old cycle, so compare with that ease off
+    for (let f = 0; f < 240; f++) { r.energy(Math.min(1, f / 200), 1); r.shout(f % 40 === 0 ? 0.9 : f % 40 < 8 ? 0.4 : 0); if (f === 100) r.punch_scored(90, true, false, 1); o.push(Buffer.from(r.render(1 / 60))); } r.free(); return o; };
   cmp(`shout ${preset} ${cols}x${leds}`, mk(OLD), mk(NEW));
   if (preset !== 'classic') for (const m of ['idle', 'open', 'victory']) {
     const mm = (w) => { const r = new w.MomentRenderer(cols, leds, preset, m), o = []; for (let f = 0; f < 200; f++) o.push(Buffer.from(r.render(1 / 60))); r.free(); return o; };

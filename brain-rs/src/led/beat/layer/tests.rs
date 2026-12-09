@@ -349,7 +349,7 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
     let (n, dt, k) = (g["n"].as_u64().unwrap() as usize, g["dt"].as_f64().unwrap(), sc["k"].as_u64().unwrap() as usize);
     let style = if sc["style"] == "stronger" { BeatStyle::variant(2).unwrap() } else { BeatStyle::default() };
     let mut layer = BeatLayer::new(BeatStyle { latency: sc["latency"].as_f64().unwrap(), ..style });
-    assert!(layer.set_drums(3));
+    assert!(layer.set_drums(sc.get("drums").and_then(Value::as_u64).unwrap_or(3) as u8));
     layer.set_punch_reach(sc["punch_reach"].as_bool().unwrap());
     layer.set_track(Some(Arc::new(grid_of(&sc["grid"]))));
     // the activity meter's full strip (fight_doom_full_strip, fight_ratm_half_strip): the sim's targets are the led crate's
@@ -406,7 +406,7 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
 fn dance_matches_the_sim_golden_frames() {
     let g = dance_golden();
     let sc = g["scenarios"].as_array().unwrap();
-    assert!(sc.len() >= 7);
+    assert!(sc.len() >= 10);
     let mut worst = 0;
     for s in sc {
         let (d, compared) = run_dance(&g, s);

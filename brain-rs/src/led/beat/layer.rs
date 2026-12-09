@@ -31,6 +31,8 @@ pub struct BeatStyle {
     pub reach: f64,
     /// Extra height on a full beat at full boost.
     pub boost_reach: f64,
+    /// The glow's height only follows a hit's strength above this (0 = all of it; the activity meter raises it).
+    pub lift_knee: f64,
     /// Light between beats.
     pub rest: f64,
     /// Brightness of a full beat.
@@ -144,6 +146,7 @@ impl Default for BeatStyle {
             floor: 0.16,
             reach: 0.12,
             boost_reach: 0.30,
+            lift_knee: 0.0,
             rest: 0.06,
             pump: 0.55,
             boost_gain: 0.9,
@@ -454,6 +457,7 @@ impl BeatLayer {
                 "floor" => &mut s.floor,
                 "reach" => &mut s.reach,
                 "boostReach" => &mut s.boost_reach,
+                "liftKnee" => &mut s.lift_knee,
                 "rest" => &mut s.rest,
                 "pump" => &mut s.pump,
                 "kickH" => &mut s.kick_h,
@@ -789,7 +793,7 @@ impl BeatLayer {
             None => self.kick[c],
         };
         let inner = is_inner(c, self.k);
-        let h = s.floor + kc * (s.reach + s.boost_reach * boost.min(1.0)) * zr;
+        let h = s.floor + (kc - s.lift_knee).max(0.0) * (s.reach + s.boost_reach * boost.min(1.0)) * zr;
         let lvl = (s.rest + s.pump * kc) * gain;
         let hi = n.min(((h + s.edge) * nf).ceil() as usize + 1);
         let add = |a: &mut [f64], i: usize, rgb: [f64; 3], v: f64| {

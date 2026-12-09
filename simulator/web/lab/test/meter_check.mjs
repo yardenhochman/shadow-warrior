@@ -98,7 +98,7 @@ for (const [drain, want] of [[4, 4], [8, 8]]) {
   const own = { base: [1, 0.2, 0.1], strong: [1, 0.15, 0.85] };
   check(mixPalette(own, [0, 0]) === own && JSON.stringify(mixPalette(own, [1, 0]).base) === JSON.stringify(ARCADE.base) && JSON.stringify(mixPalette(own, [0, 1]).strong) === JSON.stringify(STORM.strong), 'palette mix exact at the ends');
   check(beatFallback([0, 0]) === null && beatFallback([1, 0]).every((v, i) => v === ARCADE.base[i]), 'beat fallback: null at fire, the arcade rise colour at arcade');
-  check(beatTargets(0.6).length === 13 && beatTargets(0.6).find((x) => x[0] === 'rest')[1] === 0.3, 'beat targets: 13 fields, rest = min_lit / 2');
+  check(beatTargets(0.6).length === 14 && beatTargets(0.6).find((x) => x[0] === 'rest')[1] === 0.3, 'beat targets: 14 fields, rest = min_lit / 2');
 }
 console.log(bad ? `\n${bad} check(s) FAILED` : '\nall checks passed');
 process.exit(bad ? 1 : 0);

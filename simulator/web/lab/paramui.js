@@ -72,7 +72,7 @@ export const UI = {
   },
   fullstrip: {
     fullSec: 'T s', fullDrainSec: 'T s', fullPower: 'W pow', fullHoldSec: 'T s', ease: 'L seg',
-    hOn: 'W sw !', hFrom: 'W % dual=hTo', hTo: 'W % dual=hFrom', floorT: 'L %', reachT: 'L %', boostReachT: 'L %',
+    hOn: 'W sw !', hFrom: 'W % dual=hTo', hTo: 'W % dual=hFrom', floorT: 'L %', reachT: 'L %', boostReachT: 'L %', liftKneeT: 'L %',
     pumpOn: 'W sw !', pumpFrom: 'W % dual=pumpTo', pumpTo: 'W % dual=pumpFrom', pumpT: 'L %', kickHT: 'L %', lift: 'L x',
     restOn: 'W sw !', restFrom: 'W % dual=restTo', restTo: 'W % dual=restFrom', minLit: 'L %', restMul: 'L %',
     colOn: 'W sw !', colFrom: 'W % dual=colTo', colTo: 'W % dual=colFrom', zoneTintT: 'C %', fbOwn: 'C sw', fbColor: 'C col',

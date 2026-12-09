@@ -101,23 +101,34 @@ const BEAT_LIFT_FULL: f32 = 0.6;
 /// not stay full for seconds"). The beats and kicks still lift it to the whole strip for a moment (`reach`, `boostReach`,
 /// `danceFightHi` 1); between them it falls back to this.
 pub const REST_HEIGHT: f32 = 0.8;
+/// The wave dance's hit strength below which its glow stays at [`REST_HEIGHT`] at a full meter (beatlayer.js `liftKnee`; 9.12 second
+/// round). The glow's height was `floor + hit x (reach + boostReach)`, and a hit's strength (`ze`, kick, melody) decays slowly, so on
+/// a busy song some column was always a little above its floor: the strip is the per-LED MAX over the columns, and the melody column
+/// (x1.6) kept the top LED dimly lit for seconds although each column's own rest was 80 %. Only the part of a hit above this knee lifts
+/// the glow now, and [`REACH_FULL`] lifts a strong hit's top back to the whole strip for a moment.
+pub const LIFT_KNEE: f32 = 0.4;
+/// `reach` at a full meter (was 0.15, which only mattered once the rest height left the top): with the knee a strong hit
+/// (strength 0.7..1) lifts the glow about 0.15..0.3 of the strip, to the top of it, for 0.1..0.25 s.
+pub const REACH_FULL: f32 = 0.45;
 /// The beat dance as the background of the fight (Yarden 5.12 evening, "around punches the whole strip is lit, by the
 /// participation level"; 6.12 "the WHOLE strip"): each beat style field (the simulator's beatlayer.js name) moves from its
 /// own value toward its target here by the background level ([`ActivityMeter::background`]). At 0 the dance is today's (the
 /// lower part); at 1 it rests at [`REST_HEIGHT`] of the strip and peaks to the whole strip on the beats, pumps harder and never goes dark between beats: `min_lit`
 /// (`led.fullstrip_min_lit`) is its brightness between beats as a share of the beat. Wave modes (`drum_hits` 0-2): `floor`
-/// (1 = the glow reaches the top even between beats), `reach`, `boostReach`, `rest` (`min_lit / 2`: the light between beats,
+/// (1 = the glow reaches the top even between beats), `reach`, `boostReach`, `liftKnee` (only a hit's strength above it lifts the glow off
+/// its rest height, [`LIFT_KNEE`]), `rest` (`min_lit / 2`: the light between beats,
 /// added to the pump), `pump`, `kickH`, and `zoneTint` (instruments, `drum_hits` 2: the columns take the scene's colour
 /// instead of their instrument's, so the background is the punches' palette); dance mode (`drum_hits` 3): the
 /// `danceFight*` fields (the lit height rests at [`REST_HEIGHT`] and peaks at the whole strip, `danceFightBeatDim` = `min_lit` and `danceFightBed` lights
 /// the columns the pattern leaves dark at `min_lit`; its colours are the song section's palettes in beatlayer.js / dance.rs
 /// and do not follow the tier palette).
-pub fn beat_targets(min_lit: f32) -> [(&'static str, f32); 13] {
+pub fn beat_targets(min_lit: f32) -> [(&'static str, f32); 14] {
     let m = if min_lit.is_finite() { min_lit.clamp(0.0, 1.0) } else { 0.0 };
     [
         ("floor", REST_HEIGHT),
-        ("reach", 0.15),
+        ("reach", REACH_FULL),
         ("boostReach", 0.15),
+        ("liftKnee", LIFT_KNEE),
         ("rest", m * 0.5),
         ("pump", 1.0),
         ("kickH", 0.6),
@@ -645,6 +656,8 @@ mod tests {
         }
         assert_eq!(t["danceFightHi"], 1.0, "the dance mode's beat peak is still the whole strip");
         assert!(t["floor"] + t["reach"] + t["boostReach"] >= 1.0, "the wave modes' beats and kicks still reach the top");
+        assert_eq!(t["liftKnee"], LIFT_KNEE, "only the part of a hit above the knee lifts the wave glow off its rest height");
+        assert!((1.0 - t["liftKnee"]) * (t["reach"] + t["boostReach"]) * 1.0 >= 1.0 - t["floor"], "a full-strength hit in an ordinary (x1) column still reaches the top");
         assert_eq!(t["danceFightDim"], 1.0);
         assert_eq!(t["pump"], 1.0);
     }

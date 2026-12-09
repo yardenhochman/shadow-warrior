@@ -34,6 +34,7 @@ function drive(w, sc, isNew, inert) {
   const fps = sc.fps ?? 30, dt = 1 / fps;
   r.set_fx_levels(...(sc.levels ?? [1, 1, 1, 1, 0])); r.set_fight_fx(3, false, 130); r.set_echo_style(...(sc.echo ?? [1, 120]));
   if (isNew) r.set_punch_param('v2', 0); // Punch v2 is the default since 8.12: this test is about the switch OFF (a scenario's params may set it on)
+  if (isNew) r.shout_fx_set('cycSlowAt', '1'); // 1b26450 (9.12): the SHOUT colour cycle eases down near a full bar; BASE has the old cycle, so compare with that ease off
   if (sc.snap !== false) r.set_punch_param('rise_snap', 1);
   if (sc.table) for (const [k, v] of sc.table) r.set_fight_table(k, v);
   for (const [k, v] of sc.params ?? []) if (!r.set_punch_param(k, v)) throw new Error(`rejected ${k}`);

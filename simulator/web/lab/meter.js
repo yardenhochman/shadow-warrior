@@ -170,7 +170,7 @@ export const REST_HEIGHT = Math.fround(0.8); // f32, as the wasm hands it to bra
 /** meter.rs beat_targets(min_lit): the beat style fields the background level moves, and where it moves them. */
 export function beatTargets(minLit) {
   const m = Number.isFinite(minLit) ? Math.min(1, Math.max(0, minLit)) : 0;
-  return [['floor', REST_HEIGHT], ['reach', 0.15], ['boostReach', 0.15], ['rest', m * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
+  return [['floor', REST_HEIGHT], ['reach', Math.fround(0.45)], ['boostReach', 0.15], ['liftKnee', Math.fround(0.4)], ['rest', m * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
     ['danceFightLo', REST_HEIGHT], ['danceFightHi', 1], ['danceFightLoPunch', REST_HEIGHT], ['danceFightDim', 1], ['danceFightBeatDim', m], ['danceFightBed', m]];
 }
 
