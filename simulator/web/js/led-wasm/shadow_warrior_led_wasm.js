@@ -582,6 +582,15 @@ export class LedRenderer {
         wasm.ledrenderer_set_shout_scoring(this.__wbg_ptr, ref_db, full_db, max_mult);
     }
     /**
+     * The beat under Punch v2's dance level this frame (9.12 fourth round): seconds since the track's last beat and that beat's length (beatlayer.js
+     * `beatPhase`; NaN = no beat: no swing). Call every FIGHT frame before `punch_v2_compose`, which then cuts the dance at [`Self::v2_dance_cap`].
+     * @param {number} since
+     * @param {number} period
+     */
+    set_v2_beat(since, period) {
+        wasm.ledrenderer_set_v2_beat(this.__wbg_ptr, since, period);
+    }
+    /**
      * `ShoutDetected { intensity }`.
      * @param {number} intensity
      */
@@ -653,6 +662,15 @@ export class LedRenderer {
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * The height (share of the strip) above which `punch_v2_compose` cuts the dance this frame: the level less the beat's drop, 1 = no cut
+     * (no hold, Punch v2 off or not FIGHT).
+     * @returns {number}
+     */
+    v2_dance_cap() {
+        const ret = wasm.ledrenderer_v2_dance_cap(this.__wbg_ptr);
+        return ret;
     }
     /**
      * The beat style fields Punch v2's dance level moves and their targets now, as `name=value` (`meter::dance_targets`); empty with

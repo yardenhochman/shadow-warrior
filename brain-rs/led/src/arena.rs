@@ -167,6 +167,8 @@ pub struct ArenaScene {
     meter: Option<ActivityMeter>,
     /// FIGHT with Punch v2: the dance level the punch rings leave (the host's beat style and `v2_compose` read it).
     dance: crate::punch_v2::DanceLevel,
+    /// This frame's beat pulse under the dance level ([`Self::set_v2_beat`], [`crate::punch_v2::beat_pulse`]; 1 = no beat known, no swing).
+    v2_pulse: f32,
 }
 
 impl ArenaScene {
@@ -201,7 +203,7 @@ impl ArenaScene {
         let mut inputs = LiveInputs::default();
         inputs.set_fx_levels(FxLevels { ambient: style.fight_ambient.clamp(0.0, 2.0), ..FxLevels::ON });
         let meter = (mode == Mode::Fight).then(|| ActivityMeter::new(style.meter));
-        let mut scene = ArenaScene { mode, inputs, preset, strips, meter, dance: Default::default() };
+        let mut scene = ArenaScene { mode, inputs, preset, strips, meter, dance: Default::default(), v2_pulse: 1.0 };
         for (k, v) in &style.punch_fx {
             scene.set_punch_param(k, *v);
         }
@@ -559,18 +561,24 @@ impl ArenaScene {
     /// beat style toward [`crate::meter::dance_targets`] by its weight before drawing the dance, and `v2_compose` cuts the dance above its cap.
     pub fn v2_dance(&self) -> Option<crate::punch_v2::DanceNow> {
         match &self.strips {
-            Strips::Fight { style, .. } if style.fx.v2.on => Some(self.dance.now(&style.fx.v2)),
+            Strips::Fight { style, .. } if style.fx.v2.on => Some(self.dance.now_on_beat(&style.fx.v2, self.v2_pulse)),
             _ => None,
         }
     }
 
     /// The beat style fields Punch v2's dance level moves and their targets now (`None` = v2 off or not FIGHT), the weight is
-    /// [`Self::v2_dance`]'s: [`crate::meter::dance_targets`] at the meter's `full_min_lit`, the level and the look's `v2_dance_gap`.
+    /// [`Self::v2_dance`]'s: [`crate::meter::dance_targets`] at the meter's `full_min_lit` and the level.
     pub fn v2_dance_targets(&self) -> Option<[(&'static str, f32); 14]> {
         let d = self.v2_dance()?;
-        let Strips::Fight { style, .. } = &self.strips else { return None };
         let min_lit = self.meter.as_ref().map_or(0.0, |m| m.style().full_min_lit);
-        Some(crate::meter::dance_targets(min_lit, d.level, style.fx.v2.dance_gap))
+        Some(crate::meter::dance_targets(min_lit, d.level))
+    }
+
+    /// The beat under Punch v2's dance level this frame (Yarden 9.12, fourth round): `since` = seconds since the track's last beat (latency
+    /// applied), `period` = its length, from the host's beat layer (brain `BeatLayer::beat_phase`, sim beatlayer.js `beatPhase`); NaN = no beat
+    /// (no grid, no music, before the first beat): no swing. [`Self::v2_dance`]'s `drop` and so `v2_compose`'s cut follow it. Set it every frame before `v2_compose`.
+    pub fn set_v2_beat(&mut self, since: f32, period: f32) {
+        self.v2_pulse = crate::punch_v2::beat_pulse(since, period);
     }
 
     /// [`Self::v2_compose`] on RGB bytes with no dance (the strip as `render_strip` returned it).

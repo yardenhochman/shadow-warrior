@@ -76,7 +76,7 @@ pub struct PunchV2Look {
     pub ring_lo: f32,
     pub ring_hi: f32,
     /// The dance level the ring leaves ([`DanceLevel`]): held `dance_hold` s from the ring's arrival, eased back over `dance_ease` s; the dance
-    /// rests `dance_gap` of the strip below it.
+    /// rests `dance_gap` of the strip below it between beats and reaches it on the beats ([`Self::dance_swing`], [`beat_pulse`]; 9.12 fourth round).
     pub dance_hold: f32,
     pub dance_ease: f32,
     pub dance_gap: f32,
@@ -86,6 +86,20 @@ pub struct PunchV2Look {
 pub const RING_POWER_LO: f32 = 20.0;
 /// Seconds the dance level takes to rise to a new ring's height once the ring has arrived (a glide, not a jump).
 pub const DANCE_RISE_SEC: f32 = 0.15;
+/// The deepest the dance rests under a low level, as a share of the level ([`PunchV2Look::dance_swing`]): a 0.30 level rests at 0.15, not at the floor.
+pub const DANCE_SWING_SHARE: f32 = 0.5;
+/// The beat pulse's fall ([`beat_pulse`]), as a share of the beat period: the dance is at the level on the beat and back near its rest a beat later.
+pub const DANCE_PULSE_FALL: f32 = 0.35;
+
+/// The beat pulse under a dance level (Yarden 9.12, fourth round: "after a punch the lights must visibly bounce with the music under the ring's
+/// height"): 1 on a beat, falling as `exp(-since / (DANCE_PULSE_FALL x period))` until the next one. `since` = seconds since the last beat of the
+/// track's grid (latency applied), `period` = that beat's length; no grid, no beat yet or a bad number = 1 (no swing: the dance fills up to the level).
+pub fn beat_pulse(since: f32, period: f32) -> f32 {
+    if !(since.is_finite() && period.is_finite()) || since < 0.0 || period <= 0.0 {
+        return 1.0;
+    }
+    (-since / (DANCE_PULSE_FALL * period.clamp(0.25, 2.0))).exp_d()
+}
 
 impl Default for PunchV2Look {
     /// The lab's defaults (7.12), switch ON (the default punch since 8.12; `v2` 0 = the old punch).
@@ -119,7 +133,7 @@ impl Default for PunchV2Look {
             ring_hi: 0.85,
             dance_hold: 5.0,
             dance_ease: 1.0,
-            dance_gap: 0.05,
+            dance_gap: 0.2,
         }
     }
 }
@@ -159,7 +173,7 @@ impl PunchV2Look {
             "v2_ring_hi" => self.ring_hi = v.clamp(0.1, 1.0),
             "v2_dance_hold" => self.dance_hold = v.clamp(0.0, 30.0),
             "v2_dance_ease" => self.dance_ease = v.clamp(0.1, 5.0),
-            "v2_dance_gap" => self.dance_gap = v.clamp(0.0, 0.3),
+            "v2_dance_gap" => self.dance_gap = v.clamp(0.0, 0.5),
             _ => return false,
         }
         true
@@ -176,6 +190,13 @@ impl PunchV2Look {
         let i = if intensity.is_finite() { intensity } else { 0.0 };
         let u = ((i - RING_POWER_LO) / (100.0 - RING_POWER_LO)).clamp(0.0, 1.0);
         ((self.ring_lo + (self.ring_hi - self.ring_lo) * u) * self.height).clamp(0.0, 1.0)
+    }
+
+    /// How far under the dance level the dance rests between beats: `dance_gap`, at most [`DANCE_SWING_SHARE`] of the level (so a low level still
+    /// swings and never rests on the floor).
+    pub fn dance_swing(&self, level: f32) -> f32 {
+        let l = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
+        self.dance_gap.max(0.0).min(DANCE_SWING_SHARE * l)
     }
 
     /// Seconds the whole strip is covered by a flash of a weak / any other punch: hold + fade, a weak one shortened to `weak_len` %.
@@ -504,19 +525,24 @@ impl PunchV2 {
 
 /// The dance level now (Yarden 9.12, third round: "below where the ring reached is the threshold of the dance for X seconds"): `level` is the height
 /// (share of the strip) the dance lives under, `weight` how far the dance has moved from the no-punch FIGHT dance toward living under it (0 = the
-/// no-punch dance exactly, 1 = fully under `level`). Hosts move the beat style toward [`crate::meter::dance_targets`] by `weight` and
-/// [`PunchV2::compose`] cuts the dance above [`DanceNow::cap`].
+/// no-punch dance exactly, 1 = fully under `level`), `drop` how far under the level the dance is cut this frame (the beat swing:
+/// [`PunchV2Look::dance_swing`] x (1 - [`beat_pulse`]), 0 on a beat). Hosts move the beat style toward [`crate::meter::dance_targets`] (the dance
+/// filled up to the level) by `weight` and [`PunchV2::compose`] cuts the dance above [`DanceNow::cap`], so the strip's dance rests `drop` under the
+/// level and bounces up to it on the beats (9.12 fourth round; before, it rested 0.05 under the level and read as a steady bar).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DanceNow {
     pub level: f32,
     pub weight: f32,
+    pub drop: f32,
 }
 
 impl DanceNow {
-    /// The height above which the dance is cut: the level at full weight, the whole strip (no cut) at weight 0.
+    /// The height above which the dance is cut: the level less the beat's drop at full weight, the whole strip (no cut) at weight 0.
     pub fn cap(&self) -> f32 {
-        let l = self.level.clamp(0.0, 1.0);
-        (l + (1.0 - self.weight.clamp(0.0, 1.0)) * (1.0 - l)).clamp(0.0, 1.0)
+        let l = if self.level.is_finite() { self.level.clamp(0.0, 1.0) } else { 0.0 };
+        let d = if self.drop.is_finite() { self.drop.clamp(0.0, l) } else { 0.0 };
+        let c = l - d;
+        (c + (1.0 - self.weight.clamp(0.0, 1.0)) * (1.0 - c)).clamp(0.0, 1.0)
     }
 }
 
@@ -561,6 +587,14 @@ impl DanceLevel {
             out.level = out.level.max(h * e);
             out.weight = out.weight.max(e);
         }
+        out
+    }
+
+    /// [`Self::now`] with the beat's drop: `pulse` = [`beat_pulse`] of this frame (1 = on the beat, no drop).
+    pub fn now_on_beat(&self, look: &PunchV2Look, pulse: f32) -> DanceNow {
+        let mut out = self.now(look);
+        let p = if pulse.is_finite() { pulse.clamp(0.0, 1.0) } else { 1.0 };
+        out.drop = look.dance_swing(out.level) * (1.0 - p);
         out
     }
 }
@@ -829,7 +863,7 @@ mod tests {
     fn the_ring_ends_higher_the_stronger_the_punch_from_030_to_085_of_the_strip() {
         // Yarden 9.12, third round: "a ring rising up according to the punch power (stronger rises higher)"
         let look = PunchV2Look::default();
-        assert_eq!((look.ring_lo, look.ring_hi, look.dance_hold, look.dance_ease, look.dance_gap), (0.3, 0.85, 5.0, 1.0, 0.05));
+        assert_eq!((look.ring_lo, look.ring_hi, look.dance_hold, look.dance_ease, look.dance_gap), (0.3, 0.85, 5.0, 1.0, 0.2));
         let mut prev = 0;
         for power in [20.0f32, 25.0, 30.0, 39.0, 40.0, 55.0, 74.0, 75.0, 90.0, 100.0] {
             let top = ring_top_led(look.clone(), power) as f32 / (N - 1) as f32;
@@ -882,7 +916,7 @@ mod tests {
         }
         // the cap opens to the whole strip as the weight falls
         assert_eq!(DanceNow::default().cap(), 1.0);
-        assert!((DanceNow { level: 0.85, weight: 1.0 }.cap() - 0.85).abs() < 1e-6);
+        assert!((DanceNow { level: 0.85, weight: 1.0, drop: 0.0 }.cap() - 0.85).abs() < 1e-6);
     }
 
     #[test]
@@ -935,7 +969,7 @@ mod tests {
         let base = vec![0.0f32; N * 3];
         let dance = vec![0.5f32; N * 3];
         let mut f = dance.clone();
-        assert!(p.compose(&base, &mut f, 0.0, [1.0; 3], DanceNow { level: 0.5, weight: 1.0 }));
+        assert!(p.compose(&base, &mut f, 0.0, [1.0; 3], DanceNow { level: 0.5, weight: 1.0, drop: 0.0 }));
         let edge = 0.5 * (N - 1) as f32;
         for i in 0..N {
             if (i as f32) <= edge - 1.5 {
@@ -951,7 +985,7 @@ mod tests {
         // the base frame (the fight look) is never cut, only the dance on it
         let base2 = vec![0.25f32; N * 3];
         let mut h: Vec<f32> = base2.iter().map(|b| b + 0.5).collect();
-        assert!(p.compose(&base2, &mut h, 0.0, [1.0; 3], DanceNow { level: 0.3, weight: 1.0 }));
+        assert!(p.compose(&base2, &mut h, 0.0, [1.0; 3], DanceNow { level: 0.3, weight: 1.0, drop: 0.0 }));
         assert!((h[(N - 1) * 3] - 0.25).abs() < 1e-6 && (h[0] - 0.75).abs() < 1e-6);
     }
 
@@ -991,7 +1025,32 @@ mod tests {
         for n in 1..4 {
             let base = vec![0.0f32; n * 3];
             let mut f = base.clone();
-            assert!(p.compose(&base, &mut f, f32::NAN, [1.0; 3], DanceNow { level: f32::NAN, weight: 0.5 }));
+            assert!(p.compose(&base, &mut f, f32::NAN, [1.0; 3], DanceNow { level: f32::NAN, weight: 0.5, drop: f32::NAN }));
         }
+    }
+
+    #[test]
+    fn the_dance_rests_under_the_level_between_beats_and_reaches_it_on_the_beat() {
+        // Yarden 9.12, fourth round: the dance under the ring's height must visibly bounce with the music, not sit there as a bar
+        let look = PunchV2Look::default();
+        assert_eq!(look.dance_gap, 0.2);
+        assert_eq!(beat_pulse(0.0, 0.5), 1.0, "on the beat");
+        assert!(beat_pulse(0.49, 0.5) < 0.07, "a beat later nearly at rest");
+        for bad in [(f32::NAN, 0.5), (-0.1, 0.5), (0.1, 0.0), (0.1, f32::INFINITY)] {
+            assert_eq!(beat_pulse(bad.0, bad.1), 1.0, "{bad:?}: no beat = no swing");
+        }
+        // the swing: the gap at a high level, half the level at a low one
+        assert!((look.dance_swing(0.85) - 0.2).abs() < 1e-6 && (look.dance_swing(0.3) - 0.15).abs() < 1e-6 && look.dance_swing(f32::NAN) == 0.0);
+        let mut d = DanceLevel::default();
+        d.advance(0.0, &[Punch::new(100.0, 1)], &look);
+        d.advance(2.0, &[], &look);
+        let on = d.now_on_beat(&look, 1.0);
+        let rest = d.now_on_beat(&look, 0.0);
+        assert!((on.cap() - 0.85).abs() < 1e-6, "on the beat the cap is the level ({})", on.cap());
+        assert!((rest.cap() - 0.65).abs() < 1e-6, "between beats 0.2 under it ({})", rest.cap());
+        assert_eq!(d.now(&look), DanceNow { drop: 0.0, ..on });
+        // weight 0 opens the cap whatever the drop
+        assert_eq!(DanceNow { level: 0.5, weight: 0.0, drop: 0.25 }.cap(), 1.0);
+        assert_eq!(DanceNow { level: 0.3, weight: 1.0, drop: 9.0 }.cap(), 0.0);
     }
 }

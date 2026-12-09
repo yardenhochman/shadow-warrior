@@ -7,11 +7,15 @@
 //   A. ring end height vs punch power (no song, so no dance under it): the ring's highest lit LED after the flash; weakest counted punch (intensity 20) at
 //      about 0.30 of the strip, power 100 at about 0.85, monotonic in between (powers 20..100).
 //   B. one punch (power 100 and 50, drum_hits 2 and 3): from the ring's arrival the dance on the strip (final frame minus the strip without punch and dance,
-//      max over the columns, LEDs with at least 15 % light) stays under the ring's height and rests close below it for about 5 s, then eases back to the no-punch
-//      FIGHT baseline within about 1.5 s.
+//      max over the columns, LEDs with at least 15 % light) stays under the ring's height and lives just under it (rest = the level less the swing,
+//      min(0.2, level / 2), 9.12 fourth round) for about 5 s, then eases back to the no-punch FIGHT baseline within about 1.5 s.
 //   C. a weak punch (30) 2 s after a strong one (100) does not lower the level until the strong punch's hold ends; then the level is the weak punch's.
-//   D. continuous strong punching (power 100 every 0.2 s for 6 s): the dance (the beat layer's own light, as dance_rest80.mjs measures it) never rests above
-//      ~0.80 (<= 0.84 with the glow's soft edge) and the final strip never stays above 0.87 for more than 300 ms (flash frames count as above).
+//   D. continuous strong punching (power 100 every 0.2 s for 6 s): the dance's cut (v2_dance_cap; the rings every 0.2 s are drawn over it) rests at the
+//      level less the swing, not above ~0.70, and the final strip never stays above 0.87 for more than 300 ms (flash frames count as above).
+//   F. the swing (Yarden 9.12, fourth round: "when the dance fills its area you cannot see it dance"): during a hold, powers 30/50/75/100, drums 2 and 3,
+//      Doom and RATM: per beat of the song's grid the strip's dance height moves by at least 0.15 of the strip (median over the beats; 0.12 at least where the
+//      level is low enough that the swing is half the level), its peaks reach the level (within 0.03) on most beats and never pass it, its rest (10th
+//      percentile) is at least 0.12 under the level. Red at fc462ea (0.05 gap: median per-beat swing about 0.01).
 //   E. no punches: every game state (IDLE, WARMING/SHOUT, FIGHT, COOLDOWN; with and without a song) byte-identical to d8d14b8, through the child mode of
 //      verify_9dec_frames.mjs (old simulator/web/js from git archive; skipped with --no-prev).
 //   --wire: B's power-100 run, A's powers 30 and 100 and a no-punch run through a scratch bridge (own port and state dir, --no-picks-commit, --wled 127.0.0.1)
@@ -51,13 +55,15 @@ const info = (msg) => console.log(`info  ${msg}`);
 const lum = (f, i) => Math.max(f[i * 3], f[i * 3 + 1], f[i * 3 + 2]);
 /** The ring's end height for a punch of scored intensity `p` (the defaults this change sets: 0.30 at the weakest counted punch, 0.85 at 100). */
 const want = (p) => 0.30 + 0.55 * Math.min(1, Math.max(0, (p - 20) / 80));
+/** How far under the level the dance rests between beats (led::punch_v2 PunchV2Look::dance_swing at the defaults: v2_dance_gap 0.2, at most half the level). */
+const swingOf = (h) => Math.min(0.2, 0.5 * h);
 
 /** One FIGHT run. script: [[seconds, power]]. Per frame: `pre` the dance strip as drawn (per-LED max over the columns of dance - base), `fin` the final strip
  *  minus the base (dance shaped + flash + rings), `one` the 'one' layout bytes the bridge gets. */
-function run({ drums = 2, song = true, script = [], secs, fps = 60 }) {
+function run({ drums = 2, song = true, script = [], secs, fps = 60, file = FILE, t0 = T0 }) {
   const DT = 1 / fps, cfg = { ...defaults(), beat_dance: 2, drum_hits: drums };
   const b = new BrainLeds(cfg); b.pin = 'inferno'; b.gate.fightstart = false; b.enter(ArenaState.Fight, N);
-  if (song) { b.beatGrids = beats; b.music = () => ({ file: FILE, t: T0 + b.__t }); } else b.beatOn = false;
+  if (song) { b.beatGrids = beats; b.music = () => ({ file, t: t0 + b.__t }); } else b.beatOn = false;
   b.beat.s = { ...beatStyle('stronger'), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth }; b.beat.drums = drums;
   const orig = b.r.punch_v2_compose.bind(b.r); let cap = null;
   b.r.punch_v2_compose = (c, base, a) => { const e = { base: Float32Array.from(base), pre: Float32Array.from(a) }; const ok = orig(c, base, a); e.fin = Float32Array.from(a); (cap ??= [])[c] = e; return ok; };
@@ -71,14 +77,12 @@ function run({ drums = 2, song = true, script = [], secs, fps = 60 }) {
     const pre = new Float32Array(N), fin = new Float32Array(N);
     for (const c of cap || []) for (let i = 0; i < N; i++) { const bl = lum(c.base, i); pre[i] = Math.max(pre[i], lum(c.pre, i) - bl); fin[i] = Math.max(fin[i], lum(c.fin, i) - bl); }
     const one = new Uint8Array(N * 3); stripFrame(rig, N, false, one, 'one', null);
-    out.push({ t: b.__t, pre, fin, one });
+    out.push({ t: b.__t, pre, fin, one, cap: b.r.v2_dance_cap?.() ?? NaN });
   }
   return out;
 }
 /** Highest lit LED as a share of the strip ((index + 1) / N), 0 when nothing reaches `th`. */
 const heightAt = (d, th = LIT) => { for (let i = N - 1; i >= 0; i--) if (d[i] >= th) return (i + 1) / N; return 0; };
-/** The dance_rest80.mjs measure: the highest LED with at least half of the strip's brightest light (and LIT). */
-const halfPeak = (d) => { let pk = 0; for (const v of d) pk = Math.max(pk, v); if (pk < LIT) return 0; let top = -1; for (let i = 0; i < N; i++) if (d[i] >= pk / 2) top = i; return (top + 1) / N; };
 const isFlash = (d) => d.filter((v) => v >= 0.2).length >= 0.9 * N;
 const win = (R, a, b) => R.filter((f) => f.t >= a && f.t < b);
 const pct = (v, q) => { const s = [...v].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : NaN; };
@@ -108,7 +112,7 @@ for (const drums of QUICK ? [2] : [2, 3]) {
     const top = Math.max(...H), low = pct(H, 0.25), mid = pct(H, 0.5);
     info(`drums ${drums} power ${p}: level ${h.toFixed(3)}; the strip's dance from ${(a0 + 0.35).toFixed(2)} to ${(a0 + 4.9).toFixed(2)} s: max ${top.toFixed(3)}, median ${mid.toFixed(3)}, 25th percentile ${low.toFixed(3)}`);
     check(top <= h + 0.02, `drums ${drums} power ${p}: the dance stays under the ring's height ${h.toFixed(3)} for the whole hold (max ${top.toFixed(3)})`);
-    check(low >= h - 0.12, `drums ${drums} power ${p}: and rests close below it (25th percentile ${low.toFixed(3)} >= ${(h - 0.12).toFixed(3)})`);
+    check(low >= h - swingOf(h) - 0.04, `drums ${drums} power ${p}: and lives just under it (25th percentile ${low.toFixed(3)} >= level - swing - 0.04 = ${(h - swingOf(h) - 0.04).toFixed(3)})`);
     // back to the baseline: after the hold + the ~1 s ease the strip is the no-punch dance again (heights within 0.03 of the run without the punch)
     const B = win(R, a0 + 6.6, a0 + 8.3).map((f) => heightAt(f.fin)), I = win(idle[drums], a0 + 6.6, a0 + 8.3).map((f) => heightAt(f.fin));
     const dmax = Math.max(...B.map((v, i) => Math.abs(v - I[i]))), bmax = Math.max(...B), imax = Math.max(...I);
@@ -127,10 +131,10 @@ console.log('---- C. a weak punch (30) 2 s after a strong one (100)');
   const R = run({ drums: 2, script: [[PUNCH_AT, 100], [PUNCH_AT + 2, 30]], secs: 11 }), hs = want(100), hw = want(30), a0 = ARRIVE(100), aw = PUNCH_AT + 2 + 0.054 + 0.3;
   const S = win(R, aw + 0.3, a0 + 4.9).map((f) => heightAt(f.fin));
   info(`strong level ${hs.toFixed(3)}, weak level ${hw.toFixed(3)}; from the weak ring's arrival to the strong hold's end: min ${Math.min(...S).toFixed(3)}, 25th percentile ${pct(S, 0.25).toFixed(3)}, max ${Math.max(...S).toFixed(3)}`);
-  check(pct(S, 0.25) >= hs - 0.12 && Math.max(...S) <= hs + 0.02, `the weak punch does not lower the level while the strong hold lasts (25th percentile ${pct(S, 0.25).toFixed(3)} >= ${(hs - 0.12).toFixed(3)})`);
+  check(pct(S, 0.25) >= hs - swingOf(hs) - 0.04 && Math.max(...S) >= hs - 0.03 && Math.max(...S) <= hs + 0.02, `the weak punch does not lower the level while the strong hold lasts (25th percentile ${pct(S, 0.25).toFixed(3)} >= ${(hs - swingOf(hs) - 0.04).toFixed(3)}, peaks ${Math.max(...S).toFixed(3)} at the level)`);
   const Wk = win(R, a0 + 6.3, aw + 4.9).map((f) => heightAt(f.fin));
   info(`after the strong hold and its ease (${(a0 + 6.3).toFixed(1)} to ${(aw + 4.9).toFixed(1)} s): max ${Math.max(...Wk).toFixed(3)}, 25th percentile ${pct(Wk, 0.25).toFixed(3)}`);
-  check(Math.max(...Wk) <= hw + 0.02 && pct(Wk, 0.25) >= hw - 0.12, `then the level is the weak punch's ${hw.toFixed(3)} until its own hold ends (max ${Math.max(...Wk).toFixed(3)})`);
+  check(Math.max(...Wk) <= hw + 0.02 && pct(Wk, 0.25) >= hw - swingOf(hw) - 0.04, `then the level is the weak punch's ${hw.toFixed(3)} until its own hold ends (max ${Math.max(...Wk).toFixed(3)}, 25th percentile ${pct(Wk, 0.25).toFixed(3)})`);
 }
 
 // ---------------------------------------------------------------- D. continuous strong punching
@@ -138,10 +142,23 @@ console.log('---- D. power 100 every 0.2 s for 6 s');
 for (const drums of QUICK ? [2] : [2, 3]) {
   const script = []; for (let t = 0.5; t <= 6.5; t += 0.2) script.push([t, 100]);
   const R = run({ drums, script, secs: 7 }), A = win(R, 3, 6.5);
-  const rest = Math.min(...A.map((f) => halfPeak(f.pre))), above = longest(A, (f) => isFlash(f.fin) || heightAt(f.fin) > 0.87), dmax = Math.max(...A.filter((f) => !isFlash(f.fin)).map((f) => heightAt(f.fin)));
-  info(`drums ${drums}: dance rest (lowest half-peak height of the beat layer's light) ${rest.toFixed(3)}; the final strip above 0.87 for at most ${above.toFixed(0)} ms in a row (flash frames count); highest lit LED outside the flashes ${dmax.toFixed(3)}`);
-  check(rest <= 0.84, `drums ${drums}: continuous strong punching never rests above about 0.80 (${rest.toFixed(3)} <= 0.84)`);
+  const rest = pct(A.map((f) => f.cap), 0.1), above = longest(A, (f) => isFlash(f.fin) || heightAt(f.fin) > 0.87), dmax = Math.max(...A.filter((f) => !isFlash(f.fin)).map((f) => heightAt(f.fin)));
+  info(`drums ${drums}: dance rest (10th percentile of the renderer's dance cut, v2_dance_cap: the rings over it are not cut) ${rest.toFixed(3)}; the final strip above 0.87 for at most ${above.toFixed(0)} ms in a row (flash frames count); highest lit LED outside the flashes ${dmax.toFixed(3)}`);
+  check(rest <= 0.70, `drums ${drums}: continuous strong punching rests at the level less the swing, not above 0.70 (${rest.toFixed(3)})`);
   check(above <= 300, `drums ${drums}: the strip never stays above 0.87 for more than 300 ms (${above.toFixed(0)} ms)`);
+}
+
+// ---------------------------------------------------------------- F. the swing under the level
+console.log('---- F. the dance swings with the beat under the level (per beat of the grid: rest, peak, swing)');
+for (const [file, t0] of QUICK ? [[FILE, T0]] : [[FILE, T0], ['14-ratm-killing-in-the-name.mp3', 30]]) for (const drums of [2, 3]) for (const p of [30, 50, 75, 100]) {
+  const R = run({ drums, script: [[PUNCH_AT, p]], secs: 6.5, file, t0 }), h = want(p), a0 = ARRIVE(p);
+  const A = win(R, a0 + 0.35, a0 + 4.9).filter((f) => !isFlash(f.fin)), H = A.map((f) => heightAt(f.fin));
+  const bt = beats[file].beats, per = [];
+  for (let i = 0; i + 1 < bt.length; i++) { const F = A.filter((f) => t0 + f.t >= bt[i] && t0 + f.t < bt[i + 1]).map((f) => heightAt(f.fin)); if (F.length >= 6) per.push([Math.min(...F), Math.max(...F)]); }
+  const sw = pct(per.map(([lo, hi]) => hi - lo), 0.5), peaks = per.filter(([, hi]) => hi >= h - 0.03).length / per.length, rest = pct(H, 0.1), top = Math.max(...H);
+  const need = swingOf(h) >= 0.2 ? 0.15 : 0.12;
+  info(`${file.slice(0, 7)} drums ${drums} power ${p}: level ${h.toFixed(3)}, rest ${rest.toFixed(3)}, median ${pct(H, 0.5).toFixed(3)}, max ${top.toFixed(3)}; ${per.length} beats: median swing ${sw.toFixed(3)}, peaks at the level on ${(100 * peaks).toFixed(0)} %`);
+  check(sw >= need && peaks >= 0.75 && top <= h + 0.02 && rest <= h - 0.12, `${file.slice(0, 7)} drums ${drums} power ${p}: the dance swings ${sw.toFixed(3)} per beat (>= ${need}), peaks at the level on ${(100 * peaks).toFixed(0)} % of the beats, never above it (max ${top.toFixed(3)} <= ${(h + 0.02).toFixed(3)}), rests ${(h - rest).toFixed(3)} under it`);
 }
 
 // ---------------------------------------------------------------- E. no punches: byte-identical to d8d14b8
@@ -215,7 +232,7 @@ if (WIRE) {
     const hW = (arr, a, b) => arr.map((f, k) => ({ f, t: (k + 1) * DTW })).filter((x) => x.f && x.t >= a && x.t < b).map((x) => { const d = wl(x.f); const pk = Math.max(...d); for (let i = N - 1; i >= 0; i--) if (d[i] >= 0.25 * pk) return (i + 1) / N; return 0; });
     const a0 = ARRIVE(100), HP = hW(gp, a0 + 0.35, a0 + 4.9), HI = hW(gi, a0 + 0.35, a0 + 4.9), HB = hW(gp, a0 + 6.6, 9), HBI = hW(gi, a0 + 6.6, 9);
     info(`wire: power 100 with the song, 0.4-4.9 s after the ring: max ${Math.max(...HP).toFixed(3)}, median ${pct(HP, 0.5).toFixed(3)} (no punch: median ${pct(HI, 0.5).toFixed(3)}); after the ease: median ${pct(HB, 0.5).toFixed(3)} (no punch ${pct(HBI, 0.5).toFixed(3)})`);
-    check(Math.max(...HP) <= want(100) + 0.03 && pct(HP, 0.5) >= want(100) - 0.12, `wire: the strip holds the dance under the ring's height ${want(100).toFixed(3)} and close to it for the hold`);
+    check(Math.max(...HP) <= want(100) + 0.03 && pct(HP, 0.5) >= want(100) - swingOf(want(100)) - 0.04 && pct(HP, 0.95) - pct(HP, 0.1) >= 0.12, `wire: the strip holds the dance under the ring's height ${want(100).toFixed(3)}, just under it and swinging (10th to 95th percentile ${pct(HP, 0.1).toFixed(3)} to ${pct(HP, 0.95).toFixed(3)}) for the hold`);
     check(Math.abs(pct(HB, 0.5) - pct(HBI, 0.5)) <= 0.05, 'wire: after the hold the strip is back at the no-punch dance');
     try { ws.close(); } catch {}
   } finally { try { process.kill(-bridge.pid); } catch {} sink.close(); fs.rmSync(state, { recursive: true, force: true }); }

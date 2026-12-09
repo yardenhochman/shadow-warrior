@@ -46,7 +46,7 @@ if (process.argv[2] === '--child') {
     const b = new BrainLeds(cfg); b.pin = 'inferno'; b.gate.fightstart = false; b.enter(S.Fight, N);
     b.beatGrids = beats; b.music = () => ({ file: FILE, t: sc.t0 + b.__t });
     const orig = b.r.punch_v2_compose.bind(b.r); let fr = null;
-    b.r.punch_v2_compose = (c, base, a) => { (fr ??= [])[c] = { base: Float32Array.from(base), dance: Float32Array.from(a) }; return orig(c, base, a); };
+    b.r.punch_v2_compose = (c, base, a) => { (fr ??= [])[c] = { base: Float32Array.from(base), dance: Float32Array.from(a), cap: b.r.v2_dance_cap?.() ?? 1 }; return orig(c, base, a); };
     b.beat.s = { ...beatStyle('stronger'), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth }; b.beat.drums = sc.drums;
     const rig = { n: N, cols: Array.from({ length: 5 }, () => new Float32Array(N * 3)) }, f = new Uint8Array(N * 3);
     const res = { h50: [], h15: [], medcol: [], cov: [], hash: [], bg: [], top: [], frames: sc.keep ? [] : null };
@@ -57,9 +57,10 @@ if (process.argv[2] === '--child') {
       while (sc.every > 0 && b.__t >= next && next <= sc.punchSecs + 0.1) { b.beatDistanceMs = () => 400; b.punch(sc.power, scorePunch(cfg, sc.power, 1)); next += sc.every; }
       for (const c of rig.cols) c.fill(0);
       fr = null; b.render(DT0, rig, 0, 1000);
-      // the dance light on the strip: the per-LED max over the columns of (after the beat layer - before it)
+      // the dance light on the strip: the per-LED max over the columns of (after the beat layer - before it), cut where the compose cuts it (9.12 fourth round:
+      // the beat layer fills up to the punch's level and the cut at the level less the beat's drop makes it bounce; led::punch_v2 cap_dance's soft edge)
       const d = new Float32Array(N); const colH = [];
-      for (let c = 0; c < 5; c++) { let pk = 0; const e = new Float32Array(N); for (let i = 0; i < N; i++) { e[i] = Math.max(0, lum(fr[c].dance, i) - lum(fr[c].base, i)); d[i] = Math.max(d[i], e[i]); pk = Math.max(pk, e[i]); } let t = -1; if (pk >= 0.15) for (let i = 0; i < N; i++) if (e[i] >= pk / 2) t = i; colH.push((t + 1) / N); }
+      for (let c = 0; c < 5; c++) { let pk = 0; const e = new Float32Array(N); for (let i = 0; i < N; i++) { e[i] = Math.max(0, lum(fr[c].dance, i) - lum(fr[c].base, i)) * (fr[c].cap >= 1 ? 1 : Math.min(1, Math.max(0, (fr[c].cap * (N - 1) + 0.5 - i) / 2))); d[i] = Math.max(d[i], e[i]); pk = Math.max(pk, e[i]); } let t = -1; if (pk >= 0.15) for (let i = 0; i < N; i++) if (e[i] >= pk / 2) t = i; colH.push((t + 1) / N); }
       let pk = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, d[i]);
       let t50 = -1, t15 = -1; for (let i = 0; i < N; i++) { if (pk >= 0.15 && d[i] >= pk / 2) t50 = i; if (d[i] >= 0.15) t15 = i; }
       res.top.push(d[N - 1]); // the dance's own light on the top LED of the strip (per-LED max over the columns)

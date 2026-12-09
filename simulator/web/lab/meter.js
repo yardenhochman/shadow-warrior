@@ -174,11 +174,11 @@ export function beatTargets(minLit) {
     ['danceFightLo', REST_HEIGHT], ['danceFightHi', 1], ['danceFightLoPunch', REST_HEIGHT], ['danceFightDim', 1], ['danceFightBeatDim', m], ['danceFightBed', m]];
 }
 
-/** meter.rs dance_targets(min_lit, level, gap): Punch v2's dance level on the beat style (the heights from the rings' level: rest `gap` below it, the dance mode's
- *  beat peak at it; everything else as beatTargets). */
-export function danceTargets(minLit, level, gap) {
-  const l = Math.fround(Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0), rest = Math.fround(Math.max(0, l - (Number.isFinite(gap) ? Math.max(0, gap) : 0)));
-  return beatTargets(minLit).map(([k, v]) => [k, k === 'floor' || k === 'danceFightLo' || k === 'danceFightLoPunch' ? rest : k === 'danceFightHi' ? l : v]);
+/** meter.rs dance_targets(min_lit, level): Punch v2's dance level on the beat style (the heights fill up to the rings' level; the cut at the level less the beat's
+ *  drop, punchv2.js danceCap, makes the dance bounce under it; everything else as beatTargets). */
+export function danceTargets(minLit, level) {
+  const l = Math.fround(Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0);
+  return beatTargets(minLit).map(([k, v]) => [k, k === 'floor' || k === 'danceFightLo' || k === 'danceFightLoPunch' || k === 'danceFightHi' ? l : v]);
 }
 
 /** meter.rs ENV_*: the background's eased light (fast attack, ~110 ms release), used while the meter background is up. */

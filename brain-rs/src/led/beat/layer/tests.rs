@@ -377,6 +377,10 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
         if let Some(pw) = sc["punches"].get(f.to_string()) {
             layer.punch(pw.as_f64().unwrap() as f32);
         }
+        // the beat phase (Punch v2's dance swing) equals the sim's BeatLayer.beatPhase, bit for bit
+        let ph = layer.beat_phase(p.as_f64());
+        let sim_ph = sc["phases"][f].as_array().map(|a| (a[0].as_f64().unwrap(), a[1].as_f64().unwrap()));
+        assert_eq!(ph, sim_ph, "{} frame {f}: beat phase", sc["name"]);
         if let Some((level, targets)) = &meter {
             layer.set_activity(&base_style, targets, *level, None);
         }
@@ -385,7 +389,12 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
             v2_dance.advance(dt as f32, pw.as_slice(), &v2_look);
             let d = v2_dance.now(&v2_look);
             assert_eq!(f64::from(d.weight), sim_weights[f], "{} frame {f}: the dance weight equals the wasm's", sc["name"]);
-            let targets = shadow_warrior_led::meter::dance_targets(shadow_warrior_led::meter::MeterStyle::default().full_min_lit, d.level, v2_look.dance_gap);
+            // the cut bounces with the beat (9.12 fourth round): the wasm's cap after set_v2_beat with the sim's phase = the led crate's with the brain's phase
+            let (since, period) = layer.beat_phase(p.as_f64()).map_or((f32::NAN, f32::NAN), |(s, q)| (s as f32, q as f32));
+            let cap = v2_dance.now_on_beat(&v2_look, shadow_warrior_led::punch_v2::beat_pulse(since, period)).cap();
+            let cap = if d.weight > 0.0 { cap } else { 1.0 };
+            assert_eq!(f64::from(cap), sc["caps"][f].as_f64().unwrap(), "{} frame {f}: the dance cut equals the wasm's", sc["name"]);
+            let targets = shadow_warrior_led::meter::dance_targets(shadow_warrior_led::meter::MeterStyle::default().full_min_lit, d.level);
             layer.set_v2_dance(&base_style, &targets, d.weight, None);
         }
         layer.set_gain(sc["gains"].get(f.to_string()).and_then(Value::as_f64).unwrap_or(1.0));

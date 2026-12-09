@@ -37,7 +37,7 @@ export const PARAMS = [
   { group: G.ring, key: 'v2RingHi', label: 'גובה הטבעת במכה הכי חזקה (ring height, power 100)', min: 0.1, max: 1, step: 0.01, def: 0.85, when: W, help: 'עד איפה עולה הטבעת של מכה בעוצמה 100. 0.85 = הריקוד אף פעם לא ממלא את כל הפס.' },
   { group: G.dance, key: 'v2DanceHold', label: 'כמה זמן הריקוד נשאר מתחת לטבעת, שניות (dance hold)', min: 0, max: 30, step: 0.5, def: 5, when: W, help: 'כשהטבעת מגיעה לגובה שלה, הריקוד חי מתחתיו (נח קצת מתחת, הביטים לא עוברים אותו) כל כך הרבה שניות מהרגע שהטבעת הגיעה. מכה חלשה אחרי חזקה לא מורידה אותו עד שהזמן של החזקה נגמר.' },
   { group: G.dance, key: 'v2DanceEase', label: 'ירידה חזרה לריקוד הרגיל, שניות (dance ease)', min: 0.1, max: 5, step: 0.1, def: 1, when: W, help: 'אחרי הזמן הזה הריקוד יורד בעדינות לריקוד של FIGHT בלי מכות.' },
-  { group: G.dance, key: 'v2DanceGap', label: 'כמה מתחת לטבעת הריקוד נח (dance gap)', min: 0, max: 0.3, step: 0.01, def: 0.05, when: W, help: 'חלק מהפס: הריקוד נח כל כך מתחת לגובה של הטבעת, ובביטים מגיע עד הגובה עצמו. 0.05 = במכה הכי חזקה נח ב-0.80 ומגיע ל-0.85.' },
+  { group: G.dance, key: 'v2DanceGap', label: 'כמה מתחת לטבעת הריקוד נח בין הביטים (dance gap)', min: 0, max: 0.5, step: 0.01, def: 0.2, when: W, help: 'חלק מהפס: בין הביטים הריקוד נח כל כך מתחת לגובה של הטבעת, ובכל ביט קופץ עד הגובה עצמו (ולא מעליו). 0.2 = במכה הכי חזקה נח ב-0.65 וקופץ ל-0.85; בגובה נמוך לכל היותר חצי מהגובה (0.30 נח ב-0.15).' },
   { group: G.kick, key: 'v2KickSize', label: 'גודל הבעיטה (kick size)', min: 0, max: 2, step: 0.05, def: 0.6, when: W, help: 'כמה הריקוד מתבהר ומתגבה ברגע המכה (0 = בלי בעיטה). מכה חזקה נותנת את הבעיטה המלאה, חלשה כ-40% ממנה.' },
   { group: G.kick, key: 'v2KickMs', label: 'אורך הבעיטה, מ״ש (kick length)', min: 50, max: 1000, step: 10, def: 300, when: W, help: 'כמה זמן הבעיטה דועכת בחזרה לריקוד הרגיל.' },
   { group: G.full, key: 'v2FullFrom', label: 'מד נחשב מלא מ- (full from)', min: 0.3, max: 1, step: 0.05, def: 0.8, when: W, help: 'מילוי הריקוד מהרמה הזאת ומעלה: ההבזק יורד לבהירות החלשה והעמוד מעומעם.' },
@@ -166,8 +166,25 @@ export function danceAt(t, punches, p, fp = {}) {
   }
   return { level, weight };
 }
-/** The height above which the dance is cut: the level at full weight, the whole strip at weight 0. */
-export const danceCap = (d) => { const l = clamp(d.level, 0, 1); return clamp(l + (1 - clamp(d.weight, 0, 1)) * (1 - l), 0, 1); };
+/** led::punch_v2 DANCE_SWING_SHARE / DANCE_PULSE_FALL (Yarden 9.12, fourth round: the dance must visibly bounce under the ring's height). */
+export const DANCE_SWING_SHARE = 0.5, DANCE_PULSE_FALL = 0.35;
+/** led::punch_v2 beat_pulse: 1 on a beat, exp(-since / (DANCE_PULSE_FALL x period)) after it; no beat (null / bad numbers) = 1, no swing. */
+export function beatPulse(since, period) {
+  if (!(Number.isFinite(since) && Number.isFinite(period)) || since < 0 || period <= 0) return 1;
+  return Math.exp(-since / (DANCE_PULSE_FALL * clamp(period, 0.25, 2)));
+}
+/** PunchV2Look::dance_swing: how far under the level the dance rests between beats: v2DanceGap, at most DANCE_SWING_SHARE of the level. */
+export const danceSwing = (p, level) => Math.min(Math.max(0, p.v2DanceGap), DANCE_SWING_SHARE * (Number.isFinite(level) ? clamp(level, 0, 1) : 0));
+/** DanceLevel::now_on_beat: danceAt's {level, weight} with the beat's drop (`phase` = beatlayer.js beatPhase: [since, period] or null). */
+export function danceOnBeat(d, p, phase) {
+  const pulse = phase ? beatPulse(phase[0], phase[1]) : 1;
+  return { ...d, drop: danceSwing(p, d.level) * (1 - pulse) };
+}
+/** The height above which the dance is cut: the level less the beat's drop at full weight, the whole strip at weight 0. */
+export const danceCap = (d) => {
+  const l = clamp(d.level, 0, 1), c = l - (Number.isFinite(d.drop) ? clamp(d.drop, 0, l) : 0);
+  return clamp(c + (1 - clamp(d.weight, 0, 1)) * (1 - c), 0, 1);
+};
 /** Cuts the dance D (RGB, LED 0 first) above the cap (LED cap x (n - 1), where the ring's centre ends): full light up to 1.5 LEDs under it, none from half a LED above. */
 export function capDance(D, n, d) {
   if (!(d.weight > 0)) return;

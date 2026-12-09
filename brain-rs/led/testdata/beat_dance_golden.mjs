@@ -53,6 +53,8 @@ const MIN_LIT = Math.fround(0.6);
 const FULL_TARGETS = [['floor', 0.8], ['reach', 0.45], ['boostReach', 0.15], ['liftKnee', 0.4], ['rest', MIN_LIT * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
   ['danceFightLo', 0.8], ['danceFightHi', 1], ['danceFightLoPunch', 0.8], ['danceFightDim', 1], ['danceFightBeatDim', MIN_LIT], ['danceFightBed', MIN_LIT]]
   .map(([k, v]) => [k, Math.fround(v)]);
+// Each scenario also records the beat phase per frame (BeatLayer.beatPhase: [since, period] or null) and, with v2, the wasm's dance cut after set_v2_beat
+// (9.12 fourth round: the dance bounces with the beat under the level).
 // Punch v2's dance level (Yarden 9.12, third round): the led crate's DanceLevel through the wasm renderer (the same punches at the same frames), applied as
 // brainleds.js meterBeat does: the boost its lift held up is released as the lift falls, the style moves toward v2_dance_targets() by the weight, the boost is
 // at least the lift. The brain: BeatLayer::set_v2_dance with led::punch_v2::DanceLevel and meter::dance_targets.
@@ -68,7 +70,7 @@ function run(sc) {
   const out = [];
   const r = v2 ? new W.LedRenderer(1, N, 'fight', 'inferno') : null;
   let v2Lift = 0;
-  sc.dance = [];
+  sc.dance = []; sc.phases = []; sc.caps = [];
   for (let f = 0; f < pos.length; f++) {
     if (punches[f] != null) layer.punch(punches[f]);
     if (r) {
@@ -83,6 +85,10 @@ function run(sc) {
       layer.s = s;
       if (lift > 0) layer.boost = Math.max(layer.boost, Math.min(lift, s.boostMax ?? 1.6));
     }
+    // the beat under the dance level (9.12 fourth round): BeatLayer.beatPhase (the brain's BeatLayer::beat_phase) and, with v2, the wasm's cut after set_v2_beat
+    const ph = layer.beatPhase(pos[f]);
+    sc.phases.push(ph);
+    if (r) { r.set_v2_beat(ph ? ph[0] : NaN, ph ? ph[1] : NaN); sc.caps.push(r.v2_dance_cap()); }
     if (level != null) {
       const s = { ...base0 };
       for (const [key, v] of FULL_TARGETS) s[key] = s[key] + (v - s[key]) * level;
@@ -130,5 +136,5 @@ const specs = [
   { name: 'fight_doom_v2_level_instruments', reach: true, v2: true, drums: 2, k: 5, gr: grid(doom), pos: positions(400, 70), punches: { 20: 100, 100: 30, 300: 60 } },
 ];
 const scenarios = specs.map((sc) => ({ name: sc.name, style: sc.style || 'stronger', latency: sc.latency || 0, punch_reach: sc.reach, k: sc.k || 4,
-  drums: sc.drums ?? 3, grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, ...(sc.level != null ? { level: sc.level, min_lit: MIN_LIT, targets: FULL_TARGETS } : {}), frames: run(sc), ...(sc.v2 ? { v2: true, weights: sc.dance } : {}) }));
+  drums: sc.drums ?? 3, grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, ...(sc.level != null ? { level: sc.level, min_lit: MIN_LIT, targets: FULL_TARGETS } : {}), frames: run(sc), phases: sc.phases, ...(sc.v2 ? { v2: true, weights: sc.dance, caps: sc.caps } : {}) }));
 process.stdout.write(JSON.stringify({ n: N, dt: DT, scenarios }) + '\n');

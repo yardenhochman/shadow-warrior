@@ -173,7 +173,10 @@ export class BrainLeds {
     this.endMoment();
     this.state = state;
     this.mode = MODE[state] || null;
-    this.v2Lift = 0; // Punch v2's dance lift starts from none in every stage (the brain builds its beat state per FIGHT)
+    // Punch v2's dance lift and every punch boost of the beat layers start from none in every stage, as the brain, which builds its beat state per
+    // FIGHT: a punched FIGHT's boost (the hold's lift 0.6, a punch up to 1.6) leaked into COOLDOWN, WARMING and the next FIGHT (verifier 9.12)
+    this.v2Lift = 0;
+    for (const x of [this.beat, this.drumLayer, this.beat?.fx, this.beat?.dl, this.drumLayer?.fx, this.drumLayer?.dl]) if (x) x.boost = 0;
     if (!this.mode || !this.picker) return;
     let p = this.picker.enter(this.mode); // FIGHT: the activity meter's fire base (inferno), SHOUT: random
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
@@ -628,6 +631,9 @@ export class BrainLeds {
       }
     }
     if (v2) {
+      // the dance level bounces with the beat (9.12 fourth round): the cut follows this frame's beat pulse (no song / no grid = none, no swing)
+      const ph = !pv && this.beatOn && song ? this.beat.beatPhase(song.t) : null;
+      r.set_v2_beat(ph ? ph[0] : NaN, ph ? ph[1] : NaN);
       cols.forEach((a, c) => {
         if (r.punch_v2_compose(c, v2base[c], a) || this.v2Warned?.has(c)) return;
         (this.v2Warned ??= new Set()).add(c);

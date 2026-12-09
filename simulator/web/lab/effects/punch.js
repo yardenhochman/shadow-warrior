@@ -10,8 +10,9 @@
 // composition adds: which layers play, for which punch powers, and the duck. test/punch_check.mjs compares it with the wasm build.
 import { clamp, riseUpSec } from '../fxlib.js';
 import { duckWith } from '../meter.js';
+import { beatPhaseAt, BEAT_STYLE } from '../../js/beatlayer.js';
 import { effectTimelineRows } from '../fightfx.js';
-import { PARAMS as V2_PARAMS, fullAmt, kickAt, shapeDance, flashAt, flashOwners, kindOf, addRings, addWave, trace, danceAt, capDance } from '../punchv2.js';
+import { PARAMS as V2_PARAMS, fullAmt, kickAt, shapeDance, flashAt, flashOwners, kindOf, addRings, addWave, trace, danceAt, capDance, danceOnBeat } from '../punchv2.js';
 const G_L = 'שכבות המכה', G_D = 'עמעום הריקוד בזמן המכה';
 
 export const meta = { title: 'מכה: כל מה שקורה כשמכים בשק', strips: 5, fold: 'max', seqSec: 2.2,
@@ -108,9 +109,11 @@ function renderV2(t, inp, out) {
   let D = null;
   if (p.dance >= 1) {   // the beat dance under everything: kicked by the punches, dimmed a little at a full meter, cut above the dance level
     const tmp = new Float32Array(out.length);
-    inp.sub('fight', t, tmp, { noAccents: true, v2Dance: { ...dance, gap: p.v2DanceGap } });
+    inp.sub('fight', t, tmp, { noAccents: true, v2Dance: dance });
     D = shapeDance(tmp, n, kickAt(t, pun, p, fp), p.v2FullDim * full);
-    capDance(D, n, dance);
+    // the cut bounces with the beat (9.12 fourth round): the level less the beat's drop (the same BeatLayer phase the sim and the brain use)
+    const g = inp.beat?.grid;
+    capDance(D, n, danceOnBeat(dance, p, beatPhaseAt(g?.beats, inp.beat?.t ?? t, BEAT_STYLE.latency)));
     for (let i = 0; i < out.length; i++) out[i] += D[i];
   }
   if (p.flash >= 1) {   // the flash: white at `level` over the whole strip, crossfaded away; the strongest one of the recent punches

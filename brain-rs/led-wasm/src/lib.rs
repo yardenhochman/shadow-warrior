@@ -287,6 +287,18 @@ impl LedRenderer {
         self.scene.v2_dance().map_or(Vec::new(), |d| vec![d.level, d.weight, meter::beat_lift(d.weight)])
     }
 
+    /// The beat under Punch v2's dance level this frame (9.12 fourth round): seconds since the track's last beat and that beat's length (beatlayer.js
+    /// `beatPhase`; NaN = no beat: no swing). Call every FIGHT frame before `punch_v2_compose`, which then cuts the dance at [`Self::v2_dance_cap`].
+    pub fn set_v2_beat(&mut self, since: f32, period: f32) {
+        self.scene.set_v2_beat(since, period);
+    }
+
+    /// The height (share of the strip) above which `punch_v2_compose` cuts the dance this frame: the level less the beat's drop, 1 = no cut
+    /// (no hold, Punch v2 off or not FIGHT).
+    pub fn v2_dance_cap(&self) -> f32 {
+        self.scene.v2_dance().map_or(1.0, |d| if d.weight > 0.0 { d.cap() } else { 1.0 })
+    }
+
     /// The beat style fields Punch v2's dance level moves and their targets now, as `name=value` (`meter::dance_targets`); empty with
     /// Punch v2 off or outside FIGHT.
     pub fn v2_dance_targets(&self) -> Vec<String> {

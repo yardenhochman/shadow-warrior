@@ -9,6 +9,8 @@
 // S3 edges: a punch during another ring (30 then 100 0.1 s later and the reverse), a punch exactly as a hold ends (-1 / 0 / +1 frame), the weakest counted punch and
 //    punches below the counted range (power 0 / 5 / 19), a punch while a hold eases (level glides up, no jump), FIGHT left mid-hold (COOLDOWN frames byte-identical to a run
 //    whose punch was never made?  no: they must not be capped; the dance light in the next FIGHT is the no-punch one, byte for byte).
+// 9.12 fourth round: S2 also checks the renderer's beat-swung cut (v2_dance_cap) against the lab's danceCap(danceOnBeat(oracle, beatPhase)) and judges frames against it;
+//    S3 also runs "FIGHT left mid-hold" WITHOUT zeroing the boost: COOLDOWN, WARMING and the next FIGHT must be byte-identical to the no-punch run (BrainLeds.enter zeroes it).
 // A bug this still misses: the brain's own beat layer on a real rig (golden parity in brain-rs covers frames), the strip's gamma, a song without a beat grid.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { createSocket } from 'node:dgram'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), webLab = path.join(here, '..'), web = process.env.WEBDIR || webLab, ROOT = path.join(webLab, '../..');
@@ -72,7 +74,7 @@ function run({ drums = 2, seed0 = 7, zeroBoost = false, file = '01-doom-rip-and-
     for (const c of cap || []) for (let i = 0; i < N; i++) { const bl = lum(c.base, i); pre[i] = Math.max(pre[i], lum(c.pre, i) - bl); fin[i] = Math.max(fin[i], lum(c.fin, i) - bl); }
     const one = new Uint8Array(N * 3); stripFrame(rig, N, false, one, 'one', null);
     const vd = b.r?.v2_dance ? Array.from(b.r.v2_dance()) : [];
-    out.push({ t: b.__t, pre, fin, one, dance: vd, state: b.state, boost: [b.beat.boost, b.drumLayer.boost] });
+    out.push({ t: b.__t, pre, fin, one, dance: vd, state: b.state, boost: [b.beat.boost, b.drumLayer.boost], cap: b.r?.v2_dance_cap?.() ?? NaN, phase: b.beat.beatPhase?.(b.music().t) ?? null });
   }
   return out;
 }
@@ -98,7 +100,7 @@ for (const drums of QUICK ? [2] : [2, 3]) for (let q = 0; q < (QUICK ? 3 : 6); q
     const A = win(R, a0 + 0.3, a0 + 4.9).filter((f) => !isFlash(f.fin)), H = A.map((f) => heightAt(f.fin));
     const top = Math.max(...H), med = pct(H, 0.5); s1n++;
     if (top > h + 0.03) { s1over++; console.log(`FAIL  ${file} t0=${t0} drums ${drums} power ${pw}: dance reaches ${top.toFixed(3)} above the level ${h.toFixed(3)}`); }
-    if (med < h - 0.12) { s1below++; console.log(`info  ${file} t0=${t0} drums ${drums} power ${pw}: median ${med.toFixed(3)} well below the level ${h.toFixed(3)} (quiet stretch?)`); }
+    if (med < h - V2.danceSwing(P, h) - 0.04) { s1below++; console.log(`info  ${file} t0=${t0} drums ${drums} power ${pw}: median ${med.toFixed(3)} well below the level ${h.toFixed(3)} (quiet stretch?)`); }
     s1worst = Math.max(s1worst, top - h);
     // after hold + ease the dance layer (pre) is the no-punch dance again
     const B = win(R, a0 + 6.6, 10.5), I = win(idle, a0 + 6.6, 10.5); let dmax = 0;
@@ -108,7 +110,7 @@ for (const drums of QUICK ? [2] : [2, 3]) for (let q = 0; q < (QUICK ? 3 : 6); q
 }
 check(s1over === 0, `S1: ${s1n} single-punch runs: the dance never rises more than 0.03 above the ring's height during the hold (worst +${s1worst.toFixed(3)})`);
 check(s1back === 0, `S1: after the hold and ease the dance layer is back at the no-punch dance (the pre-cap light within 0.02) in all ${s1n} runs`);
-info(`S1: ${s1below} of ${s1n} runs had a median dance height more than 0.12 under the level`);
+info(`S1: ${s1below} of ${s1n} runs had a median dance height more than the swing (v2_dance_gap, at most half the level) + 0.04 under the level`);
 
 // ---------------------------------------------------------------- S2: rhythms vs the oracle
 console.log('---- S2. rhythms: renderer level/weight vs the oracle, jumps, cap');
@@ -118,15 +120,19 @@ const maxStep = 0.85 * 1.5 / 0.15 * DT + 1e-3;
 for (const drums of QUICK ? [2] : [2, 3]) for (const [name, gap] of RH) for (const [pname, pwf] of [['powers 20..100 random', () => 20 + Math.round(rnd() * 80)], ['power 100', () => 100], ['power 20', () => 20]]) {
   const script = []; let t = 0.5; while (t < 12) { script.push([Math.round(t * FPS) / FPS, pwf()]); t += gap(); }
   const file = SONGS[(drums * 3 + script.length) % SONGS.length], R = run({ drums, file, t0: 20 + 11 * script.length % 150, script, secs: 20 });
-  let lvlErr = 0, wErr = 0, stepMax = 0, above = 0, overMax = 0, frames = 0, full = 0, prev = null;
+  let capErr = 0, lvlErr = 0, wErr = 0, stepMax = 0, above = 0, overMax = 0, frames = 0, full = 0, prev = null;
   for (const f of R) {
     const o = oracle(f.t, script); if (f.dance.length === 3) { lvlErr = Math.max(lvlErr, Math.abs(f.dance[0] - o.level)); wErr = Math.max(wErr, Math.abs(f.dance[1] - o.weight)); if (prev != null) stepMax = Math.max(stepMax, Math.abs(f.dance[0] - prev)); prev = f.dance[0]; }
     // a frame is judged when no ring is alive: every punch is either > 0.55 s old or not yet sent
     const young = script.some(([pt, pw]) => f.t >= pt && f.t < ARR(pt, inten(pw)) + 0.2);
+    // the cut bounces with the beat (9.12 fourth round): the renderer's cut equals the lab's (danceOnBeat with the sim beat layer's phase)
+    const ob = V2.danceOnBeat(o, P, f.phase);
+    if (o.weight > 0) capErr = Math.max(capErr, Math.abs(f.cap - V2.danceCap(ob)));
     if (young || isFlash(f.fin) || o.weight <= 0) continue;
-    const cap = V2.danceCap(o); frames++; const hgt = heightAt(f.fin); if (hgt > cap + 0.03) { above++; overMax = Math.max(overMax, hgt - cap); } if (hgt > 0.87) full++;
+    const cap = V2.danceCap(ob); frames++; const hgt = heightAt(f.fin); if (hgt > cap + 0.03) { above++; overMax = Math.max(overMax, hgt - cap); } if (hgt > 0.87) full++;
   }
   check(lvlErr <= 0.01 && wErr <= 0.01, `S2 drums ${drums} ${name} ${pname} (${script.length} punches, ${file.slice(0, 12)}): renderer level/weight equal the oracle (worst ${lvlErr.toFixed(4)} / ${wErr.toFixed(4)})`);
+  check(capErr <= 0.012, `S2 drums ${drums} ${name} ${pname}: the renderer's beat-swung cut (v2_dance_cap) equals the lab's danceCap(danceOnBeat) (worst ${capErr.toFixed(4)})`);
   check(stepMax <= maxStep, `S2 drums ${drums} ${name} ${pname}: the level never jumps (largest frame step ${stepMax.toFixed(4)} <= ${maxStep.toFixed(3)})`);
   check(above === 0 && full === 0, `S2 drums ${drums} ${name} ${pname}: ${frames} judged frames, none above the cap + 0.03 (${above}, worst +${overMax.toFixed(3)}) or above 0.87 (${full})`);
 }
@@ -179,12 +185,20 @@ const lvlOf = (R, a, b) => win(R, a, b).map((f) => f.dance[0]);
     const B = (x) => R.find((f) => f.t >= x).boost.map((v) => v.toFixed(3)).join('/'), Bi = (x) => I.find((f) => f.t >= x).boost.map((v) => v.toFixed(3)).join('/');
     info(`S3 drums ${drums}: beat/drum boost carried out of the punched FIGHT: at 1.9 s ${B(1.9)}; unzeroed it would reach WARMING (this run zeroes it)`);
   }
+  // the same without zeroing (verifier 9.12, fixed in BrainLeds.enter): the punched FIGHT's boost and the hold's lift must not reach COOLDOWN, WARMING or the next
+  // FIGHT; every frame after the exit byte-identical to the run without the punch (was up to 136/255 apart at fc462ea)
+  for (const drums of [2, 3]) {
+    const R = run({ drums, script, secs: 8 }), I = run({ drums, script: script.slice(1), secs: 8 });
+    let diff = 0, worst = 0, n = 0, fb = 0;
+    for (let k = 0; k < R.length; k++) { if (R[k].t < 2.0 + DT) continue; n++; let d = 0; for (let i = 0; i < N * 3; i++) { const x = Math.abs(R[k].one[i] - I[k].one[i]); if (x) { d++; worst = Math.max(worst, x); } } if (d) diff++; if (R[k].boost.some((v) => v !== 0) !== I[k].boost.some((v) => v !== 0) || R[k].boost.some((v, j) => v !== I[k].boost[j])) fb++; }
+    check(diff === 0 && fb === 0, `S3 drums ${drums}: after leaving a punched FIGHT mid-hold, COOLDOWN, WARMING and the re-entered FIGHT are byte-identical to the run without the punch (${diff} of ${n} frames differ, worst ${worst}/255; beat boost differs on ${fb} frames)`);
+  }
   // the stale boost itself (the sim only): what a punched FIGHT leaves in the beat layer versus d8d14b8 (run this file with WEBDIR=<old> to see d8d14b8's)
   const Rn = run({ drums: 2, script: script.slice(0, 2).concat([[2.0, 'enter', 'Cooldown']]), secs: 3 }); info(`S3 stale beat boost at the FIGHT exit (after one power-100 punch 1 s before): ${Rn[Rn.length - 1].boost.map((v) => v.toFixed(3)).join(' / ')} (d8d14b8: 0.490 / 1.000)`);
   // exit and punch-free re-entry; and re-entry with a new punch shortly after
   const R2 = run({ script: [[1.0, 100], [2.0, 'enter', 'Cooldown'], [3.0, 'enter', 'Warming'], [4.0, 'enter', 'Fight'], [4.5, 30]], secs: 12 }), a1 = ARR(4.5, inten(30));
   const H = win(R2, a1 + 0.3, a1 + 4.9).filter((f) => !isFlash(f.fin)).map((f) => heightAt(f.fin));
-  check(Math.max(...H) <= want(30) + 0.03 && pct(H, 0.5) >= want(30) - 0.12, `S3 new FIGHT, weak punch: the level is the weak one's ${want(30).toFixed(3)}, not the old strong hold's (max ${Math.max(...H).toFixed(3)}, median ${pct(H, 0.5).toFixed(3)})`);
+  check(Math.max(...H) <= want(30) + 0.03 && pct(H, 0.5) >= want(30) - V2.danceSwing(P, want(30)) - 0.04, `S3 new FIGHT, weak punch: the level is the weak one's ${want(30).toFixed(3)}, not the old strong hold's (max ${Math.max(...H).toFixed(3)}, median ${pct(H, 0.5).toFixed(3)})`);
 }
 // ---------------------------------------------------------------- the wire: several songs / rhythms through a scratch bridge into a fake WLED sink (127.0.0.1:21324; run it alone)
 if (WIRE) {

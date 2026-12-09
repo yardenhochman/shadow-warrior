@@ -499,6 +499,20 @@ impl BeatLayer {
         self.set_activity(base, targets, weight, fallback);
     }
 
+    /// The beat at music position `t` (latency applied here, as `begin_frame` does): (seconds since the last beat at or before it, that beat's
+    /// length: the gap to the next beat, or the previous gap after the last one). `None` without a grid or music, before the first beat or with a
+    /// one-beat grid. Punch v2's dance level bounces with it (`ArenaScene::set_v2_beat`, 9.12 fourth round); the sim's beatlayer.js `beatPhase`.
+    pub fn beat_phase(&self, t: Option<f64>) -> Option<(f64, f64)> {
+        let (g, t) = (self.grid.as_ref()?, t? - self.s.latency);
+        let b = &g.beats;
+        let i = seek(b, t);
+        if i == 0 || !t.is_finite() {
+            return None;
+        }
+        let period = if i < b.len() { b[i] - b[i - 1] } else if i >= 2 { b[i - 1] - b[i - 2] } else { return None };
+        Some((t - b[i - 1], period))
+    }
+
     /// A counted punch (power 0..100): the dance gets stronger for a while.
     pub fn punch(&mut self, power: f32) {
         let p = (power as f64).clamp(0.0, 100.0) / 100.0;

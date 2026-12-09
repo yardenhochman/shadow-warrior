@@ -185,6 +185,18 @@ export const BEAT_VARIANTS = {
 };
 export const beatStyle = (variant) => ({ ...BEAT_STYLE, ...(BEAT_VARIANTS[variant] || {}) });
 
+/** BeatLayer.beatPhase on a beat list (seconds, sorted) at music position `t` with `latency`: [since the last beat, its length] or null. */
+export function beatPhaseAt(beats, t, latency = 0) {
+  if (!beats?.length || t == null) return null;
+  const x = t - latency;
+  if (!Number.isFinite(x)) return null;
+  let lo = 0, hi = beats.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (beats[m] <= x) lo = m + 1; else hi = m; }
+  if (lo === 0) return null;
+  const period = lo < beats.length ? beats[lo] - beats[lo - 1] : lo >= 2 ? beats[lo - 1] - beats[lo - 2] : null;
+  return period == null ? null : [x - beats[lo - 1], period];
+}
+
 export class BeatLayer {
   constructor(style = BEAT_STYLE) {
     this.s = style;
@@ -213,6 +225,13 @@ export class BeatLayer {
     const b = this.grid.beats, a = this.grid.accent || [], i = this.seek(t);
     return [i - 1, i].some((j) => j >= 0 && j < b.length && Math.abs(b[j] - t) < 0.07 && (a[j] ?? 0) >= this.s.unisonAccent);
   }
+
+  /**
+   * The beat at music position `t` (latency applied here): [seconds since the last beat at or before it, that beat's length (the gap to the next
+   * beat, or the previous gap after the last one)], or null without a grid or music, before the first beat or with a one-beat grid. Punch v2's
+   * dance level bounces with it (wasm `set_v2_beat`, 9.12 fourth round); the brain's BeatLayer::beat_phase.
+   */
+  beatPhase(t) { return this.grid ? beatPhaseAt(this.grid.beats, t, this.s.latency) : null; }
 
   /** A counted punch (power 0..100): the dance gets stronger for a while. */
   punch(power) {

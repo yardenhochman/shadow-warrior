@@ -669,22 +669,36 @@ the arrival and eases out over `v2_dance_ease` (1 s), both smoothsteps. The **le
 **weight** the highest envelope, so with several punches each holds its own height for its own 5 s, the level is the highest live one, it glides up
 when a higher ring arrives and down to the next live hold (or to the no-punch dance) when one ends, and a weak punch never lowers a strong one's
 hold. With v2 on, this replaces the activity meter's background as what sets the dance height: the host (brain `begin_beat`, sim
-`BrainLeds.meterBeat`) moves the beat style toward `meter::dance_targets(min_lit, level, v2_dance_gap)` by the weight (wasm `v2_dance()` =
-`[level, weight, lift]`, `v2_dance_targets()`): the `beat_targets` of a full meter with the resting heights (`floor`, `danceFightLo`,
-`danceFightLoPunch`) at `level - v2_dance_gap` (0.05) and the dance mode's beat peak (`danceFightHi`) at `level`. The boost floor is
+`BrainLeds.meterBeat`) moves the beat style toward `meter::dance_targets(min_lit, level)` by the weight (wasm `v2_dance()` =
+`[level, weight, lift]`, `v2_dance_targets()`): the `beat_targets` of a full meter with the dance's heights (`floor`, `danceFightLo`,
+`danceFightLoPunch`, `danceFightHi`) all at the level, so the dance's light fills up to it. The boost floor is
 `beat_lift(weight)` and, as the weight falls, the boost that lift held up is released with it (`BeatLayer::set_v2_dance`), so the dance is the
-no-punch dance when the ease ends. `v2_compose` then cuts what still reaches above the level (beat peaks, the kick's stretch): the dance's light is
-full up to 1.5 LEDs under `cap x 179` and gone from half a LED above it, `cap = level + (1 - weight) x (1 - level)` (the whole strip at weight 0).
-The base frame (fight look, explosions), the flash, the rings and the combo wave are not cut. The activity meter still runs: its background still
+no-punch dance when the ease ends. **The bounce (Yarden 9.12, fourth round: with the dance filling its area under the level he could not see it dance).** `v2_compose`
+cuts the dance at `cap = c + (1 - weight) x (1 - c)` with `c = level - drop`: the dance's light is full up to 1.5 LEDs under `cap x 179` and gone from
+half a LED above it (the whole strip at weight 0). `drop = dance_swing(level) x (1 - pulse)`: `dance_swing` = `v2_dance_gap` (0.2), at most half the
+level (`DANCE_SWING_SHARE`; a 0.30 level rests at 0.15), and `pulse = punch_v2::beat_pulse(since, period)` = 1 on a beat of the song's grid,
+`exp(-since / (0.35 x period))` after it (`DANCE_PULSE_FALL`). The host hands the beat in every FIGHT frame before the compose: brain
+`BeatLayer::beat_phase` -> `ArenaScene::set_v2_beat` in `begin_beat`, sim beatlayer.js `beatPhase` -> wasm `set_v2_beat` in `BrainLeds.render`
+(seconds since the last beat at or before the music position less the latency, and that beat's length; no grid / no music / before the first beat =
+NaN = pulse 1, no swing; the golden `beat_dance_golden.json` checks both phases and the cut bit for bit; wasm `v2_dance_cap()` reads the cut). So the
+strip's top rests `v2_dance_gap` under the level between beats and jumps up to the level on each beat. Why a cut and not the dance's own heights:
+with only a larger gap (0.3) the strip stayed pinned at the level at low levels and in the dance mode, because the instruments mode's kick flash
+(`kickH` 0.6 of the strip), its hi-hat shimmer and bands are absolute heights, and the punch boost (the hold's lift 0.6) moves the dance mode's
+beat peak toward the whole strip, all cut at the level; at power 100 the wave glow's own lift did not reach the level. The base frame (fight look,
+explosions), the flash, the rings and the combo wave are not cut. The activity meter still runs: its background still
 dims the dance and lowers the flash at a full meter (`v2_full_from`, `v2_full_dim`) and gates the effects table. Without punches the weight is 0
-and every frame is byte-identical to before (d8d14b8); v2 off uses the meter as before. Numbers (sim BrainLeds, Doom, strip = per-LED max over the
-five columns, `dance_ring_level.mjs`): one power-100 punch: the dance on the strip at 0.844-0.850 of the strip from 0.35 s after the ring until the
-hold ends (before: the meter's follower peaked at about 0.38 after 1.25 s and was gone 2.4 s after the punch, the strip's dance at its no-punch
-0.33-0.46); power 50: 0.506; a weak punch (30) 2 s after a strong one: 0.84 until the strong hold ends, then 0.37 (its own level); power 100 every
-0.2 s: the beat layer's light rests at 0.83 (drums 2) / 0.81 (drums 3), the final strip above 0.87 only in flash frames (117 ms at most; before
-3.4 s). Keys: `v2_ring_lo` 0.1..1, `v2_ring_hi` 0.1..1, `v2_dance_hold` 0..30 s, `v2_dance_ease` 0.1..5 s, `v2_dance_gap` 0..0.3; lab: Punch v2
+and every frame is byte-identical to before (d8d14b8); v2 off uses the meter as before. Numbers (sim BrainLeds, strip = per-LED max over the five
+columns, `dance_ring_level.mjs` F, Doom at 40 s and RATM at 30 s, during the hold, drums 2 and 3 alike): power 100 (level 0.85) rests at 0.66-0.67
+(10th percentile), median 0.69, peaks 0.84-0.85; power 75 (0.68): 0.49 / 0.52 / 0.68; power 50 (0.51): 0.32 / 0.36 / 0.51; power 30 (0.37):
+0.20 / 0.23 / 0.37; per beat the top moves 0.16-0.18 of the strip (median over the beats), at the level on 92-100 % of the beats. Before (fc462ea,
+gap 0.05): 0.006-0.04 per beat, the strip a steady bar at 0.84-0.85 (power 100) and 0.50 (power 50). Power 100 every 0.2 s: the cut rests at
+0.665, the final strip above 0.87 only in flash frames (117 ms at most). Keys: `v2_ring_lo` 0.1..1, `v2_ring_hi` 0.1..1, `v2_dance_hold` 0..30 s,
+`v2_dance_ease` 0.1..5 s, `v2_dance_gap` 0..0.5 (default 0.2, was 0.05 with a range to 0.3); lab: Punch v2
 tab, groups "טבעת" and "גובה הריקוד אחרי הטבעת" (`v2RingLo` ...). Note: the weakest punch's level (0.30) is below the no-punch dance's beat peaks
-(about 0.5 in the instruments mode), so a weak punch makes the dance smaller for 5 s, as asked ("below where the ring reached").
+(about 0.5 in the instruments mode), so a weak punch makes the dance smaller for 5 s, as asked ("below where the ring reached"). Every stage
+starts with no beat boost in the sim (`BrainLeds.enter` zeroes the beat layers' boost and the lift, 9.12 fourth round; the brain builds its beat
+state per FIGHT): a punched FIGHT's boost used to leak into COOLDOWN, WARMING and the next FIGHT (`dance_ring_edges.mjs` S3: 301 of 359 frames,
+up to 225/255 apart at fc462ea; byte-identical to the no-punch run now).
 
 **How it is composed.** The dance is drawn outside the led crate (brain `BeatLayer`, sim `beatlayer.js`), so with v2 the host takes the
 base frame (`render_strip` / wasm `render_base`), draws the dance over it, then calls `v2_compose` (wasm `punch_v2_compose`; brain

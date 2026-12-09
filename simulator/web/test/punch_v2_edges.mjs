@@ -48,11 +48,12 @@ function run({ leds = 180, cols = 1, preset = 'inferno', params = [], dt = 1 / 2
   return out;
 }
 const same = (a, b) => a.length === b.length && a.every((f, i) => f.equals(b[i]));
-/** v2_dance_gap: the beat style's targets (v2_dance_targets) on every frame of 1 s after a strong punch, as one buffer per frame. */
+/** v2_dance_gap: the dance's cut (v2_dance_cap) on every frame of 1 s after a strong punch, with a 0.5 s beat (set_v2_beat; 9.12 fourth round: the gap is how far
+ *  under the level the dance rests between beats), as one buffer per frame. */
 function gapTargets(v) {
   const r = new w.LedRenderer(1, 180, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_punch_param('v2', 1); r.set_punch_param('v2_dance_gap', v);
   r.set_beat_ms(-1); r.punch_scored(90, true, false, 1); const out = [];
-  for (let f = 0; f < 60; f++) { r.render(1 / 60); out.push(Buffer.from(r.v2_dance_targets().join(';'))); }
+  for (let f = 0; f < 60; f++) { r.render(1 / 60); r.set_v2_beat((f % 30) / 60, 0.5); out.push(Buffer.from(String(r.v2_dance_cap()))); }
   r.free(); return out;
 }
 
@@ -63,7 +64,7 @@ function gapTargets(v) {
     if (d.key === 'v2') continue;
     const k = RKEY(d);
     const hardCombo = Array.from({ length: 40 }, (_, i) => [3 + i * 21, 90, 0]);   // full meter: strong punches every 0.35 s at 60 fps
-    // the dance level (v2_dance_hold / _ease) caps the host's dance in compose, so it needs the host path; v2_dance_gap only moves the beat style's targets (v2_dance_targets)
+    // the dance level (v2_dance_hold / _ease) caps the host's dance in compose, so it needs the host path; v2_dance_gap only moves the dance's cut between beats (v2_dance_cap)
     const sc = /dance_hold|dance_ease/.test(k) ? { dance: true, dt: 1 / 60, frames: 600, script: [[3, 90, 0]] } : /kick|full_/.test(k) ? { dance: true, dt: 1 / 60, frames: 840, script: hardCombo } : k === 'v2_combo_gap' ? { dt: 1 / 60, frames: 400, script: [0, 1, 2, 3, 4, 5].map((i) => [10 + i * 30, 70, 0]) } : {};
     const R = k === 'v2_dance_gap' ? (v) => gapTargets(v) : (v) => run({ params: [[k, v]], ...sc });
     const lo = R(d.min), hi = R(d.max), below = R(d.min - 1e6), above = R(d.max + 1e6), under = R(d.min - (d.max - d.min) * 0.5);

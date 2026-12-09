@@ -57,7 +57,7 @@ function run({ drums, power = 60, punchEvery = 0.2, punchSecs = 5, secs = 8 }) {
   const b = new BrainLeds(cfg); b.pin = 'inferno'; b.gate.fightstart = false; b.enter(ArenaState.Fight, N);
   b.beatGrids = beats; b.music = () => ({ file: FILE, t: T0 + b.__t });
   const orig = b.r.punch_v2_compose.bind(b.r); let frame = null;
-  b.r.punch_v2_compose = (c, base, a) => { (frame ??= [])[c] = { base: Float32Array.from(base), dance: Float32Array.from(a) }; return orig(c, base, a); };
+  b.r.punch_v2_compose = (c, base, a) => { (frame ??= [])[c] = { base: Float32Array.from(base), dance: Float32Array.from(a), cap: b.r.v2_dance_cap?.() ?? 1 }; return orig(c, base, a); };
   b.beat.s = { ...beatStyle('stronger'), mixFlash: cfg.beat_flash_mix, smoothness: cfg.beat_smooth }; b.beat.drums = drums;
   const rig = { n: N, cols: Array.from({ length: 5 }, () => new Float32Array(N * 3)) }, out = [], bg = [];
   b.__t = 0; let nextPunch = 0.1;
@@ -75,7 +75,10 @@ function run({ drums, power = 60, punchEvery = 0.2, punchSecs = 5, secs = 8 }) {
  *  The strip is what the rig shows: the per-LED max over the columns of (after the beat layer - before it). Also the top LED's own dance light. */
 function stripDance(cols) {
   const d = new Float32Array(N);
-  for (const c of cols) for (let i = 0; i < N; i++) d[i] = Math.max(d[i], lum(c.dance, i) - lum(c.base, i));
+  // the compose's cut (9.12 fourth round: the beat layer fills up to the punch's level and the cut at the level less the beat's drop makes it bounce): the same
+  // soft edge as led::punch_v2 cap_dance, so this is the dance light the strip shows, without the flash and rings drawn over it
+  const cut = (c, i) => (c.cap >= 1 ? 1 : Math.min(1, Math.max(0, (c.cap * (N - 1) + 0.5 - i) / 2)));
+  for (const c of cols) for (let i = 0; i < N; i++) d[i] = Math.max(d[i], (lum(c.dance, i) - lum(c.base, i)) * cut(c, i));
   let peak = 0;
   for (let i = 0; i < N; i++) peak = Math.max(peak, d[i]);
   let top = -1;
@@ -103,9 +106,10 @@ for (const drums of [2, 3]) for (const power of [60, 100]) {
   check(long85 <= max85 && long90 <= 300, `drums ${drums} power ${power}: it never stays nearly full on the strip: above 0.85 for at most ${max85} ms in a row (${long85.toFixed(0)} ms), above 0.9 for at most 300 ms (${long90.toFixed(0)} ms)`);
   check(topLit <= 0.5 && topRun <= 400, `drums ${drums} power ${power}: the top LED is dark between beats: lit (>= 15 %) in at most half of the frames (${(topLit * 100).toFixed(0)} %) and at most 400 ms in a row (${topRun.toFixed(0)} ms)`);
   // until 9.12 (third round) the peak had to reach the top (>= 0.95 / 0.9); now the level is the punch's ring height (at most 0.85) and the compose cuts the dance
-  // above it, so the beats must still pump the dance up to the level (measured here before the cut; the final strip under the level: dance_ring_level.mjs)
+  // above it, so the beats must still pump the dance up to the level (since the fourth round measured after the cut, which follows the beat: the dance rests
+  // v2_dance_gap under the level and reaches it on the beats; the per-beat swing: dance_ring_level.mjs F)
   const needPeak = level - 0.05;
-  check(peak >= needPeak, `drums ${drums} power ${power}: the beats and kicks still lift the dance up to the punch's level for a moment (strip before the cut ${peak.toFixed(3)} >= ${needPeak.toFixed(3)}, level ${level.toFixed(3)})`);
+  check(peak >= needPeak, `drums ${drums} power ${power}: the beats still lift the dance up to the punch's level for a moment (strip after the cut ${peak.toFixed(3)} >= ${needPeak.toFixed(3)}, level ${level.toFixed(3)})`);
 }
 for (const drums of [2, 3]) {
   const C = run({ drums, punchEvery: 0 });

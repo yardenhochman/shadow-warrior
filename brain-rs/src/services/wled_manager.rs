@@ -1506,7 +1506,11 @@ impl Scene {
             b.layer.set_track(grid);
             b.file = file;
         }
-        b.layer.begin_frame(now.map(|(_, t)| t), dt as f64, columns());
+        let t = now.map(|(_, t)| t);
+        b.layer.begin_frame(t, dt as f64, columns());
+        // Punch v2's dance level bounces with the beat (9.12 fourth round): the cut in `v2_compose` follows the pulse of this frame's beat
+        let (since, period) = b.layer.beat_phase(t).map_or((f32::NAN, f32::NAN), |(s, p)| (s as f32, p as f32));
+        scene.set_v2_beat(since, period);
     }
 
     /// Preset showing (`None` = classic look or dark).

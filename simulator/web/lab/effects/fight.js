@@ -86,7 +86,7 @@ export function render(t, inp, out) {
     if ((m || vd) && bg > 0) {
       s = { ...sh.base };
       const minLit = m ? m.style.fullMinLit : MD.fullMinLit;
-      for (const [k, v] of vd ? danceTargets(minLit, vd.level, vd.gap) : beatTargets(minLit)) if (typeof s[k] === 'number') s[k] = beatField(s[k], v, bg);
+      for (const [k, v] of vd ? danceTargets(minLit, vd.level) : beatTargets(minLit)) if (typeof s[k] === 'number') s[k] = beatField(s[k], v, bg);
     }
     sh.beat.s = s;
     if (vd) { const lift = beatLift(bg), drop = (sh.v2Lift ?? 0) - lift; sh.v2Lift = lift; if (drop > 0) sh.beat.boost = Math.max(0, sh.beat.boost - drop); } else sh.v2Lift = 0;
