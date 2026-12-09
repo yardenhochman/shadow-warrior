@@ -126,6 +126,8 @@ export class BrainLeds {
     this.picker = wasmError ? null : new PresetPicker(PRESET_NAMES, PRESET_NAMES, (Math.random() * 2 ** 32) >>> 0);
     this.signatures = false; // brain config led.heavy_signatures (tunable heavy_signatures): heavies draw the six signatures
     this.pin = null;       // sim convenience: show this preset (or 'classic') every time instead of the brain's random pick
+    this.fightPin = null;  // live-only (never in prefs or picks): FIGHT enters in this preset instead (Yarden 9.12: Neon dojo on the punch stage only); null = the pin / the brain's rules
+    this.fightBase = null; // the preset this FIGHT would have shown without fightPin: the COOLDOWN and idle looks go on from it, as they do without a fight pin
     this.r = null;         // LedRenderer of the current mode
     this.mode = null;
     this.meter = 0; this.meterFrames = 0; this.meterIndex = null;
@@ -165,7 +167,8 @@ export class BrainLeds {
 
   /** The arena entered `state`: SHOUT / FIGHT pick a preset (brain rules) and start a fresh scene. */
   enter(state, leds) {
-    if (this.mode === 'fight' && this.r) this.lastFightPreset = this.r.preset();
+    if (this.mode === 'fight' && this.r) this.lastFightPreset = this.fightBase ?? this.r.preset();
+    this.fightBase = null;
     this.r?.free(); this.r = null;
     this.endMoment();
     this.state = state;
@@ -173,11 +176,15 @@ export class BrainLeds {
     if (!this.mode || !this.picker) return;
     let p = this.picker.enter(this.mode); // FIGHT: the activity meter's fire base (inferno), SHOUT: random
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
-    this.r = this.renderer(leds, this.mode, p);
+    // the FIGHT look pin: this stage only, drawn in its own preset; the picker and everything the other stages read (the idle look, the cooldown) stay as they would be without it
+    const fp = this.mode === 'fight' ? this.fightPin : null, shown0 = this.lastShown;
+    this.r = this.renderer(leds, this.mode, fp ?? p);
+    if (fp) this.fightBase = p;
     // the fight opens with the explosion, the same one the FIGHT bar plays when it fills
     if (this.mode === 'fight' && this.level('fightstart') > 0) this.r.burst(this.level('fightstart'));
     this.meter = 0;
-    this.log(this.pin ? 'pinned' : 'random pick on entry');
+    this.log(fp ? `fight look ${fp}` : this.pin ? 'pinned' : 'random pick on entry');
+    if (fp) this.lastShown = p !== 'classic' ? p : shown0;
   }
 
   /** A renderer with the sim's live look settings (heavy signatures, the voice level's prominence). */
@@ -397,8 +404,19 @@ export class BrainLeds {
     this.pin = p === 'random' || p == null ? null : p;
     if (this.mo) this.endMoment(); // an idle look rebuilds with the new preset on the next frame; a one-shot stops
     if (!this.r || !this.pin) return;
+    if (this.mode === 'fight' && this.fightPin) return; // a fight in its own look is not cut by the global pin
     if (this.pin !== 'classic') this.picker.force(this.mode, this.pin);
     this.r.set_preset(this.pin); this.log('pinned');
+  }
+
+  /**
+   * The FIGHT look (live-only, Yarden 9.12): the preset FIGHT enters in, whatever the pin or the brain's rules say; '' / null / 'random' clears it. It is read when FIGHT starts:
+   * set in any other state or during a fight it changes nothing on the strip until the next FIGHT entry (a running fight is never cut), and it is not stored anywhere.
+   */
+  setFightPin(p) {
+    const v = p == null || p === '' || p === 'random' ? null : String(p);
+    if (v && v !== 'classic' && !PRESET_NAMES.includes(v)) throw new Error(`bad fight look ${p} (classic, ${PRESET_NAMES.join(', ')}, or '' for none)`);
+    this.fightPin = v;
   }
 
   /** The pin as the pickers show it: 'random', 'classic' or a preset name. */
@@ -420,7 +438,7 @@ export class BrainLeds {
   /** What the strip shows now, for the pickers' "Strip now" line and the engine's state (engine.js). */
   status() {
     const showing = this.mo ? this.mo.preset() : this.r ? this.r.preset() : null;
-    return { pin: this.pinName, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments, accent: this.lastAccent ?? null, barfull: this.lastBarFull ?? null, test: this.pv?.kind === 'effect' ? this.pv.id : null, meter: this.meterStatus() };
+    return { pin: this.pinName, fightPin: this.fightPin, preset: showing, mode: this.mode, state: this.state, moment: this.mo ? this.mo.moment() : null, moments: this.moments, accent: this.lastAccent ?? null, barfull: this.lastBarFull ?? null, test: this.pv?.kind === 'effect' ? this.pv.id : null, meter: this.meterStatus() };
   }
 
   // ---------------------------------------------------------------- preset moments (leds.moments)

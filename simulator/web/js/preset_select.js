@@ -21,6 +21,7 @@ export function initPresetSelect(opts) {
   const { $, brainLeds, PRESET_NAMES, presetLabel, momentName, prefs, savePrefs, log } = opts;
   const remote = () => { const r = opts.remote(); return r?.active ? r : null; };
   const selects = [$('brainPreset'), $('presetPinCtl')].filter(Boolean);
+  const fightSel = $('fightLook');
   const nows = [$('brainNow'), $('presetNowCtl')].filter(Boolean);
   const valid = new Set(['random', 'classic', ...PRESET_NAMES]);
   for (const sel of selects) {
@@ -28,11 +29,20 @@ export function initPresetSelect(opts) {
     for (const p of PRESET_NAMES) sel.add(new Option(`Always ${presetLabel(p)}`, p));
     sel.add(new Option('Always classic (empty preset list)', 'classic'));
   }
+  if (fightSel) {
+    fightSel.add(new Option('Fight look: as the preset', ''));
+    for (const p of PRESET_NAMES) fightSel.add(new Option(`Fight look: ${presetLabel(p)}`, p));
+  }
   let engineLeds = null, sentAt = -1e9, sentPin = null;
   const showPin = (v) => { for (const sel of selects) sel.value = v; };
+  const showFight = (v) => { if (fightSel) fightSel.value = v; };
 
   /** "Strip now: Retro arcade (pinned)" from a BrainLeds.status() (local or the engine's). */
   function text(st) {
+    const t = text0(st);
+    return st?.fightPin ? `${t}. FIGHT look: ${presetLabel(st.fightPin)} (from the next FIGHT)` : t;
+  }
+  function text0(st) {
     if (!st) return 'Strip now: waiting for the PC engine';
     const how = st.pin === 'random' ? 'random' : 'pinned';
     if (st.moment) return `Strip now: ${presetLabel(st.preset)} ${st.moment === 'idle' ? 'idle look' : st.moment === 'open' ? 'fight start' : 'victory'} "${momentName(st.preset, st.moment)}" (${how})`;
@@ -71,6 +81,11 @@ export function initPresetSelect(opts) {
       pinLocal(v);
     };
   }
+  if (fightSel) fightSel.onchange = () => {
+    const v = fightSel.value, r = remote();
+    if (r) { r.cmd({ cmd: 'preset', fight: v }); return; }
+    brainLeds.setFightPin(v); log(`LED fight look: ${v ? `${presetLabel(v)} from the next FIGHT` : 'as the preset'}`, 'ignored'); refresh();
+  };
   for (const id of ['brainNext', 'presetNextCtl']) {
     const b = $(id); if (!b) continue;
     b.onclick = () => {
@@ -85,8 +100,17 @@ export function initPresetSelect(opts) {
 
   return {
     refresh,
-    /** The engine's 'preset' command: {pin: 'random' | 'classic' | <name>} or {next: true}. */
+    /**
+     * The engine's 'preset' command: {pin: 'random' | 'classic' | <name>} or {next: true}, and {fight: <name> | 'classic' | '' | null} for the FIGHT look only
+     * (live-only, read at the next FIGHT entry; '' / null clears it). `fight` may come alone or with a pin.
+     */
     engineCmd(m) {
+      if ('fight' in m) {
+        brainLeds.setFightPin(m.fight); showFight(brainLeds.fightPin ?? '');
+        log(`LED fight look${' (remote)'}: ${brainLeds.fightPin ? `${presetLabel(brainLeds.fightPin)} from the next FIGHT` : 'as the preset'}`, 'ignored');
+        refresh();
+        if (!('pin' in m) && !m.next) return;
+      }
       if (m.next) { nextLocal('next preset (remote)'); return; }
       const v = String(m.pin ?? '');
       if (!valid.has(v)) throw new Error(`bad preset pin ${m.pin} (random, classic, ${PRESET_NAMES.join(', ')})`);
@@ -96,9 +120,10 @@ export function initPresetSelect(opts) {
     apply(leds) {
       engineLeds = leds;
       if (!(sentPin && performance.now() - sentAt < HOLD_MS && leds.pin !== sentPin)) { showPin(leds.pin); sentPin = null; }
+      showFight(leds.fightPin ?? '');
       refresh();
     },
     /** Remote mode ended: the pickers show this page's own pin again. */
-    local() { engineLeds = null; sentPin = null; showPin(brainLeds.pinName); refresh(); },
+    local() { engineLeds = null; sentPin = null; showPin(brainLeds.pinName); showFight(brainLeds.fightPin ?? ''); refresh(); },
   };
 }

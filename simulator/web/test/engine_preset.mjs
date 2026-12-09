@@ -7,7 +7,8 @@
 //   FIGHT bar then fires the bar-full accents (switch light.barfull) and does not cut the preset;
 // - the Controls "Preset idle, fight start and victory" switch (leds.moments, off by default) reaches the engine: IDLE then shows the
 //   pinned preset's idle look, FIGHT starts with its opening; off, IDLE is the idle glow again;
-// - the engine keeps the pin in its profile across a restart.
+// - the FIGHT look pin ({cmd:'preset', fight:'neon_dojo'}) shows in FIGHT only (SHOUT keeps the global pin), clearing ('') never cuts a running fight;
+// - the engine keeps the pin in its profile across a restart (the FIGHT look pin is live only and is not kept).
 // Run (fake WLED on 127.0.0.3, your own port, the engine is started by this test):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port 8767 --host 127.0.0.1 --wled 127.0.0.3
 //   LIVE_URL=http://127.0.0.1:8767/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/engine_preset.mjs
@@ -148,6 +149,23 @@ try {
   const plain = await until(async () => { const l = await leds(); return l.state === 'IDLE' && l.moments === false ? l : null; }, 4000);
   check(plain && plain.moment === null && plain.preset === null, `moments off: IDLE is the idle glow (moment ${plain?.moment}, preset ${plain?.preset})`);
   check(!!await until(async () => /idle glow\. Neon dojo shows in SHOUT \/ FIGHT/.test(await r.evaluate(() => document.getElementById('presetNowCtl').textContent)), 3000), 'phone says the pin applies in SHOUT / FIGHT while idle');
+  // ---- the FIGHT look pin ({cmd:'preset', fight}): the punch stage only, live only (not in the profile)
+  await cmd({ cmd: 'preset', pin: 'storm' }); await cmd({ cmd: 'preset', fight: 'neon_dojo' });
+  check(!!await until(async () => { const l = await leds(); return l.pin === 'storm' && l.fightPin === 'neon_dojo'; }, 3000), 'fight look command: pin storm kept, fightPin neon_dojo reported');
+  await keep('WARMING'); await cmd({ cmd: 'jump', state: 'WARMING' }); // the SHOUT stage is the arena's WARMING state
+  const sh = await until(async () => { const l = await leds(); return l.mode === 'shout' && l.preset ? l : null; }, 4000);
+  check(sh?.preset === 'storm', `SHOUT (WARMING) ignores the fight look: ${sh?.preset}`);
+  await keep('FIGHT'); await cmd({ cmd: 'jump', state: 'FIGHT' });
+  const fg = await until(async () => { const l = await leds(); return l.state === 'FIGHT' && l.mode === 'fight' ? l : null; }, 4000);
+  check(fg?.preset === 'neon_dojo' && fg.pin === 'storm', `FIGHT shows the fight look ${fg?.preset} while the global pin stays ${fg?.pin}`);
+  await cmd({ cmd: 'preset', fight: '' });
+  check(!!await until(async () => (await leds()).fightPin === null, 3000), 'fight look cleared: fightPin null');
+  check((await leds()).preset === 'neon_dojo', 'clearing it mid-fight does not cut the running fight');
+  await keep('WARMING'); await cmd({ cmd: 'jump', state: 'WARMING' }); await keep('FIGHT'); await cmd({ cmd: 'jump', state: 'FIGHT' });
+  const fg2 = await until(async () => { const l = await leds(); return l.state === 'FIGHT' && l.mode === 'fight' ? l : null; }, 4000);
+  check(fg2?.preset === 'storm', `the next FIGHT after the clear is the global pin again: ${fg2?.preset}`);
+  await cmd({ cmd: 'preset', pin: 'neon_dojo' });
+  await keep('IDLE'); await cmd({ cmd: 'jump', state: 'IDLE' });
   await keep(null);
 
   // ---- the engine keeps the pin across a restart (its profile)
@@ -155,6 +173,7 @@ try {
   await stopEngine();
   const es1 = await startEngine();
   check(es1.leds.pin === 'neon_dojo', `engine restart keeps the pin: ${es1.leds.pin}`);
+  check(es1.leds.fightPin === null, 'the fight look is live only: not kept across the restart');
   const s = await status();
   check(s.engine.cmd_errors === 0, `bridge relayed ${s.engine.cmds} commands, ${s.engine.cmd_errors} errors`);
 } catch (e) {

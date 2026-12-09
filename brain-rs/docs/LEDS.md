@@ -417,6 +417,10 @@ without inferno still picks at random (`PresetPicker::enter`). Since 5.12 a full
 plays the explosion (below). Every change is published as `Event::PresetChanged { mode, preset }` (SSE) and is in
 `GET /api/state` under `led_presets`.
 
+The simulator (not the brain) also has a **FIGHT-only look pin** (`BrainLeds.fightPin`, `{cmd:'preset', fight:'<preset>'}`, `''` clears): the
+FIGHT stage is drawn in that preset while the picker, the idle look and the cooldown colour behave as without it. It is live only and is
+never saved in picks or prefs; see `simulator/web/README.md` "Presets".
+
 **The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::DimAdd` since 6.12: an LED with alpha 1 replaces the frame under it, alpha 0 adds), draws
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
 (the tables below) no longer play on a punch (`FightStyle::legacy_punch_fx`, false; the effect gallery turns them back on with

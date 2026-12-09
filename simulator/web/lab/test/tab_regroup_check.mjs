@@ -24,6 +24,7 @@ import { LAYERS, layerDefs } from '../punchlayers.js';
 import { STAGES, LEGACY, resolveStage, STAGE_OVERRIDES, SECTIONS, itemDefs, DEPS } from '../tabs.js';
 import { StripPipe } from '../pipeline.js';
 import { oldLook, noV2, OLD as OLDVAL } from './oldlook.mjs';
+import { patchOldTreeRest80 } from './rest80_patch.mjs';
 import { scorePunch } from '../../js/scoring.js';
 import { defaults } from '../../js/config.js';
 
@@ -38,6 +39,7 @@ let O = null;
 try {
   writeFileSync(join(dir, 'old.tar'), execFileSync('git', ['archive', OLD, 'simulator/web/lab', 'simulator/web/js'], { cwd: root, maxBuffer: 1 << 28 }));
   execFileSync('tar', ['-xf', join(dir, 'old.tar'), '-C', dir]); writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
+  patchOldTreeRest80(dir); // the dance's 9.12 rest height is not under test here: the old tree gets it too
   const b = join(dir, 'simulator/web/lab');
   O = { fx: await import(join(b, 'fightfx.js')), mods: Object.fromEntries(await Promise.all(['fight', 'punch', 'rise', 'flash', 'tierfx', 'fullstrip', 'ko'].map(async (n) => [n, await import(join(b, `effects/${n}.js`))]))) };
 } catch (e) { check(false, `could not load the old version ${OLD} from git: ${e.message}`); }
