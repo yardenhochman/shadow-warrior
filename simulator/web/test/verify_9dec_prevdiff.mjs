@@ -5,6 +5,7 @@
 //     layer is involved (frames before the first punch identical; the differing frames are listed).
 //   - the SHOUT fill schedules of verify_9dec_frames.mjs (slow / fast / stalled / jumping / dropping fills, hostile colour-cycle params) byte-identical.
 //   node simulator/web/test/verify_9dec_prevdiff.mjs [PREV commit, default f0b514b]
+// 9.12 third round (the punch ring's height follows its power): the no-song games with punches run with v2_ring_lo = v2_ring_hi = 0.5 (every ring ends at the middle, as before).
 // A bug this still misses: a difference that only shows with a long song position the scenarios do not visit (the sweep in verify_9dec_sweep.mjs covers the dance itself).
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
@@ -20,7 +21,9 @@ const VARIANTS = [['random', {}], ['pin storm', { pin: 'storm' }], ['moments', {
   ['pin ice_ghost moments', { pin: 'ice_ghost', moments: true, open: true, victoryAt: 80 }], ['pin inferno fight-pin', { pin: 'inferno' }]];
 const spec = {};
 for (const seed of [4, 9, 23]) for (const [label, extra] of VARIANTS) for (const [sn, song] of [['nosong', false], ['song', true]]) for (const [pn, punches] of [['punch', 12], ['nopunch', 0]]) {
-  const sc = { kind: 'game', seed, plan: PLAN, punches, rampFrames: 70, song, ...extra };
+  // ringMid (9.12 third round): the punch ring now ends at a height set by its power; v2_ring_lo = v2_ring_hi = 0.5 puts every ring back at the middle, where it ended
+  // before, so the no-song games (no dance, so the new dance level has nothing to cut) stay a byte-for-byte check of everything else. An old build ignores the two keys.
+  const sc = { kind: 'game', seed, plan: PLAN, punches, rampFrames: 70, song, ringMid: !song && !!punches, ...extra };
   spec[`game ${label} s${seed} ${sn} ${pn}`] = sc;
   if (label === 'pin inferno fight-pin') spec[`game ${label} s${seed} ${sn} ${pn}`] = { ...sc, needsFightPin: true, ops: [{ at: 0.2, k: 'fight', v: 'neon_dojo' }] };
   if (label === 'fightstart') spec[`game ${label} s${seed} ${sn} ${pn} fast`] = { ...sc, punches: punches ? 5 : 0 };

@@ -141,6 +141,24 @@ pub fn beat_targets(min_lit: f32) -> [(&'static str, f32); 14] {
         ("danceFightBed", m),
     ]
 }
+/// Punch v2's dance level on the beat style (Yarden 9.12, third round: "below where the ring reached is the threshold of the dance"): the
+/// [`beat_targets`] fields with the heights set by the level instead of [`REST_HEIGHT`] and the whole strip: the wave modes' glow (`floor`) and
+/// the dance mode's resting columns (`danceFightLo`, `danceFightLoPunch`) rest `gap` below `level`, the dance mode's beat peak
+/// (`danceFightHi`) is `level`; everything else as at a full meter. The host moves the style toward these by the level's weight
+/// (`punch_v2::DanceNow`) and Punch v2's compose cuts whatever still reaches above the level (beat peaks, kicks).
+pub fn dance_targets(min_lit: f32, level: f32, gap: f32) -> [(&'static str, f32); 14] {
+    let l = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
+    let rest = (l - if gap.is_finite() { gap.max(0.0) } else { 0.0 }).max(0.0);
+    let mut t = beat_targets(min_lit);
+    for (k, v) in t.iter_mut() {
+        match *k {
+            "floor" | "danceFightLo" | "danceFightLoPunch" => *v = rest,
+            "danceFightHi" => *v = l,
+            _ => {}
+        }
+    }
+    t
+}
 /// The beat dance's own fallback colour (beatlayer.js `fallback`, ember): what it shows when the frame under it is dark.
 pub const BEAT_FALLBACK: Rgb = [1.0, 0.32, 0.06];
 /// While a punch plays the beat ducks to `0.1` (docs/GAME.md); with the meter up it ducks less, so the scene stays lit

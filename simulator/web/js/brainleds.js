@@ -173,6 +173,7 @@ export class BrainLeds {
     this.endMoment();
     this.state = state;
     this.mode = MODE[state] || null;
+    this.v2Lift = 0; // Punch v2's dance lift starts from none in every stage (the brain builds its beat state per FIGHT)
     if (!this.mode || !this.picker) return;
     let p = this.picker.enter(this.mode); // FIGHT: the activity meter's fire base (inferno), SHOUT: random
     if (this.pin) { if (this.pin !== 'classic') this.picker.force(this.mode, this.pin); p = this.pin; }
@@ -611,8 +612,11 @@ export class BrainLeds {
         // the activity meter (docs/GAME.md): the dance grows into the background with its level, in its palette, and ducks
         // less around punches while it is up (the brain: BeatLayer::set_activity before the frame; beatlayer.js is untouched,
         // only its style object and boost are set here)
-        const level = mode === 'fight' && r ? r.meter_background() : 0;
-        this.meterBeat(mode === 'fight' && r ? r : null, level);
+        // Punch v2 (Yarden 9.12, third round): the height the last punch rings reached sets the dance (held 5 s, eased back), not the punch-rate
+        // meter: `v2_dance()` = [level, weight, lift], the weight moves the style toward `v2_dance_targets()` (the brain: BeatLayer::set_activity)
+        const vd = mode === 'fight' && v2 ? r.v2_dance() : null, dance = vd && vd.length === 3 ? vd : null;
+        const level = mode === 'fight' && r ? (dance ? dance[1] : r.meter_background()) : 0;
+        this.meterBeat(mode === 'fight' && r ? r : null, level, dance);
         const duck = v2 ? 1 : level > 0 ? r.meter_duck(this.punchDuck()) : this.punchDuck(); // Punch v2 kicks the dance instead of ducking it
         // with the meter up the dance's light moves in eased envelopes (fast attack, ~110 ms release), as in the brain:
         // the real strip flickered on its frame cuts (Yarden 5.12)
@@ -638,17 +642,23 @@ export class BrainLeds {
    * `beatBase`) toward its target by `level`, the fallback colour follows the tier palette, the boost stays at least the lift.
    * Level 0 at fire leaves the style object exactly as main.js set it.
    */
-  meterBeat(r, level) {
+  meterBeat(r, level, dance = null) {
     const b = this.beat;
     if (b.s !== this.beatLifted) this.beatBase = b.s; // main.js (applyBeatGates) set a new style
     const base = this.beatBase;
     const fb = r ? r.meter_beat_fallback() : [];
+    if (dance) { // the boost the level's lift held up goes when the lift goes (a hold easing out), as the brain's BeatLayer::set_v2_dance
+      const drop = (this.v2Lift ?? 0) - dance[2]; this.v2Lift = dance[2];
+      if (drop > 0) for (const x of [this.beat, this.drumLayer]) x.boost = Math.max(0, x.boost - drop);
+    } else this.v2Lift = 0;
     if (!r || (level <= 0 && fb.length === 0)) { b.s = base; this.beatLifted = base; return; }
     const s = { ...base };
-    for (const [k, v] of meterBeatTargets(r.meter_min_lit())) if (typeof s[k] === 'number') s[k] = s[k] + (v - s[k]) * Math.min(1, Math.max(0, level));
+    // Punch v2's dance level (`dance` = [level, weight, lift]): its own targets (the heights from the rings' level), else the meter's
+    const targets = dance ? r.v2_dance_targets().map((x) => { const [k, v] = x.split('='); return [k, Math.fround(Number(v))]; }) : meterBeatTargets(r.meter_min_lit());
+    for (const [k, v] of targets) if (typeof s[k] === 'number') s[k] = s[k] + (v - s[k]) * Math.min(1, Math.max(0, level));
     if (fb.length === 3) s.fallback = [fb[0], fb[1], fb[2]];
     b.s = s; this.beatLifted = s;
-    const lift = r.meter_beat_lift();
+    const lift = dance ? dance[2] : r.meter_beat_lift();
     if (lift > 0) for (const x of [this.beat, this.drumLayer]) x.boost = Math.max(x.boost, Math.min(lift, s.boostMax ?? 1.6));
   }
 

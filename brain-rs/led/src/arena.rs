@@ -165,6 +165,8 @@ pub struct ArenaScene {
     strips: Strips,
     /// FIGHT only: the activity meter (tier effects and palette over the base punch).
     meter: Option<ActivityMeter>,
+    /// FIGHT with Punch v2: the dance level the punch rings leave (the host's beat style and `v2_compose` read it).
+    dance: crate::punch_v2::DanceLevel,
 }
 
 impl ArenaScene {
@@ -199,7 +201,7 @@ impl ArenaScene {
         let mut inputs = LiveInputs::default();
         inputs.set_fx_levels(FxLevels { ambient: style.fight_ambient.clamp(0.0, 2.0), ..FxLevels::ON });
         let meter = (mode == Mode::Fight).then(|| ActivityMeter::new(style.meter));
-        let mut scene = ArenaScene { mode, inputs, preset, strips, meter };
+        let mut scene = ArenaScene { mode, inputs, preset, strips, meter, dance: Default::default() };
         for (k, v) in &style.punch_fx {
             scene.set_punch_param(k, *v);
         }
@@ -480,6 +482,12 @@ impl ArenaScene {
             }
             m.advance(dt);
         }
+        // Punch v2's dance level: this frame's punches start their holds (the strips' own Punch v2 sees the same punches at the same time)
+        if let Strips::Fight { style, .. } = &self.strips {
+            if style.fx.v2.on {
+                self.dance.advance(dt, self.inputs.pending_punches(), &style.fx.v2);
+            }
+        }
         let mut inputs = self.inputs.frame(dt);
         if let Some(m) = &self.meter {
             inputs.palette = m.palette();
@@ -539,10 +547,30 @@ impl ArenaScene {
     /// v2 is off, the strip is not built yet or the buffers do not fit.
     pub fn v2_compose(&mut self, idx: usize, j: usize, base: &[f32], frame: &mut [f32]) -> bool {
         let background = self.meter.as_ref().map_or(0.0, |m| m.background());
+        let dance = self.v2_dance().unwrap_or_default();
         match &self.strips {
-            Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).is_some_and(|s| s.v2_compose(base, frame, background)),
+            Strips::Fight { scenes, .. } => scenes.get(&(idx, j)).is_some_and(|s| s.v2_compose(base, frame, background, dance)),
             _ => false,
         }
+    }
+
+    /// Punch v2's dance level now (`None` = v2 off or not FIGHT): the height the last punch rings reached, held 5 s and eased back
+    /// ([`crate::punch_v2::DanceLevel`]). With v2 on it, not the activity meter's background, sets how high the dance lives: the host moves the
+    /// beat style toward [`crate::meter::dance_targets`] by its weight before drawing the dance, and `v2_compose` cuts the dance above its cap.
+    pub fn v2_dance(&self) -> Option<crate::punch_v2::DanceNow> {
+        match &self.strips {
+            Strips::Fight { style, .. } if style.fx.v2.on => Some(self.dance.now(&style.fx.v2)),
+            _ => None,
+        }
+    }
+
+    /// The beat style fields Punch v2's dance level moves and their targets now (`None` = v2 off or not FIGHT), the weight is
+    /// [`Self::v2_dance`]'s: [`crate::meter::dance_targets`] at the meter's `full_min_lit`, the level and the look's `v2_dance_gap`.
+    pub fn v2_dance_targets(&self) -> Option<[(&'static str, f32); 14]> {
+        let d = self.v2_dance()?;
+        let Strips::Fight { style, .. } = &self.strips else { return None };
+        let min_lit = self.meter.as_ref().map_or(0.0, |m| m.style().full_min_lit);
+        Some(crate::meter::dance_targets(min_lit, d.level, style.fx.v2.dance_gap))
     }
 
     /// [`Self::v2_compose`] on RGB bytes with no dance (the strip as `render_strip` returned it).

@@ -25,10 +25,10 @@ use crate::layer::Punch;
 use crate::math::DetMath;
 
 /// The keys [`PunchV2Look::set`] knows (`led.punch_fx`, the lab's `v2*` params).
-pub const V2_KEYS: [&str; 24] = [
+pub const V2_KEYS: [&str; 29] = [
     "v2", "v2_hold", "v2_fade", "v2_low", "v2_high", "v2_weak_len", "v2_thick", "v2_level", "v2_trail", "v2_ring_fade", "v2_height",
     "v2_kick_size", "v2_kick_ms", "v2_full_from", "v2_full_dim", "v2_beat_ms", "v2_beat_win", "v2_combo_n", "v2_combo_gap", "v2_wave_ms", "v2_wave_width",
-    "v2_wave_level", "v2_desc_seg", "v2_desc_table",
+    "v2_wave_level", "v2_desc_seg", "v2_desc_table", "v2_ring_lo", "v2_ring_hi", "v2_dance_hold", "v2_dance_ease", "v2_dance_gap",
 ];
 
 /// Power from which a punch below the strong tier counts as medium (the lab's `flash.js` `festiveFrom`), and where the strong tier
@@ -47,7 +47,8 @@ pub struct PunchV2Look {
     pub low: f32,
     pub high: f32,
     pub weak_len: f32,
-    /// Ring: width in LEDs, brightness, trail LEDs, ms the ring fades where it ends, factor on the height it reaches (1 = the middle of the strip).
+    /// Ring: width in LEDs, brightness, trail LEDs, ms the ring fades where it ends, factor on the height it reaches (1 = the height of its power,
+    /// [`PunchV2Look::ring_top`]).
     pub thick: f32,
     pub level: f32,
     pub trail: f32,
@@ -70,7 +71,21 @@ pub struct PunchV2Look {
     /// Bring a descent back: the falling timing segment (and its cue); the effects table's extra effects (the heat ring...).
     pub desc_seg: bool,
     pub desc_table: bool,
+    /// The ring's end height by power (Yarden 9.12, third round: "stronger rises higher"): `ring_lo` of the strip for the weakest counted punch
+    /// (intensity [`RING_POWER_LO`]), `ring_hi` for power 100, linear between.
+    pub ring_lo: f32,
+    pub ring_hi: f32,
+    /// The dance level the ring leaves ([`DanceLevel`]): held `dance_hold` s from the ring's arrival, eased back over `dance_ease` s; the dance
+    /// rests `dance_gap` of the strip below it.
+    pub dance_hold: f32,
+    pub dance_ease: f32,
+    pub dance_gap: f32,
 }
+
+/// The scored intensity of the weakest punch that counts (`max(power, punch_ref_power 20)` x the bonus): where the ring height starts.
+pub const RING_POWER_LO: f32 = 20.0;
+/// Seconds the dance level takes to rise to a new ring's height once the ring has arrived (a glide, not a jump).
+pub const DANCE_RISE_SEC: f32 = 0.15;
 
 impl Default for PunchV2Look {
     /// The lab's defaults (7.12), switch ON (the default punch since 8.12; `v2` 0 = the old punch).
@@ -100,6 +115,11 @@ impl Default for PunchV2Look {
             wave_level: 0.9,
             desc_seg: false,
             desc_table: false,
+            ring_lo: 0.3,
+            ring_hi: 0.85,
+            dance_hold: 5.0,
+            dance_ease: 1.0,
+            dance_gap: 0.05,
         }
     }
 }
@@ -135,6 +155,11 @@ impl PunchV2Look {
             "v2_wave_level" => self.wave_level = v.clamp(0.1, 1.0),
             "v2_desc_seg" => self.desc_seg = v >= 0.5,
             "v2_desc_table" => self.desc_table = v >= 0.5,
+            "v2_ring_lo" => self.ring_lo = v.clamp(0.1, 1.0),
+            "v2_ring_hi" => self.ring_hi = v.clamp(0.1, 1.0),
+            "v2_dance_hold" => self.dance_hold = v.clamp(0.0, 30.0),
+            "v2_dance_ease" => self.dance_ease = v.clamp(0.1, 5.0),
+            "v2_dance_gap" => self.dance_gap = v.clamp(0.0, 0.3),
             _ => return false,
         }
         true
@@ -143,6 +168,14 @@ impl PunchV2Look {
     /// The brightest a flash goes: the lab's `hiOf` (a `low` set above `high` still ends at `low`).
     fn hi(&self) -> f32 {
         self.low.max(self.high)
+    }
+
+    /// The share of the strip (0..1, of LED `n - 1`) a punch of scored intensity `intensity` rings up to: `ring_lo` at [`RING_POWER_LO`] and below,
+    /// `ring_hi` at 100, linear between, times `height`, at most 1. It is also the dance level the punch leaves.
+    pub fn ring_top(&self, intensity: f32) -> f32 {
+        let i = if intensity.is_finite() { intensity } else { 0.0 };
+        let u = ((i - RING_POWER_LO) / (100.0 - RING_POWER_LO)).clamp(0.0, 1.0);
+        ((self.ring_lo + (self.ring_hi - self.ring_lo) * u) * self.height).clamp(0.0, 1.0)
     }
 
     /// Seconds the whole strip is covered by a flash of a weak / any other punch: hold + fade, a weak one shortened to `weak_len` %.
@@ -184,6 +217,8 @@ struct Hit {
     t: f32,
     /// The punch's power 0..1 (the awarded intensity / 100).
     k: f32,
+    /// The awarded intensity 0..100 (the ring's height).
+    i: f32,
     kind: Kind,
     power: Power,
     /// Where in its power class the punch sits, 0..1 (the lab's `s` of `flashAt`): 0 weak, .2-.5 medium, .6-1 strong.
@@ -242,17 +277,7 @@ impl PunchV2 {
 
     fn on_punch(&mut self, p: &Punch) {
         let t = self.t;
-        let intensity = if p.power.is_finite() { p.power.clamp(0.0, 100.0) } else { 0.0 };
-        // The tier comes from the punch's own power, as the lab's `powerKind` does, not from the host's `strong` flag: the brain passes the flag only when
-        // the strong role's accent is the strong punch and the sim's BrainLeds.punch never passes it, so a flag-driven tier made a strong punch medium
-        // on one host or the other. (The flag still drives the old look: Punch v2 off is untouched.)
-        let (power, s) = if intensity >= STRONG_FROM {
-            (Power::Strong, 0.6 + 0.4 * ((intensity - STRONG_FROM) / (100.0 - STRONG_FROM)).clamp(0.0, 1.0))
-        } else if p.festive > 0.0 || intensity >= MEDIUM_FROM {
-            (Power::Medium, 0.2 + 0.3 * ((intensity - MEDIUM_FROM) / (STRONG_FROM - MEDIUM_FROM)).clamp(0.0, 1.0))
-        } else {
-            (Power::Weak, 0.0)
-        };
+        let (intensity, power, s) = power_class(p);
         // the streak: a punch within `combo_gap` of the previous one is the next of its streak
         let streak = match self.last {
             Some((lt, n)) if t - lt <= self.look.combo_gap && t >= lt => n + 1,
@@ -282,7 +307,7 @@ impl PunchV2 {
         if owner {
             self.flash_end = t + flash_sec;
         }
-        self.hits.push(Hit { t, k: (intensity / 100.0).clamp(0.0, 1.0), kind, power, s, owner });
+        self.hits.push(Hit { t, k: (intensity / 100.0).clamp(0.0, 1.0), i: intensity, kind, power, s, owner });
     }
 
     /// The flash guard (same rule as `FightFx::push`): at most `per_sec` flash starts in any one-second window that holds this one.
@@ -357,16 +382,19 @@ impl PunchV2 {
     /// drew it), `base` the base frame alone; on return `frame` is the frame to show. `background` is `ActivityMeter::background`,
     /// `colour` the scene's rise colour (the combo wave's). False (and `frame` untouched) when the two buffers differ in length or
     /// are not whole LEDs.
-    pub fn compose(&self, base: &[f32], frame: &mut [f32], background: f32, colour: [f32; 3]) -> bool {
+    pub fn compose(&self, base: &[f32], frame: &mut [f32], background: f32, colour: [f32; 3], dance: DanceNow) -> bool {
         let n = frame.len() / 3;
         if n == 0 || frame.len() % 3 != 0 || base.len() != frame.len() {
             return false;
         }
         let l = &self.look;
         let full = self.full_amt(background);
-        // 1. the dance, kicked (brighter and taller) and dimmed a little at a full meter; the base light under it as it was
+        // 1. the dance, kicked (brighter and taller) and dimmed a little at a full meter, cut above the dance level (the last rings' height);
+        // the base light under it as it was
+        let dance_now = dance;
         let dance: Vec<f32> = frame.iter().zip(base).map(|(f, b)| (f - b).max(0.0)).collect();
-        let shaped = shape_dance(&dance, n, self.kick(), l.full_dim * full);
+        let mut shaped = shape_dance(&dance, n, self.kick(), l.full_dim * full);
+        cap_dance(&mut shaped, n, dance_now);
         for (i, o) in frame.iter_mut().enumerate() {
             *o = (base[i] + shaped[i]).min(1.0);
         }
@@ -401,10 +429,10 @@ impl PunchV2 {
         true
     }
 
-    /// Adds the punch's ring layer (white) to `out`: one ring (medium, strong), two meeting in the middle (on the beat), none (weak, combo).
+    /// Adds the punch's ring layer (white) to `out`: one ring (weak, medium, strong), two meeting in the middle (on the beat), none (combo).
     /// It starts when the flash is over (hold + fade), so the ring never sits on the flash.
     fn add_rings(&self, out: &mut [f32], n: usize, h: &Hit) {
-        if !matches!(h.kind, Kind::Medium | Kind::Strong | Kind::Beat) {
+        if !matches!(h.kind, Kind::Weak | Kind::Medium | Kind::Strong | Kind::Beat) {
             return;
         }
         let l = &self.look;
@@ -417,7 +445,8 @@ impl PunchV2 {
         let half = l.thick / 2.0;
         let tr = l.trail;
         // One ring look for every power (Yarden 9.12: the ring that came down from the top looked better than the one that rises): `beat_ms`
-        // to the middle, eased out; the power shows in the brightness, the flash and the kick, not in the ring's speed or width.
+        // to its top, eased out; the power shows in how high it ends (9.12 third round, [`PunchV2Look::ring_top`]: 0.3 .. 0.85 of the strip),
+        // the brightness, the flash and the kick, not in the ring's speed or width.
         let tu = l.beat_ms / 1000.0;
         let u = (a / tu).clamp(0.0, 1.0);
         let alive = if a < tu { 1.0 } else { 1.0 - smooth((a - tu) / fade) };
@@ -432,7 +461,7 @@ impl PunchV2 {
             add_band(&mut g, n, lo, half, 1.0, amp, tr);
             add_band(&mut g, n, hi, half, -1.0, amp, tr);
         } else {
-            let top = (0.5 * l.height).min(1.0) * (n as f32 - 1.0);
+            let top = l.ring_top(h.i) * (n as f32 - 1.0);
             let pos = top * ease(u);
             add_band(&mut g, n, pos, half, 1.0, lvl * alive * smooth(pos / (half + 1.0)), tr);
         }
@@ -473,6 +502,101 @@ impl PunchV2 {
     }
 }
 
+/// The dance level now (Yarden 9.12, third round: "below where the ring reached is the threshold of the dance for X seconds"): `level` is the height
+/// (share of the strip) the dance lives under, `weight` how far the dance has moved from the no-punch FIGHT dance toward living under it (0 = the
+/// no-punch dance exactly, 1 = fully under `level`). Hosts move the beat style toward [`crate::meter::dance_targets`] by `weight` and
+/// [`PunchV2::compose`] cuts the dance above [`DanceNow::cap`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DanceNow {
+    pub level: f32,
+    pub weight: f32,
+}
+
+impl DanceNow {
+    /// The height above which the dance is cut: the level at full weight, the whole strip (no cut) at weight 0.
+    pub fn cap(&self) -> f32 {
+        let l = self.level.clamp(0.0, 1.0);
+        (l + (1.0 - self.weight.clamp(0.0, 1.0)) * (1.0 - l)).clamp(0.0, 1.0)
+    }
+}
+
+/// Holds kept at most (one per punch; a hold lives `dance_hold + dance_ease` s, so 64 is 10 punches a second for 6 s).
+const MAX_HOLDS: usize = 64;
+
+/// The dance level the punch rings leave, shared by every strip (it lives in `ArenaScene`, so the host can set the beat style before it draws).
+/// Each punch holds the height its ring reaches ([`PunchV2Look::ring_top`]) from the moment the ring arrives (punch + flash + `beat_ms`): it glides
+/// up over [`DANCE_RISE_SEC`], holds until `dance_hold` s after the arrival and eases back over `dance_ease` s (smoothsteps). The level is the
+/// highest of those curves (each is the height x its envelope) and the weight the highest envelope, so it moves smoothly: up when a higher ring
+/// arrives, down to the next live hold or to the no-punch dance when a hold ends, and a weaker punch never lowers a stronger one's hold.
+#[derive(Clone, Debug, Default)]
+pub struct DanceLevel {
+    t: f32,
+    /// (arrival time, height) per punch.
+    holds: Vec<(f32, f32)>,
+}
+
+impl DanceLevel {
+    /// One frame: time moves on by `dt`, then `punches` (this frame's new ones) start their holds. `look` = the strip's Punch v2 look.
+    pub fn advance(&mut self, dt: f32, punches: &[Punch], look: &PunchV2Look) {
+        self.t += if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        for p in punches {
+            let (intensity, power, _) = power_class(p);
+            let arrive = self.t + look.flash_sec(power == Power::Weak) + look.beat_ms / 1000.0;
+            self.holds.push((arrive, look.ring_top(intensity)));
+        }
+        let life = look.dance_hold.max(DANCE_RISE_SEC) + look.dance_ease;
+        let t = self.t;
+        self.holds.retain(|(a, _)| t - a < life);
+        if self.holds.len() > MAX_HOLDS {
+            let extra = self.holds.len() - MAX_HOLDS;
+            self.holds.drain(..extra);
+        }
+    }
+
+    /// The level and weight now ([`DanceNow::default`] = no punch holds anything: the no-punch dance).
+    pub fn now(&self, look: &PunchV2Look) -> DanceNow {
+        let mut out = DanceNow::default();
+        for &(arrive, h) in &self.holds {
+            let e = hold_envelope(self.t - arrive, look.dance_hold, look.dance_ease);
+            out.level = out.level.max(h * e);
+            out.weight = out.weight.max(e);
+        }
+        out
+    }
+}
+
+/// One hold's envelope `a` s after its ring arrived: 0 before, a smoothstep up over [`DANCE_RISE_SEC`], 1 until `hold` s, a smoothstep down over `ease` s.
+fn hold_envelope(a: f32, hold: f32, ease: f32) -> f32 {
+    let hold = hold.max(DANCE_RISE_SEC);
+    if !a.is_finite() || a < 0.0 {
+        0.0
+    } else if a < DANCE_RISE_SEC {
+        smooth(a / DANCE_RISE_SEC)
+    } else if a < hold {
+        1.0
+    } else if a < hold + ease {
+        1.0 - smooth((a - hold) / ease)
+    } else {
+        0.0
+    }
+}
+
+/// The punch's scored intensity (0..100), power class and place in it (the lab's `powerKind` and `s` of `flashAt`). The tier comes from the punch's
+/// own power, as the lab's `powerKind` does, not from the host's `strong` flag: the brain passes the flag only when the strong role's accent is the
+/// strong punch and the sim's BrainLeds.punch never passes it, so a flag-driven tier made a strong punch medium on one host or the other. (The flag
+/// still drives the old look: Punch v2 off is untouched.)
+fn power_class(p: &Punch) -> (f32, Power, f32) {
+    let intensity = if p.power.is_finite() { p.power.clamp(0.0, 100.0) } else { 0.0 };
+    let (power, s) = if intensity >= STRONG_FROM {
+        (Power::Strong, 0.6 + 0.4 * ((intensity - STRONG_FROM) / (100.0 - STRONG_FROM)).clamp(0.0, 1.0))
+    } else if p.festive > 0.0 || intensity >= MEDIUM_FROM {
+        (Power::Medium, 0.2 + 0.3 * ((intensity - MEDIUM_FROM) / (STRONG_FROM - MEDIUM_FROM)).clamp(0.0, 1.0))
+    } else {
+        (Power::Weak, 0.0)
+    };
+    (intensity, power, s)
+}
+
 fn smooth(x: f32) -> f32 {
     let x = if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
     x * x * (3.0 - 2.0 * x)
@@ -511,6 +635,27 @@ fn add_band(out: &mut [f32], n: usize, centre: f32, half: f32, dir: f32, amp: f3
         if w > 0.0 {
             for c in 0..3 {
                 out[i * 3 + c] = out[i * 3 + c].max(w * amp);
+            }
+        }
+    }
+}
+
+/// Cuts the dance (RGB, LED 0 first) above the dance level's cap ([`DanceNow::cap`], a share of LED `n - 1`, where the ring's centre ends): full
+/// light up to 1.5 LEDs under it, none from half a LED above it. Weight 0 or a cap at the top = untouched.
+fn cap_dance(d: &mut [f32], n: usize, dance: DanceNow) {
+    if dance.weight.is_nan() || dance.weight <= 0.0 || n == 0 {
+        return;
+    }
+    let cap = dance.cap();
+    if cap >= 1.0 {
+        return;
+    }
+    let p = cap * (n as f32 - 1.0);
+    for i in 0..n {
+        let k = ((p + 0.5 - i as f32) / 2.0).clamp(0.0, 1.0);
+        if k < 1.0 {
+            for c in 0..3 {
+                d[i * 3 + c] *= k;
             }
         }
     }
@@ -567,7 +712,7 @@ mod tests {
     fn dark(p: &PunchV2) -> Vec<f32> {
         let base = vec![0.0f32; N * 3];
         let mut f = base.clone();
-        assert!(p.compose(&base, &mut f, 0.0, [1.0, 0.5, 0.1]));
+        assert!(p.compose(&base, &mut f, 0.0, [1.0, 0.5, 0.1], DanceNow::default()));
         f
     }
 
@@ -624,7 +769,7 @@ mod tests {
         // Yarden 9.12: the ring that came down from the top (the beat kind's upper ring) looked better than the rising one; the rising ring is now that ring from LED 0.
         let run = |power: f32, beat: Option<f32>| {
             let mut look = PunchV2Look::default();
-            assert!(look.set("v2_beat_win", 60.0));
+            assert!(look.set("v2_beat_win", 60.0) && look.set("v2_ring_lo", 0.5) && look.set("v2_ring_hi", 0.5));
             let mut p = PunchV2::new(look, Guard { on: false, max_amp: 0.6, per_sec: 3 });
             let mut hit = punch(power, 1, power >= 70.0);
             hit.beat_ms = beat;
@@ -636,6 +781,8 @@ mod tests {
             }
             frames
         };
+        // 9.12 third round: the ring's END height follows the power (0.3 .. 0.85); its look (width, ease, trail, `beat_ms`) is the mirrored ring's,
+        // so with both ends of the height range at the middle it is that ring again, at every power
         for power in [45.0, 55.0, 90.0] {
             let (normal, beat) = (run(power, Some(400.0)), run(power, Some(10.0)));
             let mut head_prev = -1.0f32;
@@ -658,6 +805,154 @@ mod tests {
             }
             assert!(ring_frames >= 15, "power {power}: {ring_frames} frames show the ring (60 fps: about 0.3 s up + fade)");
         }
+    }
+
+    /// The highest LED the ring of one punch of `power` lights (>= 0.3) after the flash, over 1 s.
+    fn ring_top_led(look: PunchV2Look, power: f32) -> usize {
+        let mut p = PunchV2::new(look, Guard { on: false, max_amp: 0.6, per_sec: 3 });
+        p.advance(DT, &[punch(power, 1, power >= 75.0)], 1.0);
+        let mut top = 0;
+        for _ in 0..60 {
+            p.advance(DT, &[], 1.0);
+            let f = dark(&p);
+            if f.iter().all(|v| (v - f[0]).abs() < 1e-6) {
+                continue; // the flash
+            }
+            if let Some(t) = (0..N).rev().find(|&i| f[i * 3] >= 0.3) {
+                top = top.max(t);
+            }
+        }
+        top
+    }
+
+    #[test]
+    fn the_ring_ends_higher_the_stronger_the_punch_from_030_to_085_of_the_strip() {
+        // Yarden 9.12, third round: "a ring rising up according to the punch power (stronger rises higher)"
+        let look = PunchV2Look::default();
+        assert_eq!((look.ring_lo, look.ring_hi, look.dance_hold, look.dance_ease, look.dance_gap), (0.3, 0.85, 5.0, 1.0, 0.05));
+        let mut prev = 0;
+        for power in [20.0f32, 25.0, 30.0, 39.0, 40.0, 55.0, 74.0, 75.0, 90.0, 100.0] {
+            let top = ring_top_led(look.clone(), power) as f32 / (N - 1) as f32;
+            let want = 0.3 + 0.55 * ((power - 20.0) / 80.0);
+            assert!((top - want).abs() <= 0.02, "power {power}: the ring ends at {top}, wanted {want}");
+            let led = ring_top_led(look.clone(), power);
+            assert!(led >= prev, "power {power}: lower than a weaker punch ({led} < {prev})");
+            prev = led;
+        }
+        assert!(ring_top_led(look.clone(), 20.0) > 0, "a weak punch has a ring now (it sets the dance level)");
+        assert_eq!(look.ring_top(5.0), look.ring_top(20.0), "below the weakest counted punch: the low end");
+        assert_eq!(look.ring_top(f32::NAN), 0.3);
+        let mut l = look;
+        assert!(l.set("v2_ring_lo", 0.2) && l.set("v2_ring_hi", 1.0));
+        assert!((l.ring_top(100.0) - 1.0).abs() < 1e-6 && (l.ring_top(20.0) - 0.2).abs() < 1e-6, "the two ends are the params");
+    }
+
+    /// The dance level per frame for `punches` ((seconds, power)) over `secs` seconds at 60 fps: (time, level, weight).
+    fn dance_run(look: &PunchV2Look, punches: &[(f32, f32)], secs: f32) -> Vec<(f32, DanceNow)> {
+        let mut d = DanceLevel::default();
+        let (mut t, mut out, mut id) = (0.0f32, Vec::new(), 0u64);
+        let mut todo: Vec<(f32, f32)> = punches.to_vec();
+        while t < secs {
+            t += DT;
+            let now: Vec<Punch> = todo.iter().filter(|(at, _)| *at <= t).map(|(_, p)| {
+                id += 1;
+                punch(*p, id, false)
+            }).collect();
+            todo.retain(|(at, _)| *at > t);
+            d.advance(DT, &now, look);
+            out.push((t, d.now(look)));
+        }
+        out
+    }
+
+    #[test]
+    fn the_dance_level_is_the_ring_height_for_five_seconds_then_eases_back_over_one() {
+        let look = PunchV2Look::default();
+        let r = dance_run(&look, &[(1.0, 100.0)], 9.0);
+        let arrive = 1.0 + 0.09 + 0.3;
+        let at = |s: f32| r.iter().find(|(t, _)| *t >= s).map(|x| x.1).unwrap();
+        assert_eq!(at(arrive - 0.05), DanceNow::default(), "nothing before the ring arrives");
+        let held = r.iter().filter(|(t, _)| *t >= arrive + 0.2 && *t <= arrive + 4.95);
+        assert!(held.clone().count() > 250 && held.clone().all(|(_, d)| (d.level - 0.85).abs() < 1e-5 && d.weight == 1.0), "held at 0.85 for 5 s");
+        assert!(at(arrive + 5.5).level < 0.85 && at(arrive + 5.5).level > 0.0, "easing at 5.5 s");
+        assert_eq!(at(arrive + 6.1), DanceNow::default(), "back to no level 6 s after the ring");
+        for w in r.windows(2) {
+            assert!((w[1].1.level - w[0].1.level).abs() <= 0.85 * 1.5 / 0.15 * DT + 1e-4, "no jump: {:?} -> {:?}", w[0], w[1]);
+            assert!(w[1].1.level <= 0.85 + 1e-6 && w[1].1.cap() <= 1.0);
+        }
+        // the cap opens to the whole strip as the weight falls
+        assert_eq!(DanceNow::default().cap(), 1.0);
+        assert!((DanceNow { level: 0.85, weight: 1.0 }.cap() - 0.85).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_weak_punch_after_a_strong_one_does_not_lower_the_level_until_the_strong_hold_ends() {
+        let look = PunchV2Look::default();
+        let r = dance_run(&look, &[(1.0, 100.0), (3.0, 30.0)], 11.0);
+        let (strong_end, weak) = (1.0 + 0.09 + 0.3 + 5.0, look.ring_top(30.0));
+        for (t, d) in &r {
+            if *t > 1.6 && *t < strong_end {
+                assert!((d.level - 0.85).abs() < 1e-5, "t {t}: level {} under the strong hold", d.level);
+            }
+            if *t > strong_end + 1.05 && *t < 3.0 + 0.054 + 0.3 + 5.0 {
+                assert!((d.level - weak).abs() < 1e-5 && d.weight == 1.0, "t {t}: the weak hold {} after the strong one ({})", weak, d.level);
+            }
+        }
+        // and a stronger punch arriving under a weaker hold lifts the level, gliding over DANCE_RISE_SEC
+        let r = dance_run(&look, &[(1.0, 30.0), (2.0, 100.0)], 4.0);
+        let up: Vec<f32> = r.iter().filter(|(t, _)| *t > 2.39 && *t < 2.39 + DANCE_RISE_SEC + 0.05).map(|x| x.1.level).collect();
+        assert!(up.windows(2).all(|w| w[1] >= w[0]) && up[0] < 0.5 && *up.last().unwrap() > 0.849, "{up:?}");
+    }
+
+    #[test]
+    fn continuous_punching_keeps_the_highest_live_level_and_the_holds_stay_bounded() {
+        let look = PunchV2Look::default();
+        let punches: Vec<(f32, f32)> = (0..200).map(|k| (0.5 + k as f32 * 0.05, if k % 2 == 0 { 100.0 } else { 25.0 })).collect();
+        let mut d = DanceLevel::default();
+        let mut id = 0;
+        for k in 0..800 {
+            let t = (k + 1) as f32 * DT;
+            let now: Vec<Punch> = punches.iter().filter(|(at, _)| *at > t - DT && *at <= t).map(|(_, p)| { id += 1; punch(*p, id, false) }).collect();
+            d.advance(DT, &now, &look);
+            assert!(d.holds.len() <= MAX_HOLDS);
+            if t > 2.0 && t < 10.0 {
+                assert!((d.now(&look).level - 0.85).abs() < 1e-5, "t {t}");
+            }
+        }
+        // hostile values: no panic, nothing outside 0..1
+        let mut d = DanceLevel::default();
+        let bad = [f32::NAN, f32::INFINITY, -5.0, 1e30];
+        for (i, v) in bad.iter().enumerate() {
+            d.advance(*v, &[Punch { power: *v, festive: *v, ..Punch::new(50.0, i as u64 + 1) }], &look);
+            let n = d.now(&look);
+            assert!(n.level.is_finite() && (0.0..=1.0).contains(&n.level) && (0.0..=1.0).contains(&n.weight));
+        }
+    }
+
+    #[test]
+    fn compose_cuts_the_dance_above_the_level_and_leaves_it_alone_at_weight_zero() {
+        let p = v2();
+        let base = vec![0.0f32; N * 3];
+        let dance = vec![0.5f32; N * 3];
+        let mut f = dance.clone();
+        assert!(p.compose(&base, &mut f, 0.0, [1.0; 3], DanceNow { level: 0.5, weight: 1.0 }));
+        let edge = 0.5 * (N - 1) as f32;
+        for i in 0..N {
+            if (i as f32) <= edge - 1.5 {
+                assert_eq!(f[i * 3], 0.5, "LED {i} under the level keeps its light");
+            }
+            if (i as f32) >= edge + 0.5 {
+                assert_eq!(f[i * 3], 0.0, "LED {i} above the level is dark");
+            }
+        }
+        let mut g = dance.clone();
+        assert!(p.compose(&base, &mut g, 0.0, [1.0; 3], DanceNow::default()));
+        assert_eq!(g, dance, "weight 0: the dance as drawn");
+        // the base frame (the fight look) is never cut, only the dance on it
+        let base2 = vec![0.25f32; N * 3];
+        let mut h: Vec<f32> = base2.iter().map(|b| b + 0.5).collect();
+        assert!(p.compose(&base2, &mut h, 0.0, [1.0; 3], DanceNow { level: 0.3, weight: 1.0 }));
+        assert!((h[(N - 1) * 3] - 0.25).abs() < 1e-6 && (h[0] - 0.75).abs() < 1e-6);
     }
 
     #[test]
@@ -691,12 +986,12 @@ mod tests {
             }
         }
         let mut f = vec![0.0; 7];
-        assert!(!p.compose(&vec![0.0; 6], &mut f, 0.0, [1.0; 3]), "a buffer that is not whole LEDs is refused, not a panic");
-        assert!(!p.compose(&[], &mut [], 0.0, [1.0; 3]));
+        assert!(!p.compose(&vec![0.0; 6], &mut f, 0.0, [1.0; 3], DanceNow::default()), "a buffer that is not whole LEDs is refused, not a panic");
+        assert!(!p.compose(&[], &mut [], 0.0, [1.0; 3], DanceNow::default()));
         for n in 1..4 {
             let base = vec![0.0f32; n * 3];
             let mut f = base.clone();
-            assert!(p.compose(&base, &mut f, f32::NAN, [1.0; 3]));
+            assert!(p.compose(&base, &mut f, f32::NAN, [1.0; 3], DanceNow { level: f32::NAN, weight: 0.5 }));
         }
     }
 }

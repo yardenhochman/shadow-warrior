@@ -119,7 +119,7 @@ function punch(power, opt = {}) {
   const pp = protos.punch ? paramsOf('punch') : {}, prev = sim.punches[sim.punches.length - 1];
   const streak = streakOf(prev, sim.t, pp.v2ComboGap ?? 1.2), onBeat = audioDriven && !au.paused && onBeatAt(songFile ? grids[songFile] : null, beatTime(), pp.v2BeatWin ?? 0);   // only against a song that is really playing: the free-running beat clock would call random punches "on the beat"
   sim.punches.push({ id: ++sim.id, t: sim.t, power, intensity: sc.intensity, strong: sc.strong, festive: sc.festive, streak, onBeat, ...(opt.kind ? { kind: opt.kind } : {}) });
-  if (sim.punches.length > 16) sim.punches.shift();
+  if (sim.punches.length > 64) sim.punches.shift();   // Punch v2's dance level needs each punch for its hold (5 s + 1 s ease)
   // the FIGHT state: the table's gates see the raw power (0..100); the follower the scored intensity (the game: arena.rs begin_frame reads the pending
   // punches)
   if (sim.fight) {

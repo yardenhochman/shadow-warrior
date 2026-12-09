@@ -293,7 +293,7 @@ impl Default for FlashGuard {
 }
 
 /// The keys [`crate::arena::ArenaScene::set_punch_param`] knows (`led.punch_fx`).
-pub const PUNCH_PARAMS: [&str; 48] = [
+pub const PUNCH_PARAMS: [&str; 53] = [
     "amp0", "strong_amp", "strong_white", "festive_exp", "echo_gap", "echo_decay", "rise_strong", "rise_look", "rise_level", "rise_by_power", "rise_start_at", "rise_snap",
     // the open choices for 7.12 (docs/LEDS.md), all off / at Yarden's look by default
     "rise_shape", "ring_level", "ring_thick", "ring_soft", "ring_trail", "ring_trail_level", "ring_thick_by_power", "ring_bright_by_power", "ring_tint",
@@ -301,7 +301,7 @@ pub const PUNCH_PARAMS: [&str; 48] = [
     // Punch v2 (docs/LEDS.md "Punch v2"; `crate::punch_v2::V2_KEYS`), `v2` 1 = on by default (8.12)
     "v2", "v2_hold", "v2_fade", "v2_low", "v2_high", "v2_weak_len", "v2_thick", "v2_level", "v2_trail", "v2_ring_fade", "v2_height",
     "v2_kick_size", "v2_kick_ms", "v2_full_from", "v2_full_dim", "v2_beat_ms", "v2_beat_win", "v2_combo_n", "v2_combo_gap", "v2_wave_ms", "v2_wave_width",
-    "v2_wave_level", "v2_desc_seg", "v2_desc_table",
+    "v2_wave_level", "v2_desc_seg", "v2_desc_table", "v2_ring_lo", "v2_ring_hi", "v2_dance_hold", "v2_dance_ease", "v2_dance_gap",
 ];
 
 /// How the rise column is drawn.

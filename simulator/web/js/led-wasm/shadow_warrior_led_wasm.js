@@ -643,6 +643,29 @@ export class LedRenderer {
         wasm.ledrenderer_shout_level(this.__wbg_ptr, level, db_above_floor);
     }
     /**
+     * Punch v2's dance level now (`led::punch_v2::DanceLevel`, Yarden 9.12 third round: the dance lives under the height the last rings reached):
+     * `[level, weight, lift]` (the height as a share of the strip, how far the beat style moves toward [`Self::v2_dance_targets`], the dance's
+     * minimum punch boost); empty with Punch v2 off or outside FIGHT (the host then uses the activity meter, `meter_*`, as before).
+     * @returns {Float32Array}
+     */
+    v2_dance() {
+        const ret = wasm.ledrenderer_v2_dance(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * The beat style fields Punch v2's dance level moves and their targets now, as `name=value` (`meter::dance_targets`); empty with
+     * Punch v2 off or outside FIGHT.
+     * @returns {string[]}
+     */
+    v2_dance_targets() {
+        const ret = wasm.ledrenderer_v2_dance_targets(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * Like `new`; `lab_look` false = SHOUT draws the older preset look (`led.shout_lab_look` false).
      * @param {number} columns
      * @param {number} leds

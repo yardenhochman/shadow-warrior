@@ -280,6 +280,19 @@ impl LedRenderer {
         meter::beat_fallback(self.scene.meter().map_or([0.0; 2], |m| m.palette())).map_or(Vec::new(), |c| c.to_vec())
     }
 
+    /// Punch v2's dance level now (`led::punch_v2::DanceLevel`, Yarden 9.12 third round: the dance lives under the height the last rings reached):
+    /// `[level, weight, lift]` (the height as a share of the strip, how far the beat style moves toward [`Self::v2_dance_targets`], the dance's
+    /// minimum punch boost); empty with Punch v2 off or outside FIGHT (the host then uses the activity meter, `meter_*`, as before).
+    pub fn v2_dance(&self) -> Vec<f32> {
+        self.scene.v2_dance().map_or(Vec::new(), |d| vec![d.level, d.weight, meter::beat_lift(d.weight)])
+    }
+
+    /// The beat style fields Punch v2's dance level moves and their targets now, as `name=value` (`meter::dance_targets`); empty with
+    /// Punch v2 off or outside FIGHT.
+    pub fn v2_dance_targets(&self) -> Vec<String> {
+        self.scene.v2_dance_targets().map_or(Vec::new(), |t| t.iter().map(|(k, v)| format!("{k}={v}")).collect())
+    }
+
     /// The beat duck while a punch plays, given the plain one (0.1 .. 1): less deep while the meter is up.
     pub fn meter_duck(&self, duck: f32) -> f32 {
         meter::duck_with(duck, self.meter_background())

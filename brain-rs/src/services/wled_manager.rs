@@ -1486,8 +1486,12 @@ impl Scene {
         // the activity meter (docs/GAME.md): the dance grows into the background with its level, in its palette, and
         // ducks less around punches while it is up (as the sim's brainleds.js, before the frame)
         let (level, palette, min_lit) = scene.meter().map_or((0.0, [0.0; 2], 0.0), |m| (m.background(), m.palette(), m.style().full_min_lit));
-        let targets = shadow_warrior_led::meter::beat_targets(min_lit);
-        b.layer.set_activity(&b.base, &targets, level, shadow_warrior_led::meter::beat_fallback(palette));
+        // Punch v2 (Yarden 9.12, third round): the height the last punch rings reached sets the dance, held 5 s, not the punch-rate meter
+        let fallback = shadow_warrior_led::meter::beat_fallback(palette);
+        match (scene.v2_dance(), scene.v2_dance_targets()) {
+            (Some(d), Some(targets)) => b.layer.set_v2_dance(&b.base, &targets, d.weight, fallback),
+            _ => b.layer.set_activity(&b.base, &shadow_warrior_led::meter::beat_targets(min_lit), level, fallback),
+        }
         // the beat and drum lights duck while a punch plays: the punch must read clean (Yarden 5.12)
         // Punch v2 does not duck the dance (it kicks it, `ArenaScene::v2_compose`)
         let duck = if scene.punch_v2_on() { 1.0 } else { shadow_warrior_led::meter::duck_with(extras.duck(), level) };
@@ -1626,7 +1630,8 @@ impl Scene {
                     let v2_base: Option<Vec<f32>> = scene.punch_v2_on().then(|| rgb.iter().map(|&x| x as f32 / 255.0).collect());
                     // a punch flash holds the whole strip: nothing else is drawn on it (Yarden 5.12)
                     if !scene.flash_active(idx, j) {
-                        let level = scene.meter().map_or(0.0, |m| m.background());
+                        // the dance's level: Punch v2's ring level when it is on, else the activity meter's background
+                        let level = scene.v2_dance().map_or_else(|| scene.meter().map_or(0.0, |m| m.background()), |d| d.weight);
                         if level > 0.0 {
                             // the meter background moves in eased envelopes, not frame cuts (the real strip flickered)
                             let before: Vec<f32> = rgb.iter().map(|&x| x as f32 / 255.0).collect();

@@ -48,6 +48,13 @@ function run({ leds = 180, cols = 1, preset = 'inferno', params = [], dt = 1 / 2
   return out;
 }
 const same = (a, b) => a.length === b.length && a.every((f, i) => f.equals(b[i]));
+/** v2_dance_gap: the beat style's targets (v2_dance_targets) on every frame of 1 s after a strong punch, as one buffer per frame. */
+function gapTargets(v) {
+  const r = new w.LedRenderer(1, 180, 'fight', 'inferno'); r.set_fx_levels(1, 1, 1, 1, 0); r.set_punch_param('v2', 1); r.set_punch_param('v2_dance_gap', v);
+  r.set_beat_ms(-1); r.punch_scored(90, true, false, 1); const out = [];
+  for (let f = 0; f < 60; f++) { r.render(1 / 60); out.push(Buffer.from(r.v2_dance_targets().join(';'))); }
+  r.free(); return out;
+}
 
 // ---- 1. clamping against the lab's slider ranges
 {
@@ -56,8 +63,9 @@ const same = (a, b) => a.length === b.length && a.every((f, i) => f.equals(b[i])
     if (d.key === 'v2') continue;
     const k = RKEY(d);
     const hardCombo = Array.from({ length: 40 }, (_, i) => [3 + i * 21, 90, 0]);   // full meter: strong punches every 0.35 s at 60 fps
-    const sc = /kick|full_/.test(k) ? { dance: true, dt: 1 / 60, frames: 840, script: hardCombo } : k === 'v2_combo_gap' ? { dt: 1 / 60, frames: 400, script: [0, 1, 2, 3, 4, 5].map((i) => [10 + i * 30, 70, 0]) } : {};
-    const R = (v) => run({ params: [[k, v]], ...sc });
+    // the dance level (v2_dance_hold / _ease) caps the host's dance in compose, so it needs the host path; v2_dance_gap only moves the beat style's targets (v2_dance_targets)
+    const sc = /dance_hold|dance_ease/.test(k) ? { dance: true, dt: 1 / 60, frames: 600, script: [[3, 90, 0]] } : /kick|full_/.test(k) ? { dance: true, dt: 1 / 60, frames: 840, script: hardCombo } : k === 'v2_combo_gap' ? { dt: 1 / 60, frames: 400, script: [0, 1, 2, 3, 4, 5].map((i) => [10 + i * 30, 70, 0]) } : {};
+    const R = k === 'v2_dance_gap' ? (v) => gapTargets(v) : (v) => run({ params: [[k, v]], ...sc });
     const lo = R(d.min), hi = R(d.max), below = R(d.min - 1e6), above = R(d.max + 1e6), under = R(d.min - (d.max - d.min) * 0.5);
     const ok = same(lo, below) && same(hi, above) && same(lo, under);
     // wired: the two ends must differ unless the key only matters in a case this script has no punch for

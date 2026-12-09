@@ -11,7 +11,7 @@
 import { clamp, riseUpSec } from '../fxlib.js';
 import { duckWith } from '../meter.js';
 import { effectTimelineRows } from '../fightfx.js';
-import { PARAMS as V2_PARAMS, fullAmt, kickAt, shapeDance, flashAt, flashOwners, kindOf, addRings, addWave, trace } from '../punchv2.js';
+import { PARAMS as V2_PARAMS, fullAmt, kickAt, shapeDance, flashAt, flashOwners, kindOf, addRings, addWave, trace, danceAt, capDance } from '../punchv2.js';
 const G_L = 'שכבות המכה', G_D = 'עמעום הריקוד בזמן המכה';
 
 export const meta = { title: 'מכה: כל מה שקורה כשמכים בשק', strips: 5, fold: 'max', seqSec: 2.2,
@@ -104,11 +104,13 @@ function renderV1(t, inp, out, dbg) {
  *  added through it, the table's effects over everything. No ducking, no falling layer; `v2DescCol` / `v2DescRing` / `v2DescSeg` bring the old falling parts back one by one. */
 function renderV2(t, inp, out) {
   const p = inp.p, n = inp.n, fp = inp.paramsOf?.('flash') ?? {}, pun = inp.punches, full = fullAmt(p, inp.fight?.background ?? 0);
+  const dance = danceAt(t, pun, p, fp);   // the dance level the rings leave (Yarden 9.12, third round): the dance lives under it for v2DanceHold s
   let D = null;
-  if (p.dance >= 1) {   // the beat dance under everything: kicked by the punches, dimmed a little at a full meter
+  if (p.dance >= 1) {   // the beat dance under everything: kicked by the punches, dimmed a little at a full meter, cut above the dance level
     const tmp = new Float32Array(out.length);
-    inp.sub('fight', t, tmp, { noAccents: true });
+    inp.sub('fight', t, tmp, { noAccents: true, v2Dance: { ...dance, gap: p.v2DanceGap } });
     D = shapeDance(tmp, n, kickAt(t, pun, p, fp), p.v2FullDim * full);
+    capDance(D, n, dance);
     for (let i = 0; i < out.length; i++) out[i] += D[i];
   }
   if (p.flash >= 1) {   // the flash: white at `level` over the whole strip, crossfaded away; the strongest one of the recent punches

@@ -15,7 +15,7 @@ import { clamp, smooth, riseColour } from './fxlib.js';
 
 export const KINDS = ['weak', 'medium', 'strong', 'beat', 'combo'];
 const G = {
-  on: 'Punch v2', flash: 'Punch v2: הבזק', ring: 'Punch v2: טבעת', kick: 'Punch v2: בעיטת ריקוד', full: 'Punch v2: מד מלא',
+  on: 'Punch v2', flash: 'Punch v2: הבזק', ring: 'Punch v2: טבעת', dance: 'Punch v2: גובה הריקוד אחרי הטבעת', kick: 'Punch v2: בעיטת ריקוד', full: 'Punch v2: מד מלא',
   beat: 'Punch v2: על הביט', combo: 'Punch v2: קומבו', desc: 'Punch v2: ירידה (כבויה)',
 };
 const W = (p) => p.v2 >= 1;   // the `when` of every v2 param: shown only while the switch is on
@@ -32,7 +32,12 @@ export const PARAMS = [
   { group: G.ring, key: 'v2Level', label: 'בהירות הטבעת (ring level)', min: 0.1, max: 1, step: 0.05, def: 0.9, when: W, help: 'בהירות הטבעת הלבנה, מתווספת מעל הריקוד. הטבעת פס דק שבהיר יותר מההבזק (0.35 עד 0.68), ואפשר להנמיך אותה.' },
   { group: G.ring, key: 'v2Trail', label: 'אורך הזנב, נורות (ring trail)', min: 0, max: 40, step: 1, def: 8, when: W, help: 'זנב דועך מתחת לטבעת בזמן העלייה. 0 = בלי זנב.' },
   { group: G.ring, key: 'v2RingFade', label: 'דעיכה בראש, מ״ש (ring fade at the top)', min: 20, max: 600, step: 10, def: 140, when: W, help: 'באמצע הפס (סוף העלייה) הטבעת נשארת במקומה ונמוגה. היא לא יורדת בחזרה.' },
-  { group: G.ring, key: 'v2Height', label: 'גובה העלייה × (ring height)', min: 0.3, max: 1.2, step: 0.05, def: 1, when: W, help: 'מכפיל את הגובה שהטבעת מגיעה אליו, בכל עוצמה. 1 = אמצע הפס (כמו הטבעת שירדה מלמעלה פעם).' },
+  { group: G.ring, key: 'v2Height', label: 'גובה העלייה × (ring height)', min: 0.3, max: 1.2, step: 0.05, def: 1, when: W, help: 'מכפיל את הגובה שהטבעת מגיעה אליו, בכל עוצמה. 1 = הגובה של עוצמת המכה (בין "גובה הטבעת במכה החלשה" ל"במכה הכי חזקה").' },
+  { group: G.ring, key: 'v2RingLo', label: 'גובה הטבעת במכה החלשה (ring height, weakest)', min: 0.1, max: 1, step: 0.01, def: 0.3, when: W, help: 'עד איפה (חלק מהפס) עולה הטבעת של המכה הכי חלשה שנספרת (עוצמה 20). מכה חזקה יותר עולה גבוה יותר, בקו ישר עד "במכה הכי חזקה". 0.3 = שליש הפס.' },
+  { group: G.ring, key: 'v2RingHi', label: 'גובה הטבעת במכה הכי חזקה (ring height, power 100)', min: 0.1, max: 1, step: 0.01, def: 0.85, when: W, help: 'עד איפה עולה הטבעת של מכה בעוצמה 100. 0.85 = הריקוד אף פעם לא ממלא את כל הפס.' },
+  { group: G.dance, key: 'v2DanceHold', label: 'כמה זמן הריקוד נשאר מתחת לטבעת, שניות (dance hold)', min: 0, max: 30, step: 0.5, def: 5, when: W, help: 'כשהטבעת מגיעה לגובה שלה, הריקוד חי מתחתיו (נח קצת מתחת, הביטים לא עוברים אותו) כל כך הרבה שניות מהרגע שהטבעת הגיעה. מכה חלשה אחרי חזקה לא מורידה אותו עד שהזמן של החזקה נגמר.' },
+  { group: G.dance, key: 'v2DanceEase', label: 'ירידה חזרה לריקוד הרגיל, שניות (dance ease)', min: 0.1, max: 5, step: 0.1, def: 1, when: W, help: 'אחרי הזמן הזה הריקוד יורד בעדינות לריקוד של FIGHT בלי מכות.' },
+  { group: G.dance, key: 'v2DanceGap', label: 'כמה מתחת לטבעת הריקוד נח (dance gap)', min: 0, max: 0.3, step: 0.01, def: 0.05, when: W, help: 'חלק מהפס: הריקוד נח כל כך מתחת לגובה של הטבעת, ובביטים מגיע עד הגובה עצמו. 0.05 = במכה הכי חזקה נח ב-0.80 ומגיע ל-0.85.' },
   { group: G.kick, key: 'v2KickSize', label: 'גודל הבעיטה (kick size)', min: 0, max: 2, step: 0.05, def: 0.6, when: W, help: 'כמה הריקוד מתבהר ומתגבה ברגע המכה (0 = בלי בעיטה). מכה חזקה נותנת את הבעיטה המלאה, חלשה כ-40% ממנה.' },
   { group: G.kick, key: 'v2KickMs', label: 'אורך הבעיטה, מ״ש (kick length)', min: 50, max: 1000, step: 10, def: 300, when: W, help: 'כמה זמן הבעיטה דועכת בחזרה לריקוד הרגיל.' },
   { group: G.full, key: 'v2FullFrom', label: 'מד נחשב מלא מ- (full from)', min: 0.3, max: 1, step: 0.05, def: 0.8, when: W, help: 'מילוי הריקוד מהרמה הזאת ומעלה: ההבזק יורד לבהירות החלשה והעמוד מעומעם.' },
@@ -133,6 +138,44 @@ export function shapeDance(D, n, kick, dim) {
   return out;
 }
 
+// ---------------------------------------------------------------- the ring's height and the dance level it leaves (Yarden 9.12, third round)
+/** The share of the strip (of LED n - 1) a punch of scored intensity `i` rings up to: v2RingLo at the weakest counted punch (20) and below, v2RingHi at 100, linear
+ *  between, times v2Height, at most 1 (led::punch_v2 PunchV2Look::ring_top). */
+export const RING_POWER_LO = 20, DANCE_RISE_SEC = 0.15;
+export function ringTop(p, i) {
+  const u = clamp(((Number.isFinite(i) ? i : 0) - RING_POWER_LO) / (100 - RING_POWER_LO), 0, 1);
+  return clamp((p.v2RingLo + (p.v2RingHi - p.v2RingLo) * u) * (p.v2Height ?? 1), 0, 1);
+}
+/** One hold's envelope `a` s after its ring arrived: a smoothstep up over DANCE_RISE_SEC, 1 until v2DanceHold s, a smoothstep down over v2DanceEase s. */
+export function holdEnvelope(a, hold, easeSec) {
+  hold = Math.max(hold, DANCE_RISE_SEC);
+  if (!Number.isFinite(a) || a < 0) return 0;
+  if (a < DANCE_RISE_SEC) return smooth(a / DANCE_RISE_SEC);
+  if (a < hold) return 1;
+  if (a < hold + easeSec) return 1 - smooth((a - hold) / easeSec);
+  return 0;
+}
+/** The dance level at t (led::punch_v2 DanceLevel): every punch holds its ring's height from the ring's arrival (punch + flash + v2BeatMs); level = the highest
+ *  height x envelope, weight = the highest envelope (0 = the no-punch dance, 1 = the dance lives fully under `level`). */
+export function danceAt(t, punches, p, fp = {}) {
+  let level = 0, weight = 0;
+  for (const pu of punches) {
+    const weak = powerKind(pu, fp) === 'weak', arrive = pu.t + ((p.v2Hold + p.v2Fade) / 1000) * (weak ? p.v2WeakLen / 100 : 1) + p.v2BeatMs / 1000;
+    const e = holdEnvelope(t - arrive, p.v2DanceHold, p.v2DanceEase);
+    level = Math.max(level, ringTop(p, pu.intensity ?? pu.power ?? 0) * e); weight = Math.max(weight, e);
+  }
+  return { level, weight };
+}
+/** The height above which the dance is cut: the level at full weight, the whole strip at weight 0. */
+export const danceCap = (d) => { const l = clamp(d.level, 0, 1); return clamp(l + (1 - clamp(d.weight, 0, 1)) * (1 - l), 0, 1); };
+/** Cuts the dance D (RGB, LED 0 first) above the cap (LED cap x (n - 1), where the ring's centre ends): full light up to 1.5 LEDs under it, none from half a LED above. */
+export function capDance(D, n, d) {
+  if (!(d.weight > 0)) return;
+  const cap = danceCap(d); if (cap >= 1) return;
+  const pos = cap * (n - 1);
+  for (let i = 0; i < n; i++) { const k = clamp((pos + 0.5 - i) / 2, 0, 1); if (k < 1) for (let c = 0; c < 3; c++) D[i * 3 + c] *= k; }
+}
+
 // ---------------------------------------------------------------- 2. the ring, the two rings on the beat, the combo wave
 /** Ring weight at distance d from its centre (LEDs): 1 inside, a soft fall to 0 (ring.js core). */
 const core = (d, half, soft = 0.5) => { const inner = half * (1 - soft), outer = half + 0.5 + soft * 1.5; return d <= inner ? 1 : d >= outer ? 0 : 1 - smooth((d - inner) / (outer - inner)); };
@@ -146,9 +189,9 @@ function addBand(out, n, centre, half, dir, amp, tr, trailLevel = 0.5) {
   }
 }
 const ease = (u) => 1 - (1 - u) * (1 - u);
-/** Adds the punch's ring layer (white, over whatever is in `out`) of this punch at time t: one ring (medium, strong), two meeting in the middle (beat), none (weak, combo). Never moves down, except the beat's top ring moving inward. */
+/** Adds the punch's ring layer (white, over whatever is in `out`) of this punch at time t: one ring (weak, medium, strong), two meeting in the middle (beat), none (combo). Never moves down, except the beat's top ring moving inward. */
 export function addRings(out, n, t, pu, kind, p, fp) {
-  if (kind !== 'medium' && kind !== 'strong' && kind !== 'beat') return;
+  if (kind !== 'weak' && kind !== 'medium' && kind !== 'strong' && kind !== 'beat') return;
   const a0 = ringStart(pu, kind, p, fp), a = t - pu.t - a0; if (a < 0) return;
   const g = new Float32Array(out.length);   // this punch's ring layer; it is added to the frame at the end
   try { return ringInto(g, n, a, pu, kind, p); } finally { for (let i = 0; i < out.length; i++) if (g[i] > 0) out[i] = Math.min(1, out[i] + g[i]); }
@@ -156,7 +199,7 @@ export function addRings(out, n, t, pu, kind, p, fp) {
 function ringInto(out, n, a, pu, kind, p) {
   const k = clamp((pu.intensity ?? pu.power ?? 0) / 100, 0, 1), fade = p.v2RingFade / 1000, lvl = p.v2Level * (0.75 + 0.25 * k);
   const half = p.v2Thick / 2, tr = p.v2Trail;
-  const tu = p.v2BeatMs / 1000;   // one ring look for every power (Yarden 9.12: the ring that came down from the top looked better): v2BeatMs to the middle, eased out; the power shows in the brightness, the flash and the kick
+  const tu = p.v2BeatMs / 1000;   // one ring look for every power (Yarden 9.12: the ring that came down from the top looked better): v2BeatMs to its top, eased out; the power shows in how high it ends, the brightness, the flash and the kick
   const u = clamp(a / tu, 0, 1), alive = a < tu ? 1 : 1 - smooth((a - tu) / fade);
   if (alive <= 0) return;
   if (kind === 'beat') {
@@ -165,7 +208,7 @@ function ringInto(out, n, a, pu, kind, p) {
     addBand(out, n, hi, half, -1, lvl * alive * smooth(lo / (half + 1)), tr);   // the top ring comes in from the other end (its trail is above it)
     return;
   }
-  const h = Math.min(1, 0.5 * p.v2Height) * (n - 1), pos = h * ease(u);
+  const h = ringTop(p, pu.intensity ?? pu.power ?? 0) * (n - 1), pos = h * ease(u);   // stronger rises higher (Yarden 9.12, third round)
   addBand(out, n, pos, half, 1, lvl * alive * smooth(pos / (half + 1)), tr);
 }
 /** The combo's wave: a soft band in the scene's colour that crosses the whole strip from LED 0 to the top in v2WaveMs (no white): it mixes the dance toward the colour. */

@@ -12,6 +12,8 @@
 // (0.8 plus the glow's soft edge); the strip's dance is above 0.85 for no more than 330 ms in a row (600 ms in the dance mode, whose beat pump is unchanged) and above 0.9 for no more than 300 ms; the top LED is
 // lit (dance light >= 15 %) in at most half of the frames and never for more than 400 ms in a row; the peak still reaches the top (instruments >= 0.95; the dance
 // mode's beat peak is the song's energy height 0.55 + 0.45 x energy, so >= 0.9); without punches the dance stays the lower part (< 0.7).
+// Since the 9.12 third round (punch ring sets the dance level) the runs are power 60 and power 100 and the peak check is: the beats still pump the dance up
+// to the punch's level (V2.ringTop: 0.58 at power 60, 0.86 at power 100), no longer to the top; the compose cuts the dance above the level.
 // A bug this still misses: the bridge's gamma / WLED colour handling (the e2e tests measure the wire), a song whose beats are sparser than Doom's
 // (verify_9dec_frames.mjs adds a quiet stretch as info) and a 15 % light on the top LED that the real strip's gamma makes invisible anyway (the threshold is a
 // linear value, not what the eye sees).
@@ -31,6 +33,8 @@ const { ArenaState } = await import(path.join(web, 'js/state_machine.js'));
 const { scorePunch } = await import(path.join(web, 'js/scoring.js'));
 const { defaults } = await import(path.join(web, 'js/config.js'));
 const { beatStyle } = await import(path.join(web, 'js/beatlayer.js'));
+const V2 = await import(path.join(web, 'lab/punchv2.js'));
+const V2D = Object.fromEntries(V2.PARAMS.map((d) => [d.key, d.def]));
 globalThis.fetch = realFetch;
 
 const N = 180, FPS = 60, DT = 1 / FPS, LIT = 0.15; // a column with less dance light than this is dark
@@ -48,7 +52,7 @@ const lum = (f, i) => Math.max(f[i * 3], f[i * 3 + 1], f[i * 3 + 2]);
 globalThis.performance ??= { now: () => Date.now() };
 
 /** One run: FIGHT, the song at T0, `punchEvery` seconds between power-60 punches for `punchSecs`, `secs` in all; per frame the 5 columns' RGB. */
-function run({ drums, punchEvery = 0.2, punchSecs = 5, secs = 8 }) {
+function run({ drums, power = 60, punchEvery = 0.2, punchSecs = 5, secs = 8 }) {
   const cfg = { ...defaults(), beat_dance: 2, drum_hits: drums };
   const b = new BrainLeds(cfg); b.pin = 'inferno'; b.gate.fightstart = false; b.enter(ArenaState.Fight, N);
   b.beatGrids = beats; b.music = () => ({ file: FILE, t: T0 + b.__t });
@@ -59,7 +63,7 @@ function run({ drums, punchEvery = 0.2, punchSecs = 5, secs = 8 }) {
   b.__t = 0; let nextPunch = 0.1;
   for (let k = 0; k < Math.round(secs * FPS); k++) {
     b.__t += DT;
-    while (punchEvery > 0 && b.__t >= nextPunch && nextPunch <= punchSecs + 0.1) { b.beatDistanceMs = () => 400; b.punch(60, scorePunch(cfg, 60, 1)); nextPunch += punchEvery; }
+    while (punchEvery > 0 && b.__t >= nextPunch && nextPunch <= punchSecs + 0.1) { b.beatDistanceMs = () => 400; b.punch(power, scorePunch(cfg, power, 1)); nextPunch += punchEvery; }
     for (const c of rig.cols) c.fill(0);
     frame = null; b.render(DT, rig, 0, 1000);
     out.push(frame); bg.push(b.r.meter_background());
@@ -82,25 +86,30 @@ function stripDance(cols) {
 const danceHeights = (A) => A.out.map(stripDance);
 
 const FROM = Math.round(3 * FPS), UPTO = Math.round(5.1 * FPS);
-for (const drums of [2, 3]) {
-  const A = run({ drums });
+for (const drums of [2, 3]) for (const power of [60, 100]) {
+  const A = run({ drums, power });
+  const level = V2.ringTop(V2D, power); // Punch v2's dance level (9.12, third round): the punch's ring height, which the compose cuts the dance at
   const hs = danceHeights(A), h = hs.map((x) => x.h), top = hs.map((x) => x.topLed);
   const win = (v) => v.slice(FROM, UPTO);
   const rest = Math.min(...win(h)), peak = Math.max(...win(h));
   const stretch = (v, th) => { let r = 0, best = 0; for (const x of v) { r = x > th ? r + 1 : 0; best = Math.max(best, r); } return best * 1000 / FPS; };
   const long90 = stretch(win(h), 0.9), long85 = stretch(win(h), 0.85), mean = win(h).reduce((a, x) => a + x, 0) / (UPTO - FROM);
   const topLit = win(top).filter((x) => x >= LIT).length / (UPTO - FROM), topRun = stretch(win(top), LIT);
-  info(`drums ${drums}: strip (max over the columns) from 3 s to 5.1 s: min ${rest.toFixed(3)}, mean ${mean.toFixed(3)}, max ${peak.toFixed(3)}, longest stretch above 0.85 ${long85.toFixed(0)} ms, above 0.9 ${long90.toFixed(0)} ms; top LED lit in ${(topLit * 100).toFixed(0)} % of the frames, longest ${topRun.toFixed(0)} ms; meter background ${A.bg[4 * FPS].toFixed(2)} at 4 s`);
+  info(`drums ${drums} power ${power}: strip (max over the columns) from 3 s to 5.1 s: min ${rest.toFixed(3)}, mean ${mean.toFixed(3)}, max ${peak.toFixed(3)}, longest stretch above 0.85 ${long85.toFixed(0)} ms, above 0.9 ${long90.toFixed(0)} ms; top LED lit in ${(topLit * 100).toFixed(0)} % of the frames, longest ${topRun.toFixed(0)} ms; meter background ${A.bg[4 * FPS].toFixed(2)} at 4 s`);
   if (process.env.DUMP) for (let k = FROM; k < UPTO; k++) console.log(`${(k / FPS).toFixed(2)} ${h[k].toFixed(3)} top ${top[k].toFixed(2)}`);
-  check(A.bg[Math.round(4.5 * FPS)] > 0.99, `drums ${drums}: the meter's background follower is full while punching (${A.bg[Math.round(4.5 * FPS)].toFixed(2)}): this is the case Yarden meant`);
-  check(rest <= 0.84, `drums ${drums}: the dance's resting height on the strip while punching continuously is about 80 % (<= 0.84: 0.8 and the glow's soft edge; strip ${rest.toFixed(3)})`);
+  check(A.bg[Math.round(4.5 * FPS)] > 0.99, `drums ${drums} power ${power}: the meter's background follower is full while punching (${A.bg[Math.round(4.5 * FPS)].toFixed(2)}): this is the case Yarden meant`);
+  check(rest <= 0.84, `drums ${drums} power ${power}: the dance's resting height on the strip while punching continuously is about 80 % (<= 0.84: 0.8 and the glow's soft edge; strip ${rest.toFixed(3)})`);
   const max85 = drums === 3 ? 600 : 330; // the dance mode (unchanged since f7ad894) pumps a whole column pattern on the beat: one beat's pump is ~0.4 s above 0.85
-  check(long85 <= max85 && long90 <= 300, `drums ${drums}: it never stays nearly full on the strip: above 0.85 for at most ${max85} ms in a row (${long85.toFixed(0)} ms), above 0.9 for at most 300 ms (${long90.toFixed(0)} ms)`);
-  check(topLit <= 0.5 && topRun <= 400, `drums ${drums}: the top LED is dark between beats: lit (>= 15 %) in at most half of the frames (${(topLit * 100).toFixed(0)} %) and at most 400 ms in a row (${topRun.toFixed(0)} ms)`);
-  const needPeak = drums === 3 ? 0.9 : 0.95;
-  check(peak >= needPeak, `drums ${drums}: the beats and kicks still lift the strip to the top for a moment (strip ${peak.toFixed(3)} >= ${needPeak})`);
+  check(long85 <= max85 && long90 <= 300, `drums ${drums} power ${power}: it never stays nearly full on the strip: above 0.85 for at most ${max85} ms in a row (${long85.toFixed(0)} ms), above 0.9 for at most 300 ms (${long90.toFixed(0)} ms)`);
+  check(topLit <= 0.5 && topRun <= 400, `drums ${drums} power ${power}: the top LED is dark between beats: lit (>= 15 %) in at most half of the frames (${(topLit * 100).toFixed(0)} %) and at most 400 ms in a row (${topRun.toFixed(0)} ms)`);
+  // until 9.12 (third round) the peak had to reach the top (>= 0.95 / 0.9); now the level is the punch's ring height (at most 0.85) and the compose cuts the dance
+  // above it, so the beats must still pump the dance up to the level (measured here before the cut; the final strip under the level: dance_ring_level.mjs)
+  const needPeak = level - 0.05;
+  check(peak >= needPeak, `drums ${drums} power ${power}: the beats and kicks still lift the dance up to the punch's level for a moment (strip before the cut ${peak.toFixed(3)} >= ${needPeak.toFixed(3)}, level ${level.toFixed(3)})`);
+}
+for (const drums of [2, 3]) {
   const C = run({ drums, punchEvery: 0 });
-  const idleMax = Math.max(...win(danceHeights(C).map((x) => x.h)));
+  const idleMax = Math.max(...danceHeights(C).map((x) => x.h).slice(FROM, UPTO));
   check(idleMax < 0.7, `drums ${drums}: without punches the dance is still the lower part (strip ${idleMax.toFixed(3)})`);
 }
 console.log(bad ? `${bad} PROBLEMS` : 'NO PROBLEMS');

@@ -43,6 +43,9 @@ function gen(script, secs, { song = null, cfg = cfg0, v2 = V2, win = null } = {}
   if (!song) b.beatOn = false; else { b.beatGrids = song.beats; b.music = () => ({ file: song.file, t: song.t0 + b.__t }); }
   if (v2 != null) b.r.set_punch_param('v2', Number(v2));
   if (win != null) b.r.set_punch_param('v2_beat_win', win);
+  // 9.12 third round: a ring now ends at a height set by its power (v2_ring_lo .. v2_ring_hi); both at 0.5 put every ring at the middle again, where this mirror
+  // comparison (normal LEDs 0..84 vs the beat ring's 95..179) was defined. The power-height itself: dance_ring_level.mjs.
+  b.r.set_punch_param('v2_ring_lo', 0.5); b.r.set_punch_param('v2_ring_hi', 0.5);
   const rig = { n: N, cols: Array.from({ length: 5 }, () => new Float32Array(N * 3)) }, out = [];
   b.__t = 0; const total = Math.round(secs / DT);
   for (let k = 1; k <= total; k++) {

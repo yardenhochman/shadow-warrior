@@ -3,7 +3,7 @@
 // whole real grids (energy, bar, sections, the pattern hash uses the beat count), a drop, the riff lead stepping on
 // guitar hits with its gate, a seek back, a stretch without music, latency, five columns and the punch duck.
 //
-//   node brain-rs/led/testdata/beat_dance_golden.mjs > brain-rs/led/testdata/beat_dance_golden.json
+//   node brain-rs/led/testdata/beat_dance_golden.mjs > brain-rs/led/testdata/beat_dance_golden.json   (reads the committed wasm for the v2 scenarios)
 //
 // The base frame is beat_golden.mjs's (tests.rs `base`). Each recorded frame is bytes (round(v * 255)).
 import { readFileSync } from 'node:fs';
@@ -53,15 +53,36 @@ const MIN_LIT = Math.fround(0.6);
 const FULL_TARGETS = [['floor', 0.8], ['reach', 0.45], ['boostReach', 0.15], ['liftKnee', 0.4], ['rest', MIN_LIT * 0.5], ['pump', 1], ['kickH', 0.6], ['zoneTint', 0.85],
   ['danceFightLo', 0.8], ['danceFightHi', 1], ['danceFightLoPunch', 0.8], ['danceFightDim', 1], ['danceFightBeatDim', MIN_LIT], ['danceFightBed', MIN_LIT]]
   .map(([k, v]) => [k, Math.fround(v)]);
+// Punch v2's dance level (Yarden 9.12, third round): the led crate's DanceLevel through the wasm renderer (the same punches at the same frames), applied as
+// brainleds.js meterBeat does: the boost its lift held up is released as the lift falls, the style moves toward v2_dance_targets() by the weight, the boost is
+// at least the lift. The brain: BeatLayer::set_v2_dance with led::punch_v2::DanceLevel and meter::dance_targets.
+const wasmDir = here + '../../../simulator/web/js/led-wasm/';
+const W = await import(wasmDir + 'shadow_warrior_led_wasm.js');
+W.initSync({ module: readFileSync(wasmDir + 'shadow_warrior_led_wasm_bg.wasm') });
 function run(sc) {
-  const { style = 'stronger', latency = 0, reach, gr, pos, punches = {}, gains = {}, k = 4, every = 5, level = null, drums = 3 } = sc;
+  const { style = 'stronger', latency = 0, reach, gr, pos, punches = {}, gains = {}, k = 4, every = 5, level = null, drums = 3, v2 = false } = sc;
   const layer = new BeatLayer({ ...beatStyle(style), latency });
   layer.drums = drums; layer.punchReach = reach;
   layer.setTrack(gr);
   const base0 = layer.s;
   const out = [];
+  const r = v2 ? new W.LedRenderer(1, N, 'fight', 'inferno') : null;
+  let v2Lift = 0;
+  sc.dance = [];
   for (let f = 0; f < pos.length; f++) {
     if (punches[f] != null) layer.punch(punches[f]);
+    if (r) {
+      if (punches[f] != null) r.punch_scored(punches[f], false, false, 1);
+      r.render_base(DT);
+      const [, weight, lift] = r.v2_dance(), targets = r.v2_dance_targets().map((x) => { const [kk, v] = x.split('='); return [kk, Math.fround(Number(v))]; });
+      sc.dance.push(weight);
+      const drop = v2Lift - lift; v2Lift = lift;
+      if (drop > 0) layer.boost = Math.max(0, layer.boost - drop);
+      const s = { ...base0 };
+      for (const [key, v] of targets) s[key] = s[key] + (v - s[key]) * weight;
+      layer.s = s;
+      if (lift > 0) layer.boost = Math.max(layer.boost, Math.min(lift, s.boostMax ?? 1.6));
+    }
     if (level != null) {
       const s = { ...base0 };
       for (const [key, v] of FULL_TARGETS) s[key] = s[key] + (v - s[key]) * level;
@@ -104,7 +125,10 @@ const specs = [
   { name: 'fight_doom_instruments_full_strip', reach: true, level: 1, drums: 2, k: 5, gr: grid(doom), pos: positions(400, 70), punches: fightPunches },
   { name: 'fight_strong_instruments_half_strip', reach: true, level: 0.5, drums: 2, k: 5, gr: grid(strong), pos: positions(400, 20), punches: { 100: 60, 300: 100 } },
   { name: 'fight_doom_drums1_full_strip', reach: true, level: 1, drums: 1, k: 4, gr: grid(doom), pos: positions(400, 70), punches: fightPunches },
+  // Punch v2's dance level (9.12 third round): a strong punch, a weak one under its hold, the hold's end and ease (frame 40 = 1 s), dance mode and instruments
+  { name: 'fight_doom_v2_level_dance', reach: true, v2: true, drums: 3, k: 5, gr: grid(doom), pos: positions(400, 70), punches: { 20: 100, 100: 30, 300: 60 } },
+  { name: 'fight_doom_v2_level_instruments', reach: true, v2: true, drums: 2, k: 5, gr: grid(doom), pos: positions(400, 70), punches: { 20: 100, 100: 30, 300: 60 } },
 ];
 const scenarios = specs.map((sc) => ({ name: sc.name, style: sc.style || 'stronger', latency: sc.latency || 0, punch_reach: sc.reach, k: sc.k || 4,
-  drums: sc.drums ?? 3, grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, ...(sc.level != null ? { level: sc.level, min_lit: MIN_LIT, targets: FULL_TARGETS } : {}), frames: run(sc) }));
+  drums: sc.drums ?? 3, grid: sc.gr, positions: sc.pos, punches: sc.punches || {}, gains: sc.gains || {}, ...(sc.level != null ? { level: sc.level, min_lit: MIN_LIT, targets: FULL_TARGETS } : {}), frames: run(sc), ...(sc.v2 ? { v2: true, weights: sc.dance } : {}) }));
 process.stdout.write(JSON.stringify({ n: N, dt: DT, scenarios }) + '\n');

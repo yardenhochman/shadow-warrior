@@ -9,6 +9,8 @@
 // decaying strength (floor + hit x (reach + boostReach) x column factor, x1.6 on the melody column), so some column was always above its floor. Fixed by the beat style field `liftKnee` (meter::LIFT_KNEE 0.4: only
 // the part of a hit above it lifts the glow) with `reach` 0.45 at a full strip. Now all lines pass, plus the top-LED check (dark between beats). The idle/warming frames after a pinned fight with moments + a song + the
 // fight-start opening differ (the beat layer's colour tint outlives the fight); reported as info (LIMIT).
+// 9.12 third round (the punch ring sets the dance level, punch_v2 DanceLevel): "peaks reach the top" became "peaks reach the punch's level" and "a single punch is nearly
+// unchanged vs BASE" became "a single punch pumps the dance up to its level" (the BASE byte difference stays as info), because a punch now sets the height on purpose.
 // A bug this still misses: what the bridge's gamma / WLED does to those bytes (verify_9dec_wire.mjs sends them through a scratch bridge into a fake WLED sink), and a
 // page under load (frames here are rendered at an exact 30 fps).
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import crypto from 'node:crypto';
@@ -16,6 +18,7 @@ import { execFileSync } from 'node:child_process'; import { fileURLToPath, pathT
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '../../..');
 const N = 180;
 const DT0 = 1 / 30;
+const V2 = await import(pathToFileURL(path.join(ROOT, 'simulator/web/lab/punchv2.js')).href), V2D = Object.fromEntries(V2.PARAMS.map((d) => [d.key, d.def]));
 const md5 = (u8) => crypto.createHash('md5').update(u8).digest('hex');
 
 if (process.argv[2] === '--child') {
@@ -101,7 +104,7 @@ if (process.argv[2] === '--child') {
     b.__t = 0; let t = 0;
     const ops = (sc.ops ?? []).map((o) => ({ ...o, done: false }));
     for (const [state, secs] of sc.plan) {
-      const st = S[state]; seedRng((sc.seed ?? 4) * 1000 + res.marks.length); const keepPin = b.pin; if (sc.pinFight && state === 'Fight') { b.pin = sc.pinFight; } b.enter(st, N); b.pin = keepPin; res.marks.push({ state, from: res.hash.length });
+      const st = S[state]; seedRng((sc.seed ?? 4) * 1000 + res.marks.length); const keepPin = b.pin; if (sc.pinFight && state === 'Fight') { b.pin = sc.pinFight; } b.enter(st, N); b.pin = keepPin; if (sc.ringMid && b.r?.set_punch_param) { b.r.set_punch_param('v2_ring_lo', 0.5); b.r.set_punch_param('v2_ring_hi', 0.5); } res.marks.push({ state, from: res.hash.length });
       for (let i = 0; i < Math.round(secs / DT0); i++) {
         t += DT0; b.__t = t; clk += DT0 * 1000;
         for (const o of ops) if (!o.done && t >= o.at) { o.done = true; applyOp(b, o); }
@@ -226,7 +229,10 @@ for (const drums of [2, 3]) {
   check(worstRest <= 0.84, `drums ${drums}: NEW resting height on the strip (per-LED max over the 5 columns, the top LED with >= half the dance's peak light) <= 0.84 (0.8 + the glow edge; brief: ~0.82) in all 12 scenarios (worst ${worstRest.toFixed(3)})`);
   if (drums === 2) check(worstRun <= 330, `drums ${drums}: NEW longest run of frames with the dance above 0.85 <= ~300 ms in all 12 (worst ${worstRun.toFixed(0)} ms)`);
   else { check(worstRun <= 600, `drums ${drums}: NEW longest run of frames with the dance above 0.85 is momentary (<= 600 ms; worst ${worstRun.toFixed(0)} ms: a beat pump, brief says ~300 ms)`); info(`drums ${drums}: strict reading: worst run above 0.85 is ${worstRun.toFixed(0)} ms against the brief's ~300 ms`); }
-  check(minPeak >= (drums === 2 ? 0.95 : 0.9), `drums ${drums}: peaks still reach the top (lowest per-scenario peak ${minPeak.toFixed(3)})`);
+  // until 9.12 third round: peaks reached the top (>= 0.95 / 0.9). Since then (Yarden: the punch ring sets the dance level) the dance's height is the punch's ring height (V2.ringTop,
+  // at most 0.85; the compose cuts above it), so the beats must pump this measure (the dance before the cut) up to the scenario's level: >= level - 0.05
+  const short = rows.filter((r) => r.n.peak < V2.ringTop(V2D, r.power) - 0.05);
+  check(!short.length, `drums ${drums}: peaks still reach the punch's level (ringTop: p30 ${V2.ringTop(V2D, 30).toFixed(3)}, p60 ${V2.ringTop(V2D, 60).toFixed(3)}, p100 ${V2.ringTop(V2D, 100).toFixed(3)}) in all 12 (short: ${short.map((r) => `e${r.every} p${r.power} ${r.n.peak.toFixed(3)}`).join(' ') || 'none'}; lowest peak ${minPeak.toFixed(3)})`);
   // 9.12 second round: the TOP LED. A dim glow of >= 15 % on the top LED the whole time is what made the bar look filled (the 50 % measure above hides it): the top LED may light on
   // a beat but must be dark between beats: lit in at most half of the frames and never for more than ~400 ms in a row (BASE: lit 96-100 % of the frames, 3.1 s in a row on the loud part).
   const topLit = Math.max(...rows.map((r) => r.n.topLit)), topRun = Math.max(...rows.map((r) => r.n.topRun)), baseTop = Math.min(...rows.map((r) => r.o.topLit));
@@ -240,7 +246,11 @@ for (const drums of [2, 3]) {
   check(fd < 0 || fd >= 30, `drums ${drums}: a single punch: frames identical until the punch (first diff ${fd})`);
   { let nd = 0, mx = 0, sum = 0, cnt = 0; for (let k = 0; k < ns.frames.length; k++) { if (ns.hash[k] === os_.hash[k]) continue; nd++; const A = Buffer.from(ns.frames[k], 'base64'), B = Buffer.from(os_.frames[k], 'base64'); for (let i = 0; i < A.length; i++) { const d = Math.abs(A[i] - B[i]); mx = Math.max(mx, d); sum += d; cnt++; } }
     info(`drums ${drums}: single punch: ${nd} of ${ns.frames.length} frames differ from ${BASE} (all after the punch), largest byte difference ${mx}/255, mean ${(sum / Math.max(1, cnt)).toFixed(2)} per byte of the differing frames`);
-    check(sum / Math.max(1, cnt) <= 6 && nd <= 90, `drums ${drums}: a single punch is nearly unchanged: mean byte difference ${(sum / Math.max(1, cnt)).toFixed(2)}/255 over ${nd} frames (<= 6 over <= 90 frames; the follower rises a little after one punch, so the dance edge moves a few LEDs; largest ${mx})`); }
+    // until 9.12 third round this was "a single punch is nearly unchanged vs BASE" (<= 6/255 over <= 90 frames). Now a punch's ring sets the dance level for 5 s by design, so
+    // the frames differ for the whole run; what is checked instead: the dance (before the cut) pumps up to the punch's level from the ring's arrival (1.39 s) to 5.5 s,
+    // and frames before the punch stay identical (above). The level's height and hold on the final strip: dance_ring_level.mjs.
+    const lv = V2.ringTop(V2D, 60), pkS = Math.max(...ns.h50.slice(Math.round(1.7 / DT0), Math.round(5.5 / DT0)));
+    check(pkS >= lv - 0.05, `drums ${drums}: a single punch (p60): the dance pumps up to its level ${lv.toFixed(3)} for the hold (peak 1.7..5.5 s ${pkS.toFixed(3)}; the BASE differential is info: mean byte difference ${(sum / Math.max(1, cnt)).toFixed(2)}/255 over ${nd} frames)`); }
   const q = NEW[`dance d${drums} quiet`]; info(`drums ${drums}: quiet part of the song (every 0.2 s, p60): rest ${Math.min(...q.h50.slice(FROM, TO)).toFixed(3)} peak ${Math.max(...q.h50.slice(FROM, TO)).toFixed(3)}`);
 }
 if (process.env.VERIFY_DUMP) { fs.mkdirSync(process.env.VERIFY_DUMP, { recursive: true }); for (const [nm, R] of [['new', NEW], ['old', OLD]]) { const o = {}; for (const k of Object.keys(R).filter((x) => x.endsWith(' keep'))) o[k] = R[k].frames; fs.writeFileSync(path.join(process.env.VERIFY_DUMP, `dance_frames_${nm}.json`), JSON.stringify(o)); } }

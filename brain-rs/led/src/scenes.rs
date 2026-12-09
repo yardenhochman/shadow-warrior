@@ -270,9 +270,9 @@ impl FightScene {
 
     /// Punch v2 over `base` + the beat dance drawn on it: see [`PunchV2::compose`]. `background` is the activity meter's. False = v2 is off
     /// on this strip or the buffers do not fit (`frame` untouched).
-    pub fn v2_compose(&self, base: &[f32], frame: &mut [f32], background: f32) -> bool {
+    pub fn v2_compose(&self, base: &[f32], frame: &mut [f32], background: f32, dance: super::punch_v2::DanceNow) -> bool {
         let colour = self.style.fx.base.colour().unwrap_or(self.style.fx.base_color);
-        self.v2.as_ref().is_some_and(|v| v.compose(base, frame, background, colour))
+        self.v2.as_ref().is_some_and(|v| v.compose(base, frame, background, colour, dance))
     }
 
     /// Punch v2 is on for this strip.

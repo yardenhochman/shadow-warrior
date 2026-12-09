@@ -364,6 +364,8 @@ pub struct BeatLayer {
     /// Dance mode (drums = 3): FIGHT (punches drive its reach) and its state.
     punch_reach: bool,
     dz: dance::Dance,
+    /// Punch v2's dance lift last frame ([`BeatLayer::set_v2_dance`]).
+    v2_lift: f64,
 }
 
 impl BeatLayer {
@@ -396,6 +398,7 @@ impl BeatLayer {
             k: 0,
             punch_reach: false,
             dz: dance::Dance::default(),
+            v2_lift: 0.0,
         }
     }
 
@@ -480,6 +483,20 @@ impl BeatLayer {
         if lift > 0.0 {
             self.boost = self.boost.max(lift.min(self.s.boost_max));
         }
+    }
+
+    /// Punch v2's dance level (Yarden 9.12, third round; `led::punch_v2::DanceLevel`): the style moves from `base` toward `targets`
+    /// (`meter::dance_targets`, the heights from the rings' level) by `weight`, the boost is at least `meter::beat_lift(weight)`, and the boost
+    /// that lift held up is released as the lift falls (a hold easing out), so the dance is the no-punch dance when the ease ends rather than the
+    /// boost's 1.4 s decay later. The sim does the same in brainleds.js `meterBeat`. Call before `begin_frame`, every FIGHT frame while v2 is on.
+    pub fn set_v2_dance(&mut self, base: &BeatStyle, targets: &[(&str, f32)], weight: f32, fallback: Option<[f32; 3]>) {
+        let lift = f64::from(shadow_warrior_led::meter::beat_lift(weight));
+        let drop = self.v2_lift - lift;
+        if drop > 0.0 {
+            self.boost = (self.boost - drop).max(0.0);
+        }
+        self.v2_lift = lift;
+        self.set_activity(base, targets, weight, fallback);
     }
 
     /// A counted punch (power 0..100): the dance gets stronger for a while.

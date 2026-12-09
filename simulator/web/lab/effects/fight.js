@@ -16,7 +16,7 @@ import { riseColour } from '../fxlib.js';
 import { BEAT_MODES } from '../info.js';
 import { fxTableParams, effectTimelineRows } from '../fightfx.js';
 import { layerTimelineRows } from '../punchlayers.js';
-import { beatTargets, beatField, beatLift, BackgroundEnvelope, METER_DEFAULTS as MD, METER_CONSTS as MC } from '../meter.js';
+import { beatTargets, danceTargets, beatField, beatLift, BackgroundEnvelope, METER_DEFAULTS as MD, METER_CONSTS as MC } from '../meter.js';
 
 const G_DANCE = 'ריקוד', G_FULL = 'מילוי הריקוד', G_FX = 'אפקטים';
 const pw = (s) => s.punches[s.punches.length - 1]?.power ?? s.drivePower;
@@ -79,13 +79,17 @@ export function render(t, inp, out) {
     sh.beat.drums = p.drums;
     // the follower on the beat style (brainleds.js meterBeat): fields toward their full-strip targets by the background level, the
     // boost at least the lift. No follower / level 0: the style exactly as built.
-    const bg = m ? m.background : 0;
+    // Punch v2 (punch.js renderV2 passes `v2Dance`, Yarden 9.12 third round): the rings' dance level sets the dance instead of the follower, its weight moves
+    // the style toward danceTargets and its lift held boost goes when the lift goes (brainleds.js meterBeat)
+    const vd = inp.opts?.v2Dance, bg = vd ? vd.weight : m ? m.background : 0;
     let s = sh.base;
-    if (m && bg > 0) {
+    if ((m || vd) && bg > 0) {
       s = { ...sh.base };
-      for (const [k, v] of beatTargets(m.style.fullMinLit)) if (typeof s[k] === 'number') s[k] = beatField(s[k], v, bg);
+      const minLit = m ? m.style.fullMinLit : MD.fullMinLit;
+      for (const [k, v] of vd ? danceTargets(minLit, vd.level, vd.gap) : beatTargets(minLit)) if (typeof s[k] === 'number') s[k] = beatField(s[k], v, bg);
     }
     sh.beat.s = s;
+    if (vd) { const lift = beatLift(bg), drop = (sh.v2Lift ?? 0) - lift; sh.v2Lift = lift; if (drop > 0) sh.beat.boost = Math.max(0, sh.beat.boost - drop); } else sh.v2Lift = 0;
     if (bg > 0) { const lift = beatLift(bg); if (lift > 0) sh.beat.boost = Math.max(sh.beat.boost, Math.min(lift, s.boostMax ?? 1.6)); }
     for (const pu of inp.punches) if (pu.id > sh.seen) { sh.seen = pu.id; sh.beat.punch(pu.power); }
     sh.beat.punchReach = true;

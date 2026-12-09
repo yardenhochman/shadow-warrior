@@ -1,6 +1,6 @@
 // Independent verifier, second round of 9.12 (b440faa, the dance rests at 80 % on the STRIP = per-LED max over the five columns): a wide sweep, frame level, NEW checkout vs BASE (1c2bb39).
 //   node simulator/web/test/verify_9dec_sweep.mjs [--wire] [--quick]     env: SWEEP_BASE=<commit> (default 1c2bb39), SWEEP_SONGS=01,13 (file prefixes), SWEEP_DRUMS=0,1 (the non-default modes: informational,
-//   the 'median peak >= 0.93' line reads 0.928 there)
+//   the 'median peak >= 0.93' line reads 0.928 there; since the 9.12 third round that line is 'median peak - the punch's ring level >= -0.02', the level being the dance height)
 // Frame level: 10 songs x (loudest 8 s, quietest 8 s, the 25 % mark) = 30 song positions x drum_hits 2 (instruments, the engine's default) and 3 x punches every 0.15/0.2/0.3/0.6 s at power 30/60/100 (12 scenarios):
 // 720 punching runs per build, punches from 0 to 8 s, measured 3..8 s (5 s of continuous punching, longer than verify_9dec_frames.mjs's 3 s), through the sim's real BrainLeds and live.js stripFrame (layout 'one').
 // Per run: strip dance height (top LED with >= half of the dance's peak light), longest run above 0.85, the dance light's top LED (>= 15 % lit share and longest lit run), the FINAL strip frame's top LEDs
@@ -11,6 +11,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { execFileSync, spawn } from 'node:child_process'; import { createSocket } from 'node:dgram'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '../../..');
+const V2 = await import(pathToFileURL(path.join(ROOT, 'simulator/web/lab/punchv2.js')).href), V2D = Object.fromEntries(V2.PARAMS.map((d) => [d.key, d.def]));
 const N = 180, DT0 = 1 / 30, FPS = 30;
 const SONGS = ['01-doom-rip-and-tear.mp3', '04-need-to-be-strong.mp3', '06-carpenter-brut-turbo-killer.mp3', '07-pantera-walk.mp3', '10-daft-punk-derezzed.mp3', '13-rob-zombie-dragula.mp3', '14-ratm-killing-in-the-name.mp3', '15-metallica-master-of-puppets.mp3', '16-mortal-kombat-techno-syndrome.mp3', '20-bleach-number-one.mp3'];
 
@@ -141,7 +142,10 @@ for (const drums of DRUMS) {
   info(`drums ${drums}: LIMIT quietest stretches (${qt.length} runs): median peak ${f3(pct(qt.map((k) => NEW[k].peak), 0.5))}, weakest ${f3(Math.min(...qt.map((k) => NEW[k].peak)))}, median swing ${f3(pct(qt.map((k) => NEW[k].peak - NEW[k].rest), 0.5))}`);
   const flatN = norm.filter((k) => NEW[k].peak - NEW[k].rest < 0.03), flatSongs = [...new Set(flatN.map((k) => k.split(' ').slice(0, 2).join('/')))];
   info(`drums ${drums}: normal music: ${flatN.length} of ${norm.length} runs show no height swing (the dance is a steady bar at its rest height with only its brightness pulsing): ${flatSongs.join(', ') || 'none'}; swing is the same as at f0b514b for these (re-run with SWEEP_BASE=f0b514b to compare)`);
-  check(pm >= 0.93, `drums ${drums}: on normal music (loud and mid positions, ${norm.length} runs) peaks reach the top: median peak ${f3(pm)}, weakest ${f3(pmin)}`);
+  // until 9.12 third round: median peak >= 0.93 (the top). Since then a punch's ring height (V2.ringTop: 0.37 / 0.58 / 0.85 at power 30 / 60 / 100) is the dance level, so the
+  // beats must pump the dance (this measure is before the compose's cut) up to the run's level: the median of peak - level >= -0.02
+  const rel = norm.map((k) => NEW[k].peak - V2.ringTop(V2D, spec[k].power)), rm = pct(rel, 0.5);
+  check(rm >= -0.02, `drums ${drums}: on normal music (loud and mid positions, ${norm.length} runs) peaks reach the punch's level: median peak - level ${f3(rm)}, lowest ${f3(Math.min(...rel))} (median peak ${f3(pm)}, weakest ${f3(pmin)})`);
   check(flatN.length <= 0.25 * norm.length, `drums ${drums}: on normal music at most a quarter of the runs have no height swing (${flatN.length} of ${norm.length}; weak-hit songs only)`);
 }
 if (wire) {

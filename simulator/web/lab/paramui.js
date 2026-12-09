@@ -50,6 +50,7 @@ export const UI = {
     v2: 'W sw !', v2Hold: 'T ms', v2Fade: 'T ms', v2Low: 'L', v2High: 'L', v2WeakLen: 'T u:%', v2Thick: 'L led', v2Level: 'L', v2Trail: 'L led',
     v2RingFade: 'T ms', v2Height: 'L x', v2KickSize: 'L', v2KickMs: 'T ms', v2FullFrom: 'W', v2FullDim: 'L', v2BeatMs: 'T ms', v2BeatWin: 'W ms', v2ComboN: 'W step u:מכות',
     v2ComboGap: 'W s', v2WaveMs: 'T ms', v2WaveWidth: 'L led', v2WaveLevel: 'L', v2DescCol: 'W sw', v2DescRing: 'W sw', v2DescTable: 'W sw', v2DescSeg: 'W sw',
+    v2RingLo: 'L %', v2RingHi: 'L %', v2DanceHold: 'T s', v2DanceEase: 'T s', v2DanceGap: 'L %',
   },
   ring: {
     ringOn: 'W sw !', fromPower: 'W pow dual=toPower', toPower: 'W pow dual=fromPower', thick: 'L led', soft: 'L %', level: 'L %', trail: 'L led', trailLevel: 'L %',

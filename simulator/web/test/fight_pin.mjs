@@ -64,7 +64,9 @@ function run(M, { pin = null, ops = [], moments = false, ember = false, seed = 4
   const rig = { n: N, cols: Array.from({ length: 3 }, () => new Float32Array(N * 3)) }, frames = [], marks = [], stat = [];
   let t = 0, k = 0;
   for (const [state, secs] of plan) {
-    b.enter(state, N); marks.push({ state, from: frames.length });
+    // 9.12 third round: a punch ring's end height follows its power; v2_ring_lo = v2_ring_hi = 0.5 keeps every ring at the middle as at 1c2bb39 (no song here, so the new
+    // dance level has no dance to cut); 1c2bb39's renderer ignores the two keys
+    b.enter(state, N); b.r?.set_punch_param?.('v2_ring_lo', 0.5); b.r?.set_punch_param?.('v2_ring_hi', 0.5); marks.push({ state, from: frames.length });
     for (let i = 0; i < Math.round(secs * 30); i++, k++) {
       t += DT; clock = t;
       for (const o of ops) if (!o.done && t >= o.at) { o.done = true; o.do(b, sel, state); }

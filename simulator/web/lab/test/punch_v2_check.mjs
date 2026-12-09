@@ -173,12 +173,19 @@ for (const k of Object.keys(KINDS)) dark[k] = run(NEW, 'punch', {}, one(k), { fr
   }
   // ring: weak has none, medium / strong / beat do
   const after = (res) => res.filter((f) => f.t > T0 + 0.1);
-  check(after(d('weak')).every((f) => litCount(f.F) === 0) && after(d('combo')).some((f) => litCount(f.F) > 0), 'weak: nothing after the short flash (no ring, a small kick only); combo: the wave is there');
+  // 9.12 third round: a weak punch has its ring too (it sets the dance level), a low one: the weakest punch's height, 0.30 + 0.55 x (30 - 20) / 80 of the strip
+  const weakTop = Math.max(...after(d('weak')).map((f) => topLit(f.F, 0.3)));
+  check(Math.abs(weakTop - Math.round(V2.ringTop(Object.fromEntries(V2.PARAMS.map((q) => [q.key, q.def])), 30) * (N - 1))) <= 2 && weakTop < 0.45 * N && after(d('combo')).some((f) => litCount(f.F) > 0), `weak: after the short flash only its low ring (top LED ${weakTop}, about 0.37 of the strip) and a small kick; combo: the wave is there`);
   check(after(d('medium')).some((f) => litCount(f.F) > 2) && after(d('strong')).some((f) => litCount(f.F) > 2), 'medium and strong: a ring after the flash');
   const ringOnly = (res) => res.filter((f) => f.t > T0 + 0.095), maxTop = (res) => Math.max(...ringOnly(res).map((f) => topLit(f.F)));
   const tu = (k) => 0.30 - 0.14 * k;
   const t95 = (res) => ringOnly(res).find((f) => topLit(f.F) >= 0.9 * maxTop(res)).t - T0;
-  check(Math.abs(maxTop(d('strong')) - maxTop(d('medium'))) <= 1 && Math.abs(t95(d('strong')) - t95(d('medium'))) < 0.04 && maxTop(d('strong')) >= 85 && maxTop(d('strong')) <= 95, `strong and medium share one ring look (Yarden 9.12): same height (${maxTop(d('strong'))} vs ${maxTop(d('medium'))}, the middle of the strip) and the same speed (${(t95(d('strong')) * 1000).toFixed(0)} vs ${(t95(d('medium')) * 1000).toFixed(0)} ms to 90 %)`);
+  // one ring look (Yarden 9.12): the same speed at every power; its END height follows the power since the third round of 9.12 (strong higher than medium,
+  // each at 0.30 + 0.55 x (power - 20) / 80 of the strip), and with both ends of the height range at the middle they are the same ring again
+  const defs = Object.fromEntries(V2.PARAMS.map((q) => [q.key, q.def])), at = (pw) => Math.round(V2.ringTop(defs, pw) * (N - 1));
+  check(Math.abs(maxTop(d('strong')) - at(85)) <= 2 && Math.abs(maxTop(d('medium')) - at(55)) <= 2 && maxTop(d('strong')) > maxTop(d('medium')) + 20 && Math.abs(t95(d('strong')) - t95(d('medium'))) < 0.04, `strong and medium share one ring look (Yarden 9.12): the strong one ends higher (${maxTop(d('strong'))} vs ${maxTop(d('medium'))}, wanted ${at(85)} / ${at(55)}) at the same speed (${(t95(d('strong')) * 1000).toFixed(0)} vs ${(t95(d('medium')) * 1000).toFixed(0)} ms to 90 %)`);
+  const mids = ['strong', 'medium'].map((k) => run(NEW, 'punch', P({ v2RingLo: 0.5, v2RingHi: 0.5 }), one(k), { frames: 140, park: 0, song: false }));
+  check(Math.abs(maxTop(mids[0]) - maxTop(mids[1])) <= 1 && maxTop(mids[0]) >= 85 && maxTop(mids[0]) <= 95, `with v2RingLo = v2RingHi = 0.5 both end at the middle, as before (${maxTop(mids[0])} vs ${maxTop(mids[1])})`);
   const widthMid = (res) => { const f = res.find((x) => x.t > T0 + 0.13 && x.t < T0 + 0.25 && topLit(x.F) > 30); return f ? litCount(f.F, 0.5) : 0; };
   const thin = run(NEW, 'punch', P({ v2Trail: 0 }), one('medium'), { frames: 140, park: 0 }), thick = run(NEW, 'punch', P({ v2Trail: 0 }), one('strong'), { frames: 140, park: 0 });
   check(widthMid(thick) === widthMid(thin), `strong ring is as wide as medium (${widthMid(thick)} vs ${widthMid(thin)} LEDs above 0.5, no trail)`);
@@ -288,7 +295,9 @@ for (const k of Object.keys(KINDS)) dark[k] = run(NEW, 'punch', {}, one(k), { fr
   // kick in a run: the dance layer is brighter right after a punch than with the kick off
   const withKick = run(NEW, 'fight', {}, [{ t: T0, power: 90 }], { frames: 40, park: 0.3 }), noKick = run(NEW, 'fight', P({ v2KickSize: 0 }), [{ t: T0, power: 90 }], { frames: 40, park: 0.3 });
   const sumD = (r) => r.filter((f) => f.t > T0 + 0.05 && f.t < T0 + 0.25).reduce((a, f) => a + meanLum(f.D), 0);
-  check(sumD(withKick) > sumD(noKick) * 1.15, `in the FIGHT tab the dance is brighter for the kick (${sumD(withKick).toFixed(2)} vs ${sumD(noKick).toFixed(2)} summed over 200 ms)`);
+  // (9.12 third round: under v2 the parked fill no longer lifts the dance, the rings' level does and it starts only when the ring arrives, so the dance under
+  // the kick is the plain low dance and the kick adds about 14 % here, not over 15 %)
+  check(sumD(withKick) > sumD(noKick) * 1.1, `in the FIGHT tab the dance is brighter for the kick (${sumD(withKick).toFixed(2)} vs ${sumD(noKick).toFixed(2)} summed over 200 ms)`);
 }
 
 // ================================================================ 6. hard combo, full meter

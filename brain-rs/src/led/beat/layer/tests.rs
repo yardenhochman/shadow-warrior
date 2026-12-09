@@ -360,6 +360,11 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
         assert_eq!(sim, targets.iter().map(|(k, v)| (k.to_string(), *v)).collect::<Vec<_>>(), "beat_dance_golden.mjs FULL_TARGETS = meter::beat_targets");
         (l.as_f64().unwrap() as f32, targets)
     });
+    // Punch v2's dance level (fight_doom_v2_*): the led crate's DanceLevel with the same punches at the same frames, through set_v2_dance
+    let v2 = sc.get("v2").and_then(Value::as_bool).unwrap_or(false);
+    let v2_look = shadow_warrior_led::punch_v2::PunchV2Look::default();
+    let mut v2_dance = shadow_warrior_led::punch_v2::DanceLevel::default();
+    let sim_weights: Vec<f64> = sc.get("weights").and_then(Value::as_array).map_or(Vec::new(), |w| w.iter().map(|x| x.as_f64().unwrap()).collect());
     let base_style = layer.s.clone();
     let want: HashMap<usize, Vec<u8>> = sc["frames"]
         .as_array()
@@ -374,6 +379,14 @@ fn run_dance(g: &Value, sc: &Value) -> (usize, usize) {
         }
         if let Some((level, targets)) = &meter {
             layer.set_activity(&base_style, targets, *level, None);
+        }
+        if v2 {
+            let pw = sc["punches"].get(f.to_string()).map(|p| shadow_warrior_led::Punch::new(p.as_f64().unwrap() as f32, f as u64 + 1));
+            v2_dance.advance(dt as f32, pw.as_slice(), &v2_look);
+            let d = v2_dance.now(&v2_look);
+            assert_eq!(f64::from(d.weight), sim_weights[f], "{} frame {f}: the dance weight equals the wasm's", sc["name"]);
+            let targets = shadow_warrior_led::meter::dance_targets(shadow_warrior_led::meter::MeterStyle::default().full_min_lit, d.level, v2_look.dance_gap);
+            layer.set_v2_dance(&base_style, &targets, d.weight, None);
         }
         layer.set_gain(sc["gains"].get(f.to_string()).and_then(Value::as_f64).unwrap_or(1.0));
         layer.begin_frame(p.as_f64(), dt, k);
