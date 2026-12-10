@@ -24,10 +24,10 @@ re-measured first for every track whose section changed (music/package.py) and t
 before touching the station if that fails. `--stage-music DIR` only does that packaging into a local
 folder (no build, no ssh): the way to test it. `--no-music-meta` skips it.
 
-Sound cue files (SOUND_FILES, kept in `music/` and not in git) go to `<dir>/sounds/` (the brain's default
+Sound cue files (SOUND_FILES, committed in `music/`) go to `<dir>/sounds/` (the brain's default
 `sound.dir`): `shout-shout.mp3` plays on STANDBY -> SHOUT, `fight.mp3` on SHOUT -> FIGHT (docs/SOUND.md). A
-missing one stops the deploy before anything is built or copied (a fresh worktree has no `music/*.mp3`: copy them
-in, or pass --no-sounds to leave the station's sounds/ as it is). Both cues are in the built-in config, but a station whose database
+missing one stops the deploy before anything is built or copied (pass
+--no-sounds to leave the station's sounds/ as it is). Both cues are in the built-in config, but a station whose database
 already stores `sound.enabled: false` stays silent until it is set to true (docs/SOUND.md, "Station setup").
 """
 import argparse

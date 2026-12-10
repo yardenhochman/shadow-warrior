@@ -28,6 +28,9 @@ punching_bag/.claude/
 
 # Fight music (downloaded by music/fetch.sh, not committed)
 music/*.mp3
+# the two sound cue files are small and committed (deploy.py copies them to the station)
+!music/shout-shout.mp3
+!music/fight.mp3
 music/raw/
 music/candidates/
 # music/segments.json IS tracked: section times are not copyrighted and the brain needs them

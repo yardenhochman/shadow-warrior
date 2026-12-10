@@ -48,7 +48,7 @@ sound:
 ```
 
 **Station setup.** Built-in default (and config.yaml): `shout_started: shout-shout.mp3` (STANDBY -> SHOUT),
-`fight_started: fight.mp3` (SHOUT -> FIGHT). Both files live in `music/` (not in git); `deploy/deploy.py`
+`fight_started: fight.mp3` (SHOUT -> FIGHT). Both files are committed in `music/`; `deploy/deploy.py`
 copies them to `/opt/shadow-brain/sounds/` on every deploy (added or replaced, never deleted). An installed
 station whose database already stores a `sound` section (`config get sound`) keeps `enabled: false`, so turn
 it on there once, service stopped:
