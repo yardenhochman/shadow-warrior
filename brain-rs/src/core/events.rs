@@ -14,6 +14,25 @@ const TELEMETRY_CAPACITY: usize = 256;
 /// sensors, presence detail). They are separate so a telemetry flood, or a subscriber too slow to
 /// keep up with it, cannot push control events out of the buffer. Each lags independently and
 /// drops its oldest events. A `Subscription` reads both (control first).
+/// The station's Wi-Fi link and UDP send counters as it reports them (cumulative since its boot).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct StationWifi {
+    /// Access point signal at the station, dBm (0 = unknown).
+    pub rssi_dbm: i8,
+    /// Wi-Fi power save in effect: 0 none, 1 min modem, 2 max modem, 255 unknown.
+    pub power_save: u8,
+    /// UDP datagrams sent / frames inside them (frames are batched).
+    pub datagrams: u32,
+    pub frames: u32,
+    /// Datagrams whose send failed at the station / frames inside them.
+    pub dropped: u32,
+    pub dropped_frames: u32,
+    /// errno of the last failed send (12 = ENOMEM: the Wi-Fi TX queue was full).
+    pub last_errno: i32,
+    /// Audio chunks the station dropped before sending.
+    pub chunks_dropped: u32,
+}
+
 #[derive(Clone)]
 pub struct EventBus {
     control: broadcast::Sender<Event>,
@@ -350,6 +369,8 @@ pub enum Event {
     /// `state`: found | provisioning | up | failed. `detail`: ip for up, reason for failed.
     StationProvision { station: String, state: String, detail: Option<String> },
     StationLinkStats { frames: u64, seq_gaps: u64, frames_lost: u64, bad_frames: u64, audio_gap_frames: u64 },
+    /// The station's own Wi-Fi and UDP send counters (station_proto::NetStats, cumulative since its boot).
+    StationNetStats { wifi: StationWifi },
     /// IP address the station's frames come from (or `station_cmd_addr`), for the dashboard.
     StationAddress { ip: String },
     /// Operator request (POST /api/station/reprovision): `station_manager` sends the authenticated
@@ -554,6 +575,7 @@ impl Event {
             Event::StationDirection { .. } => "StationDirection",
             Event::StationProvision { .. } => "StationProvision",
             Event::StationLinkStats { .. } => "StationLinkStats",
+            Event::StationNetStats { .. } => "StationNetStats",
             Event::StationAddress { .. } => "StationAddress",
             Event::StationReprovision => "StationReprovision",
             Event::BleDeviceConnected { .. } => "BleDeviceConnected",

@@ -711,6 +711,13 @@ function stationCard(health) {
     facts.push(['Frames', `${st.frames} (lost ${st.frames_lost}, bad ${st.bad_frames})`,
         st.frames_lost > 0 || st.bad_frames > 0 ? 'warn' : '']);
     if (st.audio_gap_frames > 0) facts.push(['Audio gaps filled', String(st.audio_gap_frames), 'warn']);
+    if (st.wifi) {
+        const w = st.wifi;
+        const ps = { 0: 'off', 1: 'min modem', 2: 'max modem' }[w.power_save] ?? '?';
+        facts.push(['Station Wi-Fi', `${w.rssi_dbm} dBm, power save ${ps}`, w.power_save !== 0 || w.rssi_dbm < -75 ? 'warn' : '']);
+        const drop = w.dropped > 0 ? `, ${w.dropped} failed (${w.dropped_frames} frames, errno ${w.last_errno})` : '';
+        facts.push(['Station sends', `${w.datagrams} datagrams, ${w.frames} frames${drop}`, w.dropped > 0 ? 'warn' : '']);
+    }
     if (st.last_error) {
         const when = relativeTime(st.last_error_at);
         facts.push(['Last error', when ? `${st.last_error} (${when})` : st.last_error, 'err']);

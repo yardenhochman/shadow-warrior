@@ -136,6 +136,8 @@ pub struct StationState {
     last_radar: Option<(Instant, bool)>,
     last_level: Option<Instant>,
     last_direction: Option<Instant>,
+    /// Last `NetStats` counters, to log what was dropped since.
+    last_net: Option<station_proto::NetStats>,
 }
 
 fn due(last: &mut Option<Instant>, now: Instant, every: Duration) -> bool {
@@ -257,6 +259,44 @@ impl StationState {
                 if let Some(a) = self.on_chunk(&c) {
                     out.push(Out::Audio(a));
                 }
+            }
+            Msg::NetStats(n) => {
+                // counters are since the station's boot: a smaller value means it rebooted
+                let prev = self.last_net.filter(|p| p.udp_dropped <= n.udp_dropped && p.udp_datagrams <= n.udp_datagrams);
+                let (dropped, dropped_frames, datagrams, frames) = match prev {
+                    Some(p) => (
+                        n.udp_dropped - p.udp_dropped,
+                        n.udp_dropped_frames.saturating_sub(p.udp_dropped_frames),
+                        n.udp_datagrams - p.udp_datagrams,
+                        n.udp_frames.saturating_sub(p.udp_frames),
+                    ),
+                    None => (n.udp_dropped, n.udp_dropped_frames, n.udp_datagrams, n.udp_frames),
+                };
+                if dropped > 0 {
+                    warn!(
+                        "Station Wi-Fi: {dropped} of {} datagrams ({dropped_frames} frames) failed to send at the station \
+                         (errno {}), rssi {} dBm, power save {}",
+                        datagrams + dropped,
+                        n.udp_last_errno,
+                        n.rssi_dbm,
+                        n.ps_mode
+                    );
+                } else {
+                    debug!("Station Wi-Fi: {datagrams} datagrams ({frames} frames), rssi {} dBm, power save {}", n.rssi_dbm, n.ps_mode);
+                }
+                self.last_net = Some(n);
+                out.push(Out::Event(Event::StationNetStats {
+                    wifi: crate::core::events::StationWifi {
+                        rssi_dbm: n.rssi_dbm,
+                        power_save: n.ps_mode,
+                        datagrams: n.udp_datagrams,
+                        frames: n.udp_frames,
+                        dropped: n.udp_dropped,
+                        dropped_frames: n.udp_dropped_frames,
+                        last_errno: n.udp_last_errno,
+                        chunks_dropped: n.chunks_dropped,
+                    },
+                }));
             }
         }
         out
@@ -497,7 +537,7 @@ async fn udp_reader(
                 if changed {
                     bus.publish(Event::StationAddress { ip: from.ip().to_string() });
                 }
-                // One frame per datagram. Collect first so no borrow is held across await.
+                // One or more frames per datagram (the station batches). Collect first so no borrow is held across await.
                 let mut items = Vec::new();
                 split_into(&mut splitter, &buf[..n], |i| {
                     items.push(i);
@@ -772,6 +812,36 @@ mod tests {
     }
 
     #[test]
+    fn net_stats_are_published_and_survive_a_station_reboot() {
+        let mut st = StationState::default();
+        let t = Instant::now();
+        let ns = |datagrams, dropped| {
+            Msg::NetStats(station_proto::NetStats {
+                rssi_dbm: -60,
+                ps_mode: 0,
+                udp_datagrams: datagrams,
+                udp_frames: datagrams * 3,
+                udp_dropped: dropped,
+                udp_dropped_frames: dropped * 3,
+                udp_last_errno: 12,
+                chunks_dropped: 0,
+                connects: 1,
+            })
+        };
+        let wifi = |o: &[Out]| match &events(o)[..] {
+            [.., Event::StationNetStats { wifi }] => *wifi,
+            other => panic!("{other:?}"),
+        };
+        let w = wifi(&st.on_frame(env(1, ns(100, 0)), t));
+        assert_eq!((w.datagrams, w.dropped, w.rssi_dbm, w.last_errno), (100, 0, -60, 12));
+        let w = wifi(&st.on_frame(env(2, ns(150, 4)), t));
+        assert_eq!((w.dropped, w.dropped_frames), (4, 12));
+        // the station rebooted: counters start again, no underflow
+        let w = wifi(&st.on_frame(env(3, ns(10, 1)), t));
+        assert_eq!((w.datagrams, w.dropped), (10, 1));
+    }
+
+    #[test]
     fn radar_uses_presence_bool_and_nearest_distance() {
         let r = |p, s| match radar_event(&RadarEvent {
             present: p,
@@ -961,6 +1031,25 @@ mod tests {
         );
         let o = st.on_frame(env(0, radar(true, 1)), t + Duration::from_secs(6));
         assert!(matches!(events(&o)[0], Event::StationConnected { .. }));
+    }
+
+    /// The station batches frames: one datagram with two audio chunks and a direction frame
+    /// (what the firmware sends, up to 1440 bytes) gives all three, in order.
+    #[test]
+    fn a_batched_datagram_yields_every_frame() {
+        let mut datagram = wire(&env(7, chunk(0, station_proto::AUDIO_CHUNK_FRAMES, 1)));
+        datagram.extend(wire(&env(8, radar(true, 1))));
+        datagram.extend(wire(&env(9, chunk(station_proto::AUDIO_CHUNK_FRAMES as u32, station_proto::AUDIO_CHUNK_FRAMES, 1))));
+        assert!(datagram.len() <= 1440, "fits the station's batch: {}", datagram.len());
+        let mut sp = StreamSplitter::<MAX_FRAME>::new();
+        let mut seqs = Vec::new();
+        split_into(&mut sp, &datagram, |i| {
+            if let Input::Frame(e) = i {
+                seqs.push(e.seq);
+            }
+            true
+        });
+        assert_eq!(seqs, [7, 8, 9]);
     }
 
     #[test]

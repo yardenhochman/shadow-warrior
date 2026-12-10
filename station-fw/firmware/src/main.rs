@@ -119,6 +119,23 @@ struct FrameTx {
     udp: Option<UdpSocket>,
     /// Broadcast-enabled socket, created on first use, for finding a brain whose address changed.
     bcast: Option<UdpSocket>,
+    /// Frames waiting to go to the brain in one datagram (see [`BATCH_MAX_BYTES`]).
+    batch: Vec<u8>,
+    batch_frames: u32,
+    batch_since: Option<Instant>,
+}
+
+/// Frames are batched into one UDP datagram up to this size (fits a 1500-byte MTU with IP and UDP
+/// headers): two audio chunks and the small frames between them go in one datagram, so the
+/// station sends about a third of the packets. Fewer packets = less Wi-Fi airtime and fewer
+/// ENOMEM drops when the TX queue fills. Frames are COBS-delimited, so the brain splits them.
+const BATCH_MAX_BYTES: usize = 1440;
+/// A batch is sent at the latest when its oldest frame is this old (audio chunks come every 10 ms).
+const BATCH_MAX_AGE: Duration = Duration::from_millis(20);
+
+/// Stream frames that may wait in a batch; anything else (hello, radar, name, stats) goes at once.
+fn batchable(msg: &Msg) -> bool {
+    matches!(msg, Msg::AudioChunk(_) | Msg::Direction(_) | Msg::Audio(_))
 }
 
 impl FrameTx {
@@ -135,18 +152,19 @@ impl FrameTx {
             }
         };
         // Wi-Fi first (never blocks: the socket is non-blocking), then the USB serial link.
+        // The frame joins the batch; the batch goes out when full, old, or with a non-stream frame.
         let mut udp_ok = false;
-        if let Some(s) = &self.udp {
-            match s.send(&buf[..n]) {
-                Ok(_) => {
-                    udp_ok = true;
-                    net::UDP_SENT.fetch_add(1, Ordering::Relaxed);
-                }
-                Err(e) => {
-                    net::UDP_LAST_ERRNO.store(e.raw_os_error().unwrap_or(-1) as u32, Ordering::Relaxed);
-                    net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
-                }
+        if self.udp.is_some() {
+            if self.batch.len() + n > BATCH_MAX_BYTES {
+                self.flush();
             }
+            self.batch.extend_from_slice(&buf[..n]);
+            self.batch_frames += 1;
+            let since = *self.batch_since.get_or_insert_with(Instant::now);
+            if !batchable(&env.msg) || since.elapsed() >= BATCH_MAX_AGE {
+                self.flush();
+            }
+            udp_ok = true; // queued; a failed send is counted per datagram in `flush`
         }
         if net::BCAST_ACTIVE.load(Ordering::Relaxed) {
             if self.bcast.is_none() {
@@ -193,6 +211,28 @@ impl FrameTx {
         self.seq = self.seq.wrapping_add(1);
         self.sent = self.sent.wrapping_add(1);
         true
+    }
+
+    /// Send the batched frames as one datagram.
+    fn flush(&mut self) {
+        let frames = std::mem::take(&mut self.batch_frames);
+        self.batch_since = None;
+        if self.batch.is_empty() {
+            return;
+        }
+        match self.udp.as_ref().map(|s| s.send(&self.batch)) {
+            Some(Ok(_)) => {
+                net::UDP_SENT.fetch_add(1, Ordering::Relaxed);
+                net::UDP_FRAMES.fetch_add(frames, Ordering::Relaxed);
+            }
+            Some(Err(e)) => {
+                net::UDP_LAST_ERRNO.store(e.raw_os_error().unwrap_or(-1) as u32, Ordering::Relaxed);
+                net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
+                net::UDP_DROPPED_FRAMES.fetch_add(frames, Ordering::Relaxed);
+            }
+            None => {}
+        }
+        self.batch.clear();
     }
 }
 
@@ -310,6 +350,22 @@ fn hello(shared: &Shared, id: u32) -> Msg {
     })
 }
 
+/// The Wi-Fi and UDP counters for the brain (cumulative since boot).
+fn net_stats(shared: &Shared) -> Msg {
+    let l = |a: &AtomicU32| a.load(Ordering::Relaxed);
+    Msg::NetStats(station_proto::NetStats {
+        rssi_dbm: net::RSSI.load(Ordering::Relaxed).clamp(-128, 0) as i8,
+        ps_mode: net::ps_mode(),
+        udp_datagrams: l(&net::UDP_SENT),
+        udp_frames: l(&net::UDP_FRAMES),
+        udp_dropped: l(&net::UDP_DROPPED),
+        udp_dropped_frames: l(&net::UDP_DROPPED_FRAMES),
+        udp_last_errno: l(&net::UDP_LAST_ERRNO) as i32,
+        chunks_dropped: l(&shared.chunks_dropped),
+        connects: l(&net::CONNECTS),
+    })
+}
+
 /// Hello, followed by the station name when one is set (so a reader that attaches late learns both).
 fn send_hello(tx: &Tx, shared: &Shared, id: u32) {
     send(tx, hello(shared, id));
@@ -362,7 +418,16 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let tx: Tx = Arc::new(Mutex::new(FrameTx { seq: 0, sent: 0, driver: false, udp: None, bcast: None }));
+    let tx: Tx = Arc::new(Mutex::new(FrameTx {
+        seq: 0,
+        sent: 0,
+        driver: false,
+        udp: None,
+        bcast: None,
+        batch: Vec::with_capacity(BATCH_MAX_BYTES),
+        batch_frames: 0,
+        batch_since: None,
+    }));
     match install_console_driver() {
         Ok(()) => tx.lock().unwrap_or_else(|p| p.into_inner()).driver = true,
         Err(e) => warn!("console: UART0 driver install failed ({e}); no host commands, no raw audio"),
@@ -472,7 +537,9 @@ fn main() -> anyhow::Result<()> {
                     let nvs_cmd = nvs.clone();
                     let started = cfg.map(|cfg| {
                         net::spawn(p.modem, sysloop, nvs, cfg, move |sock| {
-                            txp.lock().unwrap_or_else(|e| e.into_inner()).udp = sock;
+                            let mut g = txp.lock().unwrap_or_else(|e| e.into_inner());
+                            g.flush(); // whatever was batched for the old socket goes (or fails) there
+                            g.udp = sock;
                         })
                     });
                     match started {
@@ -558,6 +625,7 @@ fn main() -> anyhow::Result<()> {
             run_selftest(&shared, &mut last_selftest, false);
         }
         send_hello(&tx, &shared, id);
+        send(&tx, net_stats(&shared));
         let sent = tx.lock().unwrap_or_else(|p| p.into_inner()).sent;
         let t = now_us();
         let window_us = (t - last).max(1) as f32;
@@ -583,11 +651,14 @@ fn main() -> anyhow::Result<()> {
             );
         }
         info!(
-            "net: {} rssi {} dBm udp_sent={} udp_dropped={} (last errno {}) connects={}",
+            "net: {} rssi {} dBm ps {} datagrams={} frames={} udp_dropped={} ({} frames, last errno {}) connects={}",
             if net::UP.load(Ordering::Relaxed) { "up" } else { "down" },
             net::RSSI.load(Ordering::Relaxed),
+            net::ps_mode(),
             net::UDP_SENT.load(Ordering::Relaxed),
+            net::UDP_FRAMES.load(Ordering::Relaxed),
             net::UDP_DROPPED.load(Ordering::Relaxed),
+            net::UDP_DROPPED_FRAMES.load(Ordering::Relaxed),
             net::UDP_LAST_ERRNO.load(Ordering::Relaxed) as i32,
             net::CONNECTS.load(Ordering::Relaxed),
         );

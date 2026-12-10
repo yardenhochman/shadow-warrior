@@ -181,6 +181,31 @@ pub enum Msg {
     /// The station's name (see [`valid_name`]), sent after every `Hello` once one is set. Appended like
     /// `Direction`: a reader that predates it rejects these frames as undecodable and keeps going.
     Name(heapless::String<NAME_MAX>),
+    /// The station's Wi-Fi and UDP counters (since boot), sent with every `Hello`. Appended like
+    /// `Direction`: a reader that predates it rejects these frames as undecodable and keeps going.
+    NetStats(NetStats),
+}
+
+/// Wi-Fi link and UDP send counters of the station, cumulative since boot (a reader diffs them).
+/// Frames are batched into datagrams, so a failed send loses `frames / datagram` frames at once.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NetStats {
+    /// Signal of the access point as the station hears it, dBm (0 = unknown).
+    pub rssi_dbm: i8,
+    /// Wi-Fi power save actually in effect: 0 none, 1 min modem, 2 max modem, 255 unknown.
+    pub ps_mode: u8,
+    /// Datagrams sent / frames inside them.
+    pub udp_datagrams: u32,
+    pub udp_frames: u32,
+    /// Datagrams whose send failed (e.g. ENOMEM: the Wi-Fi TX queue was full) / frames inside them.
+    pub udp_dropped: u32,
+    pub udp_dropped_frames: u32,
+    /// errno of the last failed send (0 = none yet).
+    pub udp_last_errno: i32,
+    /// Audio chunks the station dropped before sending (its audio queue was full).
+    pub chunks_dropped: u32,
+    /// Wi-Fi (re)connections since boot.
+    pub connects: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -502,7 +527,7 @@ mod tests {
         AudioChunk { rate_hz: 16000, channels: 2, frame: 1_234_560, clipped: 3, samples }
     }
 
-    fn all() -> [Envelope; 5] {
+    fn all() -> [Envelope; 6] {
         [
             hello(),
             Envelope {
@@ -536,6 +561,20 @@ mod tests {
                 }),
             },
             Envelope { seq: 2, msg: Msg::AudioChunk(chunk(AUDIO_CHUNK_FRAMES)) },
+            Envelope {
+                seq: 3,
+                msg: Msg::NetStats(NetStats {
+                    rssi_dbm: -61,
+                    ps_mode: 0,
+                    udp_datagrams: 1000,
+                    udp_frames: 2500,
+                    udp_dropped: 7,
+                    udp_dropped_frames: 15,
+                    udp_last_errno: 12,
+                    chunks_dropped: 3,
+                    connects: 1,
+                }),
+            },
         ]
     }
 
@@ -681,8 +720,8 @@ mod tests {
             }
         }
         assert_eq!(frames, all().to_vec());
-        // boot line, 5 log lines (the last one runs into the 0x55 garbage), [13 37]
-        assert_eq!(texts, 1 + 5 + 1);
+        // boot line, one log line per frame (the last one runs into the 0x55 garbage), [13 37]
+        assert_eq!(texts, 1 + all().len() + 1);
     }
 
     #[test]

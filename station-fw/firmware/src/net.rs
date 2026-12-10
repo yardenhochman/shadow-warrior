@@ -46,11 +46,26 @@ pub static BRAIN_PORT: AtomicU16 = AtomicU16::new(DEFAULT_BRAIN_PORT);
 static LAST_CMD_MS: AtomicU32 = AtomicU32::new(0);
 /// Source address of the last command datagram, taken by the supervisor to adopt a moved brain.
 static COMMANDER: Mutex<Option<SocketAddr>> = Mutex::new(None);
+/// Datagrams sent (each carries one or more batched frames) / frames inside them.
 pub static UDP_SENT: AtomicU32 = AtomicU32::new(0);
+pub static UDP_FRAMES: AtomicU32 = AtomicU32::new(0);
+/// Datagrams whose send failed / frames inside them.
 pub static UDP_DROPPED: AtomicU32 = AtomicU32::new(0);
+pub static UDP_DROPPED_FRAMES: AtomicU32 = AtomicU32::new(0);
 /// OS error code of the most recent failed UDP send (0 = none), shown in the net stats line.
 pub static UDP_LAST_ERRNO: AtomicU32 = AtomicU32::new(0);
 pub static CONNECTS: AtomicU32 = AtomicU32::new(0);
+
+/// Wi-Fi power save in effect: 0 none, 1 min modem, 2 max modem, 255 unknown (Wi-Fi not started).
+pub fn ps_mode() -> u8 {
+    let mut t: sys::wifi_ps_type_t = 0;
+    // SAFETY: valid out pointer; fails harmlessly before Wi-Fi init.
+    if unsafe { sys::esp_wifi_get_ps(&mut t) } == sys::ESP_OK {
+        t as u8
+    } else {
+        255
+    }
+}
 /// Milliseconds timestamp of the last time the link was up (0 = never since boot).
 pub static LAST_UP_MS: AtomicU32 = AtomicU32::new(0);
 
@@ -230,7 +245,9 @@ pub fn spawn(
     wifi.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
     wifi.start()?;
     // SAFETY: Wi-Fi is started; plain setter.
-    unsafe { sys::esp_wifi_set_ps(sys::wifi_ps_type_t_WIFI_PS_NONE) };
+    let rc = unsafe { sys::esp_wifi_set_ps(sys::wifi_ps_type_t_WIFI_PS_NONE) };
+    // with Bluetooth compiled in, coexistence may refuse "no power save": say so, it costs latency and throughput
+    info!("net: power save off -> rc {rc}, now mode {}", ps_mode());
     CONFIGURED.store(true, Ordering::Relaxed);
 
     thread::Builder::new().name("wifi".into()).stack_size(5120).spawn(move || {

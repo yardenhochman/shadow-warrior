@@ -103,6 +103,15 @@ class Reader:
             raise ValueError("bad bool")
         return v == 1
 
+    def i8(self) -> int:
+        v = self.u8()
+        return v - 256 if v > 127 else v
+
+    def zigzag(self) -> int:
+        """postcard signed varint (i16/i32/i64)."""
+        v = self.varint()
+        return (v >> 1) ^ -(v & 1)
+
     def f32(self) -> float:
         (v,) = struct.unpack_from("<f", self.b, self.i)
         self.i += 4
@@ -137,6 +146,20 @@ class Hello:
 @dataclass
 class Name:
     name: str
+
+
+@dataclass
+class NetStats:
+    """station_proto::NetStats: Wi-Fi and UDP counters since boot."""
+    rssi_dbm: int
+    ps_mode: int
+    udp_datagrams: int
+    udp_frames: int
+    udp_dropped: int
+    udp_dropped_frames: int
+    udp_last_errno: int
+    chunks_dropped: int
+    connects: int
 
 
 @dataclass
@@ -230,6 +253,8 @@ def decode_envelope(body: bytes) -> tuple[int, object]:
         msg = AudioChunk(r.varint(), r.u8(), r.varint(), r.varint(), r.raw())
     elif variant == 5:
         msg = Name(r.string())
+    elif variant == 6:
+        msg = NetStats(r.i8(), r.u8(), r.varint(), r.varint(), r.varint(), r.varint(), r.zigzag(), r.varint(), r.varint())
     else:
         raise ValueError(f"unknown variant {variant}")
     if not r.done():

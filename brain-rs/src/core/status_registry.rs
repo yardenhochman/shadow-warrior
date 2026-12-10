@@ -90,6 +90,9 @@ pub struct StationHealth {
     pub frames_lost: u64,
     pub bad_frames: u64,
     pub audio_gap_frames: u64,
+    /// The station's own Wi-Fi / UDP counters; `None` from firmware that does not send them.
+    #[serde(default)]
+    pub wifi: Option<crate::core::events::StationWifi>,
 }
 
 /// Provisioning state of one station: found | provisioning | up | failed.
@@ -280,6 +283,10 @@ impl StatusRegistry {
                 s.frames_lost = *frames_lost;
                 s.bad_frames = *bad_frames;
                 s.audio_gap_frames = *audio_gap_frames;
+            }
+            Event::StationNetStats { wifi } => {
+                h.station.wifi = Some(*wifi);
+                h.station.link.seen(now);
             }
             Event::BleDeviceConnected { device_name, address } => {
                 h.ble.name = Some(device_name.clone());

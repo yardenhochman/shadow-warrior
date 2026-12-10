@@ -38,6 +38,17 @@ fn main() {
             // L: 1000, -2000, 32767; R: -1, 0, -32768
             samples: [1000i16, -1, -2000, 0, 32767, -32768].iter().flat_map(|v| v.to_le_bytes()).collect(),
         }),
+        Msg::NetStats(NetStats {
+            rssi_dbm: -61,
+            ps_mode: 0,
+            udp_datagrams: 300,
+            udp_frames: 1000,
+            udp_dropped: 2,
+            udp_dropped_frames: 5,
+            udp_last_errno: -12,
+            chunks_dropped: 0,
+            connects: 1,
+        }),
     ];
     let mut out = std::io::stdout().lock();
     let mut buf = [0u8; MAX_FRAME];
@@ -50,7 +61,7 @@ fn main() {
     // trailing frame so the last text chunk is delimited
     let n = encode_frame(
         &Envelope {
-            seq: 5,
+            seq: 6,
             msg: Msg::Audio(AudioLevel { rms_dbfs_l: -144.0, rms_dbfs_r: -144.0, peak_dbfs: -144.0, frames: 4800 }),
         },
         &mut buf,
