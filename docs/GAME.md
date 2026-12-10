@@ -435,6 +435,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Talk fill | Talk fill from / rate / cap | `cfg.talk_fill_*` | arena_manager.js `handleTalk` | 20 dB, 20/s, 0.15 |
 | Voice level on the LEDs | Voice level on the LEDs; its sliders | `ctl/str.light.meter`, `cfg.shout_meter_shout_*` | brainleds.js `meterFrame` | on |
 | Shout chime / warm-up heartbeat | Shout chime; Heartbeat while warming up | `ctl.sound.shout`, `ctl.sound.heartwarm` | sfx.js, ambience_live.js | off, off |
+| Punches in SHOUT (simulator trial, 10.12; no brain port yet) | Punches react in SHOUT (tunable `shout_punch`, tuning list > Simulator only); gated by Punch light / Punch sound | none (`noPick`: never saved or reverted) | brainleds.js `shoutPunch` / `shoutPunchFrame` (FIGHT's Punch v2 flash and ring over the SHOUT frame), main.js `landPunch`; no points, music, state or timer change | on |
 
 **3. Full bar: FIGHT starts**
 

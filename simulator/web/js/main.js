@@ -1,5 +1,5 @@
 // UI glue: wires the ported brain-rs logic to the scene, LEDs, mic and panels.
-import { TUNABLES, SECTIONS, loadTunables, saveTunables, exportYaml, formatValue, defaults } from './config.js';
+import { TUNABLES, PICK_TUNABLES, NO_PICK, SECTIONS, loadTunables, saveTunables, exportYaml, formatValue, defaults } from './config.js';
 import { EventBus } from './events.js';
 import { StateMachine, ArenaState, canTransitionTo } from './state_machine.js';
 import { ArenaManager } from './arena_manager.js';
@@ -420,6 +420,7 @@ function landPunch(power, info, state) {
   const sig = hitPicker.pick(power, { combo, rage: rig.rage, dir: info.dir, variety: sandbox() && cfg.hit_fx_variety >= 1, table: hitTable(rig.presetFor(tier)), hueShift: rig.P(tier).hue });
   scene.hit(power, info, sig); if (lightOn('light.punch') && strength('light.punch') > 0) { rig.punch(power, sig); reactMask.poke(performance.now() / 1000); } sfx.punch(power, sig);
   if (counted) brainLeds.punch(power, arena.lastScored);
+  else if (state === S.Warming) brainLeds.punch(power, null); // SHOUT: lights only (tunable shout_punch, Yarden 10.12); the arena counts nothing
   if (!counted) { log(`PunchDetected power=${power.toFixed(0)} (not counted: ${state})`, 'ignored'); return; }
   game.punches = (game.punches || 0) + 1; game.maxPower = Math.max(game.maxPower || 0, power);
   game.combo = combo;
@@ -1588,20 +1589,20 @@ const FLOW_PREFS = ['koEnds', 'fixRearm', 'fixInactivity', 'musicPlayback'];
 const PICK_PREF_DEFAULTS = { brainPreset: 'random', fightLook: '', impact: 'current', fightOpen: 'blast', musicOnly: false, koEnds: false, fixRearm: true, fixInactivity: true, musicPlayback: true };
 const picksApi = {
   who: ENGINE_REQUESTED ? 'engine' : 'page',
-  TUNABLES, fmt: formatValue,
+  TUNABLES: PICK_TUNABLES, fmt: formatValue, // noPick tunables (shout_punch) are never saved, compared or reverted by the picks
   current: () => ({
-    cfg: Object.fromEntries(TUNABLES.map((t) => [t.key, cfg[t.key]])),
+    cfg: Object.fromEntries(PICK_TUNABLES.map((t) => [t.key, cfg[t.key]])),
     ctl: Object.fromEntries(CTL_IDS.map((id) => [id, !!ctlState[id]])),
     str: Object.fromEntries(STRENGTH_IDS.map((id) => [id, ctlStr[id] ?? 1])),
     vol: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, m.vol])),
     prefs: { brainPreset: brainLeds.status().pin ?? 'random', fightLook: brainLeds.fightPin ?? '', impact: sfx.impactId, fightOpen: sfx.openId, musicOnly: !!prefs.musicOnly, ...Object.fromEntries(FLOW_PREFS.map((k) => [k, !!prefs[k]])), ...brainLeds.fx.toPrefs() },
   }),
   defaults: () => ({
-    cfg: defaults(), ctl: ctlAllOn(), str: defaultStrengths(),
+    cfg: Object.fromEntries(Object.entries(defaults()).filter(([k]) => !NO_PICK.has(k))), ctl: ctlAllOn(), str: defaultStrengths(),
     vol: Object.fromEntries(Object.entries(MIX_DEFAULT()).map(([id, m]) => [id, m.vol])), prefs: { ...PICK_PREF_DEFAULTS, ...FX_PREF_DEFAULTS },
   }),
   apply: (t) => {
-    for (const tn of TUNABLES) if (t.cfg[tn.key] !== cfg[tn.key]) tunEls[tn.key].set(t.cfg[tn.key]);
+    for (const tn of PICK_TUNABLES) if (t.cfg[tn.key] !== cfg[tn.key]) tunEls[tn.key].set(t.cfg[tn.key]);
     for (const id of STRENGTH_IDS) ctlStr[id] = Math.max(0, Math.min(2, t.str[id]));
     saveStrengths(ctlStr);
     const st = { ...ctlState, ...t.ctl };

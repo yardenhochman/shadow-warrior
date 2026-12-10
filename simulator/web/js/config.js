@@ -308,6 +308,9 @@ export const TUNABLES = [
     help: 'At a full strip, how bright the dance stays between beats, as a share of the beat. 0 = dark between beats (the old look); 1 = no pump at all. Default 0.6: it keeps pumping, the whole strip stays lit.',
     more: 'The brain config key led.fullstrip_min_lit. Dance mode (drum hits 3): the brightness between beats (danceFightBeatDim) and the columns the pattern leaves dark (danceFightBed) go to this at a full strip. Wave modes: the glow between beats (rest) goes to half of it, added to the pump.' },
   // simulator-only (not in config.yaml)
+  { section: 'sim', key: 'shout_punch', def: 1, min: 0, max: 1, step: 1, int: true, bool: true, noPick: true, name: 'Punches react in SHOUT', unit: '0 off / 1 on',
+    help: 'A punch while the SHOUT bar fills (WARMING) shows the same white flash and rising ring as in FIGHT, over the bar, and plays the punch sound. It fills nothing: no points, no music, no FIGHT. 0 = punches show nothing in SHOUT (as before 10.12).',
+    more: 'Yarden 10.12 ("both games run in parallel"): a simulator trial before any brain change. The punch is Punch v2 exactly as FIGHT draws it (same flash, ring timing and height by power, v2_ring_lo .. v2_ring_hi), from a second FIGHT renderer whose punch layer is put over the SHOUT frame; no accents, no beat-dance kick, no red shout bar. The SHOUT bar, its end sequence, the score, the music and every timer stay as they are; frames without a punch are the same bytes as with this off. Gated by the "Punch" light switch and strength; the sound by the punch-sound switch. Not one of the picks (never saved or reverted by them).' },
   { section: 'sim', key: 'festive_from_power', def: 40, min: 0, max: 100, step: 1, name: 'Festive punch from power', unit: 'power (0-100)',
     help: 'Below this a punch is plain (flash, rise, fall). From here up to "Strong punch from power" it gets more festive with power: 1 echo flash from about 51, sparks from about 55, 2 echoes from about 63, the rise colour moving toward the strong colour. At or above the strong power nothing changes.',
     more: 'Yarden 5.12: festivity grows gradually from a medium punch instead of jumping at 75. Festivity = (power - this) / (strong - this), 0..1, on the raw power (js/scoring.js punchFestivity); the led crate maps it to echo flashes (round down of festivity x "Echo flashes" + 0.05), sparks from 0.42 (4 close ones, growing to the strong 16) and a rise colour mixed festivity^1.5 toward the strong colour. Gated and scaled by the "Strong punch" toggle and strength. The brain ramps the same way from arena.festive_from_power; "Save my picks" writes this value there (simulator/live/picks.py).' },
@@ -389,9 +392,14 @@ export function defaults() {
 /** Code defaults with Yarden's saved picks (picks.json) on top: what a browser with no saved values of its own starts from. */
 export function base() {
   const o = defaults();
-  for (const [k, v] of Object.entries(PICKS.cfg)) if (k in o && typeof v === 'number') o[k] = v;
+  for (const [k, v] of Object.entries(PICKS.cfg)) if (k in o && typeof v === 'number' && !NO_PICK.has(k)) o[k] = v;
   return o;
 }
+
+/** Tunables the picks never hold (`noPick`: a simulator trial switch such as shout_punch): never saved, reverted or read from picks.json. */
+export const NO_PICK = new Set(TUNABLES.filter((t) => t.noPick).map((t) => t.key));
+/** The tunables "my picks" save, compare and revert. */
+export const PICK_TUNABLES = TUNABLES.filter((t) => !t.noPick);
 
 // Defaults that changed: a saved value equal to its old default is dropped so the new default applies.
 const OLD_DEFAULTS = { shadow_hp: [250] };

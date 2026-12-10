@@ -172,6 +172,7 @@ export class BrainLeds {
     if (this.mode === 'fight' && this.r) this.lastFightPreset = this.fightBase ?? this.r.preset();
     this.fightBase = null;
     this.r?.free(); this.r = null;
+    this.dropShoutPunch(); // a SHOUT punch's ring never runs on into another stage
     this.endMoment();
     this.state = state;
     this.mode = MODE[state] || null;
@@ -266,7 +267,7 @@ export class BrainLeds {
   }
 
   /** A `led.punch_fx` tunable changed (rise shape, flash guard): the running fight renderers follow now (an instant cut). */
-  updateFightLook() { for (const r of [this.r, this.pv?.r]) if (r) this.pushFightLook(r); }
+  updateFightLook() { for (const r of [this.r, this.pv?.r, this.sp?.r]) if (r) this.pushFightLook(r); }
 
   /** `cfg.shout_fx` changed: the running SHOUT follows from the next frame (running effects keep going). */
   updateShoutFx() { for (const r of [this.r, this.pv?.r]) if (r) { r.shout_fx_reset(); this.pushShoutFx(r); } }
@@ -315,7 +316,7 @@ export class BrainLeds {
   }
 
   /** A Controls toggle / strength or one of those settings changed: the running renderers follow now. */
-  updateFx() { if (this.r) this.pushFx(this.r); if (this.pv) this.pushFx(this.pv.r, this.pv.kind === 'fightlook'); }
+  updateFx() { if (this.r) this.pushFx(this.r); if (this.pv) this.pushFx(this.pv.r, this.pv.kind === 'fightlook'); if (this.sp?.r) this.pushFx(this.sp.r); }
 
   /**
    * COOLDOWN: the yellow light drains from the top down (led.cooldown_light; 0 = the strip fades slowly out in the colour of the
@@ -542,6 +543,7 @@ export class BrainLeds {
    * to the LEDs; the arena adds the points to the FIGHT bar. Without one (brain mode) it is scored here without a timing bonus.
    */
   punch(power, scored) {
+    if (this.r && this.mode === 'shout') { this.shoutPunch(power); return; }
     if (!this.r || this.mode !== 'fight') return;
     if (this.gate.punch && this.strength.punch > 0) {
       const sc = scored || scorePunch(this.cfg, power, 1);
@@ -560,6 +562,51 @@ export class BrainLeds {
       this.punchUntil = performance.now() / 1000 + clamp(live(this.cfg, 'led.punch_flash_ms'), 20, 300) / 1000 + 2 * tu + 0.08; // fight_fx base_punch_sec
     }
     this.beat.punch(power); this.drumLayer.punch(power);
+  }
+
+  // ---------------------------------------------------------------- punches in SHOUT (tunable shout_punch, Yarden 10.12, simulator only)
+  /** `shout_punch` (sim tunable, default on): a punch in SHOUT draws Punch v2 over the SHOUT frame. */
+  shoutPunchOn() { return (this.cfg?.shout_punch ?? 1) >= 1; }
+
+  /**
+   * A punch in SHOUT (WARMING): the approved Punch v2 flash and ring, exactly as FIGHT draws them (same timing, ring height by power), over the
+   * SHOUT bar. The SHOUT renderer has no punch layer, so a second renderer in FIGHT mode (`this.sp.r`) takes the punch; render() puts only its
+   * Punch v2 layer over the finished SHOUT frame (`punch_v2_compose` with base = frame: no dance to shape, so nothing but the flash and the rings
+   * is added). It is built at the first punch of a SHOUT and dropped ~2.5 s after the last one or when the stage changes, so SHOUT frames without
+   * a punch are the same bytes as with the switch off. No points, no accents, no beat-dance kick: the arena counts nothing (main.js landPunch).
+   */
+  shoutPunch(power) {
+    if (wasmError || !this.r || this.mode !== 'shout' || !this.shoutPunchOn()) return;
+    if (!this.gate.punch || !(this.strength.punch > 0)) return;
+    const sc = scorePunch(this.cfg, power, 1); // the punch's look only (intensity, festivity); its points go nowhere
+    (this.sp ??= { r: null, q: [], idle: 0, n: 0 }).q.push(sc);
+  }
+
+  /** Drop the SHOUT punch renderer (stage change, switch off, its last ring done). */
+  dropShoutPunch() { this.sp?.r?.free(); this.sp = null; }
+
+  /** render() in SHOUT: queued punches into the FIGHT-mode renderer, then its Punch v2 layer over `cols` (the SHOUT frame as finished). */
+  shoutPunchFrame(cols, n, dtc) {
+    const sp = this.sp;
+    if (!this.shoutPunchOn()) { this.dropShoutPunch(); return; }
+    if (!sp.r || sp.n !== n) {
+      sp.r?.free();
+      // the FIGHT look's preset (its wave colour), the punch tunables (pushFightLook / pushFx), no red shout bar: it would paint over the SHOUT bar
+      sp.r = this.renderer(n, 'fight', this.fightPin ?? this.r.preset()); sp.n = n;
+      sp.r.set_fight_shout_red(0);
+    }
+    for (const sc of sp.q.splice(0)) { // as FIGHT feeds a punch (punch() below), without the timing bonus or an accent
+      const pw = clamp(sc.intensity * this.strength.punch, 0, 100);
+      sp.r.set_beat_ms(this.beatDistanceMs());
+      if (!sc.strong && sc.festive > 0) sp.r.punch_festive(pw, sc.festive, false, this.cfg.timing_fall_sec ?? 1);
+      else sp.r.punch_scored(pw, false, false, this.cfg.timing_fall_sec ?? 1);
+      sp.idle = 0;
+    }
+    sp.r.energy(0, 1);
+    sp.r.render_base(dtc); // advances the punch's clock; its own frame is not shown
+    sp.r.set_v2_beat(NaN, NaN);
+    for (let c = 0; c < cols.length; c++) sp.r.punch_v2_compose(c, Float32Array.from(cols[c]), cols[c]);
+    if ((sp.idle += dtc) > 2.5) this.dropShoutPunch(); // Punch v2 draws a hit for 2 s at most
   }
 
   /** One front-end frame (16 ms): the brain's shout meter (gate off by default) -> `ShoutLevel` every 2nd frame. */
@@ -644,6 +691,7 @@ export class BrainLeds {
         else this.calm.reset();
       }
     }
+    if (!pv && mode === 'shout' && this.sp) this.shoutPunchFrame(cols, n, dtc);
     if (v2) {
       // the dance level bounces with the beat (9.12 fourth round): the cut follows this frame's beat pulse (no song / no grid = none, no swing)
       const ph = !pv && this.beatOn && song ? this.beat.beatPhase(song.t) : null;
