@@ -31,6 +31,8 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] Station clock is right (`date`, zone Asia/Jerusalem): the 11.12 tracks switch on by date
 - [ ] One full fight: music starts with the fight, the beat dance follows it, one song per fight, fade-out in COOLDOWN
 - [ ] Music level and speaker volume set once with a person standing at the bag
+- [ ] Sound cues: `/opt/shadow-brain/sounds/` holds `shout-shout.mp3` and `fight.mp3` (deploy copies them from `music/`); `config get sound` shows `enabled: true` and both cues (else the two `config set` lines in brain-rs/docs/SOUND.md "Station setup", service stopped)
+- [ ] Walk in (STANDBY -> SHOUT): `shout-shout.mp3` plays (journal `Cue shout_started`); SHOUT -> FIGHT: `fight.mp3` plays over the music start (`Cue fight_started`); back to SHOUT after COOLDOWN: no shout cue
 
 ## Game states (look at each, in order)
 

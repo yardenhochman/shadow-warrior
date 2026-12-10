@@ -23,6 +23,11 @@ Music metadata (`music/segments.json`, `loudness.json`, `beats.json`, `schedule.
 re-measured first for every track whose section changed (music/package.py) and the deploy stops
 before touching the station if that fails. `--stage-music DIR` only does that packaging into a local
 folder (no build, no ssh): the way to test it. `--no-music-meta` skips it.
+
+Sound cue files (SOUND_FILES, kept in `music/` and not in git) go to `<dir>/sounds/` (the brain's default
+`sound.dir`): `shout-shout.mp3` plays on STANDBY -> SHOUT, `fight.mp3` on SHOUT -> FIGHT (docs/SOUND.md). A
+missing one is warned about and skipped. Both cues are in the built-in config, but a station whose database
+already stores `sound.enabled: false` stays silent until it is set to true (docs/SOUND.md, "Station setup").
 """
 import argparse
 import pathlib
@@ -35,6 +40,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE = ROOT.parent / "music/package.py"
 BIN = ROOT / "target/aarch64-unknown-linux-gnu/release/shadow-warrior-brain"
 STAGE = ".shadow-brain-stage"  # in the ssh user's home
+SOUND_FILES = [ROOT.parent / "music" / f for f in ("shout-shout.mp3", "fight.mp3")]  # -> <dir>/sounds/
 
 
 def git_stamp() -> str:
@@ -99,6 +105,13 @@ def main():
     run(["rsync", "-az", "--delete", "-e", rsh, str(ROOT / "src/web"), f"{target}:{STAGE}/src/"])
     if music_stage:
         run(["rsync", "-az", "--delete", "-e", rsh, music_stage + "/", f"{target}:{STAGE}/music-meta/"])
+    sounds = [f for f in SOUND_FILES if f.exists()]
+    for f in SOUND_FILES:
+        if not f.exists():
+            print(f"warning: sound cue file {f} missing, not deployed", file=sys.stderr)
+    run(ssh + [f"rm -rf ~/{STAGE}/sounds && mkdir -p ~/{STAGE}/sounds"])
+    if sounds:
+        run(["rsync", "-az", "-e", rsh, *map(str, sounds), f"{target}:{STAGE}/sounds/"])
 
     d, u = shlex.quote(a.dir), shlex.quote(a.user)
     steps = [
@@ -109,6 +122,9 @@ def main():
         # config.yaml is only the first-boot seed; the live configuration is in the database.
         f"[ -f {d}/config.yaml ] || sudo install -m 644 -o {u} -g {u} ~/{STAGE}/config.yaml {d}/config.yaml",
         *([f"sudo install -d -o {u} -g {u} {d}/music", f"sudo install -m 644 -o {u} -g {u} ~/{STAGE}/music-meta/*.json {d}/music/"] if music_stage else []),
+        # Sound cues: added or replaced, never deleted (like the MP3s in music/).
+        f"sudo install -d -o {u} -g {u} {d}/sounds",
+        f"{{ [ -z \"$(ls -A ~/{STAGE}/sounds)\" ] || sudo install -m 644 -o {u} -g {u} ~/{STAGE}/sounds/* {d}/sounds/; }}",
         f"sudo install -m 644 ~/{STAGE}/shadow-brain.service /etc/systemd/system/shadow-brain.service",
         *([f"cd {d} && sudo -u {u} ./shadow-warrior-brain config import ~/{STAGE}/config.yaml"] if a.config else []),
         # Field helpers: speaker-scan/-pair/-status/-done in ~/.bash_aliases (managed block, replaced on every

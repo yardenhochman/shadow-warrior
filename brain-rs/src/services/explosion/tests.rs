@@ -24,7 +24,7 @@ fn end_sequence() -> serde_json::Map<String, serde_json::Value> {
 }
 
 /// The station's case (Yarden 10.12: "we don't hear the explosion when the bar fills"): the real arena on a bus, the
-/// station's default sound config (no `sound.*` key set, `sound.enabled` off, no cue files), SHOUT -> a full bar -> FIGHT.
+/// station's sound config with `sound.enabled` off (no cue files), SHOUT -> a full bar -> FIGHT.
 /// Exactly one explosion is sent to the output, at a non-zero gain, with the whole sound, on the fireball (0.8 s after
 /// the full bar), before FIGHT starts.
 #[tokio::test]
@@ -36,7 +36,7 @@ async fn a_full_shout_bar_plays_the_explosion_on_the_fireball_with_the_default_c
     config.arena.shout_bar_size = 100.0;
     config.arena.fight_bar_size = 100.0;
     config.led.shout_fx = end_sequence();
-    assert!(!config.sound.enabled, "the station's default: no file cues");
+    config.sound.enabled = false; // a station that stores `sound.enabled: false`: no file cues, the explosion still plays
     assert!((fire_at_sec(&config.led) - 0.8).abs() < 1e-4);
 
     let bus: SharedEventBus = Arc::new(EventBus::new(256));

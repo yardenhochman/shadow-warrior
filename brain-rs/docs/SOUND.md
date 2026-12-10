@@ -1,9 +1,9 @@
 # Sound cues
 
 Event-triggered sound effects and voice lines, played from files next to the music
-(`src/services/sound_manager.rs`, bead shadow-warrior-hqm). Off unless `sound.enabled: true`.
-Two sounds are built in and play without it (and without any file on the station): the FIGHT
-inactivity heartbeat (`sound.heartbeat`, synthesized, `services/heartbeat.rs`) and the SHOUT bar's
+(`src/services/sound_manager.rs`, bead shadow-warrior-hqm). On by default (`sound.enabled`), with two
+file cues built in: `shout_started` and `fight_started` ("Station setup" below). Two
+sounds are built into the binary and play without it (and without any file on the station): the FIGHT inactivity heartbeat (`sound.heartbeat`, synthesized, `services/heartbeat.rs`) and the SHOUT bar's
 explosion (`sound.explosion`, below).
 
 ## The explosion (full SHOUT bar)
@@ -47,6 +47,19 @@ sound:
     punch_heavy:   { files: [heavy1.wav, heavy2.wav], min_interval_ms: 150 }
 ```
 
+**Station setup.** Built-in default (and config.yaml): `shout_started: shout-shout.mp3` (STANDBY -> SHOUT),
+`fight_started: fight.mp3` (SHOUT -> FIGHT). Both files live in `music/` (not in git); `deploy/deploy.py`
+copies them to `/opt/shadow-brain/sounds/` on every deploy (added or replaced, never deleted). An installed
+station whose database already stores a `sound` section (`config get sound`) keeps `enabled: false`, so turn
+it on there once, service stopped:
+
+```bash
+cd /opt/shadow-brain && sudo systemctl stop shadow-brain
+sudo -u warrior ./shadow-warrior-brain config set sound.enabled true
+sudo -u warrior ./shadow-warrior-brain config set sound.cues '{"shout_started": {"files": ["shout-shout.mp3"]}, "fight_started": {"files": ["fight.mp3"]}}'
+sudo systemctl start shadow-brain
+```
+
 Per cue: `files` (any format rodio decodes: wav, flac, mp3, ...), `gain` (linear, default 1),
 `min_interval_ms` (drop triggers closer than this to the cue's last play, default 0).
 
@@ -55,6 +68,7 @@ Per cue: `files` (any format rodio decodes: wav, flac, mp3, ...), `gain` (linear
 | Cue | Event |
 | --- | --- |
 | `session_started` | `SessionStarted` (arena enters STANDBY) |
+| `shout_started` | `StateChanged` STANDBY -> SHOUT (presence: a player walked in; not COOLDOWN -> SHOUT) |
 | `energy_full` | `EnergyFull` (the SHOUT bar is full, the fight starts; `FightBarFull` has no cue). The built-in explosion plays here anyway (above) |
 | `fight_started` | `FightStarted` |
 | `fight_ended_time_elapsed`, `fight_ended_song`, `fight_ended_inactivity`, `fight_ended_manual` | `FightEnded` by reason (`fight_ended_song`: the fight's song ended); each falls back to `fight_ended` when not configured |

@@ -23,7 +23,7 @@ use tracing::{debug, info, warn};
 
 use crate::config::{CueConfig, SoundConfig};
 use crate::core::events::FightEndReason;
-use crate::core::{Event, SharedEventBus};
+use crate::core::{ArenaState, Event, SharedEventBus};
 use crate::services::MusicManager;
 
 /// A cue that is playing; `finished` turns true once its audio has ended.
@@ -41,6 +41,8 @@ pub trait CueOutput: Send {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoundCue {
     SessionStarted,
+    /// STANDBY -> SHOUT: a player walked in (presence). Not on COOLDOWN -> SHOUT.
+    ShoutStarted,
     EnergyFull,
     FightStarted,
     /// Fallback for the reason-specific fight end cues below.
@@ -56,8 +58,9 @@ pub enum SoundCue {
 
 impl SoundCue {
     #[cfg(test)]
-    const ALL: [SoundCue; 11] = [
+    const ALL: [SoundCue; 12] = [
         SoundCue::SessionStarted,
+        SoundCue::ShoutStarted,
         SoundCue::EnergyFull,
         SoundCue::FightStarted,
         SoundCue::FightEnded,
@@ -74,6 +77,7 @@ impl SoundCue {
     pub fn name(self) -> &'static str {
         match self {
             SoundCue::SessionStarted => "session_started",
+            SoundCue::ShoutStarted => "shout_started",
             SoundCue::EnergyFull => "energy_full",
             SoundCue::FightStarted => "fight_started",
             SoundCue::FightEnded => "fight_ended",
@@ -93,6 +97,7 @@ impl SoundCue {
 pub fn cue_for_event(event: &Event, cfg: &SoundConfig) -> Option<SoundCue> {
     let cue = match event {
         Event::SessionStarted { .. } => SoundCue::SessionStarted,
+        Event::StateChanged { from: ArenaState::Standby, to: ArenaState::Shout, .. } => SoundCue::ShoutStarted,
         Event::EnergyFull => SoundCue::EnergyFull,
         Event::FightStarted { .. } => SoundCue::FightStarted,
         Event::FightEnded { reason, .. } => {
@@ -264,12 +269,15 @@ impl<R: Rng> SoundEngine<R> {
     }
 }
 
-/// rodio output on the process-wide stream (`shared_mixer`), opened on the first cue. If no device can be opened the
+/// rodio output on the process-wide stream (`shared_mixer`). If no device can be opened the
 /// error is returned for every cue (the engine logs it once per file) and nothing blocks.
 pub struct RodioOutput;
 
 impl RodioOutput {
+    /// Starts opening the shared output in the background (it opens lazily): otherwise the first cue after
+    /// boot (`shout_started`, long before the fight's music opens it) only kicks off the open and is dropped.
     pub fn new() -> Self {
+        let _ = super::shared_mixer::try_mixer();
         Self
     }
 
@@ -427,7 +435,10 @@ mod tests {
         assert_eq!(cfg.cues["fight_started"].gain, 0.5);
         assert_eq!(cfg.cues["fight_started"].min_interval_ms, 0);
         assert_eq!(cfg.cues["punch_jab"].gain, 1.0);
-        assert!(!SoundConfig::default().enabled, "off by default");
+        let d = SoundConfig::default();
+        assert!(d.enabled, "on by default");
+        assert_eq!(d.cues["shout_started"].files, ["shout-shout.mp3"]);
+        assert_eq!(d.cues["fight_started"].files, ["fight.mp3"]);
         // A config.yaml without a `sound:` section still parses.
         assert_eq!(serde_yaml::from_str::<SoundConfig>("{}").unwrap(), SoundConfig::default());
     }
@@ -463,6 +474,12 @@ mod tests {
         let now = Utc::now();
         assert_eq!(cue_for_event(&Event::SessionStarted { timestamp: now }, &cfg).map(SoundCue::name), Some("session_started"));
         assert_eq!(cue_for_event(&Event::EnergyFull, &cfg).map(SoundCue::name), Some("energy_full"));
+        let changed = |from, to| Event::StateChanged { from, to, timestamp: now };
+        assert_eq!(cue_for_event(&changed(ArenaState::Standby, ArenaState::Shout), &cfg).map(SoundCue::name), Some("shout_started"));
+        // only a player walking in: back to SHOUT after a fight, or other moves, play nothing
+        assert_eq!(cue_for_event(&changed(ArenaState::Cooldown, ArenaState::Shout), &cfg), None);
+        assert_eq!(cue_for_event(&changed(ArenaState::Shout, ArenaState::Fight), &cfg), None);
+        assert_eq!(cue_for_event(&changed(ArenaState::Off, ArenaState::Standby), &cfg), None);
         assert_eq!(cue_for_event(&Event::FightStarted { timestamp: now }, &cfg).map(SoundCue::name), Some("fight_started"));
         assert_eq!(cue_for_event(&punch(80.0), &cfg).map(SoundCue::name), Some("punch_heavy"));
         assert_eq!(cue_for_event(&Event::MusicStopped, &cfg), None);
@@ -541,7 +558,7 @@ mod tests {
 
     #[test]
     fn unconfigured_and_empty_cues_do_nothing() {
-        let mut cfg = SoundConfig::default();
+        let mut cfg = SoundConfig { cues: Default::default(), ..Default::default() };
         cfg.cues.insert("energy_full".into(), cue(&[]));
         let (mut e, fake) = engine(cfg);
         assert!(!e.trigger("fight_started", Instant::now()));

@@ -484,7 +484,8 @@ impl Default for CueConfig {
 impl Default for SoundConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            // On with the two state cues (deploy.py copies their files into ./sounds); a missing file is logged once.
+            enabled: true,
             dir: PathBuf::from("./sounds"),
             volume: 1.0,
             music_duck_db: -9.0,
@@ -492,7 +493,10 @@ impl Default for SoundConfig {
             max_concurrent: 4,
             hook_from: 45.0,
             heavy_from: 75.0,
-            cues: Default::default(),
+            cues: [("shout_started", "shout-shout.mp3"), ("fight_started", "fight.mp3")]
+                .into_iter()
+                .map(|(cue, file)| (cue.to_string(), CueConfig { files: vec![file.to_string()], ..Default::default() }))
+                .collect(),
             heartbeat: true,
             heartbeat_volume: 1.0,
             explosion: true,
