@@ -96,6 +96,11 @@ impl LinkHealth {
         }
     }
 
+    /// Nothing lives at `ip` any more: drop its tracking state.
+    pub(super) fn forget(&self, ip: &str) {
+        self.inner.lock().unwrap().remove(ip);
+    }
+
     /// A call to `ip` failed.
     pub(super) fn fail(&self, ip: &str, error: impl std::fmt::Display) {
         let mut m = self.inner.lock().unwrap();

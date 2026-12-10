@@ -151,6 +151,23 @@ re-points that controller (HTTP address, realtime UDP socket, status registry; o
 `WLED <name> moved <old> -> <new>`, event `WledMoved`). The stored configuration is never rewritten. An entry
 with only `ip` learns its MAC at first contact, so existing configs get this without editing.
 
+**MAC is the identity.** Give each real controller its `mac` (and `name`) in `wled.controllers`
+with its settings (`strips`/column, `dead_leds`, ...); `ip` is only a hint. Whenever the brain reads
+`/json/info` at an address it checks the MAC there: a controller added by discovery (the device table
+or mDNS) whose MAC is a configured one is merged into that entry (it moves to the address and keeps
+the configured column and dead prefix; the duplicate is dropped). A configured entry whose address now
+answers with another MAC is not drawn on that device; it is looked for again by mDNS. At startup a
+device-table entry whose mDNS name is a configured `name` is not added at all.
+
+```yaml
+wled:
+  controllers:
+    - {mac: "fc012c615044", name: shadowled2, ip: 192.168.2.104, num_leds: 180, dead_leds: 20, strips: [{column: 2, leds: 180}]}
+```
+
+`/json/cfg` outputs of on/off or PWM type (WLED types 40-47) are not strips and are ignored by the
+layout probe (some boards ship with a 1-LED PWM output overlapping the strip).
+
 Validation at load: the strips' LEDs must sum to `num_leds` if given, no column twice, no
 column >= `columns`. The brain renders **one compositor per strip** and concatenates the
 strips (flipping `reverse` ones) into the controller's frame. Scenes get the strip's

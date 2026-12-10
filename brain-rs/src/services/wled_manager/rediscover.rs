@@ -56,6 +56,17 @@ pub(super) fn norm_mac(mac: &str) -> String {
     mac.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_ascii_lowercase()
 }
 
+/// The instance part of an mDNS service name ("wled-ab12cd._wled._tcp.local." -> "wled-ab12cd").
+pub(super) fn instance_of(service: &str) -> &str {
+    service.split_once("._").map_or(service, |(i, _)| i)
+}
+
+/// Same controller name, ignoring case and a trailing `.local.`.
+pub(super) fn same_name(a: &str, b: &str) -> bool {
+    let (a, b) = (norm_name(a), norm_name(b));
+    !a.is_empty() && a == b
+}
+
 fn norm_name(n: &str) -> String {
     n.trim().trim_end_matches('.').trim_end_matches(".local").to_ascii_lowercase()
 }
@@ -91,8 +102,15 @@ pub(super) fn host_of(addr: &str) -> &str {
 pub(super) async fn locate(loc: &dyn Locator, c: &WledController, found: &[WledFound], taken: &[String]) -> Option<String> {
     let free = |f: &&WledFound| !taken.iter().any(|t| host_of(t) == f.ip);
     let mut hit: Option<WledFound> = None;
+    let want_mac = c.mac.as_deref().map(norm_mac).filter(|m| !m.is_empty());
     if let Some(name) = c.name.as_deref().map(norm_name).filter(|n| !n.is_empty()) {
         hit = found.iter().filter(free).find(|f| norm_name(&f.instance) == name || norm_name(&f.hostname) == name).cloned();
+        // a known MAC is the identity: a board answering to the name with another MAC is not it
+        if let (Some(h), Some(want)) = (&hit, &want_mac) {
+            if loc.mac_at(&h.ip).await.is_some_and(|got| norm_mac(&got) != *want) {
+                hit = None;
+            }
+        }
     }
     if hit.is_none() {
         if let Some(want) = c.mac.as_deref().map(norm_mac).filter(|m| !m.is_empty()) {
@@ -187,6 +205,26 @@ mod tests {
         let f = vec![found("wled-a", "10.0.0.7")];
         let c = entry("a", Some("wled-a"), None);
         assert_eq!(locate(&loc, &c, &f, &["10.0.0.7:80".to_string()]).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_name_hit_with_another_mac_is_not_the_controller() {
+        let loc = FakeLocator::default();
+        loc.macs.lock().unwrap().insert("10.0.0.8".into(), "112233445566".into());
+        let c = entry("", Some("wled-a"), Some("aa:bb:cc:dd:ee:ff"));
+        assert_eq!(locate(&loc, &c, &[found("wled-a", "10.0.0.8")], &[]).await, None);
+        loc.macs.lock().unwrap().insert("10.0.0.8".into(), "AABBCCDDEEFF".into());
+        assert_eq!(locate(&loc, &c, &[found("wled-a", "10.0.0.8")], &[]).await.as_deref(), Some("10.0.0.8"));
+    }
+
+    #[test]
+    fn device_table_names_match_configured_names() {
+        assert_eq!(instance_of("shadowled8._wled._tcp.local."), "shadowled8");
+        assert_eq!(instance_of("shadowled8"), "shadowled8");
+        assert!(same_name("ShadowLED8", instance_of("shadowled8._wled._tcp.local.")));
+        assert!(same_name("shadowled8.local.", "shadowled8"));
+        assert!(!same_name("shadowled8", "shadowled1"));
+        assert!(!same_name("", ""));
     }
 
     #[test]

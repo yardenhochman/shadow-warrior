@@ -1042,7 +1042,8 @@ impl Default for WledConfig {
         }
     }
 }
-/// One WLED controller. Without `strips` it drives one strip of `num_leds` that is column
+/// One WLED controller. Its identity is `mac` (or `name`); `ip` is only where it was last
+/// seen. Without `strips` it drives one strip of `num_leds` that is column
 /// number "this controller's index". With `strips` (a controller hosting several columns)
 /// the strips are laid out consecutively in the controller's LED order and `num_leds` may be
 /// omitted (it is then the sum).
@@ -1076,6 +1077,10 @@ pub struct WledController {
     /// WLED's own effects (a built-in standby effect, the fault light) still light them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub dead_leds: usize,
+    /// Runtime only: added by discovery (the device table or an mDNS find), not configured.
+    /// When its MAC turns out to be a configured controller's, it is merged into that one.
+    #[serde(skip)]
+    pub discovered: bool,
 }
 
 fn is_zero(n: &usize) -> bool {

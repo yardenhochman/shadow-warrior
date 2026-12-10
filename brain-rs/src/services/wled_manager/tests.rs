@@ -1106,7 +1106,8 @@ async fn ip_swap_repoints_the_realtime_sender() {
     wled.rebuild_sockets().await.unwrap();
     assert_eq!(wled.udp_sockets.read().await[0].0.peer_addr().unwrap().ip().to_string(), "10.254.254.1");
 
-    wled.apply_move("10.254.254.1", "127.0.0.1", Some("n")).await;
+    let moving = wled.controllers.read().await[0].clone();
+    wled.apply_move(&moving, "127.0.0.1").await;
 
     let socks = wled.udp_sockets.read().await;
     assert_eq!(socks.len(), 1);
@@ -1513,4 +1514,113 @@ async fn standby_breath_is_realtime_and_off_stays_dark() {
     let off = wled.desired_pushes(ArenaState::Off).await;
     assert_eq!(off[0].1, json!({ "on": false }), "OFF: the strip is switched off");
     assert!(matches!(Scene::new(ArenaState::Off, &crate::config::LedConfig::default()), Scene::Dark));
+}
+
+/// `/json/cfg` of a field controller (WLED 16.0.1): the strip plus a 1-LED 5-channel PWM output
+/// overlapping it at 0 (left in the board's default config). The PWM output is not a strip.
+#[test]
+fn analog_outputs_are_not_strips() {
+    let cfg: serde_json::Value = serde_json::from_str(include_str!("fixtures/cfg_16_0_1_strip_and_pwm.json")).unwrap();
+    let outs = probe::parse_cfg(&cfg).unwrap();
+    assert_eq!(outs, vec![WledOutput { start: 0, len: 180, rev: false, order: 0 }]);
+}
+
+const MAC_A: &str = "fc012c615044";
+const INFO_MAC_A: &str = r#"{"mac":"fc012c615044","ver":"16.0.1","leds":{"count":180}}"#;
+
+/// A configured controller (by MAC, with its column and dead prefix) whose address changed,
+/// next to a discovered entry at the new address: the first poll there merges them, so the
+/// device keeps its configured settings and is driven once.
+#[tokio::test]
+async fn a_discovered_controller_with_a_configured_mac_takes_over_that_configuration() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let mut events = bus.subscribe();
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let (addr, _routes, _seen) = mock_http(&[("GET /json/cfg", 200, CFG_ONE), ("GET /json/info", 200, INFO_MAC_A)]).await;
+    *wled.controllers.write().await = vec![
+        WledController { ip: "10.254.254.1".into(), num_leds: 180, ..Default::default() }, // column 0, another device
+        WledController {
+            ip: "10.254.254.2".into(), // stale
+            mac: Some("FC:01:2C:61:50:44".into()),
+            num_leds: 180,
+            strips: vec![StripConfig { column: 3, leds: 180, reverse: false, dead_leds: 0 }],
+            dead_leds: 20,
+            ..Default::default()
+        },
+        WledController { ip: addr.clone(), num_leds: 180, auto_layout: true, discovered: true, ..Default::default() },
+    ];
+    wled.poll_one(&addr).await;
+    let cs = wled.controllers.read().await.clone();
+    assert_eq!(cs.len(), 2, "the discovered duplicate is gone");
+    assert_eq!(cs[0].strip_specs(0)[0].column, 0, "the other controller keeps its column");
+    let c = &cs[1];
+    assert_eq!(c.ip, addr);
+    assert!(!c.discovered);
+    assert_eq!((c.strips[0].column, c.strip_specs(1)[0].dead_leds), (3, 20), "configured column and dead prefix");
+    let moved = std::iter::from_fn(|| events.try_recv()).any(|e| matches!(e, Event::WledMoved { ref new, .. } if *new == addr));
+    assert!(moved, "WledMoved published");
+    // later polls agree: nothing moves again
+    wled.poll_one(&addr).await;
+    assert_eq!(wled.controllers.read().await.len(), 2);
+}
+
+/// DHCP gave a configured controller's address to another device: the entry is not drawn on
+/// that device; it is looked for again (address cleared) and keeps its settings.
+#[tokio::test]
+async fn a_configured_mac_answering_differently_is_looked_for_again() {
+    let (wled, _seen) = probe_manager(
+        vec![WledController { mac: Some("aabbccddeeff".into()), num_leds: 180, dead_leds: 5, ..Default::default() }],
+        CFG_ONE,
+        INFO_MAC_A,
+    )
+    .await;
+    let ip = wled.controllers.read().await[0].ip.clone();
+    wled.poll_one(&ip).await;
+    let c = wled.controllers.read().await[0].clone();
+    assert!(c.ip.is_empty(), "address cleared, got {}", c.ip);
+    assert_eq!((c.mac.as_deref(), c.dead_leds), (Some("aabbccddeeff"), 5));
+}
+
+/// First contact with an entry without a MAC learns it (unchanged behaviour).
+#[tokio::test]
+async fn first_contact_learns_the_mac() {
+    let (wled, _seen) = probe_manager(vec![one_strip(180)], CFG_ONE, INFO_MAC_A).await;
+    let ip = wled.controllers.read().await[0].ip.clone();
+    wled.poll_one(&ip).await;
+    assert_eq!(wled.controllers.read().await[0].mac.as_deref(), Some(MAC_A));
+}
+
+/// Address swap: configured A was at X and is now at Y, where nobody is configured. The poll
+/// of Y moves A there even though no entry was at Y.
+#[tokio::test]
+async fn a_configured_mac_answering_at_an_unknown_address_moves_there() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    let (addr, _routes, _seen) = mock_http(&[("GET /json/cfg", 200, CFG_ONE), ("GET /json/info", 200, INFO_MAC_A)]).await;
+    *wled.controllers.write().await =
+        vec![WledController { ip: String::new(), mac: Some(MAC_A.into()), num_leds: 180, dead_leds: 20, ..Default::default() }];
+    wled.poll_one(&addr).await;
+    let c = wled.controllers.read().await[0].clone();
+    assert_eq!((c.ip.as_str(), c.dead_leds), (addr.as_str(), 20));
+}
+
+/// Unaddressed entries are not polled ("http:///json/info") and get no socket.
+#[tokio::test]
+async fn unaddressed_entries_get_no_socket() {
+    let config = Config::default();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let wled = WledManager::new(config.wled.clone(), db, bus);
+    *wled.controllers.write().await = vec![
+        WledController { mac: Some(MAC_A.into()), num_leds: 10, ..Default::default() },
+        WledController { ip: "127.0.0.1".into(), num_leds: 10, strips: vec![StripConfig { column: 1, leds: 10, reverse: false, dead_leds: 0 }], ..Default::default() },
+    ];
+    wled.rebuild_sockets().await.unwrap();
+    let socks = wled.udp_sockets.read().await;
+    assert_eq!(socks.len(), 1);
+    assert_eq!(socks[0].2, "127.0.0.1");
 }

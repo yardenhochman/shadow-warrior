@@ -242,12 +242,19 @@ impl WledManager {
         if let Ok(db_devices) = self.db.get_devices().await {
             for dev in db_devices {
                 if dev.device_type == "wled" {
-                    // Check if already exists from config
-                    if !loaded_controllers.iter().any(|c| c.ip == dev.host) {
+                    // Already configured (same address, or the same mDNS name at any address)?
+                    // A configured controller found under another address is merged into its
+                    // entry once its MAC is read (`claim_by_mac`).
+                    let instance = rediscover::instance_of(&dev.name);
+                    let known = loaded_controllers
+                        .iter()
+                        .any(|c| c.ip == dev.host || c.name.as_deref().is_some_and(|n| rediscover::same_name(n, instance)));
+                    if !known {
                         loaded_controllers.push(WledController {
                             ip: dev.host.clone(),
                             num_leds: DEFAULT_STRIP_LEDS, // until the device reports its own count
                             auto_layout: true,
+                            discovered: true,
                             ..Default::default()
                         });
                     }
@@ -308,6 +315,7 @@ impl WledManager {
                 num_leds: DEFAULT_STRIP_LEDS,
                 strips: vec![StripConfig { column, leds: DEFAULT_STRIP_LEDS, reverse: false, dead_leds: 0 }],
                 auto_layout: true,
+                discovered: true,
                 ..Default::default()
             });
         }
@@ -493,6 +501,9 @@ impl WledManager {
         let columns = columns_total(&controllers, self.config.columns);
         let mut sockets = Vec::new();
         for (index, controller) in controllers.iter().enumerate() {
+            if controller.ip.is_empty() {
+                continue; // not found yet (configured by name / MAC, or its address went to another device)
+            }
             match std::net::UdpSocket::bind("0.0.0.0:0") {
                 Ok(socket) => {
                     if let Err(e) = socket.set_nonblocking(true) {
@@ -890,6 +901,7 @@ impl WledManager {
             .await
             .iter()
             .map(|c| c.ip.clone())
+            .filter(|ip| !ip.is_empty()) // not found yet: mDNS looks for it (rediscover_if_needed)
             .collect();
         futures::future::join_all(ips.iter().map(|ip| self.poll_one(ip))).await;
         self.rediscover_if_needed().await;
@@ -908,13 +920,17 @@ impl WledManager {
             Ok(resp) => {
                 self.link.ok(ip);
                 let rtt = sent.elapsed();
-                // Layout first (once per connect), then the count as a fallback/check.
-                self.probe_layout_if_due(ip).await;
                 let info = resp.json::<serde_json::Value>().await.ok();
                 self.stats.record_poll(ip, rtt, info.as_ref());
+                // Which controller this is comes first: the layout probe must not write one
+                // device's layout into another's entry.
                 if let Some(mac) = info.as_ref().and_then(|v| v["mac"].as_str()) {
-                    self.learn_mac(ip, mac).await;
+                    if !self.claim_by_mac(ip, mac).await {
+                        return; // the entries moved; the next poll sees the right one here
+                    }
                 }
+                // Layout (once per connect), then the count as a fallback/check.
+                self.probe_layout_if_due(ip).await;
                 if let Some(ver) = info.as_ref().and_then(|v| v["ver"].as_str()) {
                     let old = self.versions.lock().unwrap().insert(ip.to_string(), ver.to_string());
                     if old.is_none() {
@@ -942,17 +958,114 @@ impl WledManager {
         }
     }
 
-    /// First contact with a controller configured by `ip` only: remember its MAC so it can
-    /// be found again if its address changes.
-    async fn learn_mac(&self, ip: &str, mac: &str) {
-        if rediscover::norm_mac(mac).is_empty() {
-            return;
+    /// The device at `ip` says its MAC is `mac`: make sure the controller entry with that MAC is
+    /// the one at `ip`. MAC is the identity, the address only where it was last seen:
+    /// - no entry has this MAC: the entry at `ip` learns it (first contact), unless it is
+    ///   configured with another MAC, then it is not here (DHCP gave its address to another
+    ///   controller) and is looked for again by mDNS;
+    /// - another entry has it (a configured controller found again under a new address): that
+    ///   entry moves to `ip`, with its settings (column, dead_leds, ...); the entry that was at `ip`
+    ///   is dropped when discovery added it, else it is looked for again.
+    ///
+    /// Returns false when the entry at `ip` was re-pointed (its poll result is not its own).
+    async fn claim_by_mac(&self, ip: &str, mac: &str) -> bool {
+        let want = rediscover::norm_mac(mac);
+        if want.is_empty() {
+            return true;
         }
-        let mut controllers = self.controllers.write().await;
-        if let Some(c) = controllers.iter_mut().find(|c| c.ip == ip && c.mac.is_none()) {
-            debug!("WLED {ip}: learned MAC {mac}");
-            c.mac = Some(mac.to_string());
+        let has = |c: &WledController| c.mac.as_deref().map(rediscover::norm_mac).as_deref() == Some(want.as_str());
+        let moved = {
+            let mut controllers = self.controllers.write().await;
+            // configured entries win over discovered ones carrying the same MAC
+            let owner = controllers
+                .iter()
+                .position(|c| has(c) && !c.discovered)
+                .or_else(|| controllers.iter().position(|c| has(c)));
+            let Some(here) = controllers.iter().position(|c| c.ip == ip) else {
+                // nobody is at `ip` (e.g. an address swap: the entry that was here already moved)
+                return match owner {
+                    Some(o) => {
+                        pin_columns(&mut controllers);
+                        let old = std::mem::replace(&mut controllers[o].ip, ip.to_string());
+                        let label = controllers[o].name.clone().unwrap_or_else(|| mac.to_string());
+                        drop(controllers);
+                        self.after_claim(&old, ip, label).await;
+                        false
+                    }
+                    None => true,
+                };
+            };
+            match owner {
+                Some(o) if o == here => return true,
+                None if controllers[here].mac.is_none() => {
+                    debug!("WLED {ip}: learned MAC {mac}");
+                    controllers[here].mac = Some(mac.to_string());
+                    return true;
+                }
+                None => {
+                    let c = &mut controllers[here];
+                    warn!(
+                        "WLED {ip} answers with MAC {mac}, not {}'s {}; looking for {} again",
+                        c.name.as_deref().unwrap_or(ip),
+                        c.mac.as_deref().unwrap_or_default(),
+                        c.name.as_deref().unwrap_or("it")
+                    );
+                    pin_columns(&mut controllers);
+                    controllers[here].ip.clear();
+                    None
+                }
+                Some(o) => {
+                    // removing or re-pointing entries must not renumber implicit columns
+                    pin_columns(&mut controllers);
+                    let old = std::mem::replace(&mut controllers[o].ip, ip.to_string());
+                    let label = controllers[o].name.clone().unwrap_or_else(|| mac.to_string());
+                    if controllers[here].discovered {
+                        info!("WLED {ip} (MAC {mac}) is configured controller {label}: merged, using its settings");
+                        controllers.remove(here);
+                    } else {
+                        warn!("WLED {ip} answers with MAC {mac}, configured as {label}; the entry that was at {ip} is looked for again");
+                        controllers[here].ip.clear();
+                    }
+                    Some((old, label))
+                }
+            }
+        };
+        if let Some((old, label)) = moved {
+            self.after_claim(&old, ip, label).await;
+        } else {
+            // the entry at `ip` was cleared: its tracking there is not its own any more
+            self.forget_address(ip);
+            if let Err(e) = self.rebuild_sockets().await {
+                warn!("WLED socket rebuild after a MAC mismatch failed: {e}");
+            }
         }
+        false
+    }
+
+    /// A controller entry now lives at `ip` (was `old`, maybe ""): drop the old address's
+    /// tracking, probe the layout again for this entry, rebuild sockets, re-apply the state.
+    async fn after_claim(&self, old: &str, ip: &str, label: String) {
+        if !old.is_empty() && old != ip {
+            self.forget_address(old);
+        }
+        self.link.probe_failed(ip); // the probe that ran here was for another entry
+        if let Err(e) = self.rebuild_sockets().await {
+            warn!("WLED socket rebuild after a MAC match failed: {e}");
+        }
+        self.apply_wake.notify_one();
+        if old != ip {
+            info!("WLED {label} moved {} -> {ip}", if old.is_empty() { "(unknown)" } else { old });
+            self.event_bus.publish(Event::WledMoved { old: old.to_string(), new: ip.to_string(), name: label });
+        }
+    }
+
+    /// Forget everything tracked under address `ip`.
+    fn forget_address(&self, ip: &str) {
+        self.link.forget(ip);
+        self.stats.remove(ip);
+        self.probed.lock().unwrap().remove(ip);
+        self.versions.lock().unwrap().remove(ip);
+        self.overlaid.lock().unwrap().remove(ip);
     }
 
     /// Controllers given by `name`/`mac` only (no `ip`): find them on the network at startup.
@@ -999,12 +1112,13 @@ impl WledManager {
             if !eligible || (c.name.is_none() && c.mac.is_none()) {
                 continue;
             }
-            let taken: Vec<String> = snapshot.iter().filter(|o| o.ip != c.ip).map(|o| o.ip.clone()).collect();
+            // a discovered entry may be this very controller under its new address: not taken
+            let taken: Vec<String> = snapshot.iter().filter(|o| o.ip != c.ip && !o.discovered).map(|o| o.ip.clone()).collect();
             let Some(new_ip) = locate(self.locator.as_ref(), c, found, &taken).await else { continue };
             if new_ip == c.ip {
                 continue;
             }
-            self.apply_move(&c.ip, &new_ip, c.name.as_deref().or(c.mac.as_deref())).await;
+            self.apply_move(c, &new_ip).await;
             moved.push(new_ip);
         }
         moved
@@ -1012,14 +1126,34 @@ impl WledManager {
 
     /// Re-point controller `old` to `new` everywhere: runtime list (HTTP base URL), per-address
     /// bookkeeping, realtime UDP sockets, status registry (via `WledMoved`). the stored config is untouched.
-    async fn apply_move(&self, old: &str, new: &str, label: Option<&str>) {
-        {
+    /// A discovered entry already at `new` is the same device: it is dropped.
+    async fn apply_move(&self, moving: &WledController, new: &str) {
+        let old = moving.ip.as_str();
+        let label = moving.name.as_deref().or(moving.mac.as_deref());
+        let merged = {
             let mut controllers = self.controllers.write().await;
-            let Some(c) = controllers.iter_mut().find(|c| c.ip == old) else { return };
-            c.ip = new.to_string();
+            // identify by name and MAC too: several unaddressed entries all have ip ""
+            let Some(i) = controllers.iter().position(|c| c.ip == old && c.name == moving.name && c.mac == moving.mac) else { return };
+            pin_columns(&mut controllers);
+            controllers[i].ip = new.to_string();
+            let before = controllers.len();
+            let mut k = 0;
+            controllers.retain(|c| {
+                let same_device = c.mac.as_deref().is_none_or(|m| moving.mac.as_deref().is_none_or(|w| rediscover::norm_mac(m) == rediscover::norm_mac(w)));
+                let keep = k == i || !(c.discovered && c.ip == new && same_device);
+                k += 1;
+                keep
+            });
+            before != controllers.len()
+        };
+        if merged {
+            // the discovered entry's tracking of `new` is the live one; the old address's is stale
+            self.forget_address(old);
+            self.link.probe_failed(new); // probe the layout again for this entry
+        } else {
+            self.link.rename(old, new);
+            self.stats.rename(old, new);
         }
-        self.link.rename(old, new);
-        self.stats.rename(old, new);
         {
             let mut m = self.probed.lock().unwrap();
             if let Some(v) = m.remove(old) {

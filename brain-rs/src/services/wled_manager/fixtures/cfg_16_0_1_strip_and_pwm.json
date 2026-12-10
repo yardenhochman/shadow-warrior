@@ -1,0 +1,56 @@
+{
+ "hw": {
+  "led": {
+   "total": 180,
+   "maxpwr": 7000,
+   "cct": false,
+   "cr": false,
+   "ic": false,
+   "cb": 0,
+   "fps": 42,
+   "rgbwm": 255,
+   "ins": [
+    {
+     "start": 0,
+     "len": 180,
+     "pin": [
+      21
+     ],
+     "order": 0,
+     "rev": false,
+     "skip": 0,
+     "type": 22,
+     "ref": false,
+     "rgbwm": 0,
+     "freq": 0,
+     "maxpwr": 7000,
+     "ledma": 55,
+     "drv": 0,
+     "text": ""
+    },
+    {
+     "start": 0,
+     "len": 1,
+     "pin": [
+      5,
+      6,
+      3,
+      4,
+      7
+     ],
+     "order": 1,
+     "rev": false,
+     "skip": 0,
+     "type": 45,
+     "ref": false,
+     "rgbwm": 0,
+     "freq": 19531,
+     "maxpwr": 0,
+     "ledma": 0,
+     "drv": 0,
+     "text": ""
+    }
+   ]
+  }
+ }
+}

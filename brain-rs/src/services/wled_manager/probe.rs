@@ -19,6 +19,11 @@ pub(super) fn parse_cfg(cfg: &Value) -> Result<Vec<WledOutput>, String> {
         if len == 0 {
             continue; // an unused output
         }
+        let kind = o["type"].as_u64().unwrap_or(0);
+        if (40..=47).contains(&kind) {
+            // an on/off or PWM (analog) output, not a pixel strip: realtime frames do not reach it
+            continue;
+        }
         let start = o["start"].as_u64().unwrap_or(next_start as u64) as usize;
         if start != next_start {
             // The brain sends one frame from LED 0; gaps and overlaps cannot be mapped to strips.
