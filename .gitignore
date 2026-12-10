@@ -57,3 +57,7 @@ brain-rs/clips/
 
 # LED lab shared settings, if --state-dir points into the repo
 lab-state.json*
+
+# Root ctags index; station logs pulled by deploy/station_logs.py (local data, not code)
+/tags
+brain-rs/station-logs/

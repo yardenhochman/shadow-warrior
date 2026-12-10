@@ -282,6 +282,7 @@ async fn run() -> Result<()> {
     tasmota_manager.clone().start_event_loop();
     music_manager.load_playlist().await?;
     music_manager.clone().start_advance_loop();
+    services::shout_origin::ShoutOrigin::default().spawn(event_bus.clone());
     if config.sound.heartbeat {
         services::heartbeat::Heartbeat::new(config.sound.heartbeat_volume, Box::new(services::heartbeat::RodioBeatOutput::default()))
             .spawn(event_bus.clone());

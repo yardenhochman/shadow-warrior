@@ -18,6 +18,7 @@ pub mod explosion;
 pub mod fault_monitor;
 pub mod heartbeat;
 pub mod shared_mixer;
+pub mod shout_origin;
 pub mod mdns_advert;
 pub mod music_manager;
 pub mod presence;
