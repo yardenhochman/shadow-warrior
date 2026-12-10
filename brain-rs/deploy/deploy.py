@@ -26,7 +26,8 @@ folder (no build, no ssh): the way to test it. `--no-music-meta` skips it.
 
 Sound cue files (SOUND_FILES, kept in `music/` and not in git) go to `<dir>/sounds/` (the brain's default
 `sound.dir`): `shout-shout.mp3` plays on STANDBY -> SHOUT, `fight.mp3` on SHOUT -> FIGHT (docs/SOUND.md). A
-missing one is warned about and skipped. Both cues are in the built-in config, but a station whose database
+missing one stops the deploy before anything is built or copied (a fresh worktree has no `music/*.mp3`: copy them
+in, or pass --no-sounds to leave the station's sounds/ as it is). Both cues are in the built-in config, but a station whose database
 already stores `sound.enabled: false` stays silent until it is set to true (docs/SOUND.md, "Station setup").
 """
 import argparse
@@ -70,6 +71,7 @@ def main():
     ap.add_argument("--no-build", action="store_true", help="deploy the existing release binary")
     ap.add_argument("--config", action="store_true", help="copy config.yaml to the station and `config import` it into the database (replaces the sections it contains)")
     ap.add_argument("--no-restart", action="store_true")
+    ap.add_argument("--no-sounds", action="store_true", help="do not copy the sound cue files (SOUND_FILES); the station keeps what it has")
     a = ap.parse_args()
 
     if a.stage_music:
@@ -77,6 +79,9 @@ def main():
         return
     if not a.host:
         ap.error("host is required")
+    missing = [] if a.no_sounds else [f for f in SOUND_FILES if not f.exists()]
+    if missing:  # gitignored, so absent in a fresh worktree; the brain would log `No such file` on every cue
+        sys.exit("missing sound cue file(s): " + ", ".join(map(str, missing)) + "\ncopy them into music/ or pass --no-sounds")
     music_stage = None
     if not a.no_music_meta:  # before anything touches the station: a stale loudness.json aborts here
         music_stage = tempfile.mkdtemp(prefix="sw-music-meta-")
@@ -105,13 +110,9 @@ def main():
     run(["rsync", "-az", "--delete", "-e", rsh, str(ROOT / "src/web"), f"{target}:{STAGE}/src/"])
     if music_stage:
         run(["rsync", "-az", "--delete", "-e", rsh, music_stage + "/", f"{target}:{STAGE}/music-meta/"])
-    sounds = [f for f in SOUND_FILES if f.exists()]
-    for f in SOUND_FILES:
-        if not f.exists():
-            print(f"warning: sound cue file {f} missing, not deployed", file=sys.stderr)
     run(ssh + [f"rm -rf ~/{STAGE}/sounds && mkdir -p ~/{STAGE}/sounds"])
-    if sounds:
-        run(["rsync", "-az", "-e", rsh, *map(str, sounds), f"{target}:{STAGE}/sounds/"])
+    if not a.no_sounds:
+        run(["rsync", "-az", "-e", rsh, *map(str, SOUND_FILES), f"{target}:{STAGE}/sounds/"])
 
     d, u = shlex.quote(a.dir), shlex.quote(a.user)
     steps = [
