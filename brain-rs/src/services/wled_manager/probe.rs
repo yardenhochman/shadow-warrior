@@ -70,10 +70,13 @@ pub(super) fn auto_strips(
             continue;
         };
         let reverse = old.get(i).is_some_and(|s| s.reverse);
+        // a strip keeps its own dead prefix across probes (a controller-wide one is inherited)
+        let dead_leds = old.get(i).map_or(0, |s| s.dead_leds);
         strips.push(StripConfig {
             column,
             leds: o.len,
             reverse,
+            dead_leds,
         });
         all[idx].strips = strips.clone();
     }
@@ -146,6 +149,7 @@ mod tests {
             column,
             leds: 180,
             reverse,
+            dead_leds: 0,
         };
         let cs = vec![
             ctrl("a", vec![strip(0, false)]),
@@ -165,17 +169,20 @@ mod tests {
                 StripConfig {
                     column: 1,
                     leds: 100,
-                    reverse: true
+                    reverse: true,
+                    dead_leds: 0
                 },
                 StripConfig {
                     column: 2,
                     leds: 80,
-                    reverse: false
+                    reverse: false,
+                    dead_leds: 0
                 },
                 StripConfig {
                     column: 3,
                     leds: 60,
-                    reverse: false
+                    reverse: false,
+                    dead_leds: 0
                 },
             ]
         );

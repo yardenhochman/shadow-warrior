@@ -233,7 +233,11 @@ wled:
       strips:                                      # consecutive in LED order; num_leds optional (= sum)
         - {column: 1, leds: 180}
         - {column: 2, leds: 180, reverse: true}    # wired top-down (LED 0 at the top)
+    - {ip: "10.0.0.71", num_leds: 180, dead_leds: 6}  # first 6 LEDs outside the tube: kept dark
 ```
+
+- `dead_leds`: LEDs at the start of the wiring outside the tube. Count them per controller (or per
+  strip under `strips`); the SHOUT bar and the other realtime effects start right after them.
 
 - Column 0 is the outermost on one side; the bag hangs in the **centre**, so the middle columns
   are nearest to it (punch shockwaves reach them first).

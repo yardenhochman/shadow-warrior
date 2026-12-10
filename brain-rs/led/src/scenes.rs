@@ -488,7 +488,7 @@ mod tests {
         for _ in 0..4 {
             frame.clear();
             for (c, s) in comps.iter_mut().zip(&strips) {
-                append_strip(&mut frame, c.render(DT, &meter_inputs(0.0, 0.5)), s.reverse);
+                append_strip(&mut frame, c.render(DT, &meter_inputs(0.0, 0.5)), s);
             }
         }
         let px: Vec<[u8; 3]> = frame.chunks(3).map(|p| [p[0], p[1], p[2]]).collect();

@@ -113,7 +113,7 @@ async fn idle_manager(info: &str, strips: usize) -> (WledManager, crate::test_ut
     }
     if strips > 0 {
         let mut c = wled.controllers.write().await;
-        c[0].strips = (0..strips).map(|i| StripConfig { column: i, leds: 180, reverse: false }).collect();
+        c[0].strips = (0..strips).map(|i| StripConfig { column: i, leds: 180, reverse: false, dead_leds: 0 }).collect();
         c[0].num_leds = 180 * strips;
     }
     (wled, seen)
@@ -342,6 +342,49 @@ async fn realtime_sends_per_controller_led_counts() {
     wled.stop_realtime_mode().await;
 }
 
+/// A strip's dead prefix (LEDs outside its tube) stays dark in the realtime frame and the
+/// SHOUT bar starts right above it; a top-down strip has its prefix at the frame start too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shout_bar_starts_after_the_dead_prefix() {
+    let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let port = rx.local_addr().unwrap().port();
+    let mut config = Config::default();
+    config.wled.effects.shout.effect = "realtime".into();
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let mut m = WledManager::new(config.wled.clone(), db, bus.clone()).with_realtime_port(port);
+    m.led.shout_lab_look = false;
+    let wled = Arc::new(m);
+    *wled.controllers.write().await = vec![WledController {
+        ip: "127.0.0.1".into(),
+        num_leds: 140,
+        strips: vec![
+            StripConfig { column: 0, leds: 70, reverse: false, dead_leds: 10 },
+            StripConfig { column: 1, leds: 70, reverse: true, dead_leds: 0 },
+        ],
+        dead_leds: 4, // the default for strips without their own
+        ..Default::default()
+    }];
+    wled.rebuild_sockets().await.unwrap();
+    wled.clone().start_event_loop();
+    bus.publish(Event::state_changed(ArenaState::Standby, ArenaState::Shout));
+    last_of(&rx, 5); // SHOUT is drawing (entering it resets the energy)
+    bus.publish(Event::energy_changed(50.0, 100.0));
+    let f = last_of(&rx, 30);
+    assert_eq!(f.len(), 140 * 3, "the frame covers every wired LED");
+    let (up, down) = f.split_at(70 * 3);
+    assert_eq!(lit(&up[..10 * 3]), 0, "own prefix of 10 is dark");
+    assert!(up[10 * 3..11 * 3].iter().any(|&b| b > 100), "bar starts on the first LED after the prefix");
+    assert!((25..=35).contains(&lit(&up[10 * 3..])), "half of the 60 visible LEDs, got {}", lit(&up[10 * 3..]));
+    // top-down strip: LED 0 is the top, its inherited prefix of 4 is above the column; the bar
+    // starts at the bottom, the last LED
+    assert_eq!(lit(&down[..4 * 3]), 0, "inherited prefix of 4 is dark");
+    assert!(down[down.len() - 3..].iter().any(|&b| b > 100), "bar starts at the bottom");
+    assert!((29..=35).contains(&lit(&down[4 * 3..])), "half of the 66 visible LEDs, got {}", lit(&down[4 * 3..]));
+    wled.stop_realtime_mode().await;
+}
+
 /// Read `n` consecutive packets and return the last RGB payload (after the 2 byte header).
 fn last_of(rx: &std::net::UdpSocket, n: usize) -> Vec<u8> {
     let mut buf = [0u8; 2048];
@@ -544,8 +587,8 @@ async fn realtime_sends_one_frame_for_a_multi_strip_controller() {
         ip: "127.0.0.1".into(),
         num_leds: 120,
         strips: vec![
-            StripConfig { column: 0, leds: 60, reverse: false },
-            StripConfig { column: 1, leds: 60, reverse: true },
+            StripConfig { column: 0, leds: 60, reverse: false, dead_leds: 0 },
+            StripConfig { column: 1, leds: 60, reverse: true, dead_leds: 0 },
         ],
         auto_layout: false,
         ..Default::default()
@@ -588,8 +631,8 @@ async fn fight_punch_pulse_reaches_the_inner_strip_first() {
         ip: "127.0.0.1".into(),
         num_leds: 120,
         strips: vec![
-            StripConfig { column: 1, leds: 60, reverse: false },
-            StripConfig { column: 2, leds: 60, reverse: false },
+            StripConfig { column: 1, leds: 60, reverse: false, dead_leds: 0 },
+            StripConfig { column: 2, leds: 60, reverse: false, dead_leds: 0 },
         ],
         auto_layout: false,
         ..Default::default()
@@ -680,11 +723,11 @@ async fn led_count_adoption_scales_single_strip_only() {
     let wled = WledManager::new(config.wled.clone(), db, bus);
     *wled.controllers.write().await = vec![
         WledController { ip: "a".into(), num_leds: 120, strips: vec![
-            StripConfig { column: 0, leds: 60, reverse: false },
-            StripConfig { column: 1, leds: 60, reverse: false },
+            StripConfig { column: 0, leds: 60, reverse: false, dead_leds: 0 },
+            StripConfig { column: 1, leds: 60, reverse: false, dead_leds: 0 },
         ], auto_layout: false, ..Default::default() },
         WledController { ip: "b".into(), num_leds: 180, strips: vec![
-            StripConfig { column: 2, leds: 180, reverse: false },
+            StripConfig { column: 2, leds: 180, reverse: false, dead_leds: 0 },
         ], auto_layout: false, ..Default::default() },
     ];
     wled.update_led_count("a", 90).await;
@@ -784,7 +827,7 @@ async fn cfg_gets(seen: &crate::test_util::Seen) -> usize {
 fn one_strip(leds: usize) -> WledController {
     WledController {
         num_leds: leds,
-        strips: vec![StripConfig { column: 0, leds, reverse: false }],
+        strips: vec![StripConfig { column: 0, leds, reverse: false, dead_leds: 0 }],
         ..Default::default()
     }
 }
@@ -823,8 +866,8 @@ async fn auto_layout_builds_one_strip_per_output_and_ignores_wled_rev() {
         assert_eq!(
             specs,
             vec![
-                StripConfig { column: 0, leds: 180, reverse: false },
-                StripConfig { column: 1, leds: 180, reverse: false },
+                StripConfig { column: 0, leds: 180, reverse: false, dead_leds: 0 },
+                StripConfig { column: 1, leds: 180, reverse: false, dead_leds: 0 },
             ]
         );
     }
@@ -839,8 +882,8 @@ async fn probe_disagreeing_with_a_multi_strip_config_keeps_the_config() {
     let two = WledController {
         num_leds: 120,
         strips: vec![
-            StripConfig { column: 0, leds: 60, reverse: false },
-            StripConfig { column: 1, leds: 60, reverse: true },
+            StripConfig { column: 0, leds: 60, reverse: false, dead_leds: 0 },
+            StripConfig { column: 1, leds: 60, reverse: true, dead_leds: 0 },
         ],
         ..Default::default()
     };
@@ -882,7 +925,7 @@ fn ctrl(ip: &str, strips: Vec<StripConfig>) -> WledController {
 
 #[test]
 fn next_free_column_skips_taken_and_respects_limit() {
-    let strip = |column| StripConfig { column, leds: 180, reverse: false };
+    let strip = |column| StripConfig { column, leds: 180, reverse: false, dead_leds: 0 };
     // implicit controller 0 drives column 0; an explicit strip drives column 2
     let cs = vec![ctrl("a", vec![]), ctrl("b", vec![strip(2)])];
     assert_eq!(next_free_column(&cs, None), Some(1));
@@ -899,7 +942,7 @@ async fn remove_controller_keeps_the_columns_of_the_others() {
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
     let wled = Arc::new(WledManager::new(config, db, bus));
-    let strip = |column| StripConfig { column, leds: 180, reverse: false };
+    let strip = |column| StripConfig { column, leds: 180, reverse: false, dead_leds: 0 };
     // implicit columns 0 and 1, then an explicit strip on column 2
     *wled.controllers.write().await =
         vec![ctrl("127.0.0.1:1", vec![]), ctrl("127.0.0.1:2", vec![]), ctrl("127.0.0.1:3", vec![strip(2)])];
@@ -926,7 +969,7 @@ async fn add_controller_takes_free_column_and_rejects_dupes_and_full() {
     let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
     let bus: SharedEventBus = Arc::new(EventBus::new(100));
     let wled = Arc::new(WledManager::new(config, db, bus));
-    let strip = |column| StripConfig { column, leds: 180, reverse: false };
+    let strip = |column| StripConfig { column, leds: 180, reverse: false, dead_leds: 0 };
     // configured: implicit column 0 and a two-column-gap layout (column 1 taken explicitly)
     *wled.controllers.write().await = vec![ctrl("127.0.0.1:1", vec![]), ctrl("127.0.0.1:2", vec![strip(1)])];
 
@@ -1281,7 +1324,7 @@ async fn fight_beat_layer_lights_the_floor_while_music_plays() {
     *wled.controllers.write().await = vec![WledController {
         ip: "127.0.0.1".into(),
         num_leds: 120,
-        strips: vec![StripConfig { column: 0, leds: 60, reverse: false }, StripConfig { column: 1, leds: 60, reverse: true }],
+        strips: vec![StripConfig { column: 0, leds: 60, reverse: false, dead_leds: 0 }, StripConfig { column: 1, leds: 60, reverse: true, dead_leds: 0 }],
         auto_layout: false,
         ..Default::default()
     }];

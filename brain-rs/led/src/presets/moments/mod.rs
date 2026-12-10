@@ -237,10 +237,10 @@ impl MomentArena {
     pub fn render(&mut self, dt: f32) -> Vec<u8> {
         let dt = dt.max(0.0);
         self.t += dt;
-        let mut frame = Vec::with_capacity(self.strips.iter().map(|(l, _)| l.leds * 3).sum());
+        let mut frame = Vec::with_capacity(self.strips.iter().map(|(l, _)| l.wired_leds() * 3).sum());
         for (layout, comp) in &mut self.strips {
             let rgb = comp.render(dt, &self.inputs);
-            append_strip(&mut frame, rgb, layout.reverse);
+            append_strip(&mut frame, rgb, layout);
         }
         frame
     }

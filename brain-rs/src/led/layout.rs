@@ -13,7 +13,12 @@ pub fn controller_strips(
 ) -> Vec<ColumnLayout> {
     c.strip_specs(index)
         .into_iter()
-        .map(|s| ColumnLayout::new(s.column, columns_total, s.leds, s.reverse))
+        .map(|s| {
+            // a dead prefix that would leave no column (the device reported fewer LEDs than
+            // configured) is ignored: the whole strip is drawn
+            let dead = if s.dead_leds < s.leds { s.dead_leds } else { 0 };
+            ColumnLayout::new(s.column, columns_total, s.leds - dead, s.reverse).with_dead(dead)
+        })
         .collect()
 }
 
@@ -32,11 +37,13 @@ mod tests {
                     column: 3,
                     leds: 60,
                     reverse: false,
+                    dead_leds: 0,
                 },
                 StripConfig {
                     column: 2,
                     leds: 60,
                     reverse: true,
+                    dead_leds: 0,
                 },
             ],
             auto_layout: false,

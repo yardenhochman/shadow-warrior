@@ -522,17 +522,17 @@ impl ArenaScene {
     /// concatenated in LED order (flipped for `reverse` strips). A changed strip length (the
     /// device reported its real count) rebuilds that strip.
     pub fn render(&mut self, idx: usize, strips: &[ColumnLayout], inputs: &Inputs, dt: f32) -> Vec<u8> {
-        let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+        let mut frame = Vec::with_capacity(strips.iter().map(|s| s.wired_leds() * 3).sum());
         let v2 = self.punch_v2_on();
         for (j, strip) in strips.iter().enumerate() {
             if v2 {
                 // Punch v2 composes the punch over the strip (no beat layer here: a host that draws one calls `render_strip` and `v2_compose`)
                 let mut rgb = self.render_strip(idx, j, strip, inputs, dt).to_vec();
                 self.v2_compose_bytes(idx, j, &mut rgb);
-                append_strip(&mut frame, &rgb, strip.reverse);
+                append_strip(&mut frame, &rgb, strip);
             } else {
                 let rgb = self.render_strip(idx, j, strip, inputs, dt);
-                append_strip(&mut frame, rgb, strip.reverse);
+                append_strip(&mut frame, rgb, strip);
             }
         }
         frame

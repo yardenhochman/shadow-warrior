@@ -306,7 +306,7 @@ impl WledManager {
             controllers.push(WledController {
                 ip: ip.clone(),
                 num_leds: DEFAULT_STRIP_LEDS,
-                strips: vec![StripConfig { column, leds: DEFAULT_STRIP_LEDS, reverse: false }],
+                strips: vec![StripConfig { column, leds: DEFAULT_STRIP_LEDS, reverse: false, dead_leds: 0 }],
                 auto_layout: true,
                 ..Default::default()
             });
@@ -1630,7 +1630,7 @@ impl Scene {
         match self {
             Scene::Live { scene, beat: Some(b), .. } if b.layer.active() => {
                 // As ArenaScene::render, with the beat layer drawn on each strip (LED 0 at the floor).
-                let mut frame = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+                let mut frame = Vec::with_capacity(strips.iter().map(|s| s.wired_leds() * 3).sum());
                 for (j, strip) in strips.iter().enumerate() {
                     let mut rgb = scene.render_strip(idx, j, strip, inputs, dt).to_vec();
                     // Punch v2 (`led.punch_fx.v2`): the strip without its punch, the dance on it, then the punch over both (`v2_compose`)
@@ -1663,29 +1663,29 @@ impl Scene {
                             warn!("Punch v2: strip {idx}/{j} not composed (the buffers do not fit or the strip is not built); showing it without the punch");
                         }
                     }
-                    shadow_warrior_led::layout::append_strip(&mut frame, &rgb, strip.reverse);
+                    shadow_warrior_led::layout::append_strip(&mut frame, &rgb, strip);
                 }
                 frame
             }
             Scene::Live { scene, .. } => scene.render(idx, strips, inputs, dt),
             Scene::Cooldown { colour, fade_sec, elapsed, light, frame } => {
                 let progress = if *fade_sec > 0.0 { *elapsed / *fade_sec } else { 1.0 };
-                let mut out = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+                let mut out = Vec::with_capacity(strips.iter().map(|s| s.wired_leds() * 3).sum());
                 for strip in strips {
                     shadow_warrior_led::cooldown::render(*colour, strip.leds, progress, *elapsed, *light, frame);
-                    shadow_warrior_led::layout::append_strip(&mut out, frame, strip.reverse);
+                    shadow_warrior_led::layout::append_strip(&mut out, frame, strip);
                 }
                 out
             }
             Scene::Standby { style, elapsed, frame } => {
-                let mut out = Vec::with_capacity(strips.iter().map(|s| s.leds * 3).sum());
+                let mut out = Vec::with_capacity(strips.iter().map(|s| s.wired_leds() * 3).sum());
                 for strip in strips {
                     shadow_warrior_led::standby::render(style, strip.leds, *elapsed, frame);
-                    shadow_warrior_led::layout::append_strip(&mut out, frame, strip.reverse);
+                    shadow_warrior_led::layout::append_strip(&mut out, frame, strip);
                 }
                 out
             }
-            Scene::Dark => vec![0u8; strips.iter().map(|s| s.leds * 3).sum()],
+            Scene::Dark => vec![0u8; strips.iter().map(|s| s.wired_leds() * 3).sum()],
         }
     }
 }

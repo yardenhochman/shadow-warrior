@@ -154,10 +154,18 @@ with only `ip` learns its MAC at first contact, so existing configs get this wit
 Validation at load: the strips' LEDs must sum to `num_leds` if given, no column twice, no
 column >= `columns`. The brain renders **one compositor per strip** and concatenates the
 strips (flipping `reverse` ones) into the controller's frame. Scenes get the strip's
-`led::ColumnLayout` (`column`, `columns_total`, `bag_distance`, `leds`, `reverse`).
+`led::ColumnLayout` (`column`, `columns_total`, `bag_distance`, `leds` (visible), `reverse`, `dead`).
 `bag_distance` is 0 at the bag and 1 at the outermost column (5 columns: 1, .5, 0, .5, 1;
 4 columns: 1, 1/3, 1/3, 1), so punch shockwaves can travel inner columns first. Shout is the
 same on every column for now.
+
+**Dead prefix (`dead_leds`).** When the first LEDs of a strip (in wiring order, from LED 0) are
+not part of the column, e.g. the bit of strip before it enters its tube, set `dead_leds` on the
+controller (all its strips) or on one strip (wins over the controller's). Realtime frames send
+those LEDs dark and scenes draw on the rest, so the SHOUT bar starts at the bottom of the tube.
+`leds` / `num_leds` still count every LED on the wire. WLED's own effects (a built-in standby
+effect, the fault light) ignore it and may light the prefix. For a `reverse` strip LED 0 is at
+the top, so its prefix is above the column. Example: `{ip: "10.0.0.35", num_leds: 180, dead_leds: 6}`.
 
 Controllers found at runtime by discovery (mDNS) are added with `auto_layout`: one 180-LED strip
 (until the probe says otherwise) on the lowest

@@ -13,6 +13,10 @@ pub struct ColumnLayout {
     pub leds: usize,
     /// The strip is wired top-down: its LED 0 is the top, so rendered frames are flipped.
     pub reverse: bool,
+    /// LEDs at the start of the wiring (LED 0 on) that are not part of the column, e.g. the
+    /// bit of strip outside its tube. They are sent dark; `leds` counts only the visible ones,
+    /// so scenes draw from the bottom of the visible column.
+    pub dead: usize,
 }
 
 impl ColumnLayout {
@@ -29,7 +33,18 @@ impl ColumnLayout {
             bag_distance,
             leds,
             reverse,
+            dead: 0,
         }
+    }
+
+    /// The same strip with `dead` LEDs before its visible part (see [`ColumnLayout::dead`]).
+    pub fn with_dead(self, dead: usize) -> Self {
+        ColumnLayout { dead, ..self }
+    }
+
+    /// LEDs of the strip on the wire: the dead prefix and the visible part.
+    pub fn wired_leds(&self) -> usize {
+        self.dead + self.leds
     }
 
     /// A lone strip (tests, single-strip callers).
@@ -38,10 +53,11 @@ impl ColumnLayout {
     }
 }
 
-/// Append `strip_rgb` (r,g,b per LED, top = last LED) to a controller frame, flipped when
-/// the strip is wired `reverse`.
-pub fn append_strip(frame: &mut Vec<u8>, strip_rgb: &[u8], reverse: bool) {
-    if reverse {
+/// Append `strip_rgb` (r,g,b per visible LED, top = last LED) to a controller frame: the
+/// strip's dead prefix dark first, then the pixels, flipped when the strip is wired `reverse`.
+pub fn append_strip(frame: &mut Vec<u8>, strip_rgb: &[u8], strip: &ColumnLayout) {
+    frame.resize(frame.len() + strip.dead * 3, 0);
+    if strip.reverse {
         frame.extend(strip_rgb.chunks_exact(3).rev().flatten());
     } else {
         frame.extend_from_slice(strip_rgb);
@@ -81,7 +97,20 @@ mod tests {
     #[test]
     fn append_strip_flips_reversed() {
         let mut f = vec![9];
-        append_strip(&mut f, &[1, 2, 3, 4, 5, 6], true);
+        append_strip(&mut f, &[1, 2, 3, 4, 5, 6], &ColumnLayout::new(0, 1, 2, true));
         assert_eq!(f, vec![9, 4, 5, 6, 1, 2, 3]);
+    }
+
+    #[test]
+    fn append_strip_sends_the_dead_prefix_dark_first() {
+        let up = ColumnLayout::new(0, 1, 2, false).with_dead(2);
+        assert_eq!(up.wired_leds(), 4);
+        let mut f = vec![];
+        append_strip(&mut f, &[1, 2, 3, 4, 5, 6], &up);
+        assert_eq!(f, vec![0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6]);
+        // top-down wiring: LED 0 is at the top, so the prefix is above the column
+        let mut f = vec![];
+        append_strip(&mut f, &[1, 2, 3, 4, 5, 6], &ColumnLayout { reverse: true, ..up });
+        assert_eq!(f, vec![0, 0, 0, 0, 0, 0, 4, 5, 6, 1, 2, 3]);
     }
 }

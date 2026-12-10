@@ -1070,6 +1070,16 @@ pub struct WledController {
     /// Set for controllers found by discovery; opt in per controller in config.
     #[serde(default)]
     pub auto_layout: bool,
+    /// Dead prefix: LEDs at the start of the wiring that are outside the column (the bit of
+    /// strip before its tube). Realtime frames send them dark and draw the column above them.
+    /// Applies to every strip of this controller that sets no `dead_leds` of its own.
+    /// WLED's own effects (a built-in standby effect, the fault light) still light them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub dead_leds: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// LEDs on a typical column: one 3 m strip at 60 LEDs/m. Used when nothing else is known
@@ -1077,24 +1087,33 @@ pub struct WledController {
 pub const DEFAULT_STRIP_LEDS: usize = 180;
 
 /// One column's strip on a controller.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct StripConfig {
     /// Column number, 0-based, left to right.
     pub column: usize,
+    /// All LEDs of the strip on the wire, the dead prefix included.
     pub leds: usize,
     /// The strip is wired top-down (serpentine): LED 0 is at the top of the column.
     #[serde(default)]
     pub reverse: bool,
+    /// Dead prefix: the first `dead_leds` LEDs in wiring order (from LED 0, so the top for a
+    /// `reverse` strip) are outside the column; realtime frames keep them dark.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub dead_leds: usize,
 }
+
 
 impl WledController {
     /// The strips this controller drives, in LED order. `index` is the controller's position
     /// in the list, the column of the implicit single strip.
     pub fn strip_specs(&self, index: usize) -> Vec<StripConfig> {
         if self.strips.is_empty() {
-            vec![StripConfig { column: index, leds: self.num_leds, reverse: false }]
+            vec![StripConfig { column: index, leds: self.num_leds, reverse: false, dead_leds: self.dead_leds }]
         } else {
-            self.strips.clone()
+            self.strips
+                .iter()
+                .map(|s| StripConfig { dead_leds: if s.dead_leds == 0 { self.dead_leds } else { s.dead_leds }, ..s.clone() })
+                .collect()
         }
     }
 
@@ -1103,7 +1122,9 @@ impl WledController {
     /// removing an earlier controller cannot renumber it.
     pub fn pin_column(&mut self, index: usize) {
         if self.strips.is_empty() {
-            self.strips = self.strip_specs(index);
+            // the strip inherits the controller's `dead_leds` instead of copying it, so a
+            // later change of the controller's value still applies
+            self.strips = vec![StripConfig { column: index, leds: self.num_leds, ..Default::default() }];
         }
     }
 }
@@ -1147,6 +1168,12 @@ impl WledConfig {
                 return Err(format!("wled controller {}: num_leds (or strips) is required", c.ip));
             }
             for s in c.strip_specs(i) {
+                if s.dead_leds >= s.leds {
+                    return Err(format!(
+                        "wled controller {}: column {} has dead_leds {} but only {} leds",
+                        c.ip, s.column, s.dead_leds, s.leds
+                    ));
+                }
                 if !seen.insert(s.column) {
                     return Err(format!("wled: column {} is driven by more than one strip", s.column));
                 }
@@ -1633,7 +1660,7 @@ mod load_tests {
     #[test]
     fn legacy_controller_is_one_strip_in_its_own_column() {
         let cfg = load("wled:\n  controllers:\n    - {ip: a, num_leds: 180}\n    - {ip: b, num_leds: 90}\n").unwrap();
-        let strip = StripConfig { column: 1, leds: 90, reverse: false };
+        let strip = StripConfig { column: 1, leds: 90, reverse: false, dead_leds: 0 };
         assert_eq!(cfg.wled.controllers[1].strip_specs(1), vec![strip]);
         assert_eq!(columns_total(&cfg.wled.controllers, cfg.wled.columns), 2);
     }
@@ -1652,9 +1679,24 @@ mod load_tests {
     #[test]
     fn normalize_pins_implicit_columns() {
         let cfg = load("wled:\n  controllers:\n    - {ip: a, num_leds: 90}\n    - {ip: b, num_leds: 180}\n").unwrap();
-        let strip = |column, leds| StripConfig { column, leds, reverse: false };
+        let strip = |column, leds| StripConfig { column, leds, reverse: false, dead_leds: 0 };
         assert_eq!(cfg.wled.controllers[0].strips, vec![strip(0, 90)]);
         assert_eq!(cfg.wled.controllers[1].strips, vec![strip(1, 180)]);
+    }
+
+    #[test]
+    fn dead_leds_per_controller_and_per_strip() {
+        let cfg = load("wled:\n  controllers:\n    - {ip: a, num_leds: 180, dead_leds: 7}\n    - ip: b\n      dead_leds: 3\n      strips: [{column: 1, leds: 90}, {column: 2, leds: 90, dead_leds: 5}]\n").unwrap();
+        let dead = |c: &WledController, i| c.strip_specs(i).iter().map(|s| s.dead_leds).collect::<Vec<_>>();
+        assert_eq!(dead(&cfg.wled.controllers[0], 0), vec![7]);
+        assert_eq!(dead(&cfg.wled.controllers[1], 1), vec![3, 5], "a strip's own value wins over the controller's");
+        // the pinned strip inherits, so a later change of the controller's value applies
+        let mut a = cfg.wled.controllers[0].clone();
+        assert_eq!(a.strips[0].dead_leds, 0);
+        a.dead_leds = 9;
+        assert_eq!(dead(&a, 0), vec![9]);
+        let all_dead = load("wled:\n  controllers:\n    - {ip: a, num_leds: 10, dead_leds: 10}\n");
+        assert!(all_dead.unwrap_err().to_string().contains("dead_leds 10"));
     }
 
     #[test]
