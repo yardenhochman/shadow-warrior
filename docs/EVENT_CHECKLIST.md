@@ -89,3 +89,28 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] Schedule closes the arena (OFF) outside the event hours, or the whole rig is switched off
 - [ ] `systemctl is-enabled shadow-brain` says enabled (it starts on boot, restarts on failure)
 - [ ] Nothing in the dashboard is still set from a test (`punch_starts_fight` false, volumes as agreed)
+
+## Lessons from the event (Yeruham, 9-11.12)
+
+Source: Yarden's voice note, 10.12. All items open.
+
+His words: "we did not connect the installation fully beforehand, with the boxes and everything, and leave it running
+continuously for a full day, and we did not really try the game many times, certainly not in any environment similar to here."
+
+Before the next event (open, 10.12):
+
+- [ ] Full assembly at home or a rehearsal site with the boxes and everything, as it will stand at the venue
+- [ ] 24 h soak: the assembled installation runs continuously for a full day; note every fault and restart
+- [ ] Many full game runs (STANDBY, SHOUT, FIGHT, COOLDOWN) in the dark, in a setting like the venue
+
+Open product items (open, 10.12, Yarden's voice note):
+
+- [ ] Telling players and strips apart: at the event "we could not tell which child is which"
+- [ ] LED prefix outside the plexiglass: part of the strip sits outside it, so the glow must start at the bottom, where the
+  plexiglass starts. The brain's `dead_leds` setting (per controller or per strip in `wled.controllers`, brain-rs/docs/LEDS.md
+  "Dead prefix") keeps the first LEDs in wiring order dark and starts the SHOUT bar and other realtime effects after them.
+  `brain-rs/tools/led_ruler.py` (brain stopped first) lights each strip as a ruler, with LED number `dead_leds` in magenta,
+  to count the prefix: it is right when the magenta LED is the first one inside the tube. WLED's own effects ignore `dead_leds`
+- [ ] Light levels too low to read in the dark: "it is somewhat unclear to the user what is happening, even with the
+  best-calibrated lights, because they are a bit low". In the dark the lights are the main sign that the installation exists
+  and what state it is in
