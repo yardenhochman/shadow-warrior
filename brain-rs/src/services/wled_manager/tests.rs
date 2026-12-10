@@ -1624,3 +1624,115 @@ async fn unaddressed_entries_get_no_socket() {
     assert_eq!(socks.len(), 1);
     assert_eq!(socks[0].2, "127.0.0.1");
 }
+
+// ---- FIGHT's red shout bar through the brain (verifier, 10.12: `led.fight_shout_red`, led::layers::ShoutRed)
+
+/// A station whose stored `led` section predates the key gets the red bar (code default 1); an explicit 0 stays 0.
+#[test]
+fn fight_shout_red_is_on_for_a_stored_led_section_without_the_key() {
+    let mut sections = serde_json::Map::new();
+    sections.insert("led".into(), serde_json::json!({ "shout_meter_fight_scale": 0.5, "beat_layer": true }));
+    assert_eq!(Config::from_sections(&sections).unwrap().led.fight_shout_red, 1.0);
+    assert_eq!(Config::from_sections(&serde_json::Map::new()).unwrap().led.fight_shout_red, 1.0, "empty database");
+    sections.insert("led".into(), serde_json::json!({ "fight_shout_red": 0 }));
+    assert_eq!(Config::from_sections(&sections).unwrap().led.fight_shout_red, 0.0);
+    assert_eq!(scene_style(&LedConfig::default()).fight_shout_red, 1.0, "the default reaches the scene style");
+}
+
+/// End to end on the bytes the brain sends: default `led` config (presets, Punch v2, beat layer with a song playing), a strip with
+/// a dead prefix (Avishai's offset) and a reversed one. A detected shout in FIGHT turns the strips pure red from the first visible
+/// LED to about 0.85; a punch during the shout still flashes the whole visible strip; with the setting at 0 no red run shows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fight_shout_turns_the_strips_red_after_the_dead_prefix_and_a_punch_still_flashes() {
+    use crate::config::StripConfig;
+    use crate::led::beat::BeatGrid;
+    async fn run(red: f32) -> (usize, usize, usize, bool) {
+        let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = rx.local_addr().unwrap().port();
+        let mut config = Config::default();
+        config.wled.effects.fight.effect = "realtime".into();
+        let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+        let bus: SharedEventBus = Arc::new(EventBus::new(100));
+        let (clock, pos) = crate::services::music_manager::MusicClock::fixed("song.mp3", 0.0);
+        let grid = BeatGrid { beats: (0..2000).map(|i| i as f64 * 0.4).collect(), accent: vec![1.0; 2000], ..Default::default() };
+        let grids = std::collections::HashMap::from([("song.mp3".to_string(), Arc::new(grid))]);
+        let led = LedConfig { beat_layer: true, fight_shout_red: red, ..LedConfig::default() };
+        let wled = Arc::new(
+            WledManager::new(config.wled.clone(), db, bus.clone())
+                .with_led_config(led)
+                .with_beat_layer(BeatSource { clock, grids: Arc::new(grids) })
+                .with_realtime_port(port),
+        );
+        *wled.controllers.write().await = vec![WledController {
+            ip: "127.0.0.1".into(),
+            num_leds: 200,
+            strips: vec![
+                StripConfig { column: 0, leds: 100, reverse: false, dead_leds: 10 },
+                StripConfig { column: 1, leds: 100, reverse: true, dead_leds: 0 },
+            ],
+            auto_layout: false,
+            ..Default::default()
+        }];
+        wled.rebuild_sockets().await.unwrap();
+        wled.clone().start_event_loop();
+        rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let ticker = {
+            let pos = pos.clone();
+            tokio::spawn(async move {
+                let mut t = 0.0;
+                loop {
+                    pos.set(Some(t));
+                    t += 0.02;
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+        };
+        let pure = |p: &[u8]| p[0] >= 230 && p[1] <= 25 && p[2] <= 25;
+        // red run from the floor: strip 0 after its 10 dead LEDs (90 visible), strip 1 from its last LED down (100 visible)
+        let runs = |f: &[u8]| -> (usize, usize) {
+            let (a, b) = f.split_at(100 * 3);
+            (a[30..].chunks(3).take_while(|p| pure(p)).count(), b.chunks(3).rev().take_while(|p| pure(p)).count())
+        };
+        // packets queue in the socket while the test sleeps: drop them before each measurement
+        let drain = |rx: &std::net::UdpSocket| {
+            rx.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+            let mut buf = [0u8; 2048];
+            while rx.recv_from(&mut buf).is_ok() {}
+            rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        };
+        bus.publish(Event::state_changed(ArenaState::Shout, ArenaState::Fight));
+        tokio::time::sleep(Duration::from_millis(1600)).await; // the fight-start explosion has passed
+        drain(&rx);
+        let calm = (0..15).map(|_| { let f = last_of(&rx, 1); let (a, b) = runs(&f); a.max(b) }).max().unwrap();
+        drain(&rx);
+        bus.publish(Event::shout_detected(1.0, 0.5, -20.0));
+        let mut best = (0, 0);
+        let mut dead_dark = true;
+        for _ in 0..12 {
+            let f = last_of(&rx, 1);
+            dead_dark &= f[..30].iter().all(|&v| v == 0);
+            let r = runs(&f);
+            best = (best.0.max(r.0), best.1.max(r.1));
+        }
+        // a punch while the shout is held up by more detections: the whole visible strip whitish on some frame
+        drain(&rx);
+        bus.publish(Event::shout_detected(1.0, 0.5, -20.0));
+        bus.publish(Event::PunchScored { points: 0.0, intensity: 90.0, strong: true, timing: 1.0, fall_sec: 1.0, festive: 0.0 });
+        let mut flash = false;
+        for _ in 0..8 {
+            let f = last_of(&rx, 1);
+            flash |= f[30..].chunks(3).all(|p| p[1] >= 100 && p[2] >= 100);
+        }
+        ticker.abort();
+        wled.stop_realtime_mode().await;
+        (calm, best.0, best.1, flash && dead_dark)
+    }
+    let (calm, a, b, ok) = run(1.0).await;
+    eprintln!("fight red: before {calm}, strip0 {a}/90, strip1 {b}/100, flash+dark prefix {ok}");
+    assert!(calm < 5, "no red run before the shout: {calm}");
+    assert!((72..=80).contains(&a), "strip 0: red from its first visible LED to about 0.85 of 90, got {a}");
+    assert!((80..=88).contains(&b), "strip 1 (reversed): red from its bottom to about 0.85 of 100, got {b}");
+    assert!(ok, "the punch flashes over the red and the dead prefix stays dark");
+    let (_, a0, b0, _) = run(0.0).await;
+    assert!(a0 < 5 && b0 < 5, "fight_shout_red 0: no red run ({a0}, {b0})");
+}
