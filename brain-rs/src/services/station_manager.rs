@@ -112,20 +112,83 @@ pub enum Out {
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct LinkStats {
     pub frames: u64,
-    /// Number of times the sequence number jumped forward.
+    /// Runs of consecutive missing frames.
     pub seq_gaps: u64,
-    /// Frames missing in those jumps.
+    /// Frames missing (a frame arriving up to [`SEQ_WINDOW`] late is not missing, see [`SeqWindow`]).
     pub frames_lost: u64,
     pub bad_frames: u64,
     /// Audio frames (samples per channel) replaced by silence.
     pub audio_gap_frames: u64,
 }
 
+/// Frames may arrive up to this many sequence numbers late and still count as received.
+pub const SEQ_WINDOW: u16 = 128;
+/// A forward jump this large (or more) is a station restart, not loss.
+const SEQ_RESYNC: u16 = 4096;
+
+/// Loss accounting over the station's 16-bit frame sequence, tolerant of reordering.
+///
+/// Frames are not handled in arrival order: audio chunks and the other frames go through separate ingest
+/// queues and the control queue is read first, so a batched datagram (chunk, direction, chunk, level...)
+/// is handled as 101, 103, 100, 102. A forward jump counts its missing frames at once; a frame arriving
+/// up to [`SEQ_WINDOW`] late takes its loss back (and closes or splits its run). A number already seen
+/// (or far outside the window) means the station restarted: counting starts again at that number.
+#[derive(Debug, Clone, Copy)]
+struct SeqWindow {
+    /// Highest sequence number seen.
+    max: u16,
+    /// Bit i: frame `max - i` arrived. Positions before the stream started read as arrived.
+    seen: u128,
+    /// Positions of the window that belong to the stream (the rest is before its first frame).
+    history: u16,
+}
+
+impl SeqWindow {
+    fn new(seq: u16) -> Self {
+        Self { max: seq, seen: u128::MAX, history: 1 }
+    }
+
+    fn bit(&self, back: u16) -> bool {
+        back >= SEQ_WINDOW || self.seen >> back & 1 == 1
+    }
+
+    fn on_seq(&mut self, seq: u16, stats: &mut LinkStats) {
+        let ahead = seq.wrapping_sub(self.max);
+        let back = self.max.wrapping_sub(seq);
+        if ahead == 0 {
+            // duplicate of the newest frame
+        } else if ahead < SEQ_RESYNC {
+            if ahead > 1 {
+                stats.seq_gaps += 1;
+                stats.frames_lost += u64::from(ahead - 1);
+            }
+            self.seen = if ahead >= SEQ_WINDOW { 0 } else { self.seen << ahead };
+            self.seen |= 1;
+            self.max = seq;
+            self.history = self.history.saturating_add(ahead).min(SEQ_WINDOW);
+        } else if back < SEQ_WINDOW && back >= self.history {
+            // from before the first frame we saw: the stream started out of order
+            self.history = back + 1;
+        } else if back < SEQ_WINDOW && !self.bit(back) {
+            // a late frame fills its hole
+            self.seen |= 1 << back;
+            stats.frames_lost = stats.frames_lost.saturating_sub(1);
+            match (self.bit(back + 1), self.bit(back - 1)) {
+                (true, true) => stats.seq_gaps = stats.seq_gaps.saturating_sub(1), // closed a run
+                (false, false) => stats.seq_gaps += 1,                              // split one
+                _ => {}
+            }
+        } else {
+            *self = Self::new(seq);
+        }
+    }
+}
+
 /// Pure station link state.
 #[derive(Debug, Default)]
 pub struct StationState {
     pub stats: LinkStats,
-    last_seq: Option<u16>,
+    seq: Option<SeqWindow>,
     next_audio_frame: Option<u32>,
     connected: bool,
     last_frame: Option<Instant>,
@@ -192,15 +255,10 @@ impl StationState {
         let mut out = Vec::new();
         self.stats.frames += 1;
         self.last_frame = Some(now);
-        if let Some(last) = self.last_seq {
-            let gap = env.seq.wrapping_sub(last.wrapping_add(1));
-            // A backwards jump (>= 32768) is a station reboot or reordering, not loss.
-            if gap != 0 && gap < 0x8000 {
-                self.stats.seq_gaps += 1;
-                self.stats.frames_lost += gap as u64;
-            }
+        match &mut self.seq {
+            Some(w) => w.on_seq(env.seq, &mut self.stats),
+            None => self.seq = Some(SeqWindow::new(env.seq)),
         }
-        self.last_seq = Some(env.seq);
         let first = !self.connected;
         self.connected = true;
         if first {
@@ -349,7 +407,7 @@ impl StationState {
             self.connected = false;
             // A reconnect starts a new audio stream with a fresh frame counter.
             self.next_audio_frame = None;
-            self.last_seq = None;
+            self.seq = None;
             self.last_radar = None;
             return Some(Event::StationDisconnected {
                 reason: format!("no frames for {:.1}s", timeout.as_secs_f32()),
@@ -934,8 +992,49 @@ mod tests {
         assert_eq!(st.stats.seq_gaps, 0, "wrap is not a gap");
         st.on_frame(env(5, radar(true, 1)), t); // 2,3,4 lost
         assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (1, 3));
-        st.on_frame(env(0, radar(true, 1)), t); // reboot: backwards, not loss
-        assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (1, 3));
+        st.on_frame(env(3, radar(true, 1)), t); // 3 was late: the run splits
+        assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (2, 2));
+        st.on_frame(env(0, radar(true, 1)), t); // 0 was seen: a reboot, not loss
+        st.on_frame(env(1, radar(true, 1)), t);
+        assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (2, 2));
+    }
+
+    #[test]
+    fn frames_handled_out_of_order_are_not_lost() {
+        // A batched datagram's control frames are handled before its audio chunks.
+        let mut st = StationState::default();
+        let t = Instant::now();
+        let mut order = std::vec![];
+        for base in (0u16..1000).step_by(4) {
+            order.extend([base + 1, base + 3, base, base + 2]);
+        }
+        for s in order {
+            st.on_frame(env(s, radar(true, 1)), t);
+        }
+        assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (0, 0));
+    }
+
+    #[test]
+    fn a_hole_counts_once_the_window_has_passed_it() {
+        let mut st = StationState::default();
+        let t = Instant::now();
+        for s in (0u16..10).chain(12..12 + SEQ_WINDOW + 20) {
+            st.on_frame(env(s, radar(true, 1)), t);
+        }
+        assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (1, 2));
+    }
+
+    #[test]
+    fn a_reboot_past_half_the_sequence_space_is_not_loss() {
+        let mut st = StationState::default();
+        let t = Instant::now();
+        for s in 40_000u16..40_010 {
+            st.on_frame(env(s, radar(true, 1)), t);
+        }
+        for s in 0u16..300 {
+            st.on_frame(env(s, radar(true, 1)), t);
+        }
+        assert_eq!((st.stats.seq_gaps, st.stats.frames_lost), (0, 0));
     }
 
     #[test]
