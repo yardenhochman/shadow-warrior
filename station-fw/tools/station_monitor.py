@@ -160,6 +160,9 @@ class NetStats:
     udp_last_errno: int
     chunks_dropped: int
     connects: int
+    udp_retries: int
+    heap_free: int
+    heap_min: int
 
 
 @dataclass
@@ -254,7 +257,7 @@ def decode_envelope(body: bytes) -> tuple[int, object]:
     elif variant == 5:
         msg = Name(r.string())
     elif variant == 6:
-        msg = NetStats(r.i8(), r.u8(), r.varint(), r.varint(), r.varint(), r.varint(), r.zigzag(), r.varint(), r.varint())
+        msg = NetStats(r.i8(), r.u8(), r.varint(), r.varint(), r.varint(), r.varint(), r.zigzag(), r.varint(), r.varint(), r.varint(), r.varint(), r.varint())
     else:
         raise ValueError(f"unknown variant {variant}")
     if not r.done():

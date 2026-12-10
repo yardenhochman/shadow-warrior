@@ -49,12 +49,14 @@ static COMMANDER: Mutex<Option<SocketAddr>> = Mutex::new(None);
 /// Datagrams sent (each carries one or more batched frames) / frames inside them.
 pub static UDP_SENT: AtomicU32 = AtomicU32::new(0);
 pub static UDP_FRAMES: AtomicU32 = AtomicU32::new(0);
-/// Datagrams whose send failed / frames inside them.
+/// Datagrams given up on (send kept failing until too old, or the send ring was full) / their frames.
 pub static UDP_DROPPED: AtomicU32 = AtomicU32::new(0);
 pub static UDP_DROPPED_FRAMES: AtomicU32 = AtomicU32::new(0);
 /// OS error code of the most recent failed UDP send (0 = none), shown in the net stats line.
 pub static UDP_LAST_ERRNO: AtomicU32 = AtomicU32::new(0);
 pub static CONNECTS: AtomicU32 = AtomicU32::new(0);
+/// Sends retried after a transient failure (ENOMEM / EAGAIN: no Wi-Fi TX buffer free).
+pub static UDP_RETRIES: AtomicU32 = AtomicU32::new(0);
 
 /// Wi-Fi power save in effect: 0 none, 1 min modem, 2 max modem, 255 unknown (Wi-Fi not started).
 pub fn ps_mode() -> u8 {
@@ -235,10 +237,7 @@ pub fn spawn(
     cfg: NetCfg,
     publish: impl Fn(Option<UdpSocket>) + Send + 'static,
 ) -> anyhow::Result<()> {
-    let heap = |tag: &str| {
-        // SAFETY: plain getters.
-        unsafe { info!("net: heap {tag}: free {} largest block {}", sys::esp_get_free_heap_size(), sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_8BIT)) }
-    };
+    let heap = crate::heap_mark;
     heap("before Wi-Fi init");
     let mut wifi = EspWifi::new(modem, sysloop, Some(nvs.clone()))?;
     heap("after Wi-Fi init");

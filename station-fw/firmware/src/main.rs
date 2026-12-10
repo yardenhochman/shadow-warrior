@@ -16,7 +16,12 @@
 //! - radar: identifies the LD2410 (enable config, read version, end config),
 //!   then parses its reports and emits a `RadarEvent` per report. A missing
 //!   radar is logged and retried; it never stops the station.
+//! - net-tx: sends the datagrams queued in a fixed ring (see [`NetQueue`]); a send that fails for lack of
+//!   Wi-Fi buffers is retried for a few ms instead of dropped. Frame producers never touch the socket.
 //! - main: periodic `Hello` and diagnostics.
+//!
+//! Memory: everything the stream needs is allocated at start (DOA scratch, datagram ring, I2S DMA, Wi-Fi
+//! static TX buffers); nothing is allocated per frame, so the heap cannot run dry while streaming.
 
 mod ble;
 mod net;
@@ -24,7 +29,7 @@ mod net;
 use std::io::Write as _;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -72,9 +77,13 @@ const PROBE_READS: u32 = 100;
 /// Radar observation window of the self test.
 const SELFTEST_RADAR_WINDOW: Duration = Duration::from_secs(3);
 
-/// Console UART (UART0) driver ring buffers. 16 KB of TX is about 180 ms at 921600 baud.
+/// Console UART (UART0) driver ring buffers. Raw audio over USB (a fast console, or the serial mirror)
+/// needs 16 KB of TX (about 180 ms at 921600 baud); otherwise the console carries only log text and a
+/// small ring is enough (4 KB is about 350 ms at 115200 baud).
 const CONSOLE_UART: sys::uart_port_t = 0;
-const CONSOLE_TX_RING: i32 = 16 * 1024;
+fn console_tx_ring() -> i32 {
+    if console_baud() >= MIN_STREAM_BAUD || SERIAL_MIRROR { 16 * 1024 } else { 4 * 1024 }
+}
 const CONSOLE_RX_RING: i32 = 1024;
 /// 16 kHz stereo 16-bit is 64 KB/s plus framing; 921600 baud carries 92 KB/s.
 const MIN_STREAM_BAUD: u32 = 500_000;
@@ -115,8 +124,10 @@ struct FrameTx {
     sent: u32,
     /// Set once the UART0 driver is installed; before that frames go through stdout.
     driver: bool,
-    /// Connected UDP socket to the brain while Wi-Fi is up.
-    udp: Option<UdpSocket>,
+    /// Datagrams for the net-tx thread, and the socket it sends them on.
+    net: Arc<NetQueue>,
+    /// A socket to the brain exists (Wi-Fi up): frames go into batches instead of to the serial link.
+    udp_up: bool,
     /// Broadcast-enabled socket, created on first use, for finding a brain whose address changed.
     bcast: Option<UdpSocket>,
     /// Frames waiting to go to the brain in one datagram (see [`BATCH_MAX_BYTES`]).
@@ -130,6 +141,124 @@ struct FrameTx {
 /// station sends about a third of the packets. Fewer packets = less Wi-Fi airtime and fewer
 /// ENOMEM drops when the TX queue fills. Frames are COBS-delimited, so the brain splits them.
 const BATCH_MAX_BYTES: usize = 1440;
+/// Datagrams queued for the net-tx thread. A datagram is about 20 ms of stream, so a full ring is about
+/// 80 ms behind; past that the oldest is dropped (stale audio is worth less than fresh).
+const NET_RING_SLOTS: usize = 4;
+/// A send that fails for lack of Wi-Fi buffers is tried again this often...
+const SEND_RETRY_EVERY: Duration = Duration::from_millis(4);
+/// ...until the datagram has waited this long since it was queued; then it is dropped.
+const SEND_GIVE_UP_MS: u32 = 50;
+const ENOMEM: i32 = 12;
+
+/// The fixed ring between frame producers and the net-tx thread, plus the socket to the brain.
+struct NetQueue {
+    state: Mutex<NetQueueState>,
+    /// Signalled when a datagram is queued or the socket changes.
+    ready: Condvar,
+}
+
+struct NetQueueState {
+    ring: station_core::dgram_ring::DatagramRing,
+    sock: Option<Arc<UdpSocket>>,
+}
+
+impl NetQueue {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(NetQueueState {
+                ring: station_core::dgram_ring::DatagramRing::new(NET_RING_SLOTS, BATCH_MAX_BYTES),
+                sock: None,
+            }),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, NetQueueState> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Queue one datagram; a full ring drops its oldest (counted as dropped).
+    fn push(&self, data: &[u8], frames: u32) {
+        let evicted = self.lock().ring.push(data, frames, now_ms());
+        match evicted {
+            Ok(None) => {}
+            Ok(Some(old)) => {
+                net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
+                net::UDP_DROPPED_FRAMES.fetch_add(old, Ordering::Relaxed);
+            }
+            Err(station_core::dgram_ring::TooLong) => {
+                // Cannot happen: batches never grow past a slot (BATCH_MAX_BYTES).
+                net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
+                net::UDP_DROPPED_FRAMES.fetch_add(frames, Ordering::Relaxed);
+            }
+        }
+        self.ready.notify_one();
+    }
+
+    /// New socket (or none): queued datagrams were meant for the old brain address and are dropped.
+    fn set_socket(&self, sock: Option<UdpSocket>) {
+        let mut g = self.lock();
+        let mut spare = station_core::dgram_ring::Datagram::new(BATCH_MAX_BYTES);
+        while g.ring.take_into(&mut spare) {
+            net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
+            net::UDP_DROPPED_FRAMES.fetch_add(spare.frames(), Ordering::Relaxed);
+        }
+        g.sock = sock.map(Arc::new);
+        drop(g);
+        self.ready.notify_one();
+    }
+}
+
+/// Sends queued datagrams, oldest first. Waits on the queue; never allocates.
+fn net_tx_task(q: Arc<NetQueue>, shared: Arc<Shared>) {
+    let mut cur = station_core::dgram_ring::Datagram::new(BATCH_MAX_BYTES);
+    let mut n = 0u32;
+    loop {
+        let sock = {
+            let mut g = q.lock();
+            loop {
+                if let Some(s) = g.sock.clone() {
+                    if g.ring.take_into(&mut cur) {
+                        break s;
+                    }
+                }
+                g = q.ready.wait(g).unwrap_or_else(|p| p.into_inner());
+            }
+        };
+        send_datagram(&sock, &cur);
+        n = n.wrapping_add(1);
+        if n % 256 == 0 {
+            stack_mark(&shared.stack_net);
+        }
+    }
+}
+
+/// Send one datagram; on ENOMEM / EAGAIN (no Wi-Fi TX buffer free) wait a little and try again, until
+/// [`SEND_GIVE_UP_MS`] after it was queued.
+fn send_datagram(sock: &UdpSocket, d: &station_core::dgram_ring::Datagram) {
+    loop {
+        match sock.send(d.bytes()) {
+            Ok(_) => {
+                net::UDP_SENT.fetch_add(1, Ordering::Relaxed);
+                net::UDP_FRAMES.fetch_add(d.frames(), Ordering::Relaxed);
+                return;
+            }
+            Err(e) => {
+                let errno = e.raw_os_error().unwrap_or(-1);
+                net::UDP_LAST_ERRNO.store(errno as u32, Ordering::Relaxed);
+                let transient = errno == ENOMEM || e.kind() == std::io::ErrorKind::WouldBlock;
+                if transient && d.age_ms(now_ms()) < SEND_GIVE_UP_MS {
+                    net::UDP_RETRIES.fetch_add(1, Ordering::Relaxed);
+                    thread::sleep(SEND_RETRY_EVERY);
+                    continue;
+                }
+                net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
+                net::UDP_DROPPED_FRAMES.fetch_add(d.frames(), Ordering::Relaxed);
+                return;
+            }
+        }
+    }
+}
 /// A batch is sent at the latest when its oldest frame is this old (audio chunks come every 10 ms).
 const BATCH_MAX_AGE: Duration = Duration::from_millis(20);
 
@@ -154,7 +283,7 @@ impl FrameTx {
         // Wi-Fi first (never blocks: the socket is non-blocking), then the USB serial link.
         // The frame joins the batch; the batch goes out when full, old, or with a non-stream frame.
         let mut udp_ok = false;
-        if self.udp.is_some() {
+        if self.udp_up {
             if self.batch.len() + n > BATCH_MAX_BYTES {
                 self.flush();
             }
@@ -164,7 +293,7 @@ impl FrameTx {
             if !batchable(&env.msg) || since.elapsed() >= BATCH_MAX_AGE {
                 self.flush();
             }
-            udp_ok = true; // queued; a failed send is counted per datagram in `flush`
+            udp_ok = true; // batched; sending (and counting failures) is the net-tx thread's job
         }
         if net::BCAST_ACTIVE.load(Ordering::Relaxed) {
             if self.bcast.is_none() {
@@ -213,25 +342,14 @@ impl FrameTx {
         true
     }
 
-    /// Send the batched frames as one datagram.
+    /// Queue the batched frames as one datagram for the net-tx thread.
     fn flush(&mut self) {
         let frames = std::mem::take(&mut self.batch_frames);
         self.batch_since = None;
         if self.batch.is_empty() {
             return;
         }
-        match self.udp.as_ref().map(|s| s.send(&self.batch)) {
-            Some(Ok(_)) => {
-                net::UDP_SENT.fetch_add(1, Ordering::Relaxed);
-                net::UDP_FRAMES.fetch_add(frames, Ordering::Relaxed);
-            }
-            Some(Err(e)) => {
-                net::UDP_LAST_ERRNO.store(e.raw_os_error().unwrap_or(-1) as u32, Ordering::Relaxed);
-                net::UDP_DROPPED.fetch_add(1, Ordering::Relaxed);
-                net::UDP_DROPPED_FRAMES.fetch_add(frames, Ordering::Relaxed);
-            }
-            None => {}
-        }
+        self.net.push(&self.batch, frames);
         self.batch.clear();
     }
 }
@@ -263,7 +381,7 @@ fn install_console_driver() -> Result<(), sys::EspError> {
         sys::esp!(sys::uart_driver_install(
             CONSOLE_UART,
             CONSOLE_RX_RING,
-            CONSOLE_TX_RING,
+            console_tx_ring(),
             0,
             std::ptr::null_mut(),
             0
@@ -324,6 +442,12 @@ struct Shared {
     radar_dropped: AtomicU32,
     radar_bad: AtomicU32,
     radar_identified: AtomicBool,
+    /// Stack high-water marks (least free bytes) of the audio, radar, cmd, main and net-tx threads.
+    stack_audio: AtomicU32,
+    stack_radar: AtomicU32,
+    stack_cmd: AtomicU32,
+    stack_main: AtomicU32,
+    stack_net: AtomicU32,
 }
 
 fn now_us() -> i64 {
@@ -363,7 +487,31 @@ fn net_stats(shared: &Shared) -> Msg {
         udp_last_errno: l(&net::UDP_LAST_ERRNO) as i32,
         chunks_dropped: l(&shared.chunks_dropped),
         connects: l(&net::CONNECTS),
+        udp_retries: l(&net::UDP_RETRIES),
+        // SAFETY: plain getters.
+        heap_free: unsafe { sys::esp_get_free_heap_size() },
+        heap_min: unsafe { sys::esp_get_minimum_free_heap_size() },
     })
+}
+
+/// Log free heap and the largest free block, to see what each init step costs.
+pub(crate) fn heap_mark(tag: &str) {
+    // SAFETY: plain getters.
+    unsafe {
+        info!(
+            "mem: heap {tag}: free {} largest block {} min ever {}",
+            sys::esp_get_free_heap_size(),
+            sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_8BIT),
+            sys::esp_get_minimum_free_heap_size()
+        )
+    }
+}
+
+/// Least free stack (bytes) this thread has had, stored in `slot` for the stats line.
+fn stack_mark(slot: &AtomicU32) {
+    // SAFETY: NULL = the calling task.
+    let words = unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) };
+    slot.store(words as u32, Ordering::Relaxed);
 }
 
 /// Hello, followed by the station name when one is set (so a reader that attaches late learns both).
@@ -403,6 +551,7 @@ fn init_name(shared: &Shared, nvs: &esp_idf_svc::nvs::EspDefaultNvsPartition) {
 fn main() -> anyhow::Result<()> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    heap_mark("at start of main");
 
     let id = station_id();
     info!("station-fw {} station_id={id:08x} proto v{PROTO_VERSION}", env!("CARGO_PKG_VERSION"));
@@ -418,11 +567,13 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    let netq = Arc::new(NetQueue::new());
     let tx: Tx = Arc::new(Mutex::new(FrameTx {
         seq: 0,
         sent: 0,
         driver: false,
-        udp: None,
+        net: netq.clone(),
+        udp_up: false,
         bcast: None,
         batch: Vec::with_capacity(BATCH_MAX_BYTES),
         batch_frames: 0,
@@ -459,12 +610,19 @@ fn main() -> anyhow::Result<()> {
         radar_dropped: AtomicU32::new(0),
         radar_bad: AtomicU32::new(0),
         radar_identified: AtomicBool::new(false),
+        stack_audio: AtomicU32::new(0),
+        stack_radar: AtomicU32::new(0),
+        stack_cmd: AtomicU32::new(0),
+        stack_main: AtomicU32::new(0),
+        stack_net: AtomicU32::new(0),
     });
+    heap_mark("after console driver and shared state");
     send_hello(&tx, &shared, id);
 
     // --- audio: I2S0, BCLK 26, WS 25, DIN 33, no MCLK ---
     let i2s_cfg = StdConfig::new(
-        I2sChanConfig::default().dma_buffer_count(6).frames_per_buffer(I2S_READ_FRAMES as u32),
+        // 4 x 10 ms of DMA: the audio thread's longest pass (GCC-PHAT plus decimation) is about 15 ms.
+        I2sChanConfig::default().dma_buffer_count(4).frames_per_buffer(I2S_READ_FRAMES as u32),
         StdClkConfig::from_sample_rate_hz(SAMPLE_RATE),
         StdSlotConfig::philips_slot_default(DataBitWidth::Bits32, SlotMode::Stereo),
         StdGpioConfig::default(),
@@ -473,11 +631,12 @@ fn main() -> anyhow::Result<()> {
         I2sDriver::new_std_rx(p.i2s0, &i2s_cfg, p.pins.gpio26, p.pins.gpio33, AnyIOPin::none(), p.pins.gpio25)?;
     i2s.rx_enable()?;
     info!("i2s: 48 kHz, 32-bit Philips stereo, BCLK=26 WS=25 DIN=33");
+    heap_mark("after I2S driver");
     {
         let tx = tx.clone();
         let shared = shared.clone();
-        // 12 KB: the audio thread builds AudioChunk frames (about 2 KB) on its stack.
-        thread::Builder::new().name("audio".into()).stack_size(12288).spawn(move || audio_task(i2s, tx, shared))?;
+        // The audio thread builds AudioChunk frames (about 2 KB) on its stack; it peaked at 7.3 KB.
+        thread::Builder::new().name("audio".into()).stack_size(9216).spawn(move || audio_task(i2s, tx, shared))?;
     }
     if tx.lock().unwrap_or_else(|p| p.into_inner()).driver {
         let shared = shared.clone();
@@ -501,9 +660,14 @@ fn main() -> anyhow::Result<()> {
         let shared = shared.clone();
         thread::Builder::new()
             .name("radar".into())
-            .stack_size(8192)
+            .stack_size(6144) // peaked at 4.6 KB
             .spawn(move || radar_task(uart, out_pin, tx, shared, id))?;
     }
+    {
+        let shared = shared.clone();
+        thread::Builder::new().name("net-tx".into()).stack_size(4096).spawn(move || net_tx_task(netq, shared))?;
+    }
+    heap_mark("after radar UART and threads");
 
     // --- network: a boot is either Wi-Fi (normal) or BLE provisioning, never both (RAM) ---
     // BOOT (GPIO0) held at power-up forces a provisioning boot.
@@ -538,8 +702,9 @@ fn main() -> anyhow::Result<()> {
                     let started = cfg.map(|cfg| {
                         net::spawn(p.modem, sysloop, nvs, cfg, move |sock| {
                             let mut g = txp.lock().unwrap_or_else(|e| e.into_inner());
-                            g.flush(); // whatever was batched for the old socket goes (or fails) there
-                            g.udp = sock;
+                            g.flush(); // the batch was for the old socket; `set_socket` drops it
+                            g.udp_up = sock.is_some();
+                            g.net.set_socket(sock);
                         })
                     });
                     match started {
@@ -626,6 +791,17 @@ fn main() -> anyhow::Result<()> {
         }
         send_hello(&tx, &shared, id);
         send(&tx, net_stats(&shared));
+        stack_mark(&shared.stack_main);
+        // SAFETY: plain getter.
+        let largest = unsafe { sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_8BIT) };
+        info!(
+            "mem: largest free block {largest}, least free stack (bytes) audio {} radar {} cmd {} main {} net-tx {}",
+            shared.stack_audio.load(Ordering::Relaxed),
+            shared.stack_radar.load(Ordering::Relaxed),
+            shared.stack_cmd.load(Ordering::Relaxed),
+            shared.stack_main.load(Ordering::Relaxed),
+            shared.stack_net.load(Ordering::Relaxed),
+        );
         let sent = tx.lock().unwrap_or_else(|p| p.into_inner()).sent;
         let t = now_us();
         let window_us = (t - last).max(1) as f32;
@@ -651,7 +827,7 @@ fn main() -> anyhow::Result<()> {
             );
         }
         info!(
-            "net: {} rssi {} dBm ps {} datagrams={} frames={} udp_dropped={} ({} frames, last errno {}) connects={}",
+            "net: {} rssi {} dBm ps {} datagrams={} frames={} udp_dropped={} ({} frames, last errno {}) retries={} connects={}",
             if net::UP.load(Ordering::Relaxed) { "up" } else { "down" },
             net::RSSI.load(Ordering::Relaxed),
             net::ps_mode(),
@@ -660,6 +836,7 @@ fn main() -> anyhow::Result<()> {
             net::UDP_DROPPED.load(Ordering::Relaxed),
             net::UDP_DROPPED_FRAMES.load(Ordering::Relaxed),
             net::UDP_LAST_ERRNO.load(Ordering::Relaxed) as i32,
+            net::UDP_RETRIES.load(Ordering::Relaxed),
             net::CONNECTS.load(Ordering::Relaxed),
         );
         info!(
@@ -799,7 +976,13 @@ fn audio_task(mut i2s: I2sDriver<'static, I2sRx>, tx: Tx, shared: Arc<Shared>) {
     let timeout = TickType::new_millis(1000).ticks();
     let mut raw = RawStream::new();
     let mut probe: Option<(MicProbe, u32)> = None;
+    heap_mark("audio thread: after DOA and buffers");
+    let mut reads = 0u32;
     loop {
+        reads = reads.wrapping_add(1);
+        if reads % 512 == 0 {
+            stack_mark(&shared.stack_audio);
+        }
         match i2s.read(&mut buf, timeout) {
             Ok(n) => {
                 if shared.probe_req.swap(false, Ordering::Relaxed) {
@@ -1018,6 +1201,7 @@ fn cmd_task(shared: Arc<Shared>, baud: u32) {
     let mut buf = [0u8; 64];
     let mut warned_baud = false;
     loop {
+        stack_mark(&shared.stack_cmd);
         // SAFETY: driver installed on CONSOLE_UART; buf is valid for its length.
         let n = unsafe {
             sys::uart_read_bytes(CONSOLE_UART, buf.as_mut_ptr().cast(), buf.len() as u32, TickType::new_millis(100).ticks())
@@ -1105,6 +1289,7 @@ fn radar_task(uart: UartDriver<'static>, out_pin: PinDriver<'static, Input>, tx:
     let mut buf = [0u8; 128];
 
     loop {
+        stack_mark(&shared.stack_radar);
         if !identified && last_identify.is_none_or(|t| t.elapsed() >= RADAR_IDENTIFY_RETRY) {
             last_identify = Some(Instant::now());
             if let Some(v) = identify(&uart, &mut parser) {

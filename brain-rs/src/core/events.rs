@@ -24,13 +24,21 @@ pub struct StationWifi {
     /// UDP datagrams sent / frames inside them (frames are batched).
     pub datagrams: u32,
     pub frames: u32,
-    /// Datagrams whose send failed at the station / frames inside them.
+    /// Datagrams the station gave up on (sends kept failing, or its send queue was full) / their frames.
     pub dropped: u32,
     pub dropped_frames: u32,
-    /// errno of the last failed send (12 = ENOMEM: the Wi-Fi TX queue was full).
+    /// errno of the last failed send (12 = ENOMEM: no Wi-Fi TX buffer free).
     pub last_errno: i32,
     /// Audio chunks the station dropped before sending.
     pub chunks_dropped: u32,
+    /// Sends retried after a transient failure.
+    #[serde(default)]
+    pub retries: u32,
+    /// Station free heap now / lowest since its boot, bytes.
+    #[serde(default)]
+    pub heap_free: u32,
+    #[serde(default)]
+    pub heap_min: u32,
 }
 
 #[derive(Clone)]

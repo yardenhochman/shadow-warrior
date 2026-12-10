@@ -197,7 +197,8 @@ pub struct NetStats {
     /// Datagrams sent / frames inside them.
     pub udp_datagrams: u32,
     pub udp_frames: u32,
-    /// Datagrams whose send failed (e.g. ENOMEM: the Wi-Fi TX queue was full) / frames inside them.
+    /// Datagrams the station gave up on / frames inside them: the send kept failing (e.g. ENOMEM, the
+    /// Wi-Fi TX buffers stayed full) until the datagram was too old, or the send queue was full.
     pub udp_dropped: u32,
     pub udp_dropped_frames: u32,
     /// errno of the last failed send (0 = none yet).
@@ -206,6 +207,11 @@ pub struct NetStats {
     pub chunks_dropped: u32,
     /// Wi-Fi (re)connections since boot.
     pub connects: u32,
+    /// Sends that failed for lack of buffers and were tried again (each retry counts).
+    pub udp_retries: u32,
+    /// Free heap now / lowest since boot, bytes.
+    pub heap_free: u32,
+    pub heap_min: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -573,6 +579,9 @@ mod tests {
                     udp_last_errno: 12,
                     chunks_dropped: 3,
                     connects: 1,
+                    udp_retries: 9,
+                    heap_free: 40_000,
+                    heap_min: 1_200,
                 }),
             },
         ]

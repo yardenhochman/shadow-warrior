@@ -108,9 +108,16 @@ impl Fft {
     }
 
     /// Forward transform in place, `X[k] = sum x[n] exp(-2 pi i k n / N)` (unscaled).
+    ///
+    /// `x.len()` may be the plan size or any smaller power of two (at least 4): the per-stage twiddle
+    /// table of a smaller size is a prefix of this one, and its bit reversal is every `n / len`-th entry
+    /// of this one (`rev_{b-j}(i) = rev_b(i << j)`), so one plan serves every size up to `n` (GCC-PHAT
+    /// runs its N/2 inverse on the N plan instead of keeping a second table set).
     pub fn forward(&self, x: &mut [C32]) {
-        assert_eq!(x.len(), self.n);
-        for (i, &r) in self.rev.iter().enumerate() {
+        let m = x.len();
+        assert!(m.is_power_of_two() && (4..=self.n).contains(&m), "FFT input must be a power of two, 4..=plan size");
+        let stride = self.n / m;
+        for (i, &r) in self.rev.iter().step_by(stride).enumerate() {
             let r = r as usize;
             if r > i {
                 x.swap(i, r);
@@ -131,7 +138,7 @@ impl Fft {
             p[3] = a1 - b1;
         }
         let mut half = 4;
-        while half < self.n {
+        while half < m {
             let tw = &self.tw[half..2 * half];
             for block in x.chunks_exact_mut(2 * half) {
                 let (lo, hi) = block.split_at_mut(half);
@@ -218,6 +225,22 @@ mod tests {
         for (a, b) in x.iter().zip(&y) {
             let b = b.scale(1.0 / n as f32);
             assert!((*a - b).norm_sqr().sqrt() < 1e-5, "{a:?} vs {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_large_plan_runs_smaller_sizes_bit_for_bit() {
+        let big = Fft::new(2048);
+        for n in [4, 8, 64, 1024, 2048] {
+            let x = signal(n);
+            let mut want = x.clone();
+            Fft::new(n).forward(&mut want);
+            let mut got = x.clone();
+            big.forward(&mut got);
+            assert_eq!(got, want, "n={n}");
+            Fft::new(n).inverse_unscaled(&mut want);
+            big.inverse_unscaled(&mut got);
+            assert_eq!(got, want, "inverse n={n}");
         }
     }
 

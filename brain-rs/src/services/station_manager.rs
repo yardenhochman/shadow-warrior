@@ -275,11 +275,13 @@ impl StationState {
                 if dropped > 0 {
                     warn!(
                         "Station Wi-Fi: {dropped} of {} datagrams ({dropped_frames} frames) failed to send at the station \
-                         (errno {}), rssi {} dBm, power save {}",
+                         (errno {}), rssi {} dBm, power save {}, heap free {} (min {})",
                         datagrams + dropped,
                         n.udp_last_errno,
                         n.rssi_dbm,
-                        n.ps_mode
+                        n.ps_mode,
+                        n.heap_free,
+                        n.heap_min
                     );
                 } else {
                     debug!("Station Wi-Fi: {datagrams} datagrams ({frames} frames), rssi {} dBm, power save {}", n.rssi_dbm, n.ps_mode);
@@ -295,6 +297,9 @@ impl StationState {
                         dropped_frames: n.udp_dropped_frames,
                         last_errno: n.udp_last_errno,
                         chunks_dropped: n.chunks_dropped,
+                        retries: n.udp_retries,
+                        heap_free: n.heap_free,
+                        heap_min: n.heap_min,
                     },
                 }));
             }
@@ -826,6 +831,9 @@ mod tests {
                 udp_last_errno: 12,
                 chunks_dropped: 0,
                 connects: 1,
+                udp_retries: 7,
+                heap_free: 60_000,
+                heap_min: 50_000,
             })
         };
         let wifi = |o: &[Out]| match &events(o)[..] {
@@ -834,6 +842,7 @@ mod tests {
         };
         let w = wifi(&st.on_frame(env(1, ns(100, 0)), t));
         assert_eq!((w.datagrams, w.dropped, w.rssi_dbm, w.last_errno), (100, 0, -60, 12));
+        assert_eq!((w.retries, w.heap_free, w.heap_min), (7, 60_000, 50_000));
         let w = wifi(&st.on_frame(env(2, ns(150, 4)), t));
         assert_eq!((w.dropped, w.dropped_frames), (4, 12));
         // the station rebooted: counters start again, no underflow

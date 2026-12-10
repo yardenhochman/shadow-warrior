@@ -48,6 +48,9 @@ fn main() {
             udp_last_errno: -12,
             chunks_dropped: 0,
             connects: 1,
+            udp_retries: 9,
+            heap_free: 40_000,
+            heap_min: 1_200,
         }),
     ];
     let mut out = std::io::stdout().lock();

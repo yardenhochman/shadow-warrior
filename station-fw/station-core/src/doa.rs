@@ -95,18 +95,16 @@ pub struct Estimate {
     pub confidence: f32,
 }
 
-/// GCC-PHAT engine with its FFT plans and scratch buffers (about 50 KB on the heap).
+/// GCC-PHAT engine with its FFT plan and scratch buffers (about 44 KB on the heap).
+///
+/// Scratch is shared between steps that never overlap, to keep the station's heap free: `corr` holds
+/// |G|^2 per bin while the spectrum is weighted (it is written with the correlation only later), and the
+/// median runs in place on `corr` once the peak is found. The N/2 inverse runs on the N plan.
 pub struct GccPhat {
     fft: Fft,
-    /// Half-size plan for the real-output inverse transform.
-    ifft_half: Fft,
     buf: Vec<C32>,
-    /// |G|^2 per bin.
-    pow: Vec<f32>,
-    /// Correlation `r[tau]`, `tau mod NFFT`.
+    /// Correlation `r[tau]`, `tau mod NFFT` (|G|^2 per bin before that; |r| after the peak search).
     corr: Vec<f32>,
-    /// |r| as f32 bits (same order as the floats, since they are >= 0), for the median.
-    ranks: Vec<u32>,
     k_lo: usize,
     k_hi: usize,
     search: usize,
@@ -122,11 +120,8 @@ impl GccPhat {
             (libm::ceilf(cfg.max_lag_samples() + libm::fabsf(cfg.lag_bias_samples)) as usize + 1).min(FRAME_LEN - 2);
         Self {
             fft: Fft::new(NFFT),
-            ifft_half: Fft::new(NFFT / 2),
             buf: vec![C32::ZERO; NFFT],
-            pow: vec![0.0; NFFT / 2],
             corr: vec![0.0; NFFT],
-            ranks: vec![0; 2 * FRAME_LEN - 1],
             k_lo,
             k_hi,
             search,
@@ -143,10 +138,10 @@ impl GccPhat {
         assert!(l.len() == FRAME_LEN && r.len() == FRAME_LEN);
         load_input(&mut self.buf, l, r);
         self.fft.forward(&mut self.buf);
-        phat_cross_spectrum(&mut self.buf, &mut self.pow, self.k_lo, self.k_hi);
-        real_inverse(&self.ifft_half, self.fft.half_twiddles(), &mut self.buf, &mut self.corr);
+        phat_cross_spectrum(&mut self.buf, &mut self.corr[..NFFT / 2], self.k_lo, self.k_hi);
+        real_inverse(&self.fft, &mut self.buf, &mut self.corr);
         let (best, peak, frac) = find_peak(&self.corr, self.search);
-        let med = median_abs_corr(&self.corr, &mut self.ranks);
+        let med = median_abs_corr_in_place(&mut self.corr);
         let confidence = if peak > 0.0 { peak / med.max(f32::MIN_POSITIVE) } else { 0.0 };
         Estimate { raw_lag: best as f32 + frac, confidence }
     }
@@ -211,9 +206,10 @@ fn phat_cross_spectrum(buf: &mut [C32], pow: &mut [f32], k_lo: usize, k_hi: usiz
 /// O = (G[k] - G[k+N/2]) W^-k / 2, W = exp(-2 pi i / N); then z = IFFT(Z) holds
 /// the even samples in `re` and the odd ones in `im`. `out[t]` is N/2 times the
 /// true inverse (scale does not matter for the peak or the confidence ratio).
-/// `g` is overwritten; `tw[k] = W^k` for k < N/2.
+/// `g` is overwritten; `fft` is the N-point plan (its N/2 transform and `W^k` table are used).
 #[inline(never)]
-fn real_inverse(half: &Fft, tw: &[C32], g: &mut [C32], out: &mut [f32]) {
+fn real_inverse(fft: &Fft, g: &mut [C32], out: &mut [f32]) {
+    let tw = fft.half_twiddles();
     let m = g.len() / 2;
     let (lo, hi) = g.split_at_mut(m);
     for ((a, b), w) in lo.iter_mut().zip(hi.iter()).zip(tw) {
@@ -221,7 +217,7 @@ fn real_inverse(half: &Fft, tw: &[C32], g: &mut [C32], out: &mut [f32]) {
         let o = ((*a - *b) * w.conj()).scale(0.5);
         *a = C32::new(e.re - o.im, e.im + o.re);
     }
-    half.inverse_unscaled(lo);
+    fft.inverse_unscaled(lo);
     for (pair, z) in out.chunks_exact_mut(2).zip(lo.iter()) {
         pair[0] = z.re;
         pair[1] = z.im;
@@ -252,25 +248,24 @@ fn find_peak(corr: &[f32], search: usize) -> (isize, f32, f32) {
     (best, peak, frac)
 }
 
-/// Median |r| over every lag a `FRAME_LEN` frame can produce (-(FRAME_LEN-1)..FRAME_LEN).
+/// Median |r| over every lag a `FRAME_LEN` frame can produce (-(FRAME_LEN-1)..FRAME_LEN), computed in
+/// place: `corr` (length `2 * FRAME_LEN`) is overwritten.
 ///
-/// `ranks.len()` is `2 * FRAME_LEN - 1`. The split point is derived from that
-/// runtime length on purpose: loops with a constant trip count of 1024 here made
-/// the Xtensa LLVM backend (esp toolchain rustc 1.90.0.0) abort with "Cannot select:
-/// i32 = Constant<-4096>"; the same happened in `load_input`.
+/// The one impossible lag (`FRAME_LEN`, the middle entry) is moved to the end and left out. |r| is
+/// compared as f32 bits, which orders non-negative floats like the floats themselves. Lengths come
+/// from the slice at runtime on purpose: loops with a constant trip count of 1024 here made the Xtensa
+/// LLVM backend (esp toolchain rustc 1.90.0.0) abort with "Cannot select: i32 = Constant<-4096>"; the
+/// same happened in `load_input`.
 #[inline(never)]
-fn median_abs_corr(corr: &[f32], ranks: &mut [u32]) -> f32 {
+fn median_abs_corr_in_place(corr: &mut [f32]) -> f32 {
     let n = corr.len();
-    let half = ranks.len() / 2 + 1;
-    let (pos, neg) = ranks.split_at_mut(half);
-    for (o, v) in pos.iter_mut().zip(&corr[..half]) {
-        *o = libm::fabsf(*v).to_bits();
+    corr.swap(n / 2, n - 1);
+    let lags = &mut corr[..n - 1];
+    for v in lags.iter_mut() {
+        *v = libm::fabsf(*v);
     }
-    for (o, v) in neg.iter_mut().zip(&corr[n + 1 - half..]) {
-        *o = libm::fabsf(*v).to_bits();
-    }
-    let mid = ranks.len() / 2;
-    f32::from_bits(*ranks.select_nth_unstable(mid).1)
+    let mid = lags.len() / 2;
+    *lags.select_nth_unstable_by_key(mid, |v| v.to_bits()).1
 }
 
 /// What happened to one frame.
@@ -496,7 +491,7 @@ mod tests {
         let mut spec: Vec<C32> = x.iter().map(|&v| C32::new(v, 0.0)).collect();
         f.forward(&mut spec);
         let mut out = std::vec![0f32; n];
-        real_inverse(&Fft::new(n / 2), f.half_twiddles(), &mut spec, &mut out);
+        real_inverse(&f, &mut spec, &mut out);
         for (a, b) in x.iter().zip(&out) {
             assert!((a * (n / 2) as f32 - b).abs() < 1e-3, "{a} vs {}", b / (n / 2) as f32);
         }

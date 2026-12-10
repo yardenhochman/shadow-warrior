@@ -32,7 +32,12 @@ CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
 # Wi-Fi memory: this station moves little traffic; keep RAM for BLE, DSP buffers and thread stacks.
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
-CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
+# TX buffers are allocated once at Wi-Fi start (8 x 1.6 KB) instead of up to 32 on demand from the heap:
+# on a weak link frames wait long in the TX queue, and dynamic buffers drained the heap to a few hundred
+# bytes (sends failed with ENOMEM). With static buffers a full queue is a retry (net-tx thread), not a
+# heap famine. ESP_WIFI_TX_BA_WIN must not exceed the static buffer count.
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER=y
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_TX_BA_WIN=6
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=16
 CONFIG_LWIP_MAX_UDP_PCBS=8
