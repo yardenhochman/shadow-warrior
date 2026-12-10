@@ -82,10 +82,23 @@ fn run_frames(
     preset: Option<PresetId>,
     controllers: &[Vec<ColumnLayout>],
     beat: Option<&BeatSource>,
-    mut each: impl FnMut(usize, usize, &[u8]),
+    each: impl FnMut(usize, usize, &[u8]),
 ) {
     let list: Vec<PresetId> = preset.into_iter().collect();
     let sel = Arc::new(PresetSelector::with_rng(list.clone(), list, None, rand::rngs::StdRng::seed_from_u64(1)));
+    run_frames_sel(s, led, state, sel, controllers, beat, each);
+}
+
+/// [`run_frames`] with a given preset selector (its enabled lists and FIGHT look).
+fn run_frames_sel(
+    s: serde_json::Value,
+    led: &LedConfig,
+    state: ArenaState,
+    sel: Arc<PresetSelector>,
+    controllers: &[Vec<ColumnLayout>],
+    beat: Option<&BeatSource>,
+    mut each: impl FnMut(usize, usize, &[u8]),
+) {
     let mut scene = Scene::with_presets(state, led, sel);
     if let Some(source) = beat_for(led, state, beat) {
         scene.set_beat(source, led);
@@ -265,4 +278,117 @@ fn punches_boost_the_beat_layer() {
         sum
     };
     assert!(lit_sum(true) > lit_sum(false));
+}
+
+/// The checked-in golden hash of one case ("fight neon_dojo", ...).
+fn golden_line(key: &str) -> String {
+    let golden = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("led/testdata/golden.txt")).unwrap();
+    golden.lines().find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix(' ')).map(str::to_string)).unwrap_or_else(|| panic!("no golden line {key}"))
+}
+
+/// Hash of the script through a selector with these enabled lists and `led.fight_look` (the golden's look: older SHOUT, old punch).
+fn run_look(state: ArenaState, shout: &[PresetId], fight: &[PresetId], look: &str, sig: bool) -> String {
+    let base = LedConfig { shout_lab_look: false, heavy_signatures: sig, fight_look: look.to_string(), ..old_punch() };
+    let sel = Arc::new(
+        PresetSelector::with_rng(shout.to_vec(), fight.to_vec(), None, rand::rngs::StdRng::seed_from_u64(1))
+            .with_fight_look(crate::led::presets::parse_fight_look(&base.fight_look)),
+    );
+    let s = if sig {
+        serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("led/testdata/signatures.json")).unwrap()).unwrap()
+    } else {
+        script()
+    };
+    let mut h = 0x811c_9dc5u32;
+    run_frames_sel(s, &base, state, sel, &columns(), None, |_, _, rgb| fnv(&mut h, rgb));
+    format!("{h:08x}")
+}
+
+/// `led.fight_look` (Yarden 10.12, the simulator's saved Fight look): FIGHT is drawn in that preset byte for byte as a fight the
+/// picker gave that preset (the golden lines, which the simulator's wasm also checks: test/led_parity.mjs, and its fightPin draws
+/// FIGHT with exactly that renderer preset: test/fight_pin.mjs), whatever the enabled list says; SHOUT never sees it.
+#[test]
+fn fight_look_draws_fight_in_its_preset_as_the_golden_frames() {
+    let all = PresetId::ALL.to_vec();
+    for p in PresetId::ALL {
+        // every preset enabled: the picker enters inferno, the strip shows the look
+        assert_eq!(run_look(ArenaState::Fight, &all, &all, p.name(), false), golden_line(&format!("fight {}", p.name())), "fight look {}", p.name());
+        assert_eq!(run_look(ArenaState::Fight, &all, &all, p.name(), true), golden_line(&format!("fight {} heavy-signatures", p.name())), "fight look {} with heavy signatures", p.name());
+        // an empty fight list (the classic ember fight) still shows the look, as the sim's fightPin over the classic pin
+        assert_eq!(run_look(ArenaState::Fight, &all, &[], p.name(), false), golden_line(&format!("fight {}", p.name())), "fight look {} over the classic list", p.name());
+        // SHOUT is the picker's, with or without a fight look
+        assert_eq!(run_look(ArenaState::Shout, &[PresetId::Storm], &all, p.name(), false), golden_line("shout storm"), "SHOUT ignores fight look {}", p.name());
+    }
+    assert_eq!(run_look(ArenaState::Fight, &all, &all, "classic", false), golden_line("fight classic"), "classic = the ember fight");
+    assert_eq!(run_look(ArenaState::Fight, &all, &all, " Neon ", false), golden_line("fight neon_dojo"), "names match loosely, as the lists");
+    // none or an unknown name: the picker's fight, byte-identical to before the key existed
+    for none in ["", "nope"] {
+        assert_eq!(run_look(ArenaState::Fight, &all, &all, none, false), golden_line("fight inferno"), "fight look {none:?}: the picker's inferno");
+        assert_eq!(run_look(ArenaState::Fight, &[PresetId::IceGhost], &[PresetId::IceGhost], none, false), golden_line("fight ice_ghost"));
+        assert_eq!(run_look(ArenaState::Fight, &[], &[], none, false), golden_line("fight classic"));
+    }
+}
+
+/// The station's real path: `PresetSelector::from_config` of the default config (and of config.yaml, the seed) draws FIGHT in neon_dojo.
+#[test]
+fn the_default_config_draws_fight_in_neon_dojo() {
+    let d = LedConfig::default();
+    assert_eq!(d.fight_look, "neon_dojo", "Yarden 10.12: the punch stage in Neon dojo by default");
+    let yaml = crate::config::Config::load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("config.yaml"), &[]).unwrap();
+    assert_eq!(yaml.led.fight_look, "neon_dojo", "config.yaml says it too");
+    for led in [d.clone(), yaml.led.clone()] {
+        let sel = PresetSelector::from_config(&led, None);
+        assert_eq!(sel.fight_look(), Some(Some(PresetId::NeonDojo)));
+        let led = LedConfig { shout_lab_look: false, ..with_old_punch(&led) };
+        let mut h = 0x811c_9dc5u32;
+        run_frames_sel(script(), &led, ArenaState::Fight, Arc::new(PresetSelector::from_config(&led, None)), &columns(), None, |_, _, rgb| fnv(&mut h, rgb));
+        assert_eq!(format!("{h:08x}"), golden_line("fight neon_dojo"));
+    }
+    // and with the key emptied the station's fight is the picker's inferno again, byte for byte
+    let off = LedConfig { shout_lab_look: false, fight_look: String::new(), ..old_punch() };
+    let mut h = 0x811c_9dc5u32;
+    run_frames_sel(script(), &off, ArenaState::Fight, Arc::new(PresetSelector::from_config(&off, None)), &columns(), None, |_, _, rgb| fnv(&mut h, rgb));
+    assert_eq!(format!("{h:08x}"), golden_line("fight inferno"));
+}
+
+/// Everything around the FIGHT stage goes on as without the look (the sim's fightBase): the picker's current preset and its event,
+/// the COOLDOWN colour, the API's `fight`; a forced preset or a full bar does not cut a fight in its own look; the API reports it.
+#[test]
+fn fight_look_leaves_the_picker_cooldown_and_api_as_without_it() {
+    let bus: SharedEventBus = Arc::new(EventBus::new(64));
+    let mut rx = bus.subscribe();
+    let led = LedConfig::default();
+    let sel = Arc::new(PresetSelector::from_config(&led, Some(bus.clone())));
+    let mut fight = Scene::with_presets(ArenaState::Fight, &led, sel.clone());
+    assert_eq!(fight.active(), Some(PresetId::NeonDojo), "the strip shows the look");
+    assert_eq!(sel.current(crate::led::presets::Mode::Fight), Some(PresetId::Inferno), "the picker entered inferno as always");
+    let mut events = Vec::new();
+    while let Some(e) = rx.try_recv() {
+        if let Event::PresetChanged { mode, preset } = e {
+            events.push((mode, preset));
+        }
+    }
+    assert_eq!(events, vec![("fight".to_string(), "inferno".to_string())], "PresetChanged is the picker's, as without the look");
+    // a forced preset (dashboard / API) and a full bar do not cut it
+    sel.force(crate::led::presets::Mode::Fight, PresetId::Storm);
+    fight.begin_frame(0.033);
+    assert_eq!(fight.active(), Some(PresetId::NeonDojo), "a fight in its own look is never cut");
+    assert_eq!((sel.current(crate::led::presets::Mode::Fight), sel.fight_look()), (Some(PresetId::Storm), Some(Some(PresetId::NeonDojo))));
+    // COOLDOWN fades in the colour of the picker's fight preset, exactly as without the look
+    let fresh = Arc::new(PresetSelector::from_config(&led, None));
+    let _ = Scene::with_presets(ArenaState::Fight, &led, fresh.clone());
+    let plain = Arc::new(PresetSelector::from_config(&LedConfig { fight_look: String::new(), ..led.clone() }, None));
+    let _ = Scene::with_presets(ArenaState::Fight, &led, plain.clone());
+    let colour = |sel: Arc<PresetSelector>| match Scene::with_presets(ArenaState::Cooldown, &led, sel) {
+        Scene::Cooldown { colour, .. } => colour,
+        _ => unreachable!(),
+    };
+    assert_eq!(colour(fresh), colour(plain.clone()));
+    assert_eq!(colour(plain), shadow_warrior_led::cooldown::scene_colour(Some(PresetId::Inferno)));
+    assert_ne!(shadow_warrior_led::cooldown::scene_colour(Some(PresetId::Inferno)), shadow_warrior_led::cooldown::scene_colour(Some(PresetId::NeonDojo)), "the check above can tell them apart");
+    // SHOUT never shows it
+    let mut shout = Scene::with_presets(ArenaState::Shout, &led, Arc::new(PresetSelector::with_rng(vec![PresetId::Storm], PresetId::ALL.to_vec(), None, rand::rngs::StdRng::seed_from_u64(2)).with_fight_look(Some(Some(PresetId::NeonDojo)))));
+    shout.begin_frame(0.033);
+    assert_eq!(shout.active(), Some(PresetId::Storm));
+    assert_eq!(crate::led::presets::parse_fight_look("classic"), Some(None));
+    assert_eq!(crate::led::presets::parse_fight_look("bogus"), None);
 }

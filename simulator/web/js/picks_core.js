@@ -54,6 +54,6 @@ const GROUP_NAME = { cfg: 'setting', ctl: 'switch', str: 'strength', vol: 'volum
 export const groupName = (g) => GROUP_NAME[g] || g;
 /** One line for a change list: "setting beat_dance: 5 -> 2". */
 export function changeLine(c) {
-  const f = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : v == null ? 'default' : typeof v === 'number' ? String(Math.round(v * 1000) / 1000) : v);
+  const f = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : v == null ? 'default' : v === '' ? 'none' : typeof v === 'number' ? String(Math.round(v * 1000) / 1000) : v);
   return `${groupName(c.group)} ${c.key}: ${f(c.from)} → ${f(c.to)}`;
 }

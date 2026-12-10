@@ -448,7 +448,7 @@ fn shout_level_events_feed_the_next_frame() {
 #[test]
 fn presets_pick_on_entry_switch_on_fight_bar_full_and_can_be_forced() {
     let bus = Arc::new(crate::core::EventBus::new(64));
-    let led = LedConfig::default();
+    let led = LedConfig { fight_look: String::new(), ..LedConfig::default() }; // the picker's presets (no FIGHT look: its own test below)
     let sel = Arc::new(PresetSelector::from_config(&led, Some(bus.clone())));
     let mut rx = bus.subscribe();
     let mut scene = Scene::with_presets(ArenaState::Fight, &led, sel.clone());

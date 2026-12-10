@@ -71,6 +71,12 @@ pub struct LedConfig {
     /// Presets that may be picked when FIGHT starts and when the fight bar fills. Default all;
     /// an empty list keeps the classic ember fight look.
     pub fight_presets: Vec<String>,
+    /// FIGHT look (Yarden 10.12: "the punch stage Neon dojo: let's save it"): the preset the FIGHT stage is drawn in, whatever
+    /// `fight_presets` picks. The picker goes on as without it, so the COOLDOWN colour, `led_presets.fight` and every other stage
+    /// are what they would be without this key; a running fight is never cut (also not by `POST /api/led/preset`). A preset name,
+    /// `classic` (the ember fight), or `""` = none (the picker's preset). Default `neon_dojo`, the simulator's saved
+    /// `prefs.fightLook` (picks.json; "Save my picks" writes this key). An unknown name is logged and treated as `""`.
+    pub fight_look: String,
     /// Heavy punches (power >= 75) draw one of the six heavy signatures (THUNDER, GOLD RUSH,
     /// SHATTER, STROBE, SPLIT, SUPERNOVA) in every preset and in the classic fight. Off by default
     /// (event freeze until 2026-12-09; docs/LEDS.md "Heavy signatures").
@@ -245,6 +251,7 @@ impl Default for LedConfig {
             shout_electric: 1.0,
             shout_presets: crate::led::presets::all_names(),
             fight_presets: crate::led::presets::all_names(),
+            fight_look: "neon_dojo".into(),
             heavy_signatures: false,
             fight_ambient: false,
             strong_echoes: 3,

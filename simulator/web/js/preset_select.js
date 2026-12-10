@@ -81,10 +81,15 @@ export function initPresetSelect(opts) {
       pinLocal(v);
     };
   }
+  /** The FIGHT look here (local page, or the engine running this page): BrainLeds reads it at the next FIGHT entry; kept in prefs.fightLook (a pick since 10.12). */
+  function fightLocal(v) {
+    brainLeds.setFightPin(v);
+    prefs.fightLook = brainLeds.fightPin ?? ''; savePrefs(); showFight(prefs.fightLook);
+  }
   if (fightSel) fightSel.onchange = () => {
     const v = fightSel.value, r = remote();
     if (r) { r.cmd({ cmd: 'preset', fight: v }); return; }
-    brainLeds.setFightPin(v); log(`LED fight look: ${v ? `${presetLabel(v)} from the next FIGHT` : 'as the preset'}`, 'ignored'); refresh();
+    fightLocal(v); log(`LED fight look: ${v ? `${presetLabel(v)} from the next FIGHT` : 'as the preset'}`, 'ignored'); refresh();
   };
   for (const id of ['brainNext', 'presetNextCtl']) {
     const b = $(id); if (!b) continue;
@@ -95,6 +100,7 @@ export function initPresetSelect(opts) {
     };
   }
   showPin(valid.has(prefs.brainPreset) ? prefs.brainPreset : 'random');
+  showFight(brainLeds.fightPin ?? '');
   setInterval(refresh, 250);
   refresh();
 
@@ -102,11 +108,11 @@ export function initPresetSelect(opts) {
     refresh,
     /**
      * The engine's 'preset' command: {pin: 'random' | 'classic' | <name>} or {next: true}, and {fight: <name> | 'classic' | '' | null} for the FIGHT look only
-     * (live-only, read at the next FIGHT entry; '' / null clears it). `fight` may come alone or with a pin.
+     * (read at the next FIGHT entry, kept in prefs.fightLook and saved with the picks; '' / null clears it). `fight` may come alone or with a pin.
      */
     engineCmd(m) {
       if ('fight' in m) {
-        brainLeds.setFightPin(m.fight); showFight(brainLeds.fightPin ?? '');
+        fightLocal(m.fight);
         log(`LED fight look${' (remote)'}: ${brainLeds.fightPin ? `${presetLabel(brainLeds.fightPin)} from the next FIGHT` : 'as the preset'}`, 'ignored');
         refresh();
         if (!('pin' in m) && !m.next) return;

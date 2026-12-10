@@ -440,7 +440,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 | Music | Fight music; mixer `music` | `ctl.sound.music`, `vol.music` | music.js (next track each fight) | on, 1 |
 | Track section | Music page sections | `music/segments.json` (not picks) | segments.js | whole track |
 | Preset | LED effect preset | `prefs.brainPreset` | brainleds.js `enter` | random |
-| Fight look | LED look of the punch stage only (select beside Next preset; websocket `{cmd:'preset', fight:'neon_dojo'}`, `''` clears) | live only, `engine_state.leds.fightPin` (not in picks, prefs or the profile) | brainleds.js `enter` / `setFightPin` | unset (the global pin or random) |
+| Fight look | LED look of the punch stage only (select beside Next preset; websocket `{cmd:'preset', fight:'neon_dojo'}`, `''` clears); the station: `led.fight_look` | `prefs.fightLook` (saved 10.12: neon_dojo; exported to `led.fight_look`), `engine_state.leds.fightPin` | brainleds.js `enter` / `setFightPin`; brain `PresetSelector::showing` | sim code: unset (the global pin or random); picks and brain: neon_dojo |
 
 **4. FIGHT**
 

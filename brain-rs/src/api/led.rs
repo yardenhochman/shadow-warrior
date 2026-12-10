@@ -11,6 +11,7 @@ pub fn status(sel: &PresetSelector) -> LedPresetsStatus {
     LedPresetsStatus {
         shout: sel.current(Mode::Shout).map(|p| p.name().to_string()),
         fight: sel.current(Mode::Fight).map(|p| p.name().to_string()),
+        fight_look: sel.fight_look().map(|l| l.map_or("classic", PresetId::name).to_string()),
         available: PresetId::ALL
             .iter()
             .map(|p| LedPresetInfo { name: p.name().to_string(), label: p.label().to_string() })
@@ -58,4 +59,24 @@ pub async fn set_preset(
         },
     }
     Json(ApiResponse::success(status(&sel)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::LedConfig;
+
+    /// `led_presets` says the FIGHT look next to the picker's fight preset (the COOLDOWN colour); no key without a look.
+    #[test]
+    fn status_reports_the_fight_look() {
+        let sel = PresetSelector::from_config(&LedConfig::default(), None);
+        sel.enter(Mode::Fight);
+        let st = status(&sel);
+        assert_eq!((st.fight.as_deref(), st.fight_look.as_deref()), (Some("inferno"), Some("neon_dojo")));
+        let classic = PresetSelector::from_config(&LedConfig { fight_look: "classic".into(), ..LedConfig::default() }, None);
+        assert_eq!(status(&classic).fight_look.as_deref(), Some("classic"));
+        let none = PresetSelector::from_config(&LedConfig { fight_look: String::new(), ..LedConfig::default() }, None);
+        let json = serde_json::to_value(status(&none)).unwrap();
+        assert!(json.get("fight_look").is_none(), "no key without a look: {json}");
+    }
 }

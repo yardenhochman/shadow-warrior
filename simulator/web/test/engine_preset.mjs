@@ -8,7 +8,7 @@
 // - the Controls "Preset idle, fight start and victory" switch (leds.moments, off by default) reaches the engine: IDLE then shows the
 //   pinned preset's idle look, FIGHT starts with its opening; off, IDLE is the idle glow again;
 // - the FIGHT look pin ({cmd:'preset', fight:'neon_dojo'}) shows in FIGHT only (SHOUT keeps the global pin), clearing ('') never cuts a running fight;
-// - the engine keeps the pin in its profile across a restart (the FIGHT look pin is live only and is not kept).
+// - the engine keeps the pin in its profile across a restart, and the FIGHT look as it was left (a pick since 10.12: here cleared, so it stays cleared).
 // Run (fake WLED on 127.0.0.3, your own port, the engine is started by this test):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port 8767 --host 127.0.0.1 --wled 127.0.0.3
 //   LIVE_URL=http://127.0.0.1:8767/ PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/engine_preset.mjs
@@ -149,7 +149,7 @@ try {
   const plain = await until(async () => { const l = await leds(); return l.state === 'IDLE' && l.moments === false ? l : null; }, 4000);
   check(plain && plain.moment === null && plain.preset === null, `moments off: IDLE is the idle glow (moment ${plain?.moment}, preset ${plain?.preset})`);
   check(!!await until(async () => /idle glow\. Neon dojo shows in SHOUT \/ FIGHT/.test(await r.evaluate(() => document.getElementById('presetNowCtl').textContent)), 3000), 'phone says the pin applies in SHOUT / FIGHT while idle');
-  // ---- the FIGHT look pin ({cmd:'preset', fight}): the punch stage only, live only (not in the profile)
+  // ---- the FIGHT look pin ({cmd:'preset', fight}): the punch stage only (kept in prefs.fightLook and the picks since 10.12: fight_look_picks_e2e.mjs)
   await cmd({ cmd: 'preset', pin: 'storm' }); await cmd({ cmd: 'preset', fight: 'neon_dojo' });
   check(!!await until(async () => { const l = await leds(); return l.pin === 'storm' && l.fightPin === 'neon_dojo'; }, 3000), 'fight look command: pin storm kept, fightPin neon_dojo reported');
   await keep('WARMING'); await cmd({ cmd: 'jump', state: 'WARMING' }); // the SHOUT stage is the arena's WARMING state
@@ -173,7 +173,7 @@ try {
   await stopEngine();
   const es1 = await startEngine();
   check(es1.leds.pin === 'neon_dojo', `engine restart keeps the pin: ${es1.leds.pin}`);
-  check(es1.leds.fightPin === null, 'the fight look is live only: not kept across the restart');
+  check(es1.leds.fightPin === null, 'the fight look cleared before the restart stays cleared (the profile\'s prefs.fightLook \'\')');
   const s = await status();
   check(s.engine.cmd_errors === 0, `bridge relayed ${s.engine.cmds} commands, ${s.engine.cmd_errors} errors`);
 } catch (e) {

@@ -91,11 +91,11 @@ class SaveAndCommit(unittest.TestCase):
     def test_roles_and_beat_mode_reach_the_brain_led_section(self):
         y = "led:\n  beat_dance: 2\n  drum_hits: 2\n  punch_base: \"base\"\n  punch_strong: \"strong\"\n  punch_barfull: \"explosion\"\nsound:\n"
         # Yarden's current picks (drum_hits 2) and the default roles: nothing to write
-        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"beat_dance": 2, "drum_hits": 2}}))
+        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"beat_dance": 2, "drum_hits": 2}, "prefs": {"fightLook": "neon_dojo"}}))
         self.assertEqual(out, y)
         self.assertEqual(touched, [])
         # roles picked in the gallery, drums back to the sim default (0)
-        p = {"prefs": {"fxBase": "base_white", "fxrole:sig:thunder": "strong", "fxrole:strong": "off", "fxrole:pulse": "barfull", "fxrole:bad id": "strong"}}
+        p = {"prefs": {"fightLook": "neon_dojo", "fxBase": "base_white", "fxrole:sig:thunder": "strong", "fxrole:strong": "off", "fxrole:pulse": "barfull", "fxrole:bad id": "strong"}}
         out, touched = picks.edit_yaml(y, picks.brain_pick_entries(p))
         self.assertIn('punch_base: "base_white"  # my pick (default "base")', out)
         self.assertIn('punch_strong: "sig:thunder"', out)
@@ -104,19 +104,36 @@ class SaveAndCommit(unittest.TestCase):
         self.assertNotIn("bad id", out)
         self.assertEqual(sorted(touched), ["led.drum_hits", "led.punch_barfull", "led.punch_base", "led.punch_strong"])
         # every strong accent off: an empty role
-        out, _ = picks.edit_yaml(y, picks.brain_pick_entries({"prefs": {"fxrole:strong": "off"}}))
+        out, _ = picks.edit_yaml(y, picks.brain_pick_entries({"prefs": {"fightLook": "neon_dojo", "fxrole:strong": "off"}}))
         self.assertIn('punch_strong: ""', out)
+
+    def test_fight_look_reaches_the_brain_led_section(self):
+        # Yarden 10.12: the Fight look is a pick (prefs.fightLook); the brain's led.fight_look default is "neon_dojo"
+        y = 'led:\n  fight_look: "neon_dojo"          # FIGHT only\n  drum_hits: 2\n'
+        same = {"cfg": {"drum_hits": 2}, "prefs": {"fightLook": "neon_dojo"}}
+        self.assertEqual(picks.edit_yaml(y, picks.brain_pick_entries(same)), (y, []), "neon_dojo picked = the brain default: nothing to write")
+        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"drum_hits": 2}, "prefs": {"fightLook": "storm"}}))
+        self.assertIn('  fight_look: "storm"          # my pick (default "neon_dojo"); FIGHT only', out)
+        self.assertEqual(touched, ["led.fight_look"])
+        # cleared in the sim ('' = as the preset, the sim default: no key in the picks): the station draws the picker's fight too
+        cleared, _ = picks.edit_yaml(out, picks.brain_pick_entries({"cfg": {"drum_hits": 2}}))
+        self.assertIn('  fight_look: ""          # my pick (default "neon_dojo"); FIGHT only', cleared)
+        # a bad value never reaches the YAML as is
+        bad, _ = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"drum_hits": 2}, "prefs": {"fightLook": 'x" : y'}}))
+        self.assertIn('  fight_look: ""', bad)
+        back, _ = picks.edit_yaml(out, picks.brain_pick_entries(same))
+        self.assertEqual(back, y, "back at neon_dojo: the original line returns")
 
     def test_festive_from_power_reaches_the_brain_arena_section(self):
         y = "arena:\n  festive_from_power: 40           # from this power\n  timing_fall_sec: 1\nled:\n  drum_hits: 2\n"
-        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"festive_from_power": 40, "drum_hits": 2}}))
+        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"festive_from_power": 40, "drum_hits": 2}, "prefs": {"fightLook": "neon_dojo"}}))
         self.assertEqual((out, touched), (y, []), "the default: nothing to write")
-        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"festive_from_power": 35, "drum_hits": 2}}))
+        out, touched = picks.edit_yaml(y, picks.brain_pick_entries({"cfg": {"festive_from_power": 35, "drum_hits": 2}, "prefs": {"fightLook": "neon_dojo"}}))
         self.assertIn("  festive_from_power: 35           # my pick (default 40); from this power", out)
         self.assertEqual(touched, ["arena.festive_from_power"])
-        out, _ = picks.edit_yaml(out, picks.brain_pick_entries({"cfg": {"festive_from_power": 37.5, "drum_hits": 2}}))
+        out, _ = picks.edit_yaml(out, picks.brain_pick_entries({"cfg": {"festive_from_power": 37.5, "drum_hits": 2}, "prefs": {"fightLook": "neon_dojo"}}))
         self.assertIn("festive_from_power: 37.5", out)
-        back, _ = picks.edit_yaml(out, picks.brain_pick_entries({"cfg": {"drum_hits": 2}}))
+        back, _ = picks.edit_yaml(out, picks.brain_pick_entries({"cfg": {"drum_hits": 2}, "prefs": {"fightLook": "neon_dojo"}}))
         self.assertEqual(back, y, "back at the default: the original line returns")
 
     def test_commits_only_its_files(self):

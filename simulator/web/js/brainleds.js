@@ -126,7 +126,7 @@ export class BrainLeds {
     this.picker = wasmError ? null : new PresetPicker(PRESET_NAMES, PRESET_NAMES, (Math.random() * 2 ** 32) >>> 0);
     this.signatures = false; // brain config led.heavy_signatures (tunable heavy_signatures): heavies draw the six signatures
     this.pin = null;       // sim convenience: show this preset (or 'classic') every time instead of the brain's random pick
-    this.fightPin = null;  // live-only (never in prefs or picks): FIGHT enters in this preset instead (Yarden 9.12: Neon dojo on the punch stage only); null = the pin / the brain's rules
+    this.fightPin = null;  // the FIGHT look: FIGHT enters in this preset instead (Yarden 9.12: Neon dojo on the punch stage only; a pick since 10.12, prefs.fightLook, the brain's led.fight_look); null = the pin / the brain's rules
     this.fightBase = null; // the preset this FIGHT would have shown without fightPin: the COOLDOWN and idle looks go on from it, as they do without a fight pin
     this.r = null;         // LedRenderer of the current mode
     this.mode = null;
@@ -414,8 +414,8 @@ export class BrainLeds {
   }
 
   /**
-   * The FIGHT look (live-only, Yarden 9.12): the preset FIGHT enters in, whatever the pin or the brain's rules say; '' / null / 'random' clears it. It is read when FIGHT starts:
-   * set in any other state or during a fight it changes nothing on the strip until the next FIGHT entry (a running fight is never cut), and it is not stored anywhere.
+   * The FIGHT look (Yarden 9.12; saved with the picks as prefs.fightLook since 10.12, main.js / preset_select.js keep it): the preset FIGHT enters in, whatever the pin or the brain's rules say; '' / null / 'random' clears it. It is read when FIGHT starts:
+   * set in any other state or during a fight it changes nothing on the strip until the next FIGHT entry (a running fight is never cut).
    */
   setFightPin(p) {
     const v = p == null || p === '' || p === 'random' ? null : String(p);

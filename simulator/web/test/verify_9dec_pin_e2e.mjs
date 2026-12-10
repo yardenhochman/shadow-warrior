@@ -3,8 +3,9 @@
 // function the bridge's websocket calls), the arena states through window.sim.jump, the state of the strip through BrainLeds.status() and the bytes the sink receives.
 // Checked: the pin shows in status() and in the bridge's /live/engine (leds.fightPin); WARMING (SHOUT) and IDLE keep the global pin; FIGHT shows neon_dojo; COOLDOWN does not; a second round is neon again; set / cleared
 // in the middle of a fight changes nothing until the next entry (the preset is polled every 50 ms through the fight, never anything else); an unknown name changes nothing and is logged by the engine as an error;
-// 'fight' with a pin in one message; the pin is not in what "Save my picks" posts (the POST is intercepted and answered by the test, the scratch copy's picks.json is also compared), not in localStorage, and does not
-// make the picks dirty; the unrelated picks.json of the real checkout keeps its md5.
+// 'fight' with a pin in one message. Since 10.12 the fight look is a pick (prefs.fightLook; fight_look_picks_e2e.mjs saves it for real): the engine starts with the saved
+// neon_dojo, "Save my picks" posts it (the POST is intercepted and answered by the test, the scratch copy's picks.json is also compared), the engine profile keeps it, a change
+// shows as unsaved and setting the saved value again does not; the picks.json of the real checkout keeps its md5.
 //   PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=/usr/bin/chromium node simulator/web/test/verify_9dec_pin_e2e.mjs [port 18862]
 // A bug this still misses: a remote's Controls select (DOM; engine_preset.mjs clicks it) and the real arena's own state changes (the test forces the states with jump()).
 import { createRequire } from 'module';
@@ -13,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startScratchBridge } from './picks_safety.mjs';
+import { startScratchBridge, assertPicksSafe } from './picks_safety.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '../../..');
@@ -26,6 +27,7 @@ let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log((ok ? 'ok   
 let frames = 0; const sink = createSocket('udp4'); sink.on('message', (m) => { if (m[0] === 4) frames++; });
 await new Promise((res, rej) => { sink.once('error', rej); sink.bind(21324, '127.0.0.1', res); });
 const br = await startScratchBridge({ port: PORT, wled: '127.0.0.1' });
+await assertPicksSafe(br.url, br.root); // the save below is intercepted; should it ever reach the bridge, it is a scratch copy with commits off
 const env = { ...process.env }; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true, env, args: ['--autoplay-policy=no-user-gesture-required', '--ozone-platform=headless', '--mute-audio'] });
 let code = 1;
@@ -40,13 +42,15 @@ try {
   const jump = async (s) => { await page.evaluate((s) => window.sim.jump(s), s); await sleep(450); };
   const eng = async () => (await (await fetch(`${br.url}live/engine`)).json());
   await cmd({ cmd: 'preset', pin: 'storm' }); await sleep(200);
-  check((await st()).fightPin === null, `default: fightPin null (${JSON.stringify(await st())})`);
+  check((await st()).fightPin === 'neon_dojo', `default: the saved pick, fightPin neon_dojo (${JSON.stringify(await st())})`);
   check(!!(await page.evaluate(() => window.sim.picks)), 'the page has the picks object (the save path exists)');
   const dirty0 = await page.evaluate(() => window.sim.picks.status().dirtyN);
+  await cmd({ cmd: 'preset', fight: '' }); await sleep(200);
+  check((await st()).fightPin === null && await page.evaluate(() => window.sim.picks.status().dirtyN) === dirty0 + 1, 'cleared: fightPin null, one more unsaved change');
   await jump('IDLE'); await cmd({ cmd: 'preset', fight: 'neon_dojo' }); await sleep(300);
   let s0 = await st(); check(s0.fightPin === 'neon_dojo' && s0.pin === 'storm', `set in IDLE: fightPin neon_dojo, global pin ${s0.pin}`);
   let e0 = await eng(); check(e0.leds?.fightPin === 'neon_dojo' && e0.leds?.pin === 'storm', `the bridge's /live/engine says leds.fightPin ${e0.leds?.fightPin}, pin ${e0.leds?.pin}`);
-  check(await page.evaluate(() => window.sim.picks.status().dirtyN) === dirty0, `the picks are not dirty because of it (dirtyN ${dirty0})`);
+  check(await page.evaluate(() => window.sim.picks.status().dirtyN) === dirty0, `set to the saved neon_dojo again: nothing unsaved because of it (dirtyN ${dirty0})`);
     for (const round of [1, 2]) {
     await jump('WARMING'); const w = await st(); check(w.mode === 'shout' && w.preset === 'storm', `round ${round}: WARMING (SHOUT) shows the global pin: ${w.preset}`);
     await jump('FIGHT'); const f = await st(); check(f.mode === 'fight' && f.preset === 'neon_dojo' && f.pin === 'storm', `round ${round}: FIGHT shows neon_dojo ambient, the global pin stays ${f.pin}`);
@@ -74,19 +78,20 @@ try {
   const bad_ = await st(); check(bad_.fightPin === 'neon_dojo', `unknown name: fightPin unchanged (${bad_.fightPin})`);
   const said = logs.slice(nLog).filter((l) => /bad fight look|nope_dojo/.test(l)); check(said.length >= 1, `unknown name is logged by the engine: ${said[0]?.slice(0, 160)}`);
   await cmd({ cmd: 'preset', fight: 'classic' }); await sleep(100); check((await st()).fightPin === 'classic', "'classic' is accepted (the look of an empty preset list)"); await cmd({ cmd: 'preset', fight: 'neon_dojo' });
-  // not in picks
+  // in the picks (10.12)
   const before = posted.length;
   const res = await page.evaluate(() => window.sim.picks.save());
-  check(posted.length === before + 1 && !/neon_dojo|fightPin/.test(posted.at(-1)), `"Save my picks" payload (${posted.at(-1)?.length} bytes) does not contain the fight look (intercepted; result ${JSON.stringify(res).slice(0, 80)})`);
+  check(posted.length === before + 1 && JSON.parse(posted.at(-1)).picks?.prefs?.fightLook === 'neon_dojo' && !/fightPin/.test(posted.at(-1)), `"Save my picks" payload (${posted.at(-1)?.length} bytes) holds prefs.fightLook neon_dojo (intercepted; result ${JSON.stringify(res).slice(0, 80)})`);
   const body = JSON.parse(posted.at(-1)); check(body.picks?.prefs ? body.picks.prefs.brainPreset === undefined || body.picks.prefs.brainPreset === 'inferno' : true, `picks.prefs.brainPreset is the GLOBAL pin (${body.picks?.prefs?.brainPreset})`);
   const ls = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage))));
-  check(!/neon_dojo/.test(ls), `localStorage (prefs, the engine profile) does not hold the fight look (${ls.length} bytes)`);
+  check(/\\"fightLook\\":\\"neon_dojo\\"/.test(ls), `localStorage (prefs, the engine profile) holds fightLook neon_dojo (${ls.length} bytes)`);
   check(!/fightPin/.test(ls), 'localStorage has no fightPin key');
-  // a picks REVERT keeps the live-only pin alive (it only re-sends the global pin)
-  await page.evaluate(() => window.sim.picks.revert()); await sleep(200); check((await st()).fightPin === 'neon_dojo', 'a picks revert does not clear or change the fight look');
+  // a picks REVERT puts the saved fight look back (the scratch picks.json: neon_dojo)
+  await cmd({ cmd: 'preset', fight: 'storm' }); await sleep(100);
+  await page.evaluate(() => window.sim.picks.revert()); await sleep(200); check((await st()).fightPin === 'neon_dojo', 'a picks revert puts the saved fight look back (storm -> neon_dojo)');
   // frames reached the fake WLED
   const f0 = frames; await sleep(1000); check(frames > f0, `the fake WLED sink keeps receiving frames (${frames - f0} in 1 s)`);
-  check(md5(join(ROOT, 'simulator/web/picks.json')) === PICKS0 && PICKS0 === 'd07c840a98600863f291aedba39f82d2', `picks.json of the real checkout unchanged (${PICKS0})`);
+  check(md5(join(ROOT, 'simulator/web/picks.json')) === PICKS0 && PICKS0 === '98d33f71bc7d4f2725e53921b9d07b7e', `picks.json of the real checkout unchanged (${PICKS0})`);
   check(md5(join(br.root, 'simulator/web/picks.json')) === PICKS0, "the scratch copy's picks.json was not rewritten either (the save was intercepted)");
   const errs = logs.filter((l) => /^error/.test(l) && !/bad fight look/.test(l) && !/status of 409|Failed to load resource/.test(l)); check(errs.length === 0, `no other console errors (${errs.slice(0, 2).join(' | ')})`);
   code = bad ? 1 : 0;

@@ -417,9 +417,15 @@ without inferno still picks at random (`PresetPicker::enter`). Since 5.12 a full
 plays the explosion (below). Every change is published as `Event::PresetChanged { mode, preset }` (SSE) and is in
 `GET /api/state` under `led_presets`.
 
-The simulator (not the brain) also has a **FIGHT-only look pin** (`BrainLeds.fightPin`, `{cmd:'preset', fight:'<preset>'}`, `''` clears): the
-FIGHT stage is drawn in that preset while the picker, the idle look and the cooldown colour behave as without it. It is live only and is
-never saved in picks or prefs; see `simulator/web/README.md` "Presets".
+**FIGHT look (`led.fight_look`, default `neon_dojo`, Yarden 10.12).** The FIGHT stage is drawn in this preset whatever `fight_presets`
+gives (`classic` = the ember fight, `""` = none: the picker's preset, inferno with the default list). The picker still enters as before
+(`PresetSelector::enter`), so `led_presets.fight`, the `PresetChanged` event, the COOLDOWN colour (inferno's) and every SHOUT frame are
+what they are without the key; `PresetSelector::showing` is what the FIGHT scene draws, and neither a full bar nor `POST /api/led/preset`
+cuts a fight in its own look. `GET /api/led/presets` (and `/api/state`) report it as `fight_look` (absent when none). An unknown name is
+logged and treated as `""`. The simulator's **Fight look** select (`BrainLeds.fightPin`, `{cmd:'preset', fight:'<preset>'}`) is the
+same look; since 10.12 it is a pick (`prefs.fightLook`) and "Save my picks" writes `led.fight_look` (picks.py). Tests:
+`led_golden.rs` `fight_look_*` (FIGHT with the look hashes exactly as the golden line of that preset, which `simulator/web/test/led_parity.mjs`
+checks in the wasm; empty or unknown = the picker's golden fight; SHOUT, COOLDOWN colour, events unchanged), `the_default_config_draws_fight_in_neon_dojo`.
 
 **The FIGHT stage (5.12, `layers/fight_fx.rs`, docs/GAME.md "Fight").** One layer, last in the compositor (`Blend::DimAdd` since 6.12: an LED with alpha 1 replaces the frame under it, alpha 0 adds), draws
 the response to every punch in every preset and in the classic look, so the presets' own random jab / hook / heavy effects
@@ -513,6 +519,7 @@ Configuration (`led` section of the config store; `shadow-warrior-brain config s
 led:
   shout_presets: [neon_dojo, storm, retro_arcade, ice_ghost, inferno]   # default: all
   fight_presets: [neon_dojo, storm, retro_arcade, ice_ghost, inferno]
+  fight_look: "neon_dojo"   # FIGHT drawn in this preset ("" = the picker's, "classic" = ember); see "FIGHT look" above
 ```
 
 An **empty list** for a mode keeps the classic look (energy bar / ember fight) for that mode. Names are matched

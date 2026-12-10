@@ -4,6 +4,9 @@
     "drum_hits": 2,
     "synth_shout_db": 70
   },
+  "prefs": {
+    "fightLook": "neon_dojo"
+  },
   "str": {
     "sound.heart": 0.5
   },

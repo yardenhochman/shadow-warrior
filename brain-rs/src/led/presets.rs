@@ -15,6 +15,8 @@ pub use shadow_warrior_led::presets::*;
 pub struct PresetSelector {
     inner: Mutex<PresetPicker>,
     bus: Option<SharedEventBus>,
+    /// `led.fight_look`: the preset FIGHT is drawn in (`Some(None)` = classic), whatever the picker says; `None` = the picker's.
+    fight_look: Option<Option<PresetId>>,
 }
 
 impl PresetSelector {
@@ -23,7 +25,26 @@ impl PresetSelector {
     }
 
     pub fn with_rng(shout: Vec<PresetId>, fight: Vec<PresetId>, bus: Option<SharedEventBus>, rng: StdRng) -> Self {
-        PresetSelector { inner: Mutex::new(PresetPicker::new(shout, fight, rng)), bus }
+        PresetSelector { inner: Mutex::new(PresetPicker::new(shout, fight, rng)), bus, fight_look: None }
+    }
+
+    /// With a FIGHT look (`led.fight_look`): FIGHT is drawn in `look` (`None` = classic); the picker goes on as without it.
+    pub fn with_fight_look(mut self, look: Option<Option<PresetId>>) -> Self {
+        self.fight_look = look;
+        self
+    }
+
+    /// The FIGHT look: `Some(preset or None = classic)` when `led.fight_look` names one, `None` = FIGHT shows the picker's preset.
+    pub fn fight_look(&self) -> Option<Option<PresetId>> {
+        self.fight_look
+    }
+
+    /// The preset `mode` is drawn in: the FIGHT look in FIGHT when one is set, else the picker's current preset.
+    pub fn showing(&self, mode: Mode) -> Option<PresetId> {
+        match (mode, self.fight_look) {
+            (Mode::Fight, Some(look)) => look,
+            _ => self.current(mode),
+        }
     }
 
     /// No presets at all: both modes keep the classic scenes.
@@ -44,7 +65,7 @@ impl PresetSelector {
             }
             out
         };
-        Self::new(parse(&led.shout_presets), parse(&led.fight_presets), bus)
+        Self::new(parse(&led.shout_presets), parse(&led.fight_presets), bus).with_fight_look(parse_fight_look(&led.fight_look))
     }
 
     #[cfg(test)]
@@ -86,6 +107,25 @@ impl PresetSelector {
     pub fn force(&self, mode: Mode, p: PresetId) {
         self.inner.lock().unwrap().force(mode, p);
         self.publish(mode, Some(p));
+    }
+}
+
+/// `led.fight_look`: `""` = none, `classic` = the ember fight, a preset name (matched loosely, as the lists); an unknown name is
+/// logged and treated as none.
+pub fn parse_fight_look(name: &str) -> Option<Option<PresetId>> {
+    let n = name.trim();
+    if n.is_empty() {
+        return None;
+    }
+    if n.eq_ignore_ascii_case("classic") {
+        return Some(None);
+    }
+    match PresetId::parse(n) {
+        Some(p) => Some(Some(p)),
+        None => {
+            tracing::warn!("led.fight_look: unknown preset '{n}' ignored (FIGHT shows the picker's preset)");
+            None
+        }
     }
 }
 

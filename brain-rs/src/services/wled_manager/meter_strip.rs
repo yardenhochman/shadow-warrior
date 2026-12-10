@@ -39,6 +39,8 @@ impl Run {
     /// FIGHT with every preset enabled (so it starts in inferno), a 120 bpm beat, one 180-LED column.
     fn new(led: &LedConfig) -> Run {
         let led = &super::led_golden::with_old_punch(led); // these tests measure the old punch; Punch v2 is the default since 8.12
+        // and the picker's fire fight (inferno), not the FIGHT look (`led.fight_look`, neon_dojo by default since 10.12)
+        let led = &LedConfig { fight_look: String::new(), ..led.clone() };
         let bus = Arc::new(EventBus::new(256));
         let rx = bus.subscribe();
         let sel = Arc::new(PresetSelector::from_config(led, None));

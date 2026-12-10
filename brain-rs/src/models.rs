@@ -20,6 +20,10 @@ pub struct BrainState {
 pub struct LedPresetsStatus {
     pub shout: Option<String>,
     pub fight: Option<String>,
+    /// `led.fight_look`: the preset FIGHT is drawn in (`classic` = the ember fight) while `fight` stays the picker's (the
+    /// COOLDOWN colour); absent = FIGHT shows `fight`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fight_look: Option<String>,
     pub available: Vec<LedPresetInfo>,
 }
 

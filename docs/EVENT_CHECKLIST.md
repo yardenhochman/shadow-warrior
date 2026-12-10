@@ -46,6 +46,7 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] FIGHT rise run on the station is one even colour, no broken patches (rise snap stays off here)
 - [ ] FIGHT: beat dance under the punches, ducked while a punch lands; heartbeat in the last 5 s before the 12 s inactivity end
 - [ ] FIGHT ends on song end, 180 s, or 12 s without a punch or shout
+- [ ] FIGHT is drawn in Neon dojo (`led.fight_look`, Yarden 10.12; `GET /api/led/presets` says `fight_look: neon_dojo`); SHOUT keeps its random preset, COOLDOWN its yellow light
 - [ ] COOLDOWN 30 s: yellow light drains from the top; music fades out; then SHOUT again (STANDBY if nobody is there)
 
 ## Power and current

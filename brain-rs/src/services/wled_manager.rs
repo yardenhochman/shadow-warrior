@@ -1411,7 +1411,9 @@ impl Scene {
     fn with_presets(state: ArenaState, led: &LedConfig, sel: Arc<PresetSelector>) -> Self {
         let mut scene = Self::new(state, led);
         if let Scene::Live { scene, presets, .. } = &mut scene {
-            scene.set_preset(sel.enter(scene.mode()));
+            // the picker enters as always (the COOLDOWN colour and `led_presets` follow it); FIGHT is drawn in `led.fight_look` when set
+            sel.enter(scene.mode());
+            scene.set_preset(sel.showing(scene.mode()));
             // Each WARMING session gets its own fill hue (docs/GAME.md): the seed steps by 1 per session
             if scene.mode() == PresetMode::Shout {
                 scene.set_shout_fill(led.shout_fill_hue, next_fill_seed(), led.shout_white_point, led.shout_white_exp);
@@ -1522,10 +1524,11 @@ impl Scene {
         }
     }
 
-    /// Cut to the selector's current preset when it changed (fight bar full, API, dashboard).
+    /// Cut to the selector's current preset when it changed (fight bar full, API, dashboard); a FIGHT in its own look
+    /// (`led.fight_look`) is never cut.
     fn sync_preset(&mut self) {
         if let Scene::Live { scene, presets: Some(sel), .. } = self {
-            scene.set_preset(sel.current(scene.mode()));
+            scene.set_preset(sel.showing(scene.mode()));
         }
     }
 

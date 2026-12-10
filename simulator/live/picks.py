@@ -159,7 +159,7 @@ def edit_yaml(text, entries):
 # fxrole:<id>), the sim's beat_dance / drum_hits and festive_from_power (arena:, brain-rs ArenaConfig) are derived
 # here from the picks themselves.
 SIM_BEAT_DEFAULTS = {"beat_dance": 2, "drum_hits": 0}      # simulator/web/js/config.js
-BRAIN_LED_DEFAULTS = {"beat_dance": "2", "drum_hits": "2", "punch_base": '"base"', "punch_strong": '"strong"', "punch_barfull": '"explosion"'}
+BRAIN_LED_DEFAULTS = {"beat_dance": "2", "drum_hits": "2", "punch_base": '"base"', "punch_strong": '"strong"', "punch_barfull": '"explosion"', "fight_look": '"neon_dojo"'}
 SIM_ARENA_DEFAULTS = {"festive_from_power": 40}               # simulator/web/js/config.js
 BRAIN_ARENA_DEFAULTS = {"festive_from_power": "40"}           # brain-rs/src/config.rs ArenaConfig
 DEFAULT_ROLES = {"strong": "strong", "explosion": "barfull"}  # simulator/web/js/punch_fx.js DEFAULT_ROLES
@@ -173,8 +173,8 @@ def _number(v):
 
 def brain_pick_entries(picks):
     """edit_yaml entries for the brain keys the page does not send, from a picks object: led: the base look, the strong /
-    bar-full roles (comma lists; the brain sorts them into the catalogue order and skips ids it does not know) and the beat
-    dance mode; arena: festive_from_power."""
+    bar-full roles (comma lists; the brain sorts them into the catalogue order and skips ids it does not know), the beat
+    dance mode and the FIGHT look (fight_look); arena: festive_from_power."""
     prefs, cfg = picks.get("prefs", {}), picks.get("cfg", {})
     roles = dict(DEFAULT_ROLES)
     for k, v in prefs.items():
@@ -188,6 +188,9 @@ def brain_pick_entries(picks):
         "punch_strong": '"' + ",".join(sorted(i for i, r in roles.items() if r == "strong")) + '"',
         "punch_barfull": '"' + ",".join(sorted(i for i, r in roles.items() if r == "barfull")) + '"',
     }
+    # the FIGHT look (prefs.fightLook, the sim's default '' = as the preset; brain led.fight_look, default "neon_dojo", Yarden 10.12)
+    look = prefs.get("fightLook", "")
+    vals["fight_look"] = f'"{look}"' if isinstance(look, str) and (look == "" or ROLE_ID.match(look)) else '""'
     for k, d in SIM_BEAT_DEFAULTS.items():
         v = cfg.get(k, d)
         vals[k] = str(int(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(d)

@@ -50,7 +50,7 @@ let brain = null;
 const cfg = loadTunables();
 const PREFS_KEY = 'sw-sim-prefs-v1';
 // ledSandbox: the design sandbox (sim-only JS looks, not in the brain); off = the brain's own LED renderer.
-const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', overlays: 'minimal', sound: true, musicOnly: false, liveMirror: true, liveSerp: false, liveLayout: DEFAULT_STRIP_LAYOUT },
+const prefs = Object.assign({ fixInactivity: true, fixRearm: true, koEnds: false, musicPlayback: true, ledMode: 'proposal', ledSandbox: false, brainPreset: 'random', fightLook: '', overlays: 'minimal', sound: true, musicOnly: false, liveMirror: true, liveSerp: false, liveLayout: DEFAULT_STRIP_LAYOUT },
   PICKS.prefs, // Yarden's saved picks (picks.json) over the defaults, this browser's own saved prefs over both
   (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } })()); // no/blocked storage: defaults
 let mixForSave = null; // set by the Music view: the mixer without its temporary "Music only" mutes
@@ -122,6 +122,8 @@ arena.endSec = () => (BRAIN ? 0 : brainLeds.shoutEndSec());
 brainLeds.music = () => (playlist.playing && !playlist.audio.paused && playlist.current ? { file: playlist.current.file, t: playlist.audio.currentTime } : null);
 if (brainLedError() && !prefs.ledSandbox) { prefs.ledSandbox = true; console.warn('brain LED renderer unavailable: design sandbox'); }
 brainLeds.pin = prefs.brainPreset === 'random' ? null : prefs.brainPreset;
+// the FIGHT look (Yarden 10.12: "the punch stage Neon dojo: let's save it"): a pick (prefs.fightLook, '' = as the preset), read at start like the global pin
+try { brainLeds.setFightPin(prefs.fightLook); } catch (e) { console.warn(`picks: fight look ${prefs.fightLook} not applied (${e.message})`); }
 brainLeds.fx.fromPrefs(prefs); // the punch effects gallery's roles (picks.json, then this browser's own)
 brainLeds.onLog = (m) => log(`Punch effects: ${m}`, 'ignored');
 const FX_PREF_DEFAULTS = rolePrefDefaults(ACCENT_IDS);
@@ -1582,7 +1584,7 @@ window.sim.remote = remote;
 // are the picks' source when it is the engine or a local page; on a remote the bar shows the engine's state and sends commands.
 // the game-flow checkboxes (knocking out ends the fight, re-arm WARMING, inactivity reset on FIGHT, music sets playback_active) are picks too (5.12)
 const FLOW_PREFS = ['koEnds', 'fixRearm', 'fixInactivity', 'musicPlayback'];
-const PICK_PREF_DEFAULTS = { brainPreset: 'random', impact: 'current', fightOpen: 'blast', musicOnly: false, koEnds: false, fixRearm: true, fixInactivity: true, musicPlayback: true };
+const PICK_PREF_DEFAULTS = { brainPreset: 'random', fightLook: '', impact: 'current', fightOpen: 'blast', musicOnly: false, koEnds: false, fixRearm: true, fixInactivity: true, musicPlayback: true };
 const picksApi = {
   who: ENGINE_REQUESTED ? 'engine' : 'page',
   TUNABLES, fmt: formatValue,
@@ -1591,7 +1593,7 @@ const picksApi = {
     ctl: Object.fromEntries(CTL_IDS.map((id) => [id, !!ctlState[id]])),
     str: Object.fromEntries(STRENGTH_IDS.map((id) => [id, ctlStr[id] ?? 1])),
     vol: Object.fromEntries(Object.entries(sfx.mix).map(([id, m]) => [id, m.vol])),
-    prefs: { brainPreset: brainLeds.status().pin ?? 'random', impact: sfx.impactId, fightOpen: sfx.openId, musicOnly: !!prefs.musicOnly, ...Object.fromEntries(FLOW_PREFS.map((k) => [k, !!prefs[k]])), ...brainLeds.fx.toPrefs() },
+    prefs: { brainPreset: brainLeds.status().pin ?? 'random', fightLook: brainLeds.fightPin ?? '', impact: sfx.impactId, fightOpen: sfx.openId, musicOnly: !!prefs.musicOnly, ...Object.fromEntries(FLOW_PREFS.map((k) => [k, !!prefs[k]])), ...brainLeds.fx.toPrefs() },
   }),
   defaults: () => ({
     cfg: defaults(), ctl: ctlAllOn(), str: defaultStrengths(),
@@ -1606,6 +1608,7 @@ const picksApi = {
     for (const [id, v] of Object.entries(t.vol)) if (sfx.mix[id]) sfx.setMix(id, { vol: v });
     saveMix(); applyControls(ctlState, true); ctlUi.refresh();
     try { presetSel.engineCmd({ pin: t.prefs.brainPreset }); } catch (e) { log(`picks: preset ${t.prefs.brainPreset} not applied (${e.message})`, 'ignored'); }
+    try { presetSel.engineCmd({ fight: t.prefs.fightLook }); } catch (e) { log(`picks: fight look ${t.prefs.fightLook} not applied (${e.message})`, 'ignored'); }
     if (IMPACT_CHOICES.some((o) => o.id === t.prefs.impact)) { sfx.impactId = prefs.impact = impactSel.value = t.prefs.impact; }
     if (OPEN_CHOICES.some((o) => o.id === t.prefs.fightOpen)) { sfx.openId = prefs.fightOpen = openSel.value = t.prefs.fightOpen; }
     if (typeof t.prefs.musicOnly === 'boolean' && t.prefs.musicOnly !== !!prefs.musicOnly) setMusicOnly(t.prefs.musicOnly);

@@ -1,6 +1,6 @@
 // A separate preset pin for the FIGHT stage only (Yarden 9.12: "try putting the Neon dojo effect ... only on the punch stage"). BrainLeds.fightPin, set by the engine
 // command {type:'cmd', cmd:'preset', fight:'neon_dojo'} (fight:'' or null clears it): FIGHT enters in that preset, every other stage keeps the global pin / the brain's
-// rules, it is live-only (not in prefs, not in what picks save), and it never cuts a fight that is running. Through the real BrainLeds + the wasm, the path the
+// rules, it is kept in prefs.fightLook (a pick since 10.12: main.js saves it with the picks; fight_look_picks_e2e.mjs), and it never cuts a fight that is running. Through the real BrainLeds + the wasm, the path the
 // engine page takes (preset_select.js engineCmd -> BrainLeds), deterministic (seeded Math.random, 30 fps frames), compared byte for byte with the wasm / code of 1c2bb39
 // (the commit before: its BrainLeds has no fightPin) wherever "nothing changes" is the claim:
 //   * unset (the default) and cleared: every frame of IDLE -> WARMING -> FIGHT -> COOLDOWN -> IDLE equals 1c2bb39's, with a global pin and in random mode;
@@ -9,7 +9,7 @@
 //   * set during WARMING or IDLE: nothing changes on the strip until the next FIGHT entry; set DURING a fight: that fight's frames are untouched (no cut), the next one is neon;
 //   * a global pin change in a fight with a fight pin does not cut it either;
 //   * cleared: the next FIGHT is the global pin / random again; status() reports fightPin; an unknown name is refused and changes nothing;
-//   * not stored: prefs.brainPreset and the pin status are unchanged, picks never see it (status().pin stays the global pin).
+//   * kept in prefs.fightLook (set and cleared), prefs.brainPreset and the pin status are unchanged (status().pin stays the global pin).
 //   node simulator/web/test/fight_pin.mjs
 // A bug this still misses: the Controls select (DOM only, checked by hand in engine_preset.mjs's e2e step), and Math.random-seeded randomness of the real engine page
 // (the random pick is seeded here, so "random mode" is one fixed sequence, not every possible one).
@@ -105,11 +105,15 @@ for (const [label, pin, moments, ember] of [['random mode', null, false], ['glob
   check(plain.stat.filter((s) => s.state === S.Fight && s.preset).every((s) => s.preset !== 'neon_dojo' || pin === null), `${label}: (the unpinned fight is not neon_dojo)`);
 }
 
-// not stored: prefs and the global pin are untouched
+// kept in prefs.fightLook (the pick main.js saves, 10.12); the global pin is untouched
 {
   const r = run(NEW, { pin: 'storm', ops: [{ at: 0.1, do: (b, sel) => sel.engineCmd({ fight: 'neon_dojo' }) }] });
-  check(r.prefs.brainPreset === 'storm' && r.b.status().pin === 'storm' && r.b.pinName === 'storm', 'live-only: prefs.brainPreset and status().pin are still the global pin (picks save those, never fightPin)');
-  check(!/fightPin/.test(fs.readFileSync(path.join(web, 'js/picks.js'), 'utf8') + fs.readFileSync(path.join(web, 'js/picks_core.js'), 'utf8')), 'live-only: picks.js / picks_core.js do not know fightPin');
+  check(r.prefs.brainPreset === 'storm' && r.b.status().pin === 'storm' && r.b.pinName === 'storm', 'prefs.brainPreset and status().pin are still the global pin');
+  check(r.prefs.fightLook === 'neon_dojo', `the fight look is kept in prefs.fightLook (${r.prefs.fightLook})`);
+  const c = run(NEW, { pin: 'storm', ops: [{ at: 0.1, do: (b, sel) => sel.engineCmd({ fight: 'neon_dojo' }) }, { at: 0.2, do: (b, sel) => sel.engineCmd({ fight: null }) }] });
+  check(c.prefs.fightLook === '', `cleared: prefs.fightLook '' (${JSON.stringify(c.prefs.fightLook)})`);
+  const bad_ = run(NEW, { pin: 'storm', ops: [{ at: 0.1, do: (b, sel) => sel.engineCmd({ fight: 'neon_dojo' }) }, { at: 0.2, do: (b, sel) => { try { sel.engineCmd({ fight: 'nope' }); } catch { /* refused */ } } }] });
+  check(bad_.prefs.fightLook === 'neon_dojo' && bad_.b.fightPin === 'neon_dojo', 'an unknown name changes neither the pin nor prefs.fightLook');
 }
 
 // set during WARMING: nothing on the strip until the fight; set during the fight: that fight is untouched

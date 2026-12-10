@@ -405,15 +405,17 @@ passes each meter frame's `db_above_floor` (0 with the meter gate off) and the `
   remote (phone, Mac) the pickers are the PC engine's: a pick is the engine command
   `{cmd: 'preset', pin}` (or `next: true`), the engine keeps the pin in its profile and reports
   `engine_state.leds` (`pin`, `preset`, `mode`, `state`, `moment`, `moments`), which the pickers show.
-  **Fight look** (a select beside Next preset, `#fightLook`; Yarden 9.12): a second, live-only pin that applies to the FIGHT
+  **Fight look** (a select beside Next preset, `#fightLook`; Yarden 9.12): a second pin that applies to the FIGHT
   (punch) stage only, e.g. `neon_dojo` for the punches while WARMING / SHOUT / IDLE / COOLDOWN and the finale keep the
   global pin or the random pick. It is set at the next FIGHT entry (never cutting a running fight; clearing it does not cut
-  one either), reported as `engine_state.leds.fightPin`, and is NOT in picks, prefs or the engine profile (a restart clears
-  it). The picker, the idle look (`lastShown`) and the cooldown colour all go on as if it were not set (`fightBase`), so
+  one either) and reported as `engine_state.leds.fightPin`. Since 10.12 it is a pick ("the punch stage Neon dojo: let's save
+  it"): `prefs.fightLook` (code default `''` = none; picks.json: `neon_dojo`), read at start, kept in the engine profile,
+  shown as unsaved when changed, written by "Save my picks" and exported to the brain's `led.fight_look` (picks.py). The picker, the idle look (`lastShown`) and the cooldown colour all go on as if it were not set (`fightBase`), so
   every frame outside FIGHT is byte-identical with and without it. Messages to the engine (websocket
   `ws://127.0.0.1:8091/live/ws?proto=2`): set `{"type":"cmd","cmd":"preset","fight":"neon_dojo"}`, clear
   `{"type":"cmd","cmd":"preset","fight":""}` (`null` too); it can ride along with `pin` in one message.
-  Tests: `test/engine_preset.mjs` (engine + remote, incl. the fight look), `test/preset_moments.mjs` (frames per preset),
+  Tests: `test/engine_preset.mjs` (engine + remote, incl. the fight look), `test/fight_look_picks_e2e.mjs` (the pick: load,
+  unsaved, save to picks.json and config.yaml, revert, restart), `test/preset_moments.mjs` (frames per preset),
   `test/fight_pin.mjs` (frame level: unset / cleared = byte-identical to 1c2bb39, set = only FIGHT differs, with random and
   global pins, preset moments on and the ember cooldown).
 - **Preset moments** (All controls > LED effect preset > **Preset idle, fight start and victory**,
