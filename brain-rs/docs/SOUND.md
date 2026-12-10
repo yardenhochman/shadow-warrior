@@ -1,8 +1,34 @@
 # Sound cues
 
 Event-triggered sound effects and voice lines, played from files next to the music
-(`src/services/sound_manager.rs`, bead shadow-warrior-hqm). No synthesis: every sound is a
-file. Off unless `sound.enabled: true`.
+(`src/services/sound_manager.rs`, bead shadow-warrior-hqm). Off unless `sound.enabled: true`.
+Two sounds are built in and play without it (and without any file on the station): the FIGHT
+inactivity heartbeat (`sound.heartbeat`, synthesized, `services/heartbeat.rs`) and the SHOUT bar's
+explosion (`sound.explosion`, below).
+
+## The explosion (full SHOUT bar)
+
+`services/explosion.rs` (10.12; before it a full bar was silent on the station: the simulator synthesizes
+the explosion in Web Audio and the brain only had the optional `energy_full` file cue). The sound is the
+simulator's fight-start sound `blast`, rendered offline once by `simulator/web/tools/render_explosion.mjs`
+into `brain-rs/assets/explosion.wav` (48 kHz mono, hit at the first sample) and embedded in the binary.
+
+- **When:** `EnergyFull` in SHOUT schedules the hit on the end sequence's fireball, `ShoutFxParams::fire_at`
+  seconds later (the blackouts; 0.74 s with the default look, 0 with `led.shout_lab_look` off). Leaving that
+  SHOUT for anything but FIGHT before the hit cancels it. FIGHT entered before the hit, or without a full bar
+  (forced), plays it at FIGHT entry. Two plays are at least 1.5 s apart. The FIGHT bar's fills are silent
+  (LED explosion only), as in the simulator.
+- **Keys:** `sound.explosion` (default true), `sound.explosion_volume` (linear, default 1 = the simulator's
+  level). Independent of `sound.enabled` and `sound.volume`; music is not ducked (the fight music starts
+  after the end sequence). A configured `energy_full` file cue plays as well, on the full bar itself.
+- **Output:** the shared rodio stream (`shared_mixer`, same as the heartbeat) to the default PipeWire sink,
+  so `speaker.volume` / the dashboard master volume and the speaker's own buttons apply.
+- **Log lines** (`journalctl -u shadow-brain`): at start `Explosion: built-in sound (2.63 s) on a full SHOUT
+  bar, hit N ms after it` or `Explosion: off (sound.explosion false)`; per game `Explosion: SHOUT bar full,
+  the explosion's hit in N ms`, then `Explosion #K plays (Fireball, gain G)`, or `Explosion #K (...): cannot
+  play (<reason>); the game goes on without it` when no output opens, or `Explosion: cancelled before its hit`.
+- **Re-render** after changing the sim's blast: `PLAYWRIGHT_CORE=<playwright-core> CHROMIUM=<headless shell>
+  node simulator/web/tools/render_explosion.mjs` (headless, offline: nothing is played).
 
 ## Config
 
@@ -29,7 +55,7 @@ Per cue: `files` (any format rodio decodes: wav, flac, mp3, ...), `gain` (linear
 | Cue | Event |
 | --- | --- |
 | `session_started` | `SessionStarted` (arena enters STANDBY) |
-| `energy_full` | `EnergyFull` (the SHOUT bar is full, the fight starts; `FightBarFull` has no cue) |
+| `energy_full` | `EnergyFull` (the SHOUT bar is full, the fight starts; `FightBarFull` has no cue). The built-in explosion plays here anyway (above) |
 | `fight_started` | `FightStarted` |
 | `fight_ended_time_elapsed`, `fight_ended_song`, `fight_ended_inactivity`, `fight_ended_manual` | `FightEnded` by reason (`fight_ended_song`: the fight's song ended); each falls back to `fight_ended` when not configured |
 | `punch_jab`, `punch_hook`, `punch_heavy` | `PunchDetected`, tier by power (0..100) |
@@ -95,7 +121,10 @@ more; above 100% distorts), a non-number is rejected with the usual error respon
 switch), never on later polls, so the speaker's own buttons are not fought. `speaker.volume` unset (default) =
 the brain never touches the sink volume. The response is the sink as read back; with no sink the value is
 still saved and the error says so. It stacks with `music.volume`, `sound.volume` and the speaker's buttons.
-There is no output test endpoint: nothing in the API plays a sound on demand.
+There is no output test endpoint: nothing in the API plays a sound on demand. To hear the explosion: from STANDBY,
+`curl -X POST localhost:8000/api/arena/state -H 'content-type: application/json' -d '{"state":"Fight"}'` (FIGHT without a full
+bar plays it at FIGHT entry; this starts a real fight), or `{"state":"Shout"}` and then `POST /api/arena/shout` `{"intensity":1}`
+until the bar is full (the whole end sequence with the hit on the fireball).
 
 ## ShoutLevel: the live shout meter signal
 

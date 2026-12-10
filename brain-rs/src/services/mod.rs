@@ -14,6 +14,7 @@ pub mod config_store;
 pub mod database_manager;
 pub mod diagnostics;
 pub mod discovery_manager;
+pub mod explosion;
 pub mod fault_monitor;
 pub mod heartbeat;
 pub mod shared_mixer;

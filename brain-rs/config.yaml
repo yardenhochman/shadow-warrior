@@ -239,6 +239,8 @@ sound:
   # heavy_from: 75         # heavy from here
   heartbeat: true          # FIGHT: a synthesized heartbeat before the inactivity timeout (arena.fight_inactivity_warn_sec); independent of `enabled`
   heartbeat_volume: 1.0
+  explosion: true          # the SHOUT bar's explosion (the sim's blast, built into the binary), hit on the end sequence's fireball; independent of `enabled`
+  explosion_volume: 1.0
   # cues:
   #   fight_started: { files: [fight1.wav, fight2.wav], gain: 1.0 }
   #   punch_heavy:   { files: [heavy1.wav, heavy2.wav, heavy3.wav], min_interval_ms: 150 }

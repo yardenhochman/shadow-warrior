@@ -40,6 +40,7 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] SHOUT flying white head: the head LED floats above the fill with loudness (0 LEDs in silence, about 6 normal, about 18 loudest)
 - [ ] SHOUT fill time at `energy_top_cost` 7.5: about 20 s of normal shouting, about 10 s at the loudest; the bar drains after 0.7 s of quiet
 - [ ] SHOUT end sequence (blackouts, fireball, mushroom) plays, then FIGHT starts
+- [ ] The explosion is heard on the fireball (built into the brain since 10.12; journal `Explosion #N plays (Fireball, ...)`)
 - [ ] SHOUT: only shouts fill the bar; punches in SHOUT add nothing
 - [ ] FIGHT punch: whole strip white flash, then a white ring rises to a height set by the punch power (weakest about 40% of the strip, strongest about 85%)
 - [ ] FIGHT shout: a red bar rises from the bottom while shouting (louder = higher, up to about 85%) and is gone about a second after; a punch during the shout still flashes white with its ring over the red. Off if it bothers: service stopped, `./shadow-warrior-brain config set led.fight_shout_red 0`, start

@@ -286,6 +286,8 @@ async fn run() -> Result<()> {
         services::heartbeat::Heartbeat::new(config.sound.heartbeat_volume, Box::new(services::heartbeat::RodioBeatOutput::default()))
             .spawn(event_bus.clone());
     }
+    // the SHOUT bar's explosion: built in, independent of `sound.enabled` (services/explosion.rs)
+    services::explosion::start(&config, event_bus.clone());
     if config.sound.enabled {
         // Cue files are optional: a missing one is logged once and skipped (docs/SOUND.md).
         Arc::new(services::SoundManager::new(

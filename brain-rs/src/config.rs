@@ -457,6 +457,11 @@ pub struct SoundConfig {
     pub heartbeat: bool,
     /// Linear gain of the heartbeat (its own level runs from 0.5 down to 0).
     pub heartbeat_volume: f32,
+    /// The explosion when the SHOUT bar fills (services/explosion.rs: the simulator's blast, embedded in the binary, no file
+    /// needed), its hit on the end sequence's fireball: on by default, independent of `enabled` and `volume`.
+    pub explosion: bool,
+    /// Linear gain of the explosion (1 = the simulator's level).
+    pub explosion_volume: f32,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -490,6 +495,8 @@ impl Default for SoundConfig {
             cues: Default::default(),
             heartbeat: true,
             heartbeat_volume: 1.0,
+            explosion: true,
+            explosion_volume: 1.0,
         }
     }
 }
