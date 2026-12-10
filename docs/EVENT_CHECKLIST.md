@@ -16,7 +16,7 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
   - [ ] Rise snap stays 0 on the station (1 only on the PC strip through the bridge)
 - [ ] ABL question answered ([POWER_FLASH_CURRENT.md](POWER_FLASH_CURRENT.md)): per column PSU and fuse limit, and the station WLED "Maximum current" (ABL, `maxpwr`). Known: 1000 mA on the home controller; the station's value is unknown; "1800 mA" in older notes is set in no file and is not used. Avishai: ______
 - [ ] If the limit is tight: flash cap or `flash_guard` decided; nothing else changes without Yarden
-- [ ] Brain built from the freeze commit and deployed: `uv run brain-rs/deploy/deploy.py <station> --config` (needs the `brain-build` podman image; the station on the Pi is not rebuilt anywhere else)
+- [ ] Brain built from the freeze commit and deployed: `uv run deploy/deploy.py <station>` from `brain-rs/` (needs the `brain-build` podman image; the station on the Pi is not rebuilt anywhere else). No `--config` on an installed station: it replaces every section of `brain-rs/config.yaml` in the station's DB (`wled.controllers` becomes `[]`, BLE adapter, speaker, on-site tuning, schedule and volume reset); only for a first install or a deliberate reset. Full install steps: [issue 14](https://github.com/yardenhochman/shadow-warrior/issues/14)
 - [ ] `systemctl is-active shadow-brain` says active; journal has no errors and no panic
 - [ ] Station brain commit equals the freeze commit (`journalctl -u shadow-brain` start line)
 - [ ] No K.O. in the game: nothing to build or test for it (a full FIGHT bar is the round end with the explosion, not a knock-out)
@@ -41,10 +41,10 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] SHOUT fill time at `energy_top_cost` 7.5: about 20 s of normal shouting, about 10 s at the loudest; the bar drains after 0.7 s of quiet
 - [ ] SHOUT end sequence (blackouts, fireball, mushroom) plays, then FIGHT starts
 - [ ] SHOUT: only shouts fill the bar; punches in SHOUT add nothing
-- [ ] FIGHT punch: whole strip pure white flash 130 ms, then the white rise run from LED 0 up
-- [ ] FIGHT strong punch (power 75 and up): cyan echoes (3), heat ring from the first strong punch
+- [ ] FIGHT punch: whole strip white flash, then a white ring rises to a height set by the punch power (weakest about 30% of the strip, strongest about 85%)
+- [ ] FIGHT after a punch: the dancing lights bounce with the beat under the ring's height for 5 s, then ease back over 1 s to the normal FIGHT dance; a weaker punch after a stronger one does not lower it
 - [ ] FIGHT rise run on the station is one even colour, no broken patches (rise snap stays off here)
-- [ ] FIGHT: beat dance under the punches, ducked while a punch lands; heartbeat in the last 5 s before the 12 s inactivity end
+- [ ] FIGHT: heartbeat in the last 5 s before the 12 s inactivity end
 - [ ] FIGHT ends on song end, 180 s, or 12 s without a punch or shout
 - [ ] FIGHT is drawn in Neon dojo (`led.fight_look`, Yarden 10.12; `GET /api/led/presets` says `fight_look: neon_dojo`); SHOUT keeps its random preset, COOLDOWN its yellow light
 - [ ] COOLDOWN 30 s: yellow light drains from the top; music fades out; then SHOUT again (STANDBY if nobody is there)
