@@ -522,7 +522,7 @@ impl ArenaManager {
     }
 
     /// Start fight monitor task (fight length, inactivity and its heartbeat warning; the song end arrives as an event).
-    /// Checks 4 times a second, so the 12 s inactivity ends the fight within 0.25 s of 12 s.
+    /// Checks 4 times a second, so the 30 s inactivity ends the fight within 0.25 s of 30 s.
     fn start_fight_monitor_task(self: Arc<Self>) {
         tokio::spawn(async move {
             let mut ticker = interval(std::time::Duration::from_millis(MONITOR_TICK_MS));

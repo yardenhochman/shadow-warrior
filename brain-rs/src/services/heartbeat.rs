@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(warn_level(2.0, 0.0), 0.0, "window 0 = off");
     }
 
-    /// 12 s inactivity, 5 s window: the monitor warns from 7 s of quiet; beats play once a second, fading from 0.5,
+    /// 30 s inactivity, 5 s window: the monitor warns from 25 s of quiet; beats play once a second, fading from 0.5,
     /// and stop at once on a punch.
     #[test]
     fn beats_once_a_second_fading_and_a_punch_stops_them() {
@@ -238,11 +238,11 @@ mod tests {
         let mut hb = Heartbeat::new(1.0, Box::new(fake.clone()));
         let t0 = Instant::now();
         let at = |s: f32| t0 + Duration::from_secs_f32(s);
-        // the monitor's 250 ms ticks from 7.0 s of quiet (5.0 s left) to the timeout
+        // the monitor's 250 ms ticks from 25.0 s of quiet (5.0 s left) to the timeout
         let mut i = 0;
         while i * 250 < 5000 {
-            let s = 7.0 + i as f32 * 0.25;
-            hb.step(Some(&warn(12.0 - s)), at(s));
+            let s = 25.0 + i as f32 * 0.25;
+            hb.step(Some(&warn(30.0 - s)), at(s));
             for k in 1..5 {
                 hb.step(None, at(s + k as f32 * 0.05));
             }

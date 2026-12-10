@@ -677,7 +677,7 @@ impl Default for ArenaConfig {
             punch_strong_max_mult: 5.0,
             punch_ref_power: 20.0,
             fight_duration_sec: 180,
-            fight_inactivity_timeout_sec: 12,
+            fight_inactivity_timeout_sec: 30,
             cooldown_duration_sec: 30,
             strong_punch_power: 75.0,
             festive_from_power: 40.0,
@@ -1540,7 +1540,7 @@ mod load_tests {
         assert_eq!((d.shout_bar_size, d.fight_bar_size, d.energy_decay_per_sec, d.shout_points_per_sec), (1000.0, 1000.0, 200.0, 100.0));
         assert_eq!((d.shout_strong_max_mult, d.punch_strong_max_mult, d.punch_ref_power), (2.0, 5.0, 20.0));
         assert!((d.punch_points - 33.333).abs() < 0.01);
-        assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 12, 30));
+        assert_eq!((d.fight_duration_sec, d.fight_inactivity_timeout_sec, d.cooldown_duration_sec), (180, 30, 30));
 
         // The old seeded defaults must not shrink the new bar.
         let cfg = load("arena:\n  warming_energy_threshold: 100.0\n  energy_decay_rate: 0.5\n  shout_energy_multiplier: 10.0\n  fight_duration_sec: 120\n").unwrap();

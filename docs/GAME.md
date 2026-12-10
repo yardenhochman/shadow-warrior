@@ -49,8 +49,8 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
   game depends on the microphone: with none (or not the configured `audio.device`), the arena is OFF with the red
   error light after the fault grace period, and the Microphone card says why.
 - **FIGHT to COOLDOWN** when the fight time is up, **or** the song is over, **or** the user neither punched nor
-  shouted for 12 seconds (`fight_inactivity_timeout_sec`, 5.12; checked 4 times a second). In the last
-  `fight_inactivity_warn_sec` (5 s) a heartbeat plays at 60 bpm, starting at half level and fading to silence at the
+  shouted for 30 seconds (`fight_inactivity_timeout_sec`, Yarden 10.12, was 12 s; checked 4 times a second). In the last
+  `fight_inactivity_warn_sec` (5 s, so from 25 s of silence) a heartbeat plays at 60 bpm, starting at half level and fading to silence at the
   timeout; a punch or shout stops it (brain: `services/heartbeat.rs`, synthesized, `sound.heartbeat` on).
 - **COOLDOWN to SHOUT** after the cooldown time (30 s). If the user has left, presence loss then takes it on to STANDBY. In the
   simulator the same step is COOLDOWN to IDLE (the standby breath and wind), then WARMING again as soon as someone is present:
@@ -148,7 +148,7 @@ One energy bar, **1000 points**.
   first **4 seconds** of the cooldown and stops, whatever ended the fight (time up, song over, win, game over, no punches); the
   empty-arena night wind (wind and crickets) comes back in during the cooldown, so it is there by its end (5.12). In the
   simulator the arena owns the music: SHOUT and FIGHT end a song left playing (or paused) from the Music tab, and FIGHT plays its own track.
-- **Inactivity:** 12 seconds without a punch or shout ends the fight (5.12).
+- **Inactivity:** 30 seconds without a punch or shout ends the fight (Yarden 10.12; 12 s from 5.12).
 - **The FIGHT bar (5.12):** full means one peak: an **explosion** (white flash, a shockwave from the bag height, an orange afterglow;
   `light.barfull`), and the bar restarts at 0. It has no other meaning (it no longer cuts to another preset). The same explosion
   plays when WARMING hands over to FIGHT (`light.fightstart`).
@@ -387,7 +387,7 @@ Until 6.12 one `energy_bar_size` sized both bars; a stored `energy_bar_size` sti
 | shout loudness range | 30 to 65 dB **(initial)** | dB over the floor: 1x at the first, the strong max at the second |
 | punch strong modifier (max) | 5x | scales with punch power |
 | fight length | 180 s | |
-| fight inactivity | 12 s | heartbeat in the last 5 s (`fight_inactivity_warn_sec`) |
+| fight inactivity | 30 s (Yarden 10.12) | heartbeat in the last 5 s (`fight_inactivity_warn_sec`), from 25 s of silence |
 | rounds | x1.3 per round, heals 4.4 pts/s x (round - 1) | `round_hp_growth`, `round_regen_per_sec`, `fight_decay_per_sec` (0) |
 | punches start the fight | off | `punch_starts_fight`: EMERGENCY switch for a dead microphone, manual only |
 | cooldown length | 30 s | the yellow light drains over it; the music fades in its first 4 s |
@@ -446,7 +446,7 @@ mixer, `prefs.*`). Code paths are under `simulator/web/js/`. The whole flow is r
 
 | Part | Control | Pick | Code | Default |
 |---|---|---|---|---|
-| Length, inactivity end | Fight length; End fight after no punches for | `cfg.fight_duration_sec`, `cfg.fight_inactivity_timeout_sec` | arena_manager.js `fightMonitor` | 180 s, 12 s |
+| Length, inactivity end | Fight length; End fight after no punches for | `cfg.fight_duration_sec`, `cfg.fight_inactivity_timeout_sec` | arena_manager.js `fightMonitor` | 180 s, 30 s |
 | Timeout heartbeat | Heartbeat before the fight times out (+ strength); Heartbeat warning before...; mixer `heart` | `ctl/str.sound.heart`, `cfg.fight_inactivity_warn_sec`, `vol.heart` | ambience_live.js `warnLevel` | on, 5 s |
 | Punch base look | Punch effects gallery (base role); Punch: flash, rise and fall; its flash length | `prefs.fxBase`, `ctl/str.light.punchflash`, `cfg.punch_flash_ms` | brainleds.js `punch` | comet, 130 ms |
 | Strong / festive punch | Strong punch: colour and echo (+ Strong punch from power, echoes, echo zone and fade); Festive punch from power; gallery strong role | `ctl/str.light.strongpunch`, `cfg.strong_punch_power`, `cfg.strong_echoes`, `cfg.echo_zone`, `cfg.echo_fade_ms`, `cfg.festive_from_power`, `prefs.fxrole:*` | brainleds.js `punch`, scoring.js `punchFestivity` | 75, 3, 100 %, 120 ms, 40 |

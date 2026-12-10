@@ -7,7 +7,7 @@ arena:
   # Timing
   fault_grace_sec: 30              # a device fault (WLED/station down, mic or bag lost) must last this long before the arena goes OFF with the error light
   fight_duration_sec: 180          # 3 minutes default (the fight also ends with the song)
-  fight_inactivity_timeout_sec: 12 # End fight if no punch or shout (Yarden 5.12: 12 s)
+  fight_inactivity_timeout_sec: 30 # End fight if no punch or shout (Yarden 10.12: 30 s)
   cooldown_duration_sec: 30        # Yarden 5.12: the strip fades out and the music fades out over this
   fight_inactivity_warn_sec: 5     # a heartbeat starts this many s before the inactivity timeout, half level, fading out (0 = off)
   round_hp_growth: 0.3             # rounds: each full FIGHT bar is a knock-out; the next round's bar is this much bigger (0 = same)

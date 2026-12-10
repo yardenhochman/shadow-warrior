@@ -113,7 +113,7 @@ try {
   await sleep(5000);
   check(!(await engineState()).force, 'the first remote does not renew a force another page stopped');
   check(!!(await until(async () => (await stateOf()) !== 'FIGHT', 12000)), `the game runs on after the force (${await stateOf()})`);
-  await r.evaluate(() => window.sim.remote.cmd({ cmd: 'tunables', values: { fight_duration_sec: 180, fight_inactivity_timeout_sec: 12 } }));
+  await r.evaluate(() => window.sim.remote.cmd({ cmd: 'tunables', values: { fight_duration_sec: 180, fight_inactivity_timeout_sec: 30 } }));
   await r2.context().close();
 
   // ---- Force COOLDOWN, then the page dies silently: the lease ends it

@@ -1,6 +1,6 @@
-// The PC engine's FIGHT timing on a test bridge (Yarden 5.12): GET /live/engine reports fight_inactivity_timeout_sec 12,
+// The PC engine's FIGHT timing on a test bridge (Yarden 5.12; inactivity 30 s since 10.12): GET /live/engine reports fight_inactivity_timeout_sec 30,
 // fight_duration_sec 180, cooldown_duration_sec 30 and the heartbeat window 5; a remote's FIGHT with one punch ends by inactivity
-// 12 s after that punch (not at 11), and COOLDOWN hands over to IDLE 30 s later. Wall-clock times, measured on the engine's state.
+// 30 s after that punch (not at 29), and COOLDOWN hands over to IDLE 30 s later. Wall-clock times, measured on the engine's state.
 // Needs an engine on a test bridge, started with the code defaults (never the :8091 bridge):
 //   WLED_HOST= uv run simulator/live/bridge.py --no-ble --port <port> --host 127.0.0.1 --wled 127.0.0.3
 //   SW_ENGINE_PICKS=0 node simulator/live/engine.mjs --url http://127.0.0.1:<port> --mute --profile <fresh dir>
@@ -24,7 +24,7 @@ async function waitLeave(from, t0, maxMs) {
 
 const e = await engine();
 const c = e.cfg || {};
-check(c.fight_inactivity_timeout_sec === 12, `engine tunable fight_inactivity_timeout_sec = ${c.fight_inactivity_timeout_sec} (12)`);
+check(c.fight_inactivity_timeout_sec === 30, `engine tunable fight_inactivity_timeout_sec = ${c.fight_inactivity_timeout_sec} (30)`);
 check(c.fight_inactivity_warn_sec === 5, `engine tunable fight_inactivity_warn_sec = ${c.fight_inactivity_warn_sec} (heartbeat in the last 5 s)`);
 check(c.fight_duration_sec === 180, `engine tunable fight_duration_sec = ${c.fight_duration_sec} (180)`);
 check(c.cooldown_duration_sec === 30, `engine tunable cooldown_duration_sec = ${c.cooldown_duration_sec} (30)`);
@@ -43,9 +43,9 @@ check(s === 'FIGHT', `a remote's jump puts the engine in FIGHT (${s})`);
 await sleep(2000);
 await cmd({ cmd: 'punch', power: 50 });
 const tPunch = Date.now();
-const [after, ms] = await waitLeave('FIGHT', tPunch, 20000);
+const [after, ms] = await waitLeave('FIGHT', tPunch, 40000);
 const info = (await engine()).arena;
-check(after === 'COOLDOWN' && ms >= 11500 && ms <= 13600, `FIGHT ends ${(ms / 1000).toFixed(1)} s after the last punch -> ${after} (12 s, checked once a second)`);
+check(after === 'COOLDOWN' && ms >= 29500 && ms <= 31600, `FIGHT ends ${(ms / 1000).toFixed(1)} s after the last punch -> ${after} (30 s, checked once a second)`);
 const tCool = Date.now();
 const [next, ms2] = await waitLeave('COOLDOWN', tCool, 40000);
 check(next !== 'COOLDOWN' && ms2 >= 29000 && ms2 <= 31500, `COOLDOWN lasts ${(ms2 / 1000).toFixed(1)} s -> ${next} (30 s)`);

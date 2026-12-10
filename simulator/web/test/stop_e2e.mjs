@@ -204,7 +204,7 @@ try {
   check(!!(await until(async () => { const s = await st(); return s === 'IDLE' || s === 'SUSPENDED'; }, 30000)), `Force Auto from FIGHT: the fight ends by its own timeouts and the game is back in standby (${await st()})`);
   const sB = await E.evaluate(() => ({ music: window.sim.sfx.musicPlaying, el: !window.sim.playlist.audio.paused, synth: !!window.sim.sfx.music }));
   check(!sB.music && !sB.el && !sB.synth, `Force Auto from FIGHT: no music left (${JSON.stringify(sB)})`);
-  await cmd({ cmd: 'tunables', values: { fight_inactivity_timeout_sec: 12, cooldown_duration_sec: 30 } });
+  await cmd({ cmd: 'tunables', values: { fight_inactivity_timeout_sec: 30, cooldown_duration_sec: 30 } });
   await E.evaluate(() => clearInterval(window.__spam));
 
   // ---- screenshots of the panel at phone width (the test reads them back for the report)

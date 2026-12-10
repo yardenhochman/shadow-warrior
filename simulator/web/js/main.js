@@ -1436,10 +1436,10 @@ function frame(tms) {
       state: st, energyPct: info.energyPercentage, hp: G.hp, hpPct: G.hp / G.maxHp, kos: G.kos, round: G.round, healing: G.healing,
       combo: G.combo, comboMult: 1 + Math.min(G.combo - 1, 10) * 0.1, present: R ? !!info.present : (BRAIN ? brain.present : presence.fusion.present) || sensorOn,
       fightRemaining: info.fightRemainingSec, cooldownProgress, cooldownLeft: info.cooldownRemainingSec, summary: G.summary, respawning: G.respawnAt != null,
-      inactiveFor: info.timeSinceLastActivitySec ?? 0, inactivityTimeout: BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 12 : cfg.fight_inactivity_timeout_sec,
+      inactiveFor: info.timeSinceLastActivitySec ?? 0, inactivityTimeout: BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 30 : cfg.fight_inactivity_timeout_sec,
     }, dt);
     ambience.warnSec = cfg.fight_inactivity_warn_sec; ambience.coolInSec = cfg.wind_return_sec;
-    ambience.update(st, info.energyPercentage, st === S.Fight && info.timeSinceLastActivitySec != null ? (info.inactivityRemainingSec ?? Math.max(0, (BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 12 : cfg.fight_inactivity_timeout_sec) - info.timeSinceLastActivitySec)) : null);
+    ambience.update(st, info.energyPercentage, st === S.Fight && info.timeSinceLastActivitySec != null ? (info.inactivityRemainingSec ?? Math.max(0, (BRAIN ? brain.tunables?.fight_inactivity_timeout_sec ?? 30 : cfg.fight_inactivity_timeout_sec) - info.timeSinceLastActivitySec)) : null);
     if (stopped && !BRAIN && !R) for (const c of rig.cols) c.fill(0); // Stop installation: the strip stays dark (black frames, so WLED does not fall back to its own effect)
     drawStrips();
     // SHOUT from the brain renderer: the strip is its column 0, as the brain drives a home strip (live.js LiveLink.column)

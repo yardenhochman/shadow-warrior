@@ -44,8 +44,8 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] FIGHT punch: whole strip white flash, then a white ring rises to a height set by the punch power (weakest about 30% of the strip, strongest about 85%)
 - [ ] FIGHT after a punch: the dancing lights bounce with the beat under the ring's height for 5 s, then ease back over 1 s to the normal FIGHT dance; a weaker punch after a stronger one does not lower it
 - [ ] FIGHT rise run on the station is one even colour, no broken patches (rise snap stays off here)
-- [ ] FIGHT: heartbeat in the last 5 s before the 12 s inactivity end
-- [ ] FIGHT ends on song end, 180 s, or 12 s without a punch or shout
+- [ ] FIGHT: heartbeat in the last 5 s before the 30 s inactivity end (it starts after 25 s without a punch or shout)
+- [ ] FIGHT ends on song end, 180 s, or 30 s without a punch or shout
 - [ ] FIGHT is drawn in Neon dojo (`led.fight_look`, Yarden 10.12; `GET /api/led/presets` says `fight_look: neon_dojo`); SHOUT keeps its random preset, COOLDOWN its yellow light
 - [ ] COOLDOWN 30 s: yellow light drains from the top; music fades out; then SHOUT again (STANDBY if nobody is there)
 

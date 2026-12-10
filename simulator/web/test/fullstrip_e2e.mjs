@@ -58,7 +58,7 @@ for (const drums of (process.env.FULLSTRIP_DRUMS || '3,2').split(',').map(Number
   }, drums);
   // the music must be playing before the measurement (it sometimes starts late on a fresh page): wait, re-ask once
   const playing = () => page.waitForFunction(() => (window.sim.brainLeds.music()?.t ?? 0) > 0, null, { timeout: 8000 }).then(() => true, () => false);
-  // FIGHT ends after led fight_inactivity_timeout_sec = 12 s without a punch (Yarden 5.12); a song that starts late (up to 2 x 8 s here) used to let the fight end before the first
+  // FIGHT ends after led fight_inactivity_timeout_sec = 30 s without a punch (Yarden 10.12; 12 s before); a song that starts late (up to 2 x 8 s here) used to let the fight end before the first
   // measuring punch (drums 2: COOLDOWN at the check). A feather punch every 4 s keeps it alive while waiting; its dance is gone (drain ~4 s) before the measurement starts.
   await page.evaluate(() => { window.__keep = setInterval(() => window.sim.punch(8), 4000); });
   if (!(await playing())) { console.log('note: the song started late; keeping the fight alive with feather punches'); await page.evaluate(() => window.sim.engine.onMessage({ type: 'cmd', cmd: 'song', idx: 0 })); await playing(); }

@@ -178,12 +178,12 @@ t('timing: up to x1.5 for a punch landing as the segment ends, never lifting a w
   assert.ok(Math.abs(sc[1].timing - 1.5) < 1e-9); assert.equal(sc[1].strong, false); assert.ok(sc[0].timing === 1);
 });
 
-// ---- 4. 12 s inactivity ----
-t('inactivity: FIGHT ends at 12 s without a punch (not at 11), COOLDOWN follows', 'an end reason reported wrongly in the UI (the reason is checked, not the banner)', () => {
+// ---- 4. 30 s inactivity (Yarden 10.12; was 12 s) ----
+t('inactivity: FIGHT ends at 30 s without a punch (not at 29), COOLDOWN follows', 'an end reason reported wrongly in the UI (the reason is checked, not the banner)', () => {
   const { sm, arena, advance } = simRig(); sm.transition(S.Fight);
-  assert.equal(defaults().fight_inactivity_timeout_sec, 12);
-  advance(11); assert.equal(sm.currentState, S.Fight, 'still fighting at 11 s');
-  advance(1.1); assert.equal(sm.currentState, S.Cooldown, 'over at 12 s');
+  assert.equal(defaults().fight_inactivity_timeout_sec, 30);
+  advance(29); assert.equal(sm.currentState, S.Fight, 'still fighting at 29 s');
+  advance(1.1); assert.equal(sm.currentState, S.Cooldown, 'over at 30 s');
   assert.equal(arena.lastEndReason, 'InactivityTimeout');
 });
 
