@@ -142,7 +142,7 @@ for (const drums of DRUMS) {
   info(`drums ${drums}: LIMIT quietest stretches (${qt.length} runs): median peak ${f3(pct(qt.map((k) => NEW[k].peak), 0.5))}, weakest ${f3(Math.min(...qt.map((k) => NEW[k].peak)))}, median swing ${f3(pct(qt.map((k) => NEW[k].peak - NEW[k].rest), 0.5))}`);
   const flatN = norm.filter((k) => NEW[k].peak - NEW[k].rest < 0.03), flatSongs = [...new Set(flatN.map((k) => k.split(' ').slice(0, 2).join('/')))];
   info(`drums ${drums}: normal music: ${flatN.length} of ${norm.length} runs show no height swing (the dance is a steady bar at its rest height with only its brightness pulsing): ${flatSongs.join(', ') || 'none'}; swing is the same as at f0b514b for these (re-run with SWEEP_BASE=f0b514b to compare)`);
-  // until 9.12 third round: median peak >= 0.93 (the top). Since then a punch's ring height (V2.ringTop: 0.37 / 0.58 / 0.85 at power 30 / 60 / 100) is the dance level, so the
+  // until 9.12 third round: median peak >= 0.93 (the top). Since then a punch's ring height (V2.ringTop: 0.46 / 0.63 / 0.85 at power 30 / 60 / 100 since 10.12; 0.37 / 0.58 / 0.85 before) is the dance level, so the
   // beats must pump the dance (this measure is before the compose's cut) up to the run's level: the median of peak - level >= -0.02
   const rel = norm.map((k) => NEW[k].peak - V2.ringTop(V2D, spec[k].power)), rm = pct(rel, 0.5);
   check(rm >= -0.02, `drums ${drums}: on normal music (loud and mid positions, ${norm.length} runs) peaks reach the punch's level: median peak - level ${f3(rm)}, lowest ${f3(Math.min(...rel))} (median peak ${f3(pm)}, weakest ${f3(pmin)})`);

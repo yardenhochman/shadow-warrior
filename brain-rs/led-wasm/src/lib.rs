@@ -97,6 +97,12 @@ impl LedRenderer {
         self.scene.set_heavy_signatures(on);
     }
 
+    /// `led.fight_shout_red` (0..1, brain default 1; Yarden 10.12): FIGHT's red shout bar from the floor, as high as the shout is loud,
+    /// under the punch's flash and ring; 0 = the faint cyan voice meter as before. A change rebuilds the fight strips (an instant cut).
+    pub fn set_fight_shout_red(&mut self, v: f32) {
+        self.scene.set_fight_shout_red(v);
+    }
+
     /// `led.shout_meter_shout_scale` (0..1, brain default 0.4): the voice meter's strength over
     /// the points bar in SHOUT. A change rebuilds the shout strips (an instant cut).
     pub fn set_shout_meter_shout_scale(&mut self, scale: f32) {

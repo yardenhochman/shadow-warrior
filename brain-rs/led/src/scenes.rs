@@ -1,7 +1,7 @@
 //! Scene constructors: which layers, in which order, for each arena state.
 use super::layers::{
     Ember, EmberStyle, EnergyBar, EnergyBarStyle, FightFx, FightFxStyle, PunchPulse, PunchStyle, ShoutGlow,
-    ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRipple, ShoutRippleStyle,
+    ShoutGlowStyle, ShoutMeter, ShoutMeterStyle, ShoutRed, ShoutRipple, ShoutRippleStyle,
 };
 use super::presets::signatures::SignatureLayer;
 use super::presets::accent::AccentLayer;
@@ -97,6 +97,9 @@ pub struct FightStyle {
     /// The presets' own random punch effects (and the classic punch pulses) instead of the one base punch: only for the
     /// effect gallery. Off: every punch is flash, rise, fall (`layers::fight_fx`).
     pub legacy_punch_fx: bool,
+    /// The red shout bar (`led.fight_shout_red`, 0..1; `layers::ShoutRed`): above 0 it replaces `shout_meter`. 0 here (the arena
+    /// style turns it on), so the scene tests keep their frames.
+    pub shout_red: f32,
 }
 
 impl Default for FightStyle {
@@ -117,6 +120,7 @@ impl Default for FightStyle {
             signatures: false,
             fx: FightFxStyle::default(),
             legacy_punch_fx: false,
+            shout_red: 0.0,
         }
     }
 }
@@ -143,6 +147,9 @@ pub struct FightScene {
     rise_top: RiseTop,
     /// Punch v2 of this strip (`led.punch_fx.v2`; `None` = off, the default).
     v2: Option<PunchV2>,
+    /// The red shout bar with Punch v2: advanced in `render_layers`, painted in `v2_compose` under the punch (with the old punch it is
+    /// a compositor layer instead).
+    red: Option<ShoutRed>,
 }
 
 impl FightScene {
@@ -159,6 +166,12 @@ impl FightScene {
         let v2 = style.fx.v2.on.then(|| PunchV2::new(style.fx.v2.clone(), V2Guard { on: style.fx.flash_guard.on, max_amp: style.fx.flash_guard.max_amp, per_sec: style.fx.flash_guard.per_sec }));
         // Punch v2 leaves out the effects table's extra effects (the heat ring's lower half moves down) unless `v2_desc_table`
         let accents = !style.fx.v2.on || style.fx.v2.desc_table;
+        // FIGHT's red shout bar (Yarden 10.12) replaces the cyan voice meter: with Punch v2 painted under the punch in `v2_compose`,
+        // with the old punch a layer in the meter's slot
+        let red_on = style.shout_red > 0.0;
+        let red = (red_on && v2.is_some()).then(|| ShoutRed::new(style.shout_red));
+        let red_layer = (red_on && v2.is_none()).then(|| ShoutRed::new(style.shout_red));
+        let meter = style.shout_meter.clone().filter(|m| m.intensity > 0.0 && !red_on);
         let mut comp = Compositor::new(layout.leds, style.max_pulses);
         if let Some(preset) = style.preset {
             // The preset draws ambient, punches and shout ripples itself.
@@ -175,14 +188,18 @@ impl FightScene {
                 Blend::Normal,
                 1.0,
             );
-            if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
+            if let Some(m) = meter.clone() {
                 comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
+            }
+            if let Some(r) = red_layer.clone() {
+                // over the preset (and its own shout look), under the old punch's flash and rise
+                comp.push(Box::new(r), Blend::Normal, 1.0);
             }
             comp.push(Box::new(FightFx::new(style.fx.clone()).with_takeover(takeover.clone()).with_rise_top(rise_top.clone())), Blend::DimAdd, 1.0);
             if accents {
                 comp.push(Box::new(accent_layer(&layout, &style)), Blend::Add, 1.0);
             }
-            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false, rise_top, v2 };
+            return FightScene { comp, layout, style, last_punch: 0, takeover, flash_frame: Vec::new(), flashing: false, rise_top, v2, red };
         }
         comp.push(
             Box::new(Ember::new(style.ember.clone())),
@@ -196,7 +213,7 @@ impl FightScene {
                 style.energy_bar_opacity,
             );
         }
-        if let Some(m) = style.shout_meter.clone().filter(|m| m.intensity > 0.0) {
+        if let Some(m) = meter.clone() {
             comp.push(Box::new(ShoutMeter::new(m)), Blend::Screen, 1.0);
         }
         comp.push(
@@ -204,6 +221,10 @@ impl FightScene {
             Blend::Add,
             1.0,
         );
+        if let Some(r) = red_layer {
+            // over the teal ripple too: under the bar a shout reads red
+            comp.push(Box::new(r), Blend::Normal, 1.0);
+        }
         if style.signatures {
             let sig = SignatureLayer::new(
                 layout.leds,
@@ -228,6 +249,7 @@ impl FightScene {
             flashing: false,
             rise_top,
             v2,
+            red,
         }
     }
 
@@ -272,7 +294,14 @@ impl FightScene {
     /// on this strip or the buffers do not fit (`frame` untouched).
     pub fn v2_compose(&self, base: &[f32], frame: &mut [f32], background: f32, dance: super::punch_v2::DanceNow) -> bool {
         let colour = self.style.fx.base.colour().unwrap_or(self.style.fx.base_color);
-        self.v2.as_ref().is_some_and(|v| v.compose(base, frame, background, colour, dance))
+        let red = self.red.as_ref();
+        self.v2.as_ref().is_some_and(|v| {
+            v.compose_with(base, frame, background, colour, dance, |f| {
+                if let Some(r) = red {
+                    r.paint(f);
+                }
+            })
+        })
     }
 
     /// Punch v2 is on for this strip.
@@ -283,6 +312,9 @@ impl FightScene {
     fn render_layers(&mut self, dt: f32, inputs: &Inputs) {
         if let Some(v2) = self.v2.as_mut() {
             v2.advance(dt, &inputs.punches, inputs.fx.flash);
+        }
+        if let Some(r) = self.red.as_mut() {
+            r.advance(dt, inputs);
         }
         let seen = self.last_punch;
         if self.style.preset.is_some() {

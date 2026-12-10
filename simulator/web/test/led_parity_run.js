@@ -13,6 +13,7 @@ export function fnv(h, bytes) {
 export function runCase(wasm, script, mode, preset, times = null, timer = null, signatures = false) {
   const r = wasm.LedRenderer.with_look(script.columns, script.leds, mode, preset, false) /* golden.txt is the older SHOUT look */;
   r.set_punch_param('v2', 0); // golden.txt is the punch of before 8.12; Punch v2 is the default now
+  r.set_fight_shout_red?.(0); // and FIGHT before the red shout bar (10.12, led.fight_shout_red 1 by default now)
   if (signatures) r.set_heavy_signatures(true);
   let h = 0x811c9dc5, next = 0;
   const ev = script.events;

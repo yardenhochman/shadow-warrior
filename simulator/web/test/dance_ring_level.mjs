@@ -5,7 +5,7 @@
 //   node simulator/web/test/dance_ring_level.mjs [--wire [port 18871]] [--no-prev] [--quick]
 // What it checks (each section prints its numbers):
 //   A. ring end height vs punch power (no song, so no dance under it): the ring's highest lit LED after the flash; weakest counted punch (intensity 20) at
-//      about 0.30 of the strip, power 100 at about 0.85, monotonic in between (powers 20..100).
+//      about 0.40 of the strip (0.30 until 10.12), power 100 at about 0.85, monotonic in between (powers 20..100).
 //   B. one punch (power 100 and 50, drum_hits 2 and 3): from the ring's arrival the dance on the strip (final frame minus the strip without punch and dance,
 //      max over the columns, LEDs with at least 15 % light) stays under the ring's height and lives just under it (rest = the level less the swing,
 //      min(0.2, level / 2), 9.12 fourth round) for about 5 s, then eases back to the no-punch FIGHT baseline within about 1.5 s.
@@ -53,8 +53,8 @@ let bad = 0;
 const check = (ok, msg) => { if (!ok) { bad++; console.log(`FAIL  ${msg}`); } else console.log(`ok    ${msg}`); };
 const info = (msg) => console.log(`info  ${msg}`);
 const lum = (f, i) => Math.max(f[i * 3], f[i * 3 + 1], f[i * 3 + 2]);
-/** The ring's end height for a punch of scored intensity `p` (the defaults this change sets: 0.30 at the weakest counted punch, 0.85 at 100). */
-const want = (p) => 0.30 + 0.55 * Math.min(1, Math.max(0, (p - 20) / 80));
+/** The ring's end height for a punch of scored intensity `p` (the defaults: 0.40 at the weakest counted punch since 10.12, was 0.30; 0.85 at 100). */
+const want = (p) => 0.40 + 0.45 * Math.min(1, Math.max(0, (p - 20) / 80));
 /** How far under the level the dance rests between beats (led::punch_v2 PunchV2Look::dance_swing at the defaults: v2_dance_gap 0.2, at most half the level). */
 const swingOf = (h) => Math.min(0.2, 0.5 * h);
 
@@ -95,10 +95,10 @@ console.log('---- A. ring end height vs punch power (no song: no dance under the
 const POWERS = [20, 30, 40, 50, 60, 75, 90, 100], tops = [];
 for (const p of POWERS) tops.push(ringTop(run({ song: false, script: [[0.2, p]], secs: 1.2 })));
 info(`ring top per power: ${POWERS.map((p, i) => `${p}:${tops[i].toFixed(3)}`).join(' ')} (wanted ${POWERS.map((p) => want(p).toFixed(2)).join(' ')})`);
-check(Math.abs(tops[0] - 0.30) <= 0.04, `the weakest counted punch (intensity 20) rings up to about 0.30 of the strip (${tops[0].toFixed(3)})`);
+check(Math.abs(tops[0] - 0.40) <= 0.04, `the weakest counted punch (intensity 20) rings up to about 0.40 of the strip (${tops[0].toFixed(3)})`);
 check(Math.abs(tops[tops.length - 1] - 0.85) <= 0.04, `power 100 rings up to about 0.85 of the strip (${tops[tops.length - 1].toFixed(3)})`);
 check(tops.every((v, i) => i === 0 || v >= tops[i - 1] - 1 / N), 'the ring end height never falls with more power (monotonic)');
-check(POWERS.every((p, i) => Math.abs(tops[i] - want(p)) <= 0.04), 'every power ends within 0.04 of 0.30 + 0.55 x (power - 20) / 80');
+check(POWERS.every((p, i) => Math.abs(tops[i] - want(p)) <= 0.04), 'every power ends within 0.04 of 0.40 + 0.45 x (power - 20) / 80');
 
 // ---------------------------------------------------------------- B. one punch: the dance level follows the ring height for 5 s, then eases back
 console.log('---- B. one punch: the dance lives under the ring height for about 5 s, then eases back to the no-punch dance');

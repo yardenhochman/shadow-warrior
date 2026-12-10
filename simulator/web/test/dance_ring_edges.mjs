@@ -163,7 +163,7 @@ const lvlOf = (R, a, b) => win(R, a, b).map((f) => f.dance[0]);
 { // the weakest counted punch and punches below the range
   for (const pw of [0, 5, 19, 20]) {
     const R = run({ script: [[1.0, pw]], secs: 9 }), a0 = ARR(1.0, inten(pw)); const H = win(R, a0 + 0.3, a0 + 4.9).filter((f) => !isFlash(f.fin)).map((f) => heightAt(f.fin));
-    check(Math.abs(want(pw) - 0.30) < 1e-6 && Math.max(...H) <= 0.33 && Math.abs(R.find((f) => f.t >= a0 + 1).dance[0] - 0.30) < 0.01, `S3 raw power ${pw} (scored ${inten(pw).toFixed(0)}): level 0.30, the dance under it (max ${Math.max(...H).toFixed(3)})`);
+    check(Math.abs(want(pw) - 0.40) < 1e-6 && Math.max(...H) <= 0.43 && Math.abs(R.find((f) => f.t >= a0 + 1).dance[0] - 0.40) < 0.01, `S3 raw power ${pw} (scored ${inten(pw).toFixed(0)}): level 0.40 (v2_ring_lo, 0.30 until 10.12), the dance under it (max ${Math.max(...H).toFixed(3)})`);
   }
 }
 { // a punch while a hold eases: the level glides up

@@ -16,9 +16,10 @@ fn fnv(h: &mut u32, bytes: &[u8]) {
     }
 }
 
-/// golden.txt is the punch of before 8.12 (Punch v2 became the default then): the golden styles switch it off explicitly.
+/// golden.txt is the punch of before 8.12 (Punch v2 became the default then) and FIGHT before the red shout bar (10.12): the golden
+/// styles switch both off explicitly.
 fn old_punch(style: SceneStyle) -> SceneStyle {
-    SceneStyle { punch_fx: vec![("v2".into(), 0.0)], ..style }
+    SceneStyle { punch_fx: vec![("v2".into(), 0.0)], fight_shout_red: 0.0, ..style }
 }
 
 fn run(mode: Mode, preset: Option<PresetId>, controllers: &[Vec<ColumnLayout>]) -> String {
@@ -272,4 +273,152 @@ fn punch_v2_is_the_default_and_can_be_switched_off() {
     assert!(sc.punch_v2_on());
     let off = ArenaScene::new(Mode::Fight, &SceneStyle { punch_fx: vec![("v2".into(), 0.0)], ..SceneStyle::default() }, None);
     assert!(!off.punch_v2_on(), "the style's v2 0 reaches the scene");
+}
+
+// ---- FIGHT's red shout bar (Yarden 10.12: "a red light when shouting in fight mode"; `led.fight_shout_red`, layers::ShoutRed)
+
+const RED_DT: f32 = 1.0 / 30.0;
+
+/// One FIGHT strip of 180 LEDs (`dead` LEDs before it on the wire) with `style`; `feed(frame, inputs)` before each frame; the frames as sent.
+fn red_run(style: &SceneStyle, preset: Option<PresetId>, dead: usize, frames: usize, mut feed: impl FnMut(usize, &mut LiveInputs)) -> Vec<Vec<u8>> {
+    let mut sc = ArenaScene::new(Mode::Fight, style, preset);
+    let lay = [ColumnLayout::new(0, 1, 180, false).with_dead(dead)];
+    (0..frames)
+        .map(|f| {
+            feed(f, sc.inputs());
+            let inputs = sc.begin_frame(RED_DT);
+            sc.render(0, &lay, &inputs, RED_DT)
+        })
+        .collect()
+}
+
+/// Pure saturated red: red near full, green and blue near off.
+fn is_red(px: &[u8]) -> bool {
+    px[0] >= 230 && px[1] <= 25 && px[2] <= 25
+}
+
+/// LEDs from the first visible one (after `dead`) up that are pure red in a row, as a share of the 180.
+fn red_height(frame: &[u8], dead: usize) -> f32 {
+    frame[dead * 3..].chunks_exact(3).take_while(|p| is_red(p)).count() as f32 / 180.0
+}
+
+#[test]
+fn a_shout_in_fight_shows_a_red_bar_from_the_floor() {
+    for preset in [None, Some(PresetId::NeonDojo), Some(PresetId::Inferno)] {
+        for old in [false, true] {
+            // Punch v2 (the default) and the old punch (`v2` 0) both draw it
+            let style = if old { SceneStyle { punch_fx: vec![("v2".into(), 0.0)], ..SceneStyle::default() } } else { SceneStyle::default() };
+            let fr = red_run(&style, preset, 0, 20, |f, i| if f == 5 { i.on_shout(1.0) });
+            assert_eq!(red_height(&fr[4], 0), 0.0, "{preset:?} old {old}: nothing red before the shout");
+            let h = red_height(&fr[8], 0);
+            assert!(h >= 0.80, "{preset:?} old {old}: a full shout is red to about 0.85 within 100 ms, got {h}");
+            assert!(h <= 0.87, "{preset:?} old {old}: not above the highest ring ({h})");
+        }
+    }
+}
+
+#[test]
+fn the_red_bar_follows_the_loudness_and_a_minimal_confirmed_shout_still_shows() {
+    let height_at = |level: f32, shout: f32| {
+        let fr = red_run(&SceneStyle::default(), None, 0, 15, |_, i| {
+            i.on_shout_level(level, 50.0);
+            if shout > 0.0 {
+                i.on_shout(shout);
+            }
+        });
+        red_height(&fr[14], 0)
+    };
+    let (quiet, mid, loud) = (height_at(0.15, 0.0), height_at(0.5, 0.0), height_at(1.0, 0.0));
+    assert!(quiet > 0.15 && quiet < mid && mid < loud, "height follows the voice level: {quiet} {mid} {loud}");
+    assert!((loud - 0.85).abs() <= 0.03, "full voice about 0.85: {loud}");
+    // a confirmed shout while the FIGHT voice level stays near 0 (its range starts 45 dB above the floor)
+    let fr = red_run(&SceneStyle::default(), None, 0, 12, |f, i| if f == 2 { i.on_shout(0.25) });
+    let h = fr.iter().map(|f| red_height(f, 0)).fold(0.0, f32::max);
+    assert!(h >= 0.36, "the weakest confirmed shout (0.25) reaches about 0.40: {h}");
+}
+
+#[test]
+fn the_red_bar_falls_back_within_about_a_second_after_the_shout() {
+    let fr = red_run(&SceneStyle::default(), None, 0, 60, |f, i| {
+        if f < 10 {
+            i.on_shout_level(1.0, 60.0);
+            i.on_shout(1.0);
+        }
+    });
+    let lit = |f: &[u8]| f.chunks_exact(3).filter(|p| p[0] >= 40 && p[1] < p[0] / 2).count();
+    assert!(lit(&fr[9]) >= 140, "loud while shouting");
+    let gone = (10..60).find(|&k| lit(&fr[k]) == 0).expect("the red bar goes away");
+    let sec = (gone - 9) as f32 * RED_DT;
+    assert!((0.4..=1.3).contains(&sec), "gone {sec} s after the last shout");
+    for k in 10..gone {
+        assert!(red_height(&fr[k + 1], 0) <= red_height(&fr[k], 0) + 1e-6, "falls, never rises again (frame {k})");
+    }
+}
+
+#[test]
+fn a_punch_during_a_shout_still_flashes_and_rings_over_the_red() {
+    let fr = red_run(&SceneStyle::default(), Some(PresetId::NeonDojo), 0, 30, |f, i| {
+        i.on_shout_level(1.0, 60.0);
+        if f == 10 {
+            i.on_punch(100.0);
+        }
+    });
+    assert!(red_height(&fr[9], 0) >= 0.8, "red before the punch");
+    // the flash: the whole strip whitish (green and blue well up on every LED, also inside the red bar)
+    let flash = fr[10..14].iter().any(|f| f.chunks_exact(3).all(|p| p[1] >= 100 && p[2] >= 100));
+    assert!(flash, "the punch's flash shows over the red bar");
+    // the ring: a white band (green up) climbing through the red bar after the flash
+    let ring_rows: Vec<usize> = fr[13..24]
+        .iter()
+        .filter(|f| !f.chunks_exact(3).all(|p| p[1] >= 100))
+        .filter_map(|f| f.chunks_exact(3).take(150).position(|p| p[0] >= 230 && p[1] >= 120))
+        .collect();
+    assert!(ring_rows.len() >= 3, "the ring shows inside the red bar on several frames: {ring_rows:?}");
+    assert!(red_height(&fr[29], 0) >= 0.8, "red again once the ring is past");
+}
+
+#[test]
+fn the_red_bar_starts_at_the_first_visible_led_behind_a_dead_prefix() {
+    let fr = red_run(&SceneStyle::default(), None, 12, 10, |_, i| i.on_shout_level(1.0, 60.0));
+    let f = &fr[9];
+    assert_eq!(f.len(), (12 + 180) * 3);
+    assert!(f[..36].iter().all(|&v| v == 0), "the dead LEDs stay dark");
+    assert!(red_height(f, 12) >= 0.8, "red from the first visible LED");
+}
+
+#[test]
+fn fight_shout_red_0_is_fight_as_before_and_shout_is_untouched() {
+    // 0: the cyan voice meter, no red
+    let off = SceneStyle { fight_shout_red: 0.0, ..SceneStyle::default() };
+    let fr = red_run(&off, None, 0, 10, |_, i| i.on_shout_level(1.0, 60.0));
+    assert!(fr[9].chunks_exact(3).all(|p| !is_red(p)), "no red with the setting at 0");
+    assert!(fr[9][..3][2] > 100, "the cyan meter is back");
+    // the setter does the same and only in FIGHT
+    let mut sc = ArenaScene::new(Mode::Fight, &SceneStyle::default(), None);
+    sc.set_fight_shout_red(0.0);
+    let lay = [ColumnLayout::new(0, 1, 180, false)];
+    let mut last = Vec::new();
+    for _ in 0..10 {
+        sc.inputs().on_shout_level(1.0, 60.0);
+        let inp = sc.begin_frame(RED_DT);
+        last = sc.render(0, &lay, &inp, RED_DT);
+    }
+    assert_eq!(last, fr[9], "set_fight_shout_red(0) = the style's 0");
+    // SHOUT (lab look and the older look) is byte-identical whatever the setting
+    for base in [SceneStyle::default(), SceneStyle::older_shout()] {
+        let mut a = ArenaScene::new(Mode::Shout, &base, None);
+        let mut b = ArenaScene::new(Mode::Shout, &SceneStyle { fight_shout_red: 0.0, ..base.clone() }, None);
+        b.set_fight_shout_red(0.5);
+        for f in 0..120 {
+            for s in [&mut a, &mut b] {
+                s.inputs().on_shout_level(((f % 40) as f32 / 40.0).min(1.0), 50.0);
+                s.inputs().on_energy(f as f32 * 5.0, 1000.0);
+                if f % 30 == 0 {
+                    s.inputs().on_shout(1.0);
+                }
+            }
+            let (ia, ib) = (a.begin_frame(RED_DT), b.begin_frame(RED_DT));
+            assert_eq!(a.render(0, &lay, &ia, RED_DT), b.render(0, &lay, &ib, RED_DT), "SHOUT frame {f}");
+        }
+    }
 }

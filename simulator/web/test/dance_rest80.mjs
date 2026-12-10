@@ -13,7 +13,7 @@
 // lit (dance light >= 15 %) in at most half of the frames and never for more than 400 ms in a row; the peak still reaches the top (instruments >= 0.95; the dance
 // mode's beat peak is the song's energy height 0.55 + 0.45 x energy, so >= 0.9); without punches the dance stays the lower part (< 0.7).
 // Since the 9.12 third round (punch ring sets the dance level) the runs are power 60 and power 100 and the peak check is: the beats still pump the dance up
-// to the punch's level (V2.ringTop: 0.58 at power 60, 0.86 at power 100), no longer to the top; the compose cuts the dance above the level.
+// to the punch's level (V2.ringTop: 0.63 at power 60 since 10.12, 0.58 before; 0.85 at power 100), no longer to the top; the compose cuts the dance above the level.
 // A bug this still misses: the bridge's gamma / WLED colour handling (the e2e tests measure the wire), a song whose beats are sparser than Doom's
 // (verify_9dec_frames.mjs adds a quiet stretch as info) and a 15 % light on the top LED that the real strip's gamma makes invisible anyway (the threshold is a
 // linear value, not what the eye sees).

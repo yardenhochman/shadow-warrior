@@ -44,10 +44,12 @@ fn old_punch() -> LedConfig {
     with_old_punch(&LedConfig::default())
 }
 
-/// `led` with `led.punch_fx.v2` 0 unless the config sets it: the tests of the old punch (flash, rise, falling segment, echoes) use it.
+/// `led` with `led.punch_fx.v2` 0 unless the config sets it, and FIGHT without the red shout bar (`led.fight_shout_red` 0, 10.12): the tests
+/// of the old punch (flash, rise, falling segment, echoes) and of the FIGHT look before the red bar (golden.txt, sim_parity.json) use it.
 pub(super) fn with_old_punch(led: &LedConfig) -> LedConfig {
     let mut led = led.clone();
     led.punch_fx.entry("v2".to_string()).or_insert(serde_json::json!(0));
+    led.fight_shout_red = 0.0;
     led
 }
 

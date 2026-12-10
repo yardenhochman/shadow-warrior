@@ -967,6 +967,7 @@ function onTunable(key) {
   if (key === 'synth_shout_db') feats.synthDb = cfg.synth_shout_db;
   if (key === 'heavy_signatures') brainLeds.setSignatures(cfg.heavy_signatures >= 1);
   if (key === 'shout_meter_shout_scale') brainLeds.updateMeterScale();
+  if (key === 'fight_shout_red') brainLeds.updateShoutRed();
   if (key === 'shout_fill_boost' || key === 'shout_low_flame') brainLeds.updateLook();
   if (key === 'shout_alive' || key === 'shout_sparks' || key === 'shout_charge') brainLeds.updateLife();
   if (key === 'shout_flicker' || key === 'shout_flicker_dir' || key === 'shout_electric') brainLeds.updateElec();

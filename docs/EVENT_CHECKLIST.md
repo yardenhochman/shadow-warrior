@@ -41,7 +41,8 @@ Background: [GAME.md](GAME.md), [../brain-rs/docs/LEDS.md](../brain-rs/docs/LEDS
 - [ ] SHOUT fill time at `energy_top_cost` 7.5: about 20 s of normal shouting, about 10 s at the loudest; the bar drains after 0.7 s of quiet
 - [ ] SHOUT end sequence (blackouts, fireball, mushroom) plays, then FIGHT starts
 - [ ] SHOUT: only shouts fill the bar; punches in SHOUT add nothing
-- [ ] FIGHT punch: whole strip white flash, then a white ring rises to a height set by the punch power (weakest about 30% of the strip, strongest about 85%)
+- [ ] FIGHT punch: whole strip white flash, then a white ring rises to a height set by the punch power (weakest about 40% of the strip, strongest about 85%)
+- [ ] FIGHT shout: a red bar rises from the bottom while shouting (louder = higher, up to about 85%) and is gone about a second after; a punch during the shout still flashes white with its ring over the red. Off if it bothers: service stopped, `./shadow-warrior-brain config set led.fight_shout_red 0`, start
 - [ ] FIGHT after a punch: the dancing lights bounce with the beat under the ring's height for 5 s, then ease back over 1 s to the normal FIGHT dance; a weaker punch after a stronger one does not lower it
 - [ ] FIGHT rise run on the station is one even colour, no broken patches (rise snap stays off here)
 - [ ] FIGHT: heartbeat in the last 5 s before the 30 s inactivity end (it starts after 25 s without a punch or shout)

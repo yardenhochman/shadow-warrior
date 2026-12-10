@@ -383,9 +383,26 @@ Scenes:
     `led.shout_low_flame`, 1: a low flame above the bar that follows the voice level and rises on a shout; both set
     live through the wasm `set_shout_look`) makes the bar the dominant element. SHOUT has no full-strip burst: a
     shout reads as the bar filling; the burst stays in FIGHT. LED 0 is the base end, the bar fills 0 toward n-1.
-  - **Fight:** the same layer sits under the shout ripple and the punch pulses at
+  - **Fight:** while `led.fight_shout_red` is 0, the same layer sits under the shout ripple and the punch pulses at
     `led.shout_meter_fight_scale` (0.5): subtle, base-only, cyan is the shout colour of the
-    fight scene anyway. `0` turns it off in the fight.
+    fight scene anyway. `0` turns it off in the fight. Since 10.12 the red shout bar below replaces it (default).
+  - **Fight red shout bar (Yarden 10.12: "a red light when shouting in fight mode"; `layers/shout_red.rs`, `led.fight_shout_red`
+    0..1, default 1, 0 = FIGHT byte-identical to before):** a saturated red bar (255, 0, 0) from LED 0 (the first visible LED after a
+    `dead_leds` prefix), solid up to its edge, fading over 2.5 LEDs above it. Drive = the larger of the live `shout_level` and the
+    detected-shout glow (`shout`, 0.25..1 per `ShoutDetected`, its event value held 0.3 s before the bar follows the glow's 0.35 s
+    fade), so a confirmed shout always shows even when the FIGHT voice level (45..65 dB above the floor, +8 dB with music) stays near 0.
+    Height: 0 at or below a drive of 0.12, `drive x 1.6` up to 0.25, then 0.40 (the weakest confirmed shout) to 0.85 (a full shout,
+    the highest punch ring), linear. It rises with a 30 ms time constant (93 % in 80 ms) and falls with 120 ms after the drive drops;
+    a full detected shout is gone about 1 s after it, the voice alone 0.5-0.8 s after it stops. **Layering:** with Punch v2 (the
+    default) it is painted in `PunchV2::compose_with` after the base and the beat dance (normal blend at `fight_shout_red`), before the
+    punch's flash and rings: under the bar a shout reads pure red instead of the dance, the flash still whitens the whole strip and
+    the white ring climbs over the red (red + white = pale), and above the bar the dance goes on. With the old punch (`v2` 0) it is a
+    compositor layer after the preset (classic: after the teal ripple), under the old flash takeover and rise. The cyan FIGHT meter is
+    not built while it is on. SHOUT, STANDBY and COOLDOWN do not read it. The simulator: Controls tunable "Red shout bar in FIGHT"
+    (`fight_shout_red`, wasm `set_fight_shout_red`); the shout button and a detected mic shout show it in FIGHT. Station off switch
+    (service stopped, then start it): `./shadow-warrior-brain config set led.fight_shout_red 0`. Tests: `arena::tests::a_shout_in_fight_*`,
+    `the_red_bar_*`, `a_punch_during_a_shout_still_flashes_and_rings_over_the_red`, `fight_shout_red_0_is_fight_as_before_and_shout_is_untouched`,
+    `layers::shout_red::tests`, sim `test/fight_shout_red.mjs`. golden.txt pins FIGHT with it off (like `v2` 0).
 - **Fight** (`scenes::fight(len, layout)` -> `FightScene`, one per strip; all numbers in
   `FightStyle` = `EmberStyle` + `PunchStyle` + `ShoutRippleStyle` + `EnergyBarStyle`):
   - `Ember` (persistent): dark-red/orange flicker scrolling up from the bottom of the column,
@@ -418,7 +435,8 @@ Config (`config.yaml`, all optional):
 ```yaml
 led:
   shout_meter_color: [0, 200, 255]   # RGB 0..255; keep it unlike the energy bar (red to amber)
-  shout_meter_fight_scale: 0.5       # fight-scene intensity, 0 = no meter in the fight
+  shout_meter_fight_scale: 0.5       # fight-scene intensity, 0 = no meter in the fight (only while fight_shout_red is 0)
+  fight_shout_red: 1                 # FIGHT: red shout bar from the floor (0..1), 0 = the cyan meter above as before
   shout_meter_shout_scale: 0.4       # SHOUT-scene intensity: below 1 the points bar shows through
 audio:                               # the signal itself: docs/SOUND.md
   shout_meter_shout_lo_db: 13    # SHOUT mode range (the meter is silent in STANDBY)
@@ -686,14 +704,14 @@ descending light after a punch; only a rising light: a flash, then the ring that
 (`PunchV2Look::default`), the sim (`punch_fx_v2` def 1) and the lab. `led.punch_fx: {v2: 0}` (Controls: "Punch v2: the new punch" off) brings the
 old punch back (flash, rise column, echoes, falling timing segment); with it off every wire frame is byte-identical to before the port, and the tests
 of the old look (`golden.txt`, the stage tests) set it off explicitly. `rise_shape` does nothing while v2 is on. On: a punch is a short flash
-(hold 60 ms + fade 30 ms, level `v2_low` .35 to `v2_high` .68 by power), a white ring climbs from LED 0 through the dance to a height set by the punch's power (9.12 third round: 0.30 of the strip for the weakest counted punch up to 0.85 at power 100; the look of the ring that used to come down from the top, mirrored: 300 ms = `v2_beat_ms`, eased out, 3 LED wide, 8 LED trail, the same at every power; weak punches have it too since the third round), the dance then lives under that height for 5 s ("Ring height and dance level" below), the
+(hold 60 ms + fade 30 ms, level `v2_low` .35 to `v2_high` .68 by power), a white ring climbs from LED 0 through the dance to a height set by the punch's power (9.12 third round: 0.40 of the strip for the weakest counted punch (0.30 until 10.12) up to 0.85 at power 100; the look of the ring that used to come down from the top, mirrored: 300 ms = `v2_beat_ms`, eased out, 3 LED wide, 8 LED trail, the same at every power; weak punches have it too since the third round), the dance then lives under that height for 5 s ("Ring height and dance level" below), the
 dance is kicked on the punch (`v2_kick_size` .6, `v2_kick_ms` 300) and dimmed toward `v2_full_dim` .2 as the meter fills past
 `v2_full_from` .8, every 5th punch in a streak (`v2_combo_n`) starts a 500 ms scene-colour wave with no white. Five kinds: weak, medium,
 strong, beat, combo. The tier is the punch's own power (>= 75 strong, >= 40 medium, the lab's `powerKind`), never the host's `strong` flag: the brain passes the flag only with the strong accent and the sim's `BrainLeds.punch` never does (test `punch_v2_tier_does_not_depend_on_the_hosts_strong_flag`). A punch inside an earlier flash window starts no new flash. No echoes, nothing descends after the rise.
 
 **Ring height and dance level (Yarden 9.12, third round: "right after a punch there is the light flash, then a ring rising according to the punch power,
 stronger rises higher, and below where the ring reached is the threshold of the dance for X seconds, maybe five").** The flash is unchanged. The ring
-ends at `ring_top(intensity)` = `v2_ring_lo` (0.30) of the strip at the weakest counted punch (scored intensity 20, `punch_v2::RING_POWER_LO`) up to
+ends at `ring_top(intensity)` = `v2_ring_lo` (0.40 since 10.12, Yarden: "low ring height a bit higher", the strip looked too dark after weak punches; 0.30 before) of the strip at the weakest counted punch (scored intensity 20, `punch_v2::RING_POWER_LO`) up to
 `v2_ring_hi` (0.85) at 100, linear between, times `v2_height` (1); its centre ends on LED `ring_top x 179`. When it arrives (punch + flash 90 ms, 54 ms
 weak, + `v2_beat_ms` 300 ms) that height becomes a **hold** in `punch_v2::DanceLevel`, which lives in `ArenaScene` (one for all strips, fed with the
 frame's punches in `begin_frame` like the activity meter): each hold glides in over 0.15 s (`DANCE_RISE_SEC`), holds until `v2_dance_hold` (5 s) after
@@ -726,7 +744,7 @@ columns, `dance_ring_level.mjs` F, Doom at 40 s and RATM at 30 s, during the hol
 gap 0.05): 0.006-0.04 per beat, the strip a steady bar at 0.84-0.85 (power 100) and 0.50 (power 50). Power 100 every 0.2 s: the cut rests at
 0.665, the final strip above 0.87 only in flash frames (117 ms at most). Keys: `v2_ring_lo` 0.1..1, `v2_ring_hi` 0.1..1, `v2_dance_hold` 0..30 s,
 `v2_dance_ease` 0.1..5 s, `v2_dance_gap` 0..0.5 (default 0.2, was 0.05 with a range to 0.3); lab: Punch v2
-tab, groups "טבעת" and "גובה הריקוד אחרי הטבעת" (`v2RingLo` ...). Note: the weakest punch's level (0.30) is below the no-punch dance's beat peaks
+tab, groups "טבעת" and "גובה הריקוד אחרי הטבעת" (`v2RingLo` ...). Note: the weakest punch's level (0.40) is below the no-punch dance's beat peaks
 (about 0.5 in the instruments mode), so a weak punch makes the dance smaller for 5 s, as asked ("below where the ring reached"). Every stage
 starts with no beat boost in the sim (`BrainLeds.enter` zeroes the beat layers' boost and the lift, 9.12 fourth round; the brain builds its beat
 state per FIGHT): a punched FIGHT's boost used to leak into COOLDOWN, WARMING and the next FIGHT (`dance_ring_edges.mjs` S3: 301 of 359 frames,

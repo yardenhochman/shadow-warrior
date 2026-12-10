@@ -12,6 +12,7 @@
 // led crate's MomentRenderer (brain-rs/led/src/presets/moments). Off: those states keep today's looks.
 //   config led.heavy_signatures -> set_heavy_signatures (tunable heavy_signatures, off by default)
 //   config led.shout_meter_shout_scale -> set_shout_meter_shout_scale (tunable, 0.4: the voice level's strength over the points bar)
+//   config led.fight_shout_red -> set_fight_shout_red (tunable, 1: FIGHT's red shout bar; 0 = the faint cyan voice meter as before)
 //   config audio.shout_meter_shout_lo_db / _hi_db / shout_meter_release_ms -> the meter port below (live tunables)
 // The SHOUT and FIGHT bars and all scoring live in the sim's arena (js/arena_manager.js +
 // js/scoring.js, tunables from config.js); render() gets the active bar from it.
@@ -49,6 +50,7 @@ export const BRAIN_DEFAULTS = {
   'audio.shout_meter_release_ms': 200,
   'audio.shout_playback_margin_db': 8,
   'led.shout_meter_shout_scale': 0.4,
+  'led.fight_shout_red': 1,
   'led.shout_fill_boost': 1,
   'led.shout_low_flame': 1,
   'led.shout_fill_hue': -1,
@@ -199,6 +201,8 @@ export class BrainLeds {
     if (this.signatures) r.set_heavy_signatures(true);
     this.meterScale = this.meterScaleNow();
     if (this.meterScale !== D('led.shout_meter_shout_scale')) r.set_shout_meter_shout_scale(this.meterScale);
+    this.shoutRed = this.shoutRedNow();
+    if (this.shoutRed !== D('led.fight_shout_red')) r.set_fight_shout_red(this.shoutRed);
     this.look = this.lookNow();
     if (this.look[0] !== D('led.shout_fill_boost') || this.look[1] !== D('led.shout_low_flame')) r.set_shout_look(this.look[0], this.look[1]);
     this.fxLife = this.lifeNow();
@@ -394,6 +398,16 @@ export class BrainLeds {
     if (v === this.meterScale) return;
     this.meterScale = v;
     this.r?.set_shout_meter_shout_scale(v); this.pv?.r.set_shout_meter_shout_scale(v);
+  }
+
+  shoutRedNow() { return clamp(live(this.cfg, 'led.fight_shout_red'), 0, 1); }
+
+  /** `led.fight_shout_red` changed (the "Red shout bar in FIGHT" slider): FIGHT cuts to it now. */
+  updateShoutRed() {
+    const v = this.shoutRedNow();
+    if (v === this.shoutRed) return;
+    this.shoutRed = v;
+    this.r?.set_fight_shout_red(v); this.pv?.r.set_fight_shout_red(v);
   }
 
   /** `led.heavy_signatures`: heavy punches draw the brain's six signatures (cuts in now in FIGHT). */

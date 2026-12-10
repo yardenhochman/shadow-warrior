@@ -38,6 +38,11 @@ pub struct LedConfig {
     pub shout_meter_fight_scale: f32,
     /// Meter intensity in the SHOUT scene, 0..1 (below 1 the red/amber points bar shows through).
     pub shout_meter_shout_scale: f32,
+    /// FIGHT: strength 0..1 of the red shout bar (Yarden 10.12: "a red light when shouting in fight mode"): a saturated red bar from
+    /// the floor, as high as the shout is loud (the larger of the live voice level and a detected shout's glow), over the dance and
+    /// under the punch's flash and ring. Above 0 it replaces the cyan voice meter in FIGHT (`shout_meter_fight_scale`). 0 = FIGHT
+    /// exactly as before it. Default 1. Read when a FIGHT starts.
+    pub fight_shout_red: f32,
     /// SHOUT: strength 0..2 of the points-bar emphasis (the filled part at the full brightness of its own
     /// colours with a bright leading edge; 0 = the preset's own bar). The voice meter stays secondary.
     pub shout_fill_boost: f32,
@@ -238,6 +243,7 @@ impl Default for LedConfig {
             shout_meter_color: [0, 200, 255],
             shout_meter_fight_scale: 0.5,
             shout_meter_shout_scale: 0.4,
+            fight_shout_red: 1.0,
             shout_fill_boost: 1.0,
             shout_low_flame: 1.0,
             shout_fill_hue: -1.0,

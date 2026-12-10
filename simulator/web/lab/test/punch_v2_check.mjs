@@ -173,15 +173,15 @@ for (const k of Object.keys(KINDS)) dark[k] = run(NEW, 'punch', {}, one(k), { fr
   }
   // ring: weak has none, medium / strong / beat do
   const after = (res) => res.filter((f) => f.t > T0 + 0.1);
-  // 9.12 third round: a weak punch has its ring too (it sets the dance level), a low one: the weakest punch's height, 0.30 + 0.55 x (30 - 20) / 80 of the strip
+  // 9.12 third round: a weak punch has its ring too (it sets the dance level), a low one: the weakest punch's height, 0.40 + 0.45 x (30 - 20) / 80 of the strip (0.30 + 0.55 x until 10.12)
   const weakTop = Math.max(...after(d('weak')).map((f) => topLit(f.F, 0.3)));
-  check(Math.abs(weakTop - Math.round(V2.ringTop(Object.fromEntries(V2.PARAMS.map((q) => [q.key, q.def])), 30) * (N - 1))) <= 2 && weakTop < 0.45 * N && after(d('combo')).some((f) => litCount(f.F) > 0), `weak: after the short flash only its low ring (top LED ${weakTop}, about 0.37 of the strip) and a small kick; combo: the wave is there`);
+  check(Math.abs(weakTop - Math.round(V2.ringTop(Object.fromEntries(V2.PARAMS.map((q) => [q.key, q.def])), 30) * (N - 1))) <= 2 && weakTop < 0.5 * N && after(d('combo')).some((f) => litCount(f.F) > 0), `weak: after the short flash only its low ring (top LED ${weakTop}, about 0.46 of the strip) and a small kick; combo: the wave is there`);
   check(after(d('medium')).some((f) => litCount(f.F) > 2) && after(d('strong')).some((f) => litCount(f.F) > 2), 'medium and strong: a ring after the flash');
   const ringOnly = (res) => res.filter((f) => f.t > T0 + 0.095), maxTop = (res) => Math.max(...ringOnly(res).map((f) => topLit(f.F)));
   const tu = (k) => 0.30 - 0.14 * k;
   const t95 = (res) => ringOnly(res).find((f) => topLit(f.F) >= 0.9 * maxTop(res)).t - T0;
   // one ring look (Yarden 9.12): the same speed at every power; its END height follows the power since the third round of 9.12 (strong higher than medium,
-  // each at 0.30 + 0.55 x (power - 20) / 80 of the strip), and with both ends of the height range at the middle they are the same ring again
+  // each at 0.40 + 0.45 x (power - 20) / 80 of the strip since 10.12), and with both ends of the height range at the middle they are the same ring again
   const defs = Object.fromEntries(V2.PARAMS.map((q) => [q.key, q.def])), at = (pw) => Math.round(V2.ringTop(defs, pw) * (N - 1));
   check(Math.abs(maxTop(d('strong')) - at(85)) <= 2 && Math.abs(maxTop(d('medium')) - at(55)) <= 2 && maxTop(d('strong')) > maxTop(d('medium')) + 20 && Math.abs(t95(d('strong')) - t95(d('medium'))) < 0.04, `strong and medium share one ring look (Yarden 9.12): the strong one ends higher (${maxTop(d('strong'))} vs ${maxTop(d('medium'))}, wanted ${at(85)} / ${at(55)}) at the same speed (${(t95(d('strong')) * 1000).toFixed(0)} vs ${(t95(d('medium')) * 1000).toFixed(0)} ms to 90 %)`);
   const mids = ['strong', 'medium'].map((k) => run(NEW, 'punch', P({ v2RingLo: 0.5, v2RingHi: 0.5 }), one(k), { frames: 140, park: 0, song: false }));

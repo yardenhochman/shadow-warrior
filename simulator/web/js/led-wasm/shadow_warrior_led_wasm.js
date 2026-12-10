@@ -449,6 +449,14 @@ export class LedRenderer {
         wasm.ledrenderer_set_fight_fx(this.__wbg_ptr, echoes, fall_from_led0, flash_ms);
     }
     /**
+     * `led.fight_shout_red` (0..1, brain default 1; Yarden 10.12): FIGHT's red shout bar from the floor, as high as the shout is loud,
+     * under the punch's flash and ring; 0 = the faint cyan voice meter as before. A change rebuilds the fight strips (an instant cut).
+     * @param {number} v
+     */
+    set_fight_shout_red(v) {
+        wasm.ledrenderer_set_fight_shout_red(this.__wbg_ptr, v);
+    }
+    /**
      * `led.fight_fx`: one key of the FIGHT effects table (`maxExtra`, `x_<effect>_<field>`). False = unknown key or not finite.
      * @param {string} key
      * @param {number} value

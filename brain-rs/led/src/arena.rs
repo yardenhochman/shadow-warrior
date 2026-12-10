@@ -27,6 +27,9 @@ pub struct SceneStyle {
     pub shout_meter_fight_scale: f32,
     /// Meter intensity in the SHOUT scene, 0..1: below 1 the points bar shows through it.
     pub shout_meter_shout_scale: f32,
+    /// FIGHT: strength 0..1 of the red shout bar (`led.fight_shout_red`, default 1; Yarden 10.12, `layers::ShoutRed`); above 0 it replaces
+    /// the cyan voice meter there. 0 = FIGHT exactly as before it.
+    pub fight_shout_red: f32,
     /// SHOUT: strength 0..2 of the points-bar emphasis (filled part at the full brightness of its own colours,
     /// bright leading edge). 0 = the preset's own bar.
     pub shout_fill_boost: f32,
@@ -87,6 +90,7 @@ impl Default for SceneStyle {
             shout_meter_color: [0, 200, 255],
             shout_meter_fight_scale: 0.5,
             shout_meter_shout_scale: 0.4,
+            fight_shout_red: 1.0,
             shout_fill_boost: 1.0,
             shout_low_flame: 1.0,
             heavy_signatures: false,
@@ -136,6 +140,11 @@ fn shout_look_of(style: &SceneStyle) -> ShoutLook {
         flicker_dir: style.shout_flicker_dir.clamp(-1.0, 1.0),
         electric: style.shout_electric.clamp(0.0, 1.0),
     }
+}
+
+/// `led.fight_shout_red` as the fight scene takes it: 0..1, not finite = 0.
+fn fight_shout_red(v: f32) -> f32 {
+    if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
 }
 
 /// Seed of the shared SHOUT bolts / sparks.
@@ -196,6 +205,7 @@ impl ArenaScene {
                         echo_fade_sec: echo_fade_sec(style.echo_fade_ms),
                         ..FightFxStyle::default()
                     },
+                    shout_red: fight_shout_red(style.fight_shout_red),
                     ..FightStyle::default()
                 },
             },
@@ -319,6 +329,17 @@ impl ArenaScene {
             scenes.clear();
         }
         true
+    }
+
+    /// `led.fight_shout_red` (0..1): FIGHT's red shout bar, 0 = off (the cyan voice meter as before). A change rebuilds the fight strips (an instant cut).
+    pub fn set_fight_shout_red(&mut self, v: f32) {
+        if let Strips::Fight { scenes, style } = &mut self.strips {
+            let v = fight_shout_red(v);
+            if style.shout_red != v {
+                style.shout_red = v;
+                scenes.clear();
+            }
+        }
     }
 
     /// How the base punch's rise is drawn (the gallery's base variant); the fight strips are rebuilt (an instant cut).

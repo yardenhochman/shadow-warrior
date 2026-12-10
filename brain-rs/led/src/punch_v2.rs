@@ -129,7 +129,7 @@ impl Default for PunchV2Look {
             wave_level: 0.9,
             desc_seg: false,
             desc_table: false,
-            ring_lo: 0.3,
+            ring_lo: 0.4,
             ring_hi: 0.85,
             dance_hold: 5.0,
             dance_ease: 1.0,
@@ -404,6 +404,12 @@ impl PunchV2 {
     /// `colour` the scene's rise colour (the combo wave's). False (and `frame` untouched) when the two buffers differ in length or
     /// are not whole LEDs.
     pub fn compose(&self, base: &[f32], frame: &mut [f32], background: f32, colour: [f32; 3], dance: DanceNow) -> bool {
+        self.compose_with(base, frame, background, colour, dance, |_| {})
+    }
+
+    /// [`Self::compose`] with `under` drawn over the base and the dance, before (under) the flash and the rings: FIGHT's red shout bar
+    /// (`layers::ShoutRed`), so a shout reads red over the dance and a punch during it still flashes and rings over it.
+    pub fn compose_with(&self, base: &[f32], frame: &mut [f32], background: f32, colour: [f32; 3], dance: DanceNow, under: impl FnOnce(&mut [f32])) -> bool {
         let n = frame.len() / 3;
         if n == 0 || frame.len() % 3 != 0 || base.len() != frame.len() {
             return false;
@@ -419,6 +425,7 @@ impl PunchV2 {
         for (i, o) in frame.iter_mut().enumerate() {
             *o = (base[i] + shaped[i]).min(1.0);
         }
+        under(frame);
         if self.gain > 0.0 {
             // 2. the flash: the strongest one of the recent punches (only one at a time can hold), white at its level over the whole strip
             let mut best: Option<(f32, f32)> = None;
@@ -466,7 +473,7 @@ impl PunchV2 {
         let half = l.thick / 2.0;
         let tr = l.trail;
         // One ring look for every power (Yarden 9.12: the ring that came down from the top looked better than the one that rises): `beat_ms`
-        // to its top, eased out; the power shows in how high it ends (9.12 third round, [`PunchV2Look::ring_top`]: 0.3 .. 0.85 of the strip),
+        // to its top, eased out; the power shows in how high it ends (9.12 third round, [`PunchV2Look::ring_top`]: 0.4 .. 0.85 of the strip since 10.12),
         // the brightness, the flash and the kick, not in the ring's speed or width.
         let tu = l.beat_ms / 1000.0;
         let u = (a / tu).clamp(0.0, 1.0);
@@ -860,14 +867,15 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_ends_higher_the_stronger_the_punch_from_030_to_085_of_the_strip() {
-        // Yarden 9.12, third round: "a ring rising up according to the punch power (stronger rises higher)"
+    fn the_ring_ends_higher_the_stronger_the_punch_from_040_to_085_of_the_strip() {
+        // Yarden 9.12, third round: "a ring rising up according to the punch power (stronger rises higher)"; the low end 0.30 -> 0.40 on
+        // 10.12 ("low ring height a bit higher": the strip looked too dark after weak punches)
         let look = PunchV2Look::default();
-        assert_eq!((look.ring_lo, look.ring_hi, look.dance_hold, look.dance_ease, look.dance_gap), (0.3, 0.85, 5.0, 1.0, 0.2));
+        assert_eq!((look.ring_lo, look.ring_hi, look.dance_hold, look.dance_ease, look.dance_gap), (0.4, 0.85, 5.0, 1.0, 0.2));
         let mut prev = 0;
         for power in [20.0f32, 25.0, 30.0, 39.0, 40.0, 55.0, 74.0, 75.0, 90.0, 100.0] {
             let top = ring_top_led(look.clone(), power) as f32 / (N - 1) as f32;
-            let want = 0.3 + 0.55 * ((power - 20.0) / 80.0);
+            let want = 0.4 + 0.45 * ((power - 20.0) / 80.0);
             assert!((top - want).abs() <= 0.02, "power {power}: the ring ends at {top}, wanted {want}");
             let led = ring_top_led(look.clone(), power);
             assert!(led >= prev, "power {power}: lower than a weaker punch ({led} < {prev})");
@@ -875,7 +883,7 @@ mod tests {
         }
         assert!(ring_top_led(look.clone(), 20.0) > 0, "a weak punch has a ring now (it sets the dance level)");
         assert_eq!(look.ring_top(5.0), look.ring_top(20.0), "below the weakest counted punch: the low end");
-        assert_eq!(look.ring_top(f32::NAN), 0.3);
+        assert_eq!(look.ring_top(f32::NAN), 0.4);
         let mut l = look;
         assert!(l.set("v2_ring_lo", 0.2) && l.set("v2_ring_hi", 1.0));
         assert!((l.ring_top(100.0) - 1.0).abs() < 1e-6 && (l.ring_top(20.0) - 0.2).abs() < 1e-6, "the two ends are the params");

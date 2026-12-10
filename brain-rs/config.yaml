@@ -160,7 +160,8 @@ audio:
 
 led:                               # brain-rendered scenes (shout, fight), docs/LEDS.md
   shout_meter_color: [0, 200, 255] # RGB; cyan, unlike the red/amber energy bar
-  shout_meter_fight_scale: 0.5     # meter intensity in the fight scene (0 = off there)
+  shout_meter_fight_scale: 0.5     # meter intensity in the fight scene (0 = off there); only while fight_shout_red is 0
+  fight_shout_red: 1               # FIGHT: red bar from the floor while shouting, as high as the shout is loud, under the punch flash/ring (0..1; 0 = the faint cyan meter as before; Yarden 10.12)
   shout_meter_shout_scale: 0.4     # meter intensity in SHOUT: 40% so the points bar leads (Yarden, 4 Dec 2026)
   shout_fill_boost: 1.0            # SHOUT: points-bar fill at full brightness of its own colours + bright leading edge (0..2, 0 = the preset's own bar)
   shout_low_flame: 1.0             # SHOUT: low flame above the fill that follows the live voice level and rises on shouts (0..2, 0 = off)

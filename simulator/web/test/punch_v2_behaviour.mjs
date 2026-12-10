@@ -227,7 +227,7 @@ const at = (ms, fps = 240) => Math.round((ms / 1000) * fps);
   const stripe = (res, from, to) => res.out.slice(from, to);
   // weak: a short dim flash and nothing after it (no ring); medium: flash then one ring; combo: the 5th of a streak is a wave (no white), the others are not
   const weak = run({ script: [[at(50), 25]], frames: at(1000) }), med = run({ script: [[at(50), 55]], frames: at(1000) });
-  // since the 9.12 ring height (Yarden): a weak punch has a ring too, a low one (V2.ringTop: 0.30 of the strip at the weakest counted punch), gone with its fade; nothing after it
+  // since the 9.12 ring height (Yarden): a weak punch has a ring too, a low one (V2.ringTop: 0.40 of the strip at the weakest counted punch since 10.12, was 0.30), gone with its fade; nothing after it
   const top = (res, from, to) => Math.max(-1, ...stripe(res, from, to).map((f) => { let e = -1; for (let i = 0; i < N; i++) if (lum(f, i) > 0.3) e = i; return e; }));
   const weakTop = top(weak, at(50 + 80), at(1000)), weakWant = V2.ringTop(Object.fromEntries(V2.PARAMS.map((d) => [d.key, d.def])), 25) * (N - 1), medTop = top(med, at(50 + 100), at(1000));
   check(weakTop >= 0 && Math.abs(weakTop - weakWant) <= 3 && medTop > weakTop + 10, `weak: a low ring after the short flash, top LED ${weakTop} (ringTop(25) = LED ${weakWant.toFixed(1)}), below the medium punch's ring (top ${medTop})`);
