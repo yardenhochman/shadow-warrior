@@ -220,7 +220,7 @@ music:
     - "wav"
     - "m4a"
   shuffle: true
-  volume: 0.8
+  volume: 1.0                      # level with the cues (sound.volume 0.6): music ~-14 LUFS after loudness.json
   cooldown_fade_sec: 4             # the fight music fades out over the first seconds of COOLDOWN, whatever ended the fight (0 = stops at once)
 
 # Event-triggered sound effects and voice lines from files (docs/SOUND.md).
@@ -231,14 +231,14 @@ music:
 sound:
   enabled: true
   # dir: "./sounds"        # deploy.py copies SOUND_FILES (music/shout-shout.mp3, music/fight.mp3) here
-  # volume: 1.0
+  volume: 0.6              # cues are mastered hot (shout-shout.mp3 -9.8, fight.mp3 -12.1 LUFS): 0.6 levels them with the music
   # music_duck_db: -9      # music level while a cue plays
   # duck_ms: 300           # music stays ducked this long after the last cue
   # max_concurrent: 4
   # hook_from: 45          # punch power: jab below, hook from here,
   # heavy_from: 75         # heavy from here
   heartbeat: true          # FIGHT: a synthesized heartbeat before the inactivity timeout (arena.fight_inactivity_warn_sec); independent of `enabled`
-  heartbeat_volume: 1.0
+  heartbeat_volume: 2.0    # beats start at level 0.5: 2.0 = full scale on the first beat (above 2 clips)
   explosion: true          # the SHOUT bar's explosion (the sim's blast, built into the binary), hit on the end sequence's fireball; independent of `enabled`
   explosion_volume: 1.0
   cues:

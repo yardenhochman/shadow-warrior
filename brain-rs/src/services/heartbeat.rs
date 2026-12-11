@@ -121,9 +121,44 @@ pub fn lub_dub() -> Vec<f32> {
             out[start + i] += pk * 4.0 * (lp - lp2) * (1.0 - i as f32 / n as f32).powi(3);
         }
     }
+    normalize(&mut out);
+    warm(&mut out);
+    normalize(&mut out);
+    out
+}
+
+/// Scale to peak 1.
+fn normalize(out: &mut [f32]) {
     let peak = out.iter().fold(0.0f32, |m, x| m.max(x.abs())).max(1e-6);
     out.iter_mut().for_each(|x| *x /= peak);
-    out
+}
+
+/// Drive of the tanh saturation (the sim's heartbeat bus curve, `tanh(2.5 x) / tanh(2.5)`).
+const SAT_DRIVE: f32 = 2.5;
+/// Corner of the low-pass after the saturation (the sim's 600 Hz biquad).
+const WARM_LP_HZ: f32 = 600.0;
+
+/// The sim's heartbeat bus, baked into the beat: tanh saturation then a 600 Hz low-pass. The thumps sit at 38-130 Hz, which
+/// a small Bluetooth speaker barely plays; the saturation adds their odd harmonics (120-650 Hz) so the beat carries, and
+/// it raises the average level against the peak. Applied at full level (the sim saturates after the fade gain), so every
+/// beat has the same timbre and only its loudness fades.
+fn warm(out: &mut [f32]) {
+    let norm = SAT_DRIVE.tanh();
+    out.iter_mut().for_each(|x| *x = (SAT_DRIVE * *x).tanh() / norm);
+    // RBJ biquad low-pass, Q = 1/sqrt(2)
+    let w0 = std::f32::consts::TAU * WARM_LP_HZ / RATE as f32;
+    let alpha = w0.sin() / std::f32::consts::SQRT_2;
+    let cw = w0.cos();
+    let a0 = 1.0 + alpha;
+    let (b0, b1, b2) = ((1.0 - cw) / 2.0 / a0, (1.0 - cw) / a0, (1.0 - cw) / 2.0 / a0);
+    let (a1, a2) = (-2.0 * cw / a0, (1.0 - alpha) / a0);
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for s in out.iter_mut() {
+        let x = *s;
+        let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        (x2, x1, y2, y1) = (x1, x, y1, y);
+        *s = y;
+    }
 }
 
 /// Where the beats are played.
