@@ -35,6 +35,8 @@ use rediscover::{locate, BrowseGate, Locator, MdnsLocator};
 
 /// Standby liveness poll period; well under `server.health_stale_sec`.
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_secs(30);
+/// Background detection: how often to look on the network while a configured controller is missing.
+const DETECT_INTERVAL: Duration = Duration::from_secs(120);
 /// Timeout of a control request (state push, effect list): a dead controller must not hold
 /// anything up for long. The health poll and layout probe get a little more room.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
@@ -238,6 +240,18 @@ impl WledManager {
     pub async fn start(&self) -> Result<()> {
         let mut loaded_controllers = self.config.controllers.clone();
 
+        // Look on the network first: addresses from the last run are only hints (DHCP).
+        let identified = loaded_controllers.iter().any(|c| c.name.is_some() || c.mac.is_some());
+        let known_rows = self.db.get_devices().await.map(|d| d.iter().any(|r| r.device_type == "wled")).unwrap_or(false);
+        let found = if identified || known_rows {
+            self.browse_gate.allow();
+            self.locator.browse().await
+        } else {
+            Vec::new()
+        };
+        info!("WLED startup browse: {} controller(s) announce themselves", found.len());
+        self.refresh_device_table(&found).await;
+
         // Add controllers from database
         if let Ok(db_devices) = self.db.get_devices().await {
             for dev in db_devices {
@@ -267,8 +281,12 @@ impl WledManager {
             loaded_controllers.len()
         );
 
+        for m in rediscover::assign_at_startup(self.locator.as_ref(), &mut loaded_controllers, &found).await {
+            let label = m.name.as_deref().or(m.mac.as_deref()).unwrap_or("?");
+            info!("WLED {label} found at {} (was {})", m.new, if m.old.is_empty() { "(unknown)" } else { &m.old });
+            self.persist_ip(m.name.as_deref(), m.mac.as_deref(), &m.new).await;
+        }
         *self.controllers.write().await = loaded_controllers.clone();
-        self.resolve_unaddressed().await;
 
         // Offline-tolerant: an unreachable/unresolvable controller is skipped
         // (and retried by the health poll / discovery), never fatal at startup.
@@ -987,9 +1005,9 @@ impl WledManager {
                     Some(o) => {
                         pin_columns(&mut controllers);
                         let old = std::mem::replace(&mut controllers[o].ip, ip.to_string());
-                        let label = controllers[o].name.clone().unwrap_or_else(|| mac.to_string());
+                        let name = controllers[o].name.clone();
                         drop(controllers);
-                        self.after_claim(&old, ip, label).await;
+                        self.after_claim(&old, ip, name, mac).await;
                         false
                     }
                     None => true,
@@ -1018,7 +1036,8 @@ impl WledManager {
                     // removing or re-pointing entries must not renumber implicit columns
                     pin_columns(&mut controllers);
                     let old = std::mem::replace(&mut controllers[o].ip, ip.to_string());
-                    let label = controllers[o].name.clone().unwrap_or_else(|| mac.to_string());
+                    let name = controllers[o].name.clone();
+                    let label = name.as_deref().unwrap_or(mac);
                     if controllers[here].discovered {
                         info!("WLED {ip} (MAC {mac}) is configured controller {label}: merged, using its settings");
                         controllers.remove(here);
@@ -1026,12 +1045,12 @@ impl WledManager {
                         warn!("WLED {ip} answers with MAC {mac}, configured as {label}; the entry that was at {ip} is looked for again");
                         controllers[here].ip.clear();
                     }
-                    Some((old, label))
+                    Some((old, name))
                 }
             }
         };
-        if let Some((old, label)) = moved {
-            self.after_claim(&old, ip, label).await;
+        if let Some((old, name)) = moved {
+            self.after_claim(&old, ip, name, mac).await;
         } else {
             // the entry at `ip` was cleared: its tracking there is not its own any more
             self.forget_address(ip);
@@ -1044,7 +1063,8 @@ impl WledManager {
 
     /// A controller entry now lives at `ip` (was `old`, maybe ""): drop the old address's
     /// tracking, probe the layout again for this entry, rebuild sockets, re-apply the state.
-    async fn after_claim(&self, old: &str, ip: &str, label: String) {
+    /// The entry is `name` / `mac`; its new address is stored.
+    async fn after_claim(&self, old: &str, ip: &str, name: Option<String>, mac: &str) {
         if !old.is_empty() && old != ip {
             self.forget_address(old);
         }
@@ -1054,6 +1074,8 @@ impl WledManager {
         }
         self.apply_wake.notify_one();
         if old != ip {
+            self.persist_ip(name.as_deref(), Some(mac), ip).await;
+            let label = name.unwrap_or_else(|| mac.to_string());
             info!("WLED {label} moved {} -> {ip}", if old.is_empty() { "(unknown)" } else { old });
             self.event_bus.publish(Event::WledMoved { old: old.to_string(), new: ip.to_string(), name: label });
         }
@@ -1068,16 +1090,78 @@ impl WledManager {
         self.overlaid.lock().unwrap().remove(ip);
     }
 
-    /// Controllers given by `name`/`mac` only (no `ip`): find them on the network at startup.
-    /// Not found is not fatal; the health poll keeps looking.
-    async fn resolve_unaddressed(&self) {
-        let wanted = self.controllers.read().await.iter().any(|c| c.ip.is_empty());
-        if !wanted {
+    /// A configured controller that is not driven now: no address, or its address stopped answering.
+    fn is_missing(&self, c: &WledController) -> bool {
+        !c.discovered && (c.ip.is_empty() || self.link.fails(&c.ip) > 0)
+    }
+
+    /// One round of background detection: while a configured controller is missing, browse mDNS
+    /// and follow the missing ones to where they are now. Nothing is browsed while all are present.
+    pub(crate) async fn detect_once(&self) {
+        let (configured, missing) = {
+            let controllers = self.controllers.read().await;
+            let configured = controllers.iter().filter(|c| !c.discovered).count();
+            (configured, controllers.iter().filter(|c| self.is_missing(c)).count())
+        };
+        if missing == 0 {
             return;
         }
+        info!("WLED detection: {}/{configured} configured controllers present, looking on the network", configured - missing);
         self.browse_gate.allow();
         let found = self.locator.browse().await;
-        self.relocate_all(&found, false).await;
+        self.refresh_device_table(&found).await;
+        for new_ip in self.relocate_all(&found, &|c| self.is_missing(c)).await {
+            self.poll_one(&new_ip).await;
+        }
+    }
+
+    /// Run [`Self::detect_once`] every `DETECT_INTERVAL`.
+    pub fn spawn_detection(self: Arc<Self>) {
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(DETECT_INTERVAL).await;
+                self.detect_once().await;
+            }
+        });
+    }
+
+    /// One device row per controller announcing itself, at its current address.
+    async fn refresh_device_table(&self, found: &[crate::services::discovery_manager::WledFound]) {
+        for f in found {
+            if let Err(e) = self.db.upsert_device_by_name(&f.fullname, "wled", &f.ip, f.port as i32).await {
+                warn!("WLED device table update for {} failed: {e}", f.fullname);
+            }
+        }
+    }
+
+    /// Remember where a configured controller (matched by MAC, else name) lives now, so the next
+    /// start begins there. Entries configured without an address stay so (found by mDNS each time).
+    async fn persist_ip(&self, name: Option<&str>, mac: Option<&str>, new: &str) {
+        let store = self.db.config();
+        match store.get_section("wled").await {
+            Ok(Some(_)) => {}
+            Ok(None) => return,
+            Err(e) => return warn!("WLED: reading the stored config failed: {e}"),
+        }
+        let want_mac = mac.map(rediscover::norm_mac).filter(|m| !m.is_empty());
+        let res = store
+            .update_section("wled", "wled-detection", |v| {
+                let Some(list) = v.get_mut("controllers").and_then(|c| c.as_array_mut()) else { return Ok(()) };
+                let pos = list.iter().position(|c| {
+                    want_mac.as_deref().is_some_and(|w| c["mac"].as_str().is_some_and(|m| rediscover::norm_mac(m) == w))
+                })
+                .or_else(|| list.iter().position(|c| name.is_some_and(|n| c["name"].as_str().is_some_and(|s| rediscover::same_name(s, n)))));
+                if let Some(c) = pos.map(|i| &mut list[i]) {
+                    if c["ip"].as_str().is_some_and(|ip| !ip.is_empty() && ip != new) {
+                        c["ip"] = serde_json::Value::String(new.to_string());
+                    }
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(e) = res {
+            warn!("WLED: storing the new address {new} failed: {e}");
+        }
     }
 
     /// After `REDISCOVER_AFTER_FAILS` consecutive failures, look for the controller on mDNS
@@ -1093,7 +1177,7 @@ impl WledManager {
             return;
         }
         let found = self.locator.browse().await;
-        for new_ip in self.relocate_all(&found, true).await {
+        for new_ip in self.relocate_all(&found, &|c| self.is_lost(c)).await {
             self.poll_one(&new_ip).await;
         }
     }
@@ -1102,14 +1186,12 @@ impl WledManager {
         c.ip.is_empty() || self.link.fails(&c.ip) >= rediscover::REDISCOVER_AFTER_FAILS
     }
 
-    /// Match every lost controller against `found`; returns the new addresses of the moved ones.
-    /// `only_lost` false considers just address-less entries (startup).
-    async fn relocate_all(&self, found: &[crate::services::discovery_manager::WledFound], only_lost: bool) -> Vec<String> {
+    /// Match every controller `eligible` picks against `found`; returns the new addresses of the moved ones.
+    async fn relocate_all(&self, found: &[crate::services::discovery_manager::WledFound], eligible: &(dyn Fn(&WledController) -> bool + Sync)) -> Vec<String> {
         let snapshot: Vec<WledController> = self.controllers.read().await.clone();
         let mut moved = Vec::new();
         for c in &snapshot {
-            let eligible = if only_lost { self.is_lost(c) } else { c.ip.is_empty() };
-            if !eligible || (c.name.is_none() && c.mac.is_none()) {
+            if !eligible(c) || (c.name.is_none() && c.mac.is_none()) {
                 continue;
             }
             // a discovered entry may be this very controller under its new address: not taken
@@ -1174,6 +1256,9 @@ impl WledManager {
         }
         if let Err(e) = self.rebuild_sockets().await {
             warn!("WLED socket rebuild after move failed: {e}");
+        }
+        if !moving.discovered {
+            self.persist_ip(moving.name.as_deref(), moving.mac.as_deref(), new).await;
         }
         let name = label.unwrap_or(old);
         if old.is_empty() {

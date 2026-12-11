@@ -130,7 +130,7 @@ impl DiscoveryManager {
         info!("Scanning for WLED devices via mDNS (_wled._tcp)...");
         for found in browse_wled(Duration::from_secs(5)).await? {
             debug!("Found WLED via mDNS: {} at {}:{}", found.instance, found.ip, found.port);
-            if let Err(e) = db.add_device(&found.fullname, "wled", &found.ip, found.port as i32, None).await {
+            if let Err(e) = db.upsert_device_by_name(&found.fullname, "wled", &found.ip, found.port as i32).await {
                 error!("Failed to save mDNS WLED device: {}", e);
             } else {
                 info!("Registered WLED {} at {}:{}", found.fullname, found.ip, found.port);

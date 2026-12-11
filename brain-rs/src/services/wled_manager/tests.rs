@@ -1736,3 +1736,75 @@ async fn fight_shout_turns_the_strips_red_after_the_dead_prefix_and_a_punch_stil
     let (_, a0, b0, _) = run(0.0).await;
     assert!(a0 < 5 && b0 < 5, "fight_shout_red 0: no red run ({a0}, {b0})");
 }
+
+// ---- startup detection, background detection, persisted addresses ----
+
+/// A manager whose config (also stored in the config DB) lists `controllers`, on a scripted network.
+async fn configured_manager(loc: Arc<FakeLocator>, controllers: Vec<WledController>) -> (Arc<WledManager>, SharedDatabaseManager) {
+    let db = Arc::new(DatabaseManager::new("sqlite::memory:").await.unwrap());
+    let bus: SharedEventBus = Arc::new(EventBus::new(100));
+    let mut cfg = Config::default().wled;
+    cfg.controllers = controllers;
+    db.config().set_section("wled", serde_json::to_value(&cfg).unwrap(), "test").await.unwrap();
+    (Arc::new(WledManager::new(cfg, db.clone(), bus).with_locator(loc, Duration::ZERO)), db)
+}
+
+fn named(ip: &str, name: &str) -> WledController {
+    WledController { ip: ip.into(), name: Some(name.into()), num_leds: 10, ..Default::default() }
+}
+
+async fn stored_ips(db: &SharedDatabaseManager) -> Vec<String> {
+    let wled = db.config().get_section("wled").await.unwrap().unwrap();
+    wled["controllers"].as_array().unwrap().iter().map(|c| c["ip"].as_str().unwrap_or_default().to_string()).collect()
+}
+
+/// DHCP shuffled the controllers since the last run: start finds each one by name before the
+/// first frame, remembers the new addresses, and keeps no device row at an old address.
+#[tokio::test]
+async fn start_finds_configured_controllers_at_their_new_addresses_and_remembers_them() {
+    let loc = Arc::new(FakeLocator::default());
+    loc.found.lock().unwrap().extend([found("led-a", "10.254.0.2"), found("led-b", "10.254.0.3")]);
+    let (wled, db) = configured_manager(loc.clone(), vec![named("10.254.0.1", "led-a"), named("10.254.0.2", "led-b")]).await;
+    db.add_device("led-a._wled._tcp.local.", "wled", "10.254.0.1", 80, None).await.unwrap();
+    wled.start().await.unwrap();
+    let ips: Vec<String> = wled.controllers.read().await.iter().map(|c| c.ip.clone()).collect();
+    assert_eq!(ips, ["10.254.0.2", "10.254.0.3"]);
+    assert_eq!(stored_ips(&db).await, ["10.254.0.2", "10.254.0.3"], "stored config follows");
+    let rows: Vec<(String, String)> = db.get_devices().await.unwrap().into_iter().map(|d| (d.name, d.host)).collect();
+    assert!(!rows.iter().any(|(_, h)| h == "10.254.0.1"), "no row at the old address: {rows:?}");
+    assert_eq!(loc.browses.load(Ordering::SeqCst), 1, "one browse at startup");
+}
+
+/// Background detection: nothing is browsed while every configured controller answers; one that
+/// has no address is looked for and, once found, its address is stored.
+#[tokio::test]
+async fn detection_browses_only_while_a_configured_controller_is_missing() {
+    let loc = Arc::new(FakeLocator::default());
+    let (wled, db) = configured_manager(loc.clone(), vec![named("10.254.0.1", "led-a"), named("10.254.0.2", "led-b")]).await;
+    *wled.controllers.write().await = vec![named("10.254.0.1", "led-a"), named("10.254.0.2", "led-b")];
+    wled.detect_once().await;
+    assert_eq!(loc.browses.load(Ordering::SeqCst), 0, "all present: no browse");
+
+    wled.controllers.write().await[1].ip.clear(); // led-b lost its address
+    wled.detect_once().await;
+    assert_eq!(loc.browses.load(Ordering::SeqCst), 1);
+    assert_eq!(wled.controllers.read().await[1].ip, "", "not on the network yet");
+
+    loc.found.lock().unwrap().push(found("led-b", "10.254.0.9"));
+    wled.detect_once().await;
+    assert_eq!(wled.controllers.read().await[1].ip, "10.254.0.9");
+    assert_eq!(stored_ips(&db).await, ["10.254.0.1", "10.254.0.9"]);
+}
+
+/// A controller found again by its MAC under another address (health poll) is stored there too.
+#[tokio::test]
+async fn a_move_found_by_mac_is_stored() {
+    let loc = Arc::new(FakeLocator::default());
+    let (addr, _routes, _seen) = mock_http(&[("GET /json/cfg", 200, CFG_ONE), ("GET /json/info", 200, INFO_MAC_A)]).await;
+    let stale = WledController { ip: "10.254.254.2".into(), mac: Some(MAC_A.into()), num_leds: 180, ..Default::default() };
+    let (wled, db) = configured_manager(loc, vec![stale.clone()]).await;
+    *wled.controllers.write().await =
+        vec![stale, WledController { ip: addr.clone(), num_leds: 180, auto_layout: true, discovered: true, ..Default::default() }];
+    wled.poll_one(&addr).await;
+    assert_eq!(stored_ips(&db).await, [addr]);
+}

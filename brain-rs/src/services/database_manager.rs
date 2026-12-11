@@ -100,6 +100,29 @@ impl DatabaseManager {
         Ok(0) // Return 0 as ID since we don't strictly need it for discovery registration
     }
 
+    /// Record a device found by its stable `name` (an mDNS service name) at `host:port`: one row per
+    /// name, at its latest address. Rows of the same type left at that address by another device
+    /// are dropped (DHCP gave it away).
+    pub async fn upsert_device_by_name(&self, name: &str, device_type: &str, host: &str, port: i32) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM devices WHERE device_type = ? AND (name = ? OR (host = ? AND port = ?))")
+            .bind(device_type)
+            .bind(name)
+            .bind(host)
+            .bind(port)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO devices (name, device_type, host, port) VALUES (?, ?, ?, ?)")
+            .bind(name)
+            .bind(device_type)
+            .bind(host)
+            .bind(port)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Test fixtures only: rows of the legacy `settings` table that the config store migrates.
     #[cfg(test)]
     pub async fn set_setting(&self, key: &str, value: &str) -> Result<()> {
@@ -130,3 +153,30 @@ impl DatabaseManager {
 }
 
 pub type SharedDatabaseManager = Arc<DatabaseManager>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(d: &[DeviceRecord]) -> Vec<(String, String)> {
+        let mut v: Vec<_> = d.iter().map(|r| (r.name.clone(), r.host.clone())).collect();
+        v.sort();
+        v
+    }
+
+    /// A device seen at a new address replaces its old row; an address now held by another
+    /// device drops the old holder. Other device types are untouched.
+    #[tokio::test]
+    async fn a_named_device_keeps_one_row_at_its_latest_address() {
+        let db = DatabaseManager::new("sqlite::memory:").await.unwrap();
+        db.add_device("a._wled._tcp.local.", "wled", "10.0.0.1", 80, None).await.unwrap();
+        db.add_device("b._wled._tcp.local.", "wled", "10.0.0.2", 80, None).await.unwrap();
+        db.add_device("plug", "tasmota", "10.0.0.2", 80, None).await.unwrap();
+        db.upsert_device_by_name("a._wled._tcp.local.", "wled", "10.0.0.2", 80).await.unwrap();
+        let got = rows(&db.get_devices().await.unwrap());
+        assert_eq!(got, [("a._wled._tcp.local.".to_string(), "10.0.0.2".to_string()), ("plug".into(), "10.0.0.2".into())]);
+        // again: no duplicate
+        db.upsert_device_by_name("a._wled._tcp.local.", "wled", "10.0.0.2", 80).await.unwrap();
+        assert_eq!(db.get_devices().await.unwrap().len(), 2);
+    }
+}

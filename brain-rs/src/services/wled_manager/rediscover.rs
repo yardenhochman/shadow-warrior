@@ -126,6 +126,55 @@ pub(super) async fn locate(loc: &dyn Locator, c: &WledController, found: &[WledF
     Some(if c.ip.contains(':') { format!("{}:{}", hit.ip, hit.port) } else { hit.ip })
 }
 
+/// A configured controller found at a new address by [`assign_at_startup`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Moved {
+    pub name: Option<String>,
+    pub mac: Option<String>,
+    pub old: String,
+    pub new: String,
+}
+
+/// Startup: point every configured controller (one with a name or MAC) at where this browse
+/// found it, before anything is sent. Addresses are assigned in one pass, so a controller may
+/// take another's stored address (DHCP shuffle). A configured controller not found keeps its
+/// stored address as a hint unless another was found there (then it has none and is looked
+/// for later). Discovered entries are dropped when they sit at a configured controller's
+/// address or were not seen on this browse. An empty browse changes nothing.
+pub(super) async fn assign_at_startup(loc: &dyn Locator, controllers: &mut Vec<WledController>, found: &[WledFound]) -> Vec<Moved> {
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let identified = |c: &WledController| !c.discovered && (c.name.is_some() || c.mac.is_some());
+    // configured by address only: that address is theirs
+    let mut taken: Vec<String> = controllers.iter().filter(|c| !c.discovered && !identified(c) && !c.ip.is_empty()).map(|c| c.ip.clone()).collect();
+    let mut moved = Vec::new();
+    let mut unfound = Vec::new();
+    for i in 0..controllers.len() {
+        if !identified(&controllers[i]) {
+            continue;
+        }
+        let Some(new) = locate(loc, &controllers[i], found, &taken).await else {
+            unfound.push(i);
+            continue;
+        };
+        taken.push(new.clone());
+        let c = &mut controllers[i];
+        if c.ip != new {
+            moved.push(Moved { name: c.name.clone(), mac: c.mac.clone(), old: std::mem::replace(&mut c.ip, new.clone()), new });
+        }
+    }
+    let is_taken = |ip: &str| taken.iter().any(|t| host_of(t) == host_of(ip));
+    for i in unfound {
+        if is_taken(&controllers[i].ip) {
+            controllers[i].ip.clear();
+        }
+    }
+    let seen = |ip: &str| found.iter().any(|f| f.ip == host_of(ip));
+    controllers.retain(|c| !c.discovered || (seen(&c.ip) && !is_taken(&c.ip)));
+    moved
+}
+
 #[cfg(test)]
 pub(super) mod fake {
     use super::*;
@@ -215,6 +264,63 @@ mod tests {
         assert_eq!(locate(&loc, &c, &[found("wled-a", "10.0.0.8")], &[]).await, None);
         loc.macs.lock().unwrap().insert("10.0.0.8".into(), "AABBCCDDEEFF".into());
         assert_eq!(locate(&loc, &c, &[found("wled-a", "10.0.0.8")], &[]).await.as_deref(), Some("10.0.0.8"));
+    }
+
+    fn discovered(ip: &str) -> WledController {
+        WledController { ip: ip.into(), discovered: true, ..Default::default() }
+    }
+
+    fn ips(cs: &[WledController]) -> Vec<&str> {
+        cs.iter().map(|c| c.ip.as_str()).collect()
+    }
+
+    /// DHCP shuffled the addresses since the last run: every configured controller is found by
+    /// name before anything is sent, even when its new address is another one's stored one.
+    #[tokio::test]
+    async fn startup_follows_shuffled_addresses() {
+        let loc = FakeLocator::default();
+        let mut cs = vec![entry("10.0.0.1", Some("led-a"), None), entry("10.0.0.2", Some("led-b"), None)];
+        let f = vec![found("led-a", "10.0.0.2"), found("led-b", "10.0.0.3")];
+        let moved = assign_at_startup(&loc, &mut cs, &f).await;
+        assert_eq!(ips(&cs), ["10.0.0.2", "10.0.0.3"]);
+        assert_eq!(moved.len(), 2);
+    }
+
+    /// A configured controller not on the network keeps its stored address as a hint, unless
+    /// another controller was found there: then it has no address and is looked for later.
+    #[tokio::test]
+    async fn startup_clears_an_unfound_controllers_address_taken_by_another() {
+        let loc = FakeLocator::default();
+        let mut cs = vec![
+            entry("10.0.0.1", Some("led-a"), None),
+            entry("10.0.0.2", Some("led-b"), None),
+            entry("10.0.0.9", Some("led-c"), None),
+        ];
+        let f = vec![found("led-a", "10.0.0.2")];
+        assign_at_startup(&loc, &mut cs, &f).await;
+        assert_eq!(ips(&cs), ["10.0.0.2", "", "10.0.0.9"]);
+    }
+
+    /// By MAC when the name is unknown; a discovered entry at a configured controller's address is
+    /// that controller (dropped), and one not seen on this browse is an old address (dropped).
+    #[tokio::test]
+    async fn startup_drops_discovered_entries_that_are_configured_or_gone() {
+        let loc = FakeLocator::default();
+        loc.macs.lock().unwrap().insert("10.0.0.5".into(), "aabbccddeeff".into());
+        let mut cs = vec![entry("10.0.0.1", None, Some("AA:BB:CC:DD:EE:FF")), discovered("10.0.0.5"), discovered("10.0.0.6"), discovered("10.0.0.7")];
+        let f = vec![found("x", "10.0.0.5"), found("y", "10.0.0.7")];
+        assign_at_startup(&loc, &mut cs, &f).await;
+        assert_eq!(ips(&cs), ["10.0.0.5", "10.0.0.7"]);
+        assert!(cs[1].discovered);
+    }
+
+    /// mDNS saw nothing (multicast blocked, browse failed): nothing changes.
+    #[tokio::test]
+    async fn startup_without_a_browse_result_keeps_everything() {
+        let loc = FakeLocator::default();
+        let mut cs = vec![entry("10.0.0.1", Some("led-a"), None), discovered("10.0.0.6")];
+        assert!(assign_at_startup(&loc, &mut cs, &[]).await.is_empty());
+        assert_eq!(ips(&cs), ["10.0.0.1", "10.0.0.6"]);
     }
 
     #[test]
