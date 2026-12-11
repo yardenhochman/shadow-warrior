@@ -21,7 +21,7 @@
 //! `MicSource::observe`, run only when the near-field gate passes, and scale
 //! the returned units by class confidence.
 
-use super::audio_frontend::{FrameFeatures, FRAME_SECS};
+use super::audio_frontend::{FrameFeatures, FRAME_SECS, SILENCE_DB};
 use crate::config::PresenceConfig;
 pub use crate::core::events::SensorMode;
 use crate::core::events::PresenceSourceAge;
@@ -51,11 +51,70 @@ pub trait PresenceSource {
     fn observe(&mut self, input: &Self::Input, cfg: &PresenceConfig) -> Option<f32>;
 }
 
-/// Near-field microphone source: VAD + margin over the adaptive noise floor.
-/// Accepts any human sound, not just shouts. Distant (party) noise is absorbed
-/// by the adaptive floor and fails the margin.
+/// Near-field microphone source: VAD + margin over the adaptive noise floor + margin over the
+/// room baseline. Accepts any human sound, not just shouts. The noise floor follows the quiet
+/// gaps, so loud moments of steady music or crowd noise clear it; the baseline (a low percentile
+/// of the last `mic_baseline_window_sec`) sits at the steady level and rejects them.
 #[derive(Debug, Default)]
-pub struct MicSource;
+pub struct MicSource {
+    baseline: RoomBaseline,
+}
+
+/// Seconds of history before the baseline check applies (a fresh brain has no room level yet).
+const BASELINE_WARMUP_SEC: f32 = 2.0;
+
+/// Rolling percentile of the band level: a ring of 1 dB bins and their histogram, so an update is
+/// O(1) and a query O(bins) on a window of thousands of frames.
+#[derive(Debug, Default)]
+pub struct RoomBaseline {
+    ring: std::collections::VecDeque<u8>,
+    hist: Vec<u32>,
+}
+
+impl RoomBaseline {
+    const MIN_DB: f32 = -120.0;
+    const BINS: usize = 121; // -120..=0 dB
+
+    fn bin(db: f32) -> u8 {
+        (db - Self::MIN_DB).round().clamp(0.0, (Self::BINS - 1) as f32) as u8
+    }
+
+    /// Add one frame's band level; keep at most `window` frames.
+    pub fn push(&mut self, db: f32, window: usize) {
+        if self.hist.is_empty() {
+            self.hist = vec![0; Self::BINS];
+        }
+        let b = Self::bin(db);
+        self.ring.push_back(b);
+        self.hist[b as usize] += 1;
+        while self.ring.len() > window.max(1) {
+            if let Some(old) = self.ring.pop_front() {
+                self.hist[old as usize] -= 1;
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.ring.len()
+    }
+
+    /// The `p` (0..1) percentile in dB, `None` before any frame.
+    pub fn percentile(&self, p: f32) -> Option<f32> {
+        let n = self.ring.len();
+        if n == 0 {
+            return None;
+        }
+        let rank = ((p.clamp(0.0, 1.0) * n as f32).ceil() as usize).clamp(1, n);
+        let mut seen = 0;
+        for (i, c) in self.hist.iter().enumerate() {
+            seen += *c as usize;
+            if seen >= rank {
+                return Some(Self::MIN_DB + i as f32);
+            }
+        }
+        None
+    }
+}
 
 impl PresenceSource for MicSource {
     type Input = FrameFeatures;
@@ -65,9 +124,24 @@ impl PresenceSource for MicSource {
     }
 
     fn observe(&mut self, f: &FrameFeatures, cfg: &PresenceConfig) -> Option<f32> {
+        // Every real frame feeds the baseline, also the ones that count as voice: a steady
+        // sound (music, crowd) becomes the baseline within the window.
+        if f.band_db >= SILENCE_DB {
+            let window = (cfg.mic_baseline_window_sec / FRAME_SECS).round() as usize;
+            self.baseline.push(f.band_db, window);
+        }
         let margin =
             cfg.mic_margin_db + if f.playback_active { cfg.mic_playback_margin_db } else { 0.0 };
         if f.vad_prob <= cfg.mic_vad_threshold || f.db_above_floor < margin {
+            return None;
+        }
+        if cfg.mic_baseline_margin_db > 0.0
+            && self.baseline.len() as f32 * FRAME_SECS >= BASELINE_WARMUP_SEC
+            && self
+                .baseline
+                .percentile(cfg.mic_baseline_percentile)
+                .is_some_and(|b| f.band_db - b < cfg.mic_baseline_margin_db)
+        {
             return None;
         }
         // 0.75 at the margin, 1.0 at margin + 5 dB.
@@ -123,8 +197,12 @@ pub fn sensor_mode(cfg: &PresenceConfig, station_up: bool) -> SensorMode {
 
 /// The fusion config for `mode`: without the radar, radar evidence weighs nothing and the
 /// arena goes back to STANDBY after `no_sensor_leave_timeout_sec` without voice or a punch.
+/// With the radar, voice weighs nothing unless `mic_with_radar` (party noise, 11.12).
 pub fn effective(cfg: &PresenceConfig, mode: SensorMode) -> PresenceConfig {
     let mut c = cfg.clone();
+    if mode == SensorMode::Radar && !cfg.mic_with_radar {
+        c.source_weights.insert(SOURCE_MIC.to_string(), 0.0);
+    }
     if mode != SensorMode::Radar {
         c.source_weights.insert(SOURCE_RADAR.to_string(), 0.0);
         c.leave_timeout_sec = cfg.no_sensor_leave_timeout_sec;
@@ -335,7 +413,7 @@ impl PresenceService {
         tokio::spawn(async move {
             let epoch = tokio::time::Instant::now();
             let mut fusion = PresenceFusion::new();
-            let mut mic = MicSource;
+            let mut mic = MicSource::default();
             let mut punch = PunchSource;
             let mut radar = RadarSource;
             let mut last_index: Option<u64> = None;
@@ -343,6 +421,10 @@ impl PresenceService {
             let mut last_status = tokio::time::Instant::now() - Duration::from_secs(10);
             let mut features_open = true;
             let mut station_up = false;
+            // The radar counts only while its reports keep coming (a station without a working
+            // radar still answers).
+            let mut last_radar: Option<tokio::time::Instant> = None;
+            let mut last_mode: Option<SensorMode> = None;
             loop {
                 let mut st = Step::default();
                 // Sources read the raw config; the fusion gets the mode's config (below).
@@ -373,6 +455,7 @@ impl PresenceService {
                             }
                             Some(Event::StationRadar { present, .. }) => {
                                 station_up = true; // radar data proves the link
+                                last_radar = Some(tokio::time::Instant::now());
                                 if let Some(u) = radar.observe(&present, &cfg) {
                                     st.evidence.push(Evidence { source: radar.name(), units: u });
                                 }
@@ -388,7 +471,9 @@ impl PresenceService {
                     Some(p) = manual_rx.recv() => st.force = Some(p),
                     _ = ticker.tick() => {}
                 }
-                let mode = sensor_mode(&cfg, station_up);
+                let radar_fresh = last_radar
+                    .is_some_and(|t| t.elapsed().as_secs_f32() < cfg.radar_stale_sec);
+                let mode = sensor_mode(&cfg, station_up && radar_fresh);
                 let cfg = effective(&cfg, mode);
                 let changes = step(&mut fusion, epoch.elapsed(), &cfg, st);
                 let changed = !changes.is_empty();
@@ -396,8 +481,9 @@ impl PresenceService {
                     info!("Fused presence -> {detected}");
                     self.event_bus.publish(Event::PresenceDetected { detected });
                 }
-                // The dashboard detail: at most once a second, and right after a change.
-                if changed || last_status.elapsed() >= Duration::from_secs(1) {
+                // The dashboard detail: at most once a second, and right after a change of state or mode.
+                let mode_changed = last_mode.replace(mode) != Some(mode);
+                if changed || mode_changed || last_status.elapsed() >= Duration::from_secs(1) {
                     last_status = tokio::time::Instant::now();
                     self.event_bus.publish(fusion.status(epoch.elapsed(), &cfg, mode));
                 }
@@ -410,8 +496,10 @@ impl PresenceService {
 mod tests {
     use super::*;
 
+    /// Defaults without the room baseline: the mic tests below feed steady synthetic speech, which
+    /// the baseline (rightly) takes for steady noise after a while. The baseline has its own tests.
     fn cfg() -> PresenceConfig {
-        PresenceConfig::default()
+        PresenceConfig { mic_baseline_margin_db: 0.0, ..PresenceConfig::default() }
     }
 
     fn frame(i: u64, above: f32, vad: f32) -> FrameFeatures {
@@ -436,7 +524,7 @@ mod tests {
         cfg: &PresenceConfig,
         frames: impl Iterator<Item = FrameFeatures>,
     ) -> Vec<(f32, bool)> {
-        let mut mic = MicSource;
+        let mut mic = MicSource::default();
         let mut out = vec![];
         for f in frames {
             let now = Duration::from_secs_f32(f.index as f32 * FRAME_SECS);
@@ -663,7 +751,7 @@ mod tests {
     #[test]
     fn playback_raises_mic_margin() {
         let c = cfg();
-        let mut m = MicSource;
+        let mut m = MicSource::default();
         let mut fr = frame(0, 12.0, 0.9);
         assert!(m.observe(&fr, &c).is_some());
         fr.playback_active = true;
@@ -912,8 +1000,99 @@ mod tests {
         svc.clone().start(frx);
         tokio::task::yield_now().await;
         bus.publish(Event::StationConnected { station_id: None, fw_version: None, name: None });
+        bus.publish(Event::StationRadar { present: false, distance_cm: None, moving_energy: 0, static_energy: 5 });
         wait_mode(&mut rx, SensorMode::Radar).await;
         bus.publish(Event::StationDisconnected { reason: "timeout".into() });
+        wait_mode(&mut rx, SensorMode::NoSensorAuto).await;
+    }
+
+    // ---- Party noise (11.12): the radar decides while it reports; voice only without it, and
+    // only over the room baseline.
+
+    #[test]
+    fn with_the_radar_voice_does_not_count() {
+        let c = effective(&PresenceConfig::default(), SensorMode::Radar);
+        let mut f = PresenceFusion::new();
+        let ev = run_mic(&mut f, &c, (0..frames_for(10.0)).map(|i| frame(i, 25.0, 0.95)));
+        assert!(ev.is_empty(), "{ev:?}");
+        // Unless configured to.
+        let c = effective(&PresenceConfig { mic_with_radar: true, ..cfg() }, SensorMode::Radar);
+        let ev = run_mic(&mut PresenceFusion::new(), &c, (0..frames_for(3.0)).map(|i| frame(i, 25.0, 0.95)));
+        assert_eq!(ev.first(), Some(&(ev[0].0, true)));
+        // Without the radar voice counts again.
+        let c = effective(&PresenceConfig::default(), SensorMode::NoSensorAuto);
+        assert_eq!(c.source_weights.get(SOURCE_MIC), Some(&1.0));
+    }
+
+    /// Frame at `db` absolute band level over a -60 dB noise floor that has followed a quiet gap.
+    fn party_frame(i: u64, db: f32) -> FrameFeatures {
+        FrameFeatures { band_db: db, noise_floor_db: -60.0, db_above_floor: db + 60.0, ..frame(i, 0.0, 0.95) }
+    }
+
+    #[test]
+    fn steady_music_over_the_floor_is_not_voice_but_a_shout_over_it_is() {
+        let c = effective(&PresenceConfig::default(), SensorMode::NoSensorAuto);
+        let mut mic = MicSource::default();
+        let n = frames_for(30.0);
+        // Party music around -30 dB (±3 dB), VAD fooled by vocals: 30 dB over the floor, but
+        // never 8 dB over the room baseline.
+        let counted = (0..n)
+            .filter(|&i| mic.observe(&party_frame(i, -30.0 + 3.0 * ((i as f32) * 0.05).sin()), &c).is_some())
+            .count();
+        let warmup = (BASELINE_WARMUP_SEC / FRAME_SECS) as usize;
+        assert!(counted <= warmup, "music counted as voice in {counted} frames (warm-up {warmup})");
+        // Someone shouting at the station: 15 dB over the music.
+        assert!(mic.observe(&party_frame(n, -15.0), &c).is_some());
+        // The fusion stays absent with the music only and enters on a shout.
+        let mut f = PresenceFusion::new();
+        let mut mic = MicSource::default();
+        let mut entered = None;
+        for i in 0..frames_for(40.0) {
+            let db = if i >= frames_for(35.0) { -15.0 } else { -30.0 };
+            let now = Duration::from_secs_f32(i as f32 * FRAME_SECS);
+            if let Some(u) = mic.observe(&party_frame(i, db), &c) {
+                if f.add(now, &Evidence { source: SOURCE_MIC, units: u }, &c) == Some(true) {
+                    entered = Some(now.as_secs_f32());
+                }
+            }
+            if i == frames_for(34.0) {
+                // Whatever warm-up evidence there was has leaked away by now.
+                f.tick(now, &c);
+            }
+        }
+        assert!(entered.is_some_and(|t| t >= 35.0 && t < 37.0), "{entered:?}");
+    }
+
+    #[test]
+    fn baseline_percentile_and_window() {
+        let mut b = RoomBaseline::default();
+        assert_eq!(b.percentile(0.5), None);
+        for db in [-50.0, -40.0, -30.0, -20.0, -10.0] {
+            b.push(db, 4);
+        }
+        assert_eq!(b.len(), 4, "the oldest frame left the window");
+        assert_eq!(b.percentile(0.0), Some(-40.0));
+        assert_eq!(b.percentile(0.5), Some(-30.0));
+        assert_eq!(b.percentile(1.0), Some(-10.0));
+        b.push(-200.0, 4);
+        assert_eq!(b.percentile(0.0), Some(-120.0), "clamped to the lowest bin");
+    }
+
+    #[tokio::test]
+    async fn service_stops_trusting_a_silent_radar() {
+        let bus: SharedEventBus = Arc::new(crate::core::EventBus::new(100));
+        let mut rx = bus.subscribe();
+        let cfg = PresenceConfig { radar_stale_sec: 0.3, ..PresenceConfig::default() };
+        let svc = Arc::new(PresenceService::new(cfg, bus.clone()));
+        let (_ftx, frx) = tokio::sync::watch::channel(None);
+        svc.clone().start(frx);
+        tokio::task::yield_now().await;
+        // Connected but no radar report yet: voice counts.
+        bus.publish(Event::StationConnected { station_id: None, fw_version: None, name: None });
+        wait_mode(&mut rx, SensorMode::NoSensorAuto).await;
+        bus.publish(Event::StationRadar { present: false, distance_cm: None, moving_energy: 0, static_energy: 5 });
+        wait_mode(&mut rx, SensorMode::Radar).await;
+        // The station still answers, the radar went quiet.
         wait_mode(&mut rx, SensorMode::NoSensorAuto).await;
     }
 }

@@ -366,3 +366,11 @@ presence:
   # punches count, and the short timeout applies. The dashboard "No sensor" box sets it.
   no_sensor: false              # true = ignore the station radar (it answers but is wrong)
   no_sensor_leave_timeout_sec: 30.0
+  # Party noise: while the radar reports, voice does not count (the radar and punches decide).
+  mic_with_radar: false
+  radar_stale_sec: 5.0          # no radar report this long -> radar not trusted, voice counts again
+  # Voice must also be this far over a slow room baseline (percentile of the last window), so steady
+  # music or crowd noise does not count. 0 turns it off.
+  mic_baseline_percentile: 0.3
+  mic_baseline_window_sec: 30.0
+  mic_baseline_margin_db: 8.0

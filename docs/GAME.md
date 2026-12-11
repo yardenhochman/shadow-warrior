@@ -44,6 +44,10 @@ Decisions from the 2026-11-28 review are folded in below. Numbers marked **(init
   wakes SHOUT, and **30 s without voice or a punch** goes back to STANDBY (`presence.no_sensor_leave_timeout_sec`;
   60 s with the radar). The fight is unchanged. A station that only gives the radar is not a fault: the arena
   keeps running instead of going OFF yellow.
+- **Party noise** (11.12): while the radar reports, voice does not count for presence; the radar and punches
+  decide (`presence.mic_with_radar: false`). A radar that sends nothing for `presence.radar_stale_sec` (5 s) counts
+  as no sensor, so voice wakes the arena again. Voice must also be 8 dB over the room baseline, the 30th
+  percentile of the last 30 s (`presence.mic_baseline_*`), so steady music or crowd noise is not taken for a player.
 - **SHOUT to FIGHT** when the energy bar reaches 1000 points. **Only shouts fill it** (Yarden, 30.11,
   board card 853: "shout only, with a USB microphone"; no punch fallback). Punches in SHOUT add nothing. So the
   game depends on the microphone: with none (or not the configured `audio.device`), the arena is OFF with the red

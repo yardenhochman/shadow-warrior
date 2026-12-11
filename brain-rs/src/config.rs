@@ -1386,6 +1386,19 @@ pub struct PresenceConfig {
     /// Leave timeout while the radar is not used (the switch is on or the station does not
     /// answer): seconds without voice or a punch before going back to STANDBY.
     pub no_sensor_leave_timeout_sec: f32,
+    /// Mic counts as presence evidence while the radar is trusted. Off by default: at a party the
+    /// room is never quiet, so the radar (and punches) decide; voice counts only without the radar.
+    pub mic_with_radar: bool,
+    /// Seconds without a radar report (the station sends one at least every 500 ms) after which
+    /// the radar is not trusted and voice counts again, as if the station did not answer.
+    pub radar_stale_sec: f32,
+    /// Mic: the room baseline is this percentile (0..1) of the band level over the last
+    /// `mic_baseline_window_sec`; a frame also needs `mic_baseline_margin_db` over it. Unlike the
+    /// noise floor (which follows the quiet gaps), it sits at the level of steady music or crowd.
+    pub mic_baseline_percentile: f32,
+    pub mic_baseline_window_sec: f32,
+    /// 0 turns the baseline check off.
+    pub mic_baseline_margin_db: f32,
 }
 
 impl Default for PresenceConfig {
@@ -1411,6 +1424,11 @@ impl Default for PresenceConfig {
             leave_timeout_sec: 60.0,
             no_sensor: false,
             no_sensor_leave_timeout_sec: 30.0,
+            mic_with_radar: false,
+            radar_stale_sec: 5.0,
+            mic_baseline_percentile: 0.3,
+            mic_baseline_window_sec: 30.0,
+            mic_baseline_margin_db: 8.0,
         }
     }
 }

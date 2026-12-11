@@ -2053,8 +2053,8 @@ const arenaTuner = new Tuner({
 // "No sensor" switch and the sensor the fusion uses. The checkbox follows the server
 // (PresenceStatus.sensor) unless a change is in flight.
 const SENSOR_TEXT = {
-    radar: 'radar + voice + punches',
-    no_sensor_auto: 'station not answering: voice and punches only, 30 s to leave',
+    radar: 'radar + punches (voice ignored while the radar reports)',
+    no_sensor_auto: 'station or its radar not answering: voice and punches only, 30 s to leave',
     no_sensor_switch: 'radar ignored: voice and punches only, 30 s to leave',
 };
 function showSensorMode(mode) {
