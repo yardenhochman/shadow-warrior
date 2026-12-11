@@ -182,6 +182,59 @@ pub async fn tuning_save(State(state): State<AppState>) -> Json<ApiResponse<Tuni
     tuning(&state, TuningOp::Save).await
 }
 
+/// The presence service, or the error the presence endpoints answer while it is off.
+fn presence_svc(state: &AppState) -> Result<&std::sync::Arc<crate::services::presence::PresenceService>, String> {
+    state.presence.as_ref().ok_or_else(|| "presence service is off (presence.enabled = false)".to_string())
+}
+
+type PresenceTuning = Json<ApiResponse<TuningState<crate::config::PresenceConfig>>>;
+
+/// GET /api/presence/tuning - live values, defaults and descriptors of the tunable presence keys
+pub async fn presence_tuning_get(State(state): State<AppState>) -> PresenceTuning {
+    match presence_svc(&state) {
+        Ok(svc) => Json(ApiResponse::success(svc.tuning_state().await)),
+        Err(e) => Json(ApiResponse::error(e)),
+    }
+}
+
+/// POST /api/presence/tuning - partial update `{key: value, ...}`; validated and clamped, applied on the next step
+pub async fn presence_tuning_set(
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Map<String, serde_json::Value>>,
+) -> PresenceTuning {
+    let svc = match presence_svc(&state) {
+        Ok(s) => s,
+        Err(e) => return Json(ApiResponse::error(e)),
+    };
+    if let Err(e) = svc.tuning_apply(&body).await {
+        return Json(ApiResponse::error(e));
+    }
+    Json(ApiResponse::success(svc.tuning_state().await))
+}
+
+/// POST /api/presence/tuning/reset - back to the saved (or loaded) values
+pub async fn presence_tuning_reset(State(state): State<AppState>) -> PresenceTuning {
+    match presence_svc(&state) {
+        Ok(svc) => {
+            svc.tuning_reset().await;
+            Json(ApiResponse::success(svc.tuning_state().await))
+        }
+        Err(e) => Json(ApiResponse::error(e)),
+    }
+}
+
+/// POST /api/presence/tuning/save - persist the live values into the `presence` config section
+pub async fn presence_tuning_save(State(state): State<AppState>) -> PresenceTuning {
+    let svc = match presence_svc(&state) {
+        Ok(s) => s,
+        Err(e) => return Json(ApiResponse::error(e)),
+    };
+    match svc.tuning_save().await {
+        Ok(()) => Json(ApiResponse::success(svc.tuning_state().await)),
+        Err(e) => Json(ApiResponse::error(e)),
+    }
+}
+
 /// POST /api/station/reprovision - Send the authenticated `Reprovision` command to the station: it reboots into
 /// a BLE provisioning boot and `station_provisioner` writes the Wi-Fi settings from the config to it again
 /// (use after changing `station.provision.wifi_ssid` / `wifi_pass`). Needs `station.enabled` and a station

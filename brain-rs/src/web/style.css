@@ -1126,6 +1126,11 @@ body {
 .tune-num { width: 7.5rem; flex: none; }
 .tune-row input[type=range] { width: 100%; min-height: 32px; }
 .tune-help { color: var(--text-secondary); font-size: 0.8rem; }
+/* built-in default of a tuning key: a small button under the slider (also a tick on the slider) */
+.tune-default { display: inline-block; margin: 0.1rem 0 0.25rem; padding: 0.1rem 0.5rem; font: inherit; font-size: 0.78rem;
+    color: var(--primary); background: transparent; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; }
+.tune-default:hover:not(:disabled) { border-color: var(--primary); }
+.tune-default.at-default, .tune-default:disabled { color: var(--text-secondary); cursor: default; }
 .tune-readout { margin-top: 0.5rem; padding: 0.4rem 0.6rem; border-left: 3px solid var(--primary); font-weight: 600; font-size: 0.9rem; }
 @media (min-width: 900px) {
     .tune-live { position: sticky; top: 0; z-index: 5; }

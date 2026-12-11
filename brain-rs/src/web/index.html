@@ -349,6 +349,18 @@
                     <div class="form-ok" id="arenaTuneOk"></div>
                 </section>
 
+                <section class="config-section" id="presenceTuningSection">
+                    <h2>Presence detection <span class="tune-dirty" id="presenceTuneDirty" hidden>unsaved changes</span></h2>
+                    <p class="tune-intro">When a player counts as present (STANDBY &rarr; SHOUT) and when they left: radar, punches and voice add evidence to a score. Changes apply at once (the Presence card on the Arena tab shows the score); <b>Save to config</b> keeps them across restarts. The <b>No sensor</b> switch is on that card.</p>
+                    <div id="presenceTuneGroups"></div>
+                    <div class="config-actions">
+                        <button type="button" class="btn" id="presenceTuneReset" onclick="presenceTuner.reset(this)">Reset</button>
+                        <button type="button" class="btn btn-primary" id="presenceTuneSave" onclick="presenceTuner.save(this)">Save to config</button>
+                    </div>
+                    <div class="form-error" id="presenceTuneError" role="alert"></div>
+                    <div class="form-ok" id="presenceTuneOk"></div>
+                </section>
+
                 <section class="config-section">
                     <h2>Punch tuning</h2>
                     <form id="configForm" onsubmit="event.preventDefault(); saveConfig(event);">

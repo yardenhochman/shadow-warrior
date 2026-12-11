@@ -352,6 +352,9 @@ fn step(fusion: &mut PresenceFusion, now: Duration, cfg: &PresenceConfig, s: Ste
 /// Runtime glue. Owns the fusion and publishes `PresenceDetected` on changes.
 pub struct PresenceService {
     config: Arc<RwLock<PresenceConfig>>,
+    /// Values the live tuning resets to: the config as loaded, or as last saved.
+    tuning_base: crate::services::tuning::TuningBase<PresenceConfig>,
+    store: Option<Arc<crate::services::config_store::ConfigStore>>,
     event_bus: SharedEventBus,
     #[allow(dead_code)] // kept for evidence_sender (extra sensors not yet wired)
     tx: mpsc::UnboundedSender<Evidence>,
@@ -367,6 +370,8 @@ impl PresenceService {
         Self {
             manual_tx,
             manual_rx: std::sync::Mutex::new(Some(manual_rx)),
+            tuning_base: crate::services::tuning::TuningBase::new(config.clone()),
+            store: None,
             config: Arc::new(RwLock::new(config)),
             event_bus,
             tx,
@@ -378,6 +383,32 @@ impl PresenceService {
     #[cfg(test)]
     pub async fn config(&self) -> PresenceConfig {
         self.config.read().await.clone()
+    }
+
+    /// Where Save writes the tuned values (the `presence` section).
+    pub fn with_config_store(mut self, store: Arc<crate::services::config_store::ConfigStore>) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// Live tuning (services/tuning.rs): current values, defaults and descriptors.
+    pub async fn tuning_state(&self) -> crate::services::tuning::TuningState<PresenceConfig> {
+        self.tuning_base.state(&self.config).await
+    }
+
+    /// Partial update, clamped; applies on the next fusion step.
+    pub async fn tuning_apply(&self, updates: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+        self.tuning_base.apply(&self.config, updates).await
+    }
+
+    /// Back to the config as loaded or last saved.
+    pub async fn tuning_reset(&self) {
+        self.tuning_base.reset(&self.config).await
+    }
+
+    /// Store the live values in the `presence` config section.
+    pub async fn tuning_save(&self) -> Result<(), String> {
+        self.tuning_base.save(&self.config, self.store.as_ref()).await
     }
 
     /// The dashboard "no sensor" switch; the running loop picks it up on its next step.
@@ -495,6 +526,28 @@ impl PresenceService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Live tuning changes the config the fusion reads; Save stores only what differs from the
+    /// built-in defaults (plus keys already stored); Reset returns to the saved values.
+    #[tokio::test]
+    async fn tuning_applies_live_and_saves_to_the_presence_section() {
+        let db = std::sync::Arc::new(crate::services::database_manager::DatabaseManager::new("sqlite::memory:").await.unwrap());
+        let store = db.config();
+        store.set_section("presence", serde_json::json!({"no_sensor": true}), "test").await.unwrap();
+        let bus: SharedEventBus = std::sync::Arc::new(crate::core::EventBus::new(10));
+        let svc = PresenceService::new(PresenceConfig::default(), bus).with_config_store(store.clone());
+        let upd = serde_json::json!({"leave_timeout_sec": 90.0, "mic_with_radar": true});
+        svc.tuning_apply(upd.as_object().unwrap()).await.unwrap();
+        assert_eq!(svc.config().await.leave_timeout_sec, 90.0);
+        assert!(svc.tuning_state().await.modified.contains(&"leave_timeout_sec"));
+        svc.tuning_save().await.unwrap();
+        let stored = store.get_section("presence").await.unwrap().unwrap();
+        assert_eq!(stored, serde_json::json!({"no_sensor": true, "leave_timeout_sec": 90.0, "mic_with_radar": true}));
+        svc.tuning_apply(serde_json::json!({"leave_timeout_sec": 20.0}).as_object().unwrap()).await.unwrap();
+        svc.tuning_reset().await;
+        assert_eq!(svc.config().await.leave_timeout_sec, 90.0, "reset goes back to the saved value");
+        assert_eq!(svc.tuning_state().await.builtin["leave_timeout_sec"], serde_json::json!(60.0));
+    }
 
     /// Defaults without the room baseline: the mic tests below feed steady synthetic speech, which
     /// the baseline (rightly) takes for steady noise after a while. The baseline has its own tests.

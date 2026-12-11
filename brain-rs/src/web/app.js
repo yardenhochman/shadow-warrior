@@ -164,6 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
     showTab('arena'); // Default to arena tab
     audioTuner.load();
     arenaTuner.load();
+    presenceTuner.load();
 });
 
 // The first paint, before any state arrived (or when it cannot be reached).
@@ -250,6 +251,7 @@ function connectEventStream() {
         refreshState();                 // whatever was missed while the stream was down
         if (!audioTuner.s.params.length) audioTuner.load();
         if (!arenaTuner.s.params.length) arenaTuner.load();
+        if (!presenceTuner.s.params.length) presenceTuner.load();
         if (!devicesLoaded) loadDevices();
     });
 }
@@ -1762,6 +1764,7 @@ class Tuner {
         s.params = data.params;
         s.values = data.values;
         if (data.defaults) s.defaults = data.defaults;
+        s.builtin = data.builtin || {};
         s.modified = data.modified;
         s.readouts = data.readouts || {};
         const root = this.root();
@@ -1799,17 +1802,32 @@ class Tuner {
         const unit = p.unit ? ` <span class="tune-unit">${esc(p.unit)}</span>` : '';
         if (p.kind === 'bool') {
             row.innerHTML = `<label class="inline-check"><input type="checkbox"> <b>${esc(p.label)}</b></label>
+                <button type="button" class="tune-default" hidden></button>
                 <div class="tune-help">${esc(p.help)}</div><div class="tune-state" aria-live="polite"></div>`;
-            row.querySelector('input').addEventListener('change', e => this.set(p.key, e.target.checked));
+            const box = row.querySelector('input');
+            box.addEventListener('change', e => this.set(p.key, e.target.checked));
+            row.querySelector('.tune-default').addEventListener('click', () => {
+                const d = this.builtinOf(p.key);
+                if (d === undefined || this.locked) return;
+                box.checked = !!d; this.set(p.key, !!d);
+            });
             return row;
         }
         const lim = `min="${esc(p.min)}" max="${esc(p.max)}" step="${esc(p.step)}"`;
         row.innerHTML = `<div class="tune-head"><label for="${rid}${esc(p.key)}">${esc(p.label)}${unit}</label>
             <input type="number" class="form-input tune-num" id="${nid}${esc(p.key)}" ${lim} inputmode="decimal"></div>
-            <input type="range" id="${rid}${esc(p.key)}" ${lim}>
+            <input type="range" id="${rid}${esc(p.key)}" ${lim} list="${rid}dl_${esc(p.key)}">
+            <datalist id="${rid}dl_${esc(p.key)}"><option></option></datalist>
+            <button type="button" class="tune-default" hidden></button>
             <div class="tune-help">${esc(p.help)}</div><div class="tune-state" aria-live="polite"></div>`;
         const range = row.querySelector('input[type=range]');
         const num = row.querySelector('input[type=number]');
+        // the built-in default: a tick on the slider and a button that sets it
+        row.querySelector('.tune-default').addEventListener('click', () => {
+            const d = this.builtinOf(p.key);
+            if (d === undefined || this.locked) return;
+            range.value = d; num.value = d; this.set(p.key, d);
+        });
         range.addEventListener('input', () => { num.value = range.value; this.set(p.key, parseFloat(range.value)); });
         num.addEventListener('change', () => {
             const v = parseFloat(num.value);
@@ -1820,6 +1838,26 @@ class Tuner {
 
     rowOf(key) { return this.root().querySelector(`.tune-row[data-key="${key}"]`); }
 
+    // Built-in default of `key` (number or boolean), or undefined when the server sends none.
+    builtinOf(key) { return (this.s.builtin || {})[key]; }
+
+    // The "default X" hint of a row: hidden without a built-in default, marked when the value is it.
+    paintDefault(p, row, v) {
+        const btn = row.querySelector('.tune-default');
+        if (!btn) return;
+        const d = this.builtinOf(p.key);
+        btn.hidden = d === undefined;
+        if (d === undefined) return;
+        const at = p.kind === 'bool' ? !!v === !!d : Number(v) === Number(d);
+        const shown = p.kind === 'bool' ? (d ? 'on' : 'off') : `${d}${p.unit ? ' ' + p.unit : ''}`;
+        btn.textContent = at ? `default: ${shown}` : `use default: ${shown}`;
+        btn.classList.toggle('at-default', at);
+        btn.disabled = at; // clicks while Save/Reset runs are ignored (set() checks the lock)
+        btn.title = at ? 'The built-in default' : `Set to the built-in default (${shown})`;
+        const opt = row.querySelector('datalist option');
+        if (opt) opt.value = String(d);
+    }
+
     // Refresh the inputs from this.s.values; `force` keys are written even if focused (revert).
     sync(force) {
         for (const p of this.s.params) {
@@ -1827,6 +1865,7 @@ class Tuner {
             if (!row) continue;
             row.classList.toggle('modified', this.s.modified.includes(p.key));
             const v = this.s.values[p.key];
+            this.paintDefault(p, row, v);
             if (p.kind === 'bool') { row.querySelector('input').checked = !!v; continue; }
             const range = row.querySelector('input[type=range]');
             const num = row.querySelector('input[type=number]');
@@ -2040,6 +2079,7 @@ setInterval(() => {
 
 // ---- Game scoring & timing tuning (arena.* keys; descriptors come from GET /api/arena/tuning) ----
 const arenaTune = { params: [], values: {}, modified: [] };
+const presenceTune = { params: [], values: {}, modified: [] };
 
 const arenaTuner = new Tuner({
     name: 'Game tuning', base: '/api/arena/tuning', state: arenaTune, ids: ['ar_', 'an_'],
@@ -2047,6 +2087,14 @@ const arenaTuner = new Tuner({
     // SHOUT / FIGHT difficulty first, each with the server's live readout (scoring::difficulty_readouts) under it
     groups: [['shout_difficulty', 'SHOUT difficulty'], ['fight_difficulty', 'FIGHT difficulty'], ['shout', 'Shout loudness'],
         ['punch', 'Punch tiers and timing bonus'], ['timing', 'Fight and cooldown']],
+    resetOk: 'Reset to the saved values.',
+});
+
+// Presence detection (STANDBY <-> SHOUT): the fusion of radar, punches and voice (services/presence_tuning.rs).
+const presenceTuner = new Tuner({
+    name: 'Presence tuning', base: '/api/presence/tuning', state: presenceTune, ids: ['pr_', 'pn_'],
+    rootId: 'presenceTuneGroups', dirtyId: 'presenceTuneDirty', errId: 'presenceTuneError', okId: 'presenceTuneOk',
+    groups: [['fusion', 'Enter and leave'], ['sensors', 'Radar and punches'], ['mic', 'Voice']],
     resetOk: 'Reset to the saved values.',
 });
 

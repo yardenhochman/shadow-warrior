@@ -193,6 +193,31 @@ try {
   await page.waitForFunction(() => document.getElementById('tuneOk').textContent.startsWith('Saved'));
   check(true, 'tuning Save reports success');
 
+  // default hint: the moved slider offers its built-in default; clicking it sets that value
+  const hint = page.locator(`#tuneGroups .tune-row[data-key="${key}"] .tune-default`);
+  const builtin = srv.data.builtin[key];
+  check(builtin !== undefined && (await hint.textContent()).includes(String(builtin)), `default hint shows ${builtin} for ${key}`);
+  if (Number(v1) !== Number(builtin)) {
+    await hint.click();
+    await page.waitForFunction((k) => !document.querySelector(`.tune-row[data-key="${k}"]`).classList.contains('pending'), key);
+    const back = await (await fetch(`${BASE}/api/audio/tuning`)).json();
+    check(back.data.values[key] === builtin, `default hint sets ${key} back to ${builtin}`);
+    check(await hint.isDisabled(), 'default hint disabled once at the default');
+  }
+
+  // presence detection panel: rows from the server, a slider edit applies live
+  await page.waitForSelector('#presenceTuneGroups .tune-row');
+  const pRows = await page.locator('#presenceTuneGroups .tune-row').count();
+  const pSrv = await (await fetch(`${BASE}/api/presence/tuning`)).json();
+  check(pSrv.data && pRows === pSrv.data.params.length, `presence panel shows ${pRows} tuning rows`);
+  await page.evaluate(() => {
+    const r = document.getElementById('pr_leave_timeout_sec'); r.value = 120; r.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForFunction(() => !document.querySelector('#presenceTuneGroups .tune-row[data-key="leave_timeout_sec"]').classList.contains('pending'));
+  const pAfter = await (await fetch(`${BASE}/api/presence/tuning`)).json();
+  check(pAfter.data.values.leave_timeout_sec === 120, 'presence leave timeout applied on the brain');
+  await page.locator('#presenceTuningSection').screenshot({ path: `${OUT}/3p-presence-tuning.png` });
+
   // Reset right after a typed edit: the dropped edit must not stay "(sending...)"
   await page.evaluate(() => { audioTuner.set(audioTuner.s.params[0].key, audioTuner.s.params[0].min); });
   const k0 = await page.evaluate(() => audioTuner.s.params[0].key);

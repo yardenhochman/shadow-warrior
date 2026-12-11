@@ -22,6 +22,7 @@ pub mod shout_origin;
 pub mod mdns_advert;
 pub mod music_manager;
 pub mod presence;
+pub mod presence_tuning;
 pub mod session_recorder;
 pub mod sound_manager;
 pub mod speaker_cli;

@@ -265,10 +265,10 @@ async fn run() -> Result<()> {
     };
     audio_manager.clone().start_shout_clip_trigger();
     let presence = if config.presence.enabled {
-        let svc = Arc::new(services::presence::PresenceService::new(
-            config.presence.clone(),
-            event_bus.clone(),
-        ));
+        let svc = Arc::new(
+            services::presence::PresenceService::new(config.presence.clone(), event_bus.clone())
+                .with_config_store(config_store.clone()),
+        );
         svc.clone().start(audio_manager.subscribe_features());
         info!("Presence service started");
         Some(svc)
@@ -493,6 +493,9 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .route("/api/diagnostics", get(status::get_diagnostics))
         .route("/api/arena/presence", post(arena::presence))
         .route("/api/presence/sensor", post(arena::presence_sensor))
+        .route("/api/presence/tuning", get(arena::presence_tuning_get).post(arena::presence_tuning_set))
+        .route("/api/presence/tuning/reset", post(arena::presence_tuning_reset))
+        .route("/api/presence/tuning/save", post(arena::presence_tuning_save))
         .route("/api/station/reprovision", post(arena::station_reprovision))
         .route("/api/arena/suspend", post(arena::suspend))
         .route("/api/arena/shout", post(arena::shout))

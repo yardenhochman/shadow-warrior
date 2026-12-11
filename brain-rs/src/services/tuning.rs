@@ -131,7 +131,10 @@ pub fn values<C: Tunable>(cfg: &C) -> Map<String, Value> {
 #[serde(bound = "")]
 pub struct TuningState<C: Tunable> {
     pub values: Map<String, Value>,
+    /// The reset target: the config as loaded, or as last saved.
     pub defaults: Map<String, Value>,
+    /// The built-in defaults ([`Tunable::builtin_defaults`]), shown as a hint next to each control.
+    pub builtin: Map<String, Value>,
     pub params: &'static [Param<C>],
     /// Keys whose current value differs from the default (the reset target).
     pub modified: Vec<&'static str>,
@@ -142,7 +145,14 @@ pub struct TuningState<C: Tunable> {
 
 pub fn state<C: Tunable>(cfg: &C, defaults: &C) -> TuningState<C> {
     let modified = C::params().iter().filter(|p| (p.get)(cfg) != (p.get)(defaults)).map(|p| p.key).collect();
-    TuningState { values: values(cfg), defaults: values(defaults), params: C::params(), modified, readouts: cfg.readouts() }
+    TuningState {
+        values: values(cfg),
+        defaults: values(defaults),
+        builtin: values(&C::builtin_defaults()),
+        params: C::params(),
+        modified,
+        readouts: cfg.readouts(),
+    }
 }
 
 fn as_number<C: Tunable>(key: &str, v: &Value) -> Result<f64, String> {
