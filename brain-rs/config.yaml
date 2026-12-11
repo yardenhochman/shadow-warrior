@@ -224,7 +224,7 @@ music:
   cooldown_fade_sec: 4             # the fight music fades out over the first seconds of COOLDOWN, whatever ended the fight (0 = stops at once)
 
 # Event-triggered sound effects and voice lines from files (docs/SOUND.md).
-# Cue names: session_started, shout_started (STANDBY -> SHOUT, a player walked in), energy_full, fight_started, fight_ended (or the per-reason
+# Cue names: session_started, shout_started (STANDBY or COOLDOWN -> SHOUT), energy_full, fight_started, fight_ended (or the per-reason
 # fight_ended_time_elapsed / fight_ended_song / fight_ended_inactivity / fight_ended_manual),
 # punch_jab / punch_hook / punch_heavy. Several files per cue = random pick, never the
 # same twice in a row. Missing files are logged once and skipped.
@@ -242,7 +242,7 @@ sound:
   explosion: true          # the SHOUT bar's explosion (the sim's blast, built into the binary), hit on the end sequence's fireball; independent of `enabled`
   explosion_volume: 1.0
   cues:
-    shout_started: { files: [shout-shout.mp3] }   # STANDBY -> SHOUT
+    shout_started: { files: [shout-shout.mp3] }   # STANDBY or COOLDOWN -> SHOUT
     fight_started: { files: [fight.mp3] }         # SHOUT -> FIGHT
   # more cues, e.g.:
   #   punch_heavy:   { files: [heavy1.wav, heavy2.wav, heavy3.wav], min_interval_ms: 150 }

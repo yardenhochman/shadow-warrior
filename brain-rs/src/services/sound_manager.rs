@@ -41,7 +41,7 @@ pub trait CueOutput: Send {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoundCue {
     SessionStarted,
-    /// STANDBY -> SHOUT: a player walked in (presence). Not on COOLDOWN -> SHOUT.
+    /// Entering SHOUT: STANDBY -> SHOUT (a player walked in) and COOLDOWN -> SHOUT (next round after a fight).
     ShoutStarted,
     EnergyFull,
     FightStarted,
@@ -97,7 +97,9 @@ impl SoundCue {
 pub fn cue_for_event(event: &Event, cfg: &SoundConfig) -> Option<SoundCue> {
     let cue = match event {
         Event::SessionStarted { .. } => SoundCue::SessionStarted,
-        Event::StateChanged { from: ArenaState::Standby, to: ArenaState::Shout, .. } => SoundCue::ShoutStarted,
+        Event::StateChanged { from: ArenaState::Standby | ArenaState::Cooldown, to: ArenaState::Shout, .. } => {
+            SoundCue::ShoutStarted
+        }
         Event::EnergyFull => SoundCue::EnergyFull,
         Event::FightStarted { .. } => SoundCue::FightStarted,
         Event::FightEnded { reason, .. } => {
@@ -476,8 +478,8 @@ mod tests {
         assert_eq!(cue_for_event(&Event::EnergyFull, &cfg).map(SoundCue::name), Some("energy_full"));
         let changed = |from, to| Event::StateChanged { from, to, timestamp: now };
         assert_eq!(cue_for_event(&changed(ArenaState::Standby, ArenaState::Shout), &cfg).map(SoundCue::name), Some("shout_started"));
-        // only a player walking in: back to SHOUT after a fight, or other moves, play nothing
-        assert_eq!(cue_for_event(&changed(ArenaState::Cooldown, ArenaState::Shout), &cfg), None);
+        // back to SHOUT after a fight plays the same cue; other moves play nothing
+        assert_eq!(cue_for_event(&changed(ArenaState::Cooldown, ArenaState::Shout), &cfg).map(SoundCue::name), Some("shout_started"));
         assert_eq!(cue_for_event(&changed(ArenaState::Shout, ArenaState::Fight), &cfg), None);
         assert_eq!(cue_for_event(&changed(ArenaState::Off, ArenaState::Standby), &cfg), None);
         assert_eq!(cue_for_event(&Event::FightStarted { timestamp: now }, &cfg).map(SoundCue::name), Some("fight_started"));

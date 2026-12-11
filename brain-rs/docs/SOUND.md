@@ -47,7 +47,7 @@ sound:
     punch_heavy:   { files: [heavy1.wav, heavy2.wav], min_interval_ms: 150 }
 ```
 
-**Station setup.** Built-in default (and config.yaml): `shout_started: shout-shout.mp3` (STANDBY -> SHOUT),
+**Station setup.** Built-in default (and config.yaml): `shout_started: shout-shout.mp3` (STANDBY or COOLDOWN -> SHOUT),
 `fight_started: fight.mp3` (SHOUT -> FIGHT). Both files are committed in `music/`; `deploy/deploy.py`
 copies them to `/opt/shadow-brain/sounds/` on every deploy (added or replaced, never deleted). An installed
 station whose database already stores a `sound` section (`config get sound`) keeps `enabled: false`, so turn
@@ -68,7 +68,7 @@ Per cue: `files` (any format rodio decodes: wav, flac, mp3, ...), `gain` (linear
 | Cue | Event |
 | --- | --- |
 | `session_started` | `SessionStarted` (arena enters STANDBY) |
-| `shout_started` | `StateChanged` STANDBY -> SHOUT (presence: a player walked in; not COOLDOWN -> SHOUT) |
+| `shout_started` | `StateChanged` STANDBY -> SHOUT (presence: a player walked in) or COOLDOWN -> SHOUT (back after a fight) |
 | `energy_full` | `EnergyFull` (the SHOUT bar is full, the fight starts; `FightBarFull` has no cue). The built-in explosion plays here anyway (above) |
 | `fight_started` | `FightStarted` |
 | `fight_ended_time_elapsed`, `fight_ended_song`, `fight_ended_inactivity`, `fight_ended_manual` | `FightEnded` by reason (`fight_ended_song`: the fight's song ended); each falls back to `fight_ended` when not configured |
