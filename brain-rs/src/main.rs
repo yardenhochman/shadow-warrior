@@ -481,10 +481,7 @@ fn ble_status_snapshot_fn(state: Arc<SharedState>) -> services::ble_status::Snap
 
 /// Build the HTTP router: web UI, static files and all `/api` routes.
 fn build_router(app_state: Arc<SharedState>) -> Router {
-    Router::new()
-        // Serve web UI
-        .route("/", get(serve_index))
-        .nest_service("/static", ServeDir::new("src/web"))
+    web_ui()
         // API routes
         .route("/api/state", get(status::get_state))
         .route("/api/events", get(status::get_events))
@@ -537,10 +534,38 @@ fn build_router(app_state: Arc<SharedState>) -> Router {
         .layer(TraceLayer::new_for_http())
 }
 
+/// The dashboard page and its static files. Browsers must revalidate them on every load
+/// (`Cache-Control: no-cache`; Last-Modified makes that a cheap 304): without it a browser keeps
+/// a heuristically cached old app.js next to a new index.html after a deploy, and new panels
+/// stay empty.
+fn web_ui<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    use axum::http::{header::CACHE_CONTROL, HeaderValue};
+    Router::new()
+        .route("/", get(serve_index))
+        .nest_service("/static", ServeDir::new("src/web"))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")))
+}
+
 async fn serve_index() -> axum::response::Html<String> {
     let html = std::fs::read_to_string("src/web/index.html")
         .unwrap_or_else(|_| "<h1>Error loading dashboard</h1>".to_string());
     axum::response::Html(html)
+}
+
+#[cfg(test)]
+mod web_ui_tests {
+    use tower::ServiceExt;
+
+    /// The page and its scripts are revalidated on every load, so a deploy is picked up at once.
+    #[tokio::test]
+    async fn dashboard_files_are_never_used_from_cache_unchecked() {
+        for path in ["/", "/static/app.js", "/static/style.css"] {
+            let req = axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap();
+            let res = super::web_ui::<()>().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), 200, "{path}");
+            assert_eq!(res.headers().get("cache-control").map(|v| v.to_str().unwrap()), Some("no-cache"), "{path}");
+        }
+    }
 }
 
 /// Start flags (bootstrap values that cannot live in the database).

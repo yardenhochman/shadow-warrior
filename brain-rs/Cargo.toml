@@ -20,7 +20,7 @@ tokio-stream = "0.1"
 
 # Web server
 axum = "0.7"
-tower-http = { version = "0.5", features = ["fs", "cors", "trace"] }
+tower-http = { version = "0.5", features = ["fs", "cors", "trace", "set-header"] }
 
 # BLE communication
 btleplug = "0.11"
