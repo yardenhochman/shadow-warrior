@@ -64,3 +64,4 @@ lab-state.json*
 # Root ctags index; station logs pulled by deploy/station_logs.py (local data, not code)
 /tags
 brain-rs/station-logs/
+brain-rs/event-logs/
