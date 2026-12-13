@@ -126,3 +126,5 @@ All items open; none is decided or scheduled.
 - [ ] Consult experienced people more; better effects are possible
 - [ ] Game direction: every action gets a reaction, with no stages. Think of it as an interactive place, not a game,
   with several elements beyond the punching bag (for example objects thrown at a wall)
+- [ ] Debugging the installation as easy as possible, preferably over the internet (remote access to the station's
+  state, logs and controls)
