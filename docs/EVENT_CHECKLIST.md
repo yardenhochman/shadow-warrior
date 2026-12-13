@@ -128,3 +128,4 @@ All items open; none is decided or scheduled.
   with several elements beyond the punching bag (for example objects thrown at a wall)
 - [ ] Debugging the installation as easy as possible, preferably over the internet (remote access to the station's
   state, logs and controls)
+- [ ] Find more participants (people to join building and running the installation)
