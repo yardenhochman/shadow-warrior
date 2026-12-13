@@ -114,3 +114,15 @@ Open product items (open, 10.12, Yarden's voice note):
 - [ ] Light levels too low to read in the dark: "it is somewhat unclear to the user what is happening, even with the
   best-calibrated lights, because they are a bit low". In the dark the lights are the main sign that the installation exists
   and what state it is in
+
+### Closing lessons (Yarden, 13.12, after the event)
+
+All items open; none is decided or scheduled.
+
+- [ ] A fixed place where the installation stays built, so it is easy to experience and try at any time
+- [ ] A drive on the station that keeps logs and recordings: the base for a self-learning loop, and for content
+  (a recording of the visit as a gift to the player)
+- [ ] No Wi-Fi between the station's parts: wired links only
+- [ ] Consult experienced people more; better effects are possible
+- [ ] Game direction: every action gets a reaction, with no stages. Think of it as an interactive place, not a game,
+  with several elements beyond the punching bag (for example objects thrown at a wall)
