@@ -3,7 +3,7 @@ use btleplug::api::{
     Central, Manager as _, Peripheral as _, ScanFilter, WriteType,
 };
 use btleplug::platform::{Adapter, Manager, Peripheral};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
@@ -249,6 +249,8 @@ pub struct BleManager {
     /// Wakes the fight-mode writer; the latest `fight_wanted` wins, so a hung write never queues up.
     fight_notify: Arc<tokio::sync::Notify>,
     adapter_watch: Arc<std::sync::Mutex<AdapterWatch>>,
+    /// Last bag battery percent written to the log ([`NO_BATTERY`] = none yet).
+    battery_logged: Arc<AtomicU8>,
 }
 
 impl BleManager {
@@ -264,6 +266,7 @@ impl BleManager {
             shutting_down: Arc::new(AtomicBool::new(false)),
             fight_notify: Arc::new(tokio::sync::Notify::new()),
             adapter_watch: Arc::new(std::sync::Mutex::new(AdapterWatch::default())),
+            battery_logged: Arc::new(AtomicU8::new(NO_BATTERY)),
         }
     }
 
@@ -571,7 +574,7 @@ impl BleManager {
                             Self::handle_acceleration_data(&event_bus, &data.value, &mut punch_gate);
                         } else if data.uuid == BATTERY_LEVEL_UUID {
                             if let Some(percent) = parse_battery(&data.value) {
-                                event_bus.publish(Event::BleBattery { percent });
+                                manager.report_battery(percent);
                             }
                         }
                     }
@@ -588,6 +591,25 @@ impl BleManager {
         Ok(())
     }
 
+    /// Publish a bag battery reading, and log it when it moved enough to matter
+    /// (see [`battery_log_level`]) so a discharge curve survives in the logs.
+    fn report_battery(&self, percent: u8) {
+        let prev = self.battery_logged.load(Ordering::Relaxed);
+        let prev = (prev != NO_BATTERY).then_some(prev);
+        match battery_log_level(prev, percent) {
+            Some(BatteryLog::Warn) => {
+                warn!(battery_pct = percent, "punching bag battery low: {percent}%");
+                self.battery_logged.store(percent, Ordering::Relaxed);
+            }
+            Some(BatteryLog::Info) => {
+                info!(battery_pct = percent, "punching bag battery: {percent}%");
+                self.battery_logged.store(percent, Ordering::Relaxed);
+            }
+            None => {}
+        }
+        self.event_bus.publish(Event::BleBattery { percent });
+    }
+
     /// Read the bag battery once and publish it. Best effort: old firmware has no battery service.
     async fn read_battery(&self) {
         let Ok(peripheral) = self.current_peripheral().await else { return };
@@ -598,7 +620,7 @@ impl BleManager {
         match bounded("read battery", GATT_TIMEOUT, peripheral.read(&ch)).await {
             Ok(v) => {
                 if let Some(percent) = parse_battery(&v) {
-                    self.event_bus.publish(Event::BleBattery { percent });
+                    self.report_battery(percent);
                 }
             }
             Err(e) => debug!("battery read failed: {e:#}"),
@@ -770,6 +792,7 @@ impl BleManager {
             shutting_down: self.shutting_down.clone(),
             fight_notify: self.fight_notify.clone(),
             adapter_watch: self.adapter_watch.clone(),
+            battery_logged: self.battery_logged.clone(),
         }
     }
 }
@@ -1191,9 +1214,49 @@ fn parse_battery(data: &[u8]) -> Option<u8> {
     }
 }
 
+/// Sentinel for "no battery reading logged yet".
+const NO_BATTERY: u8 = u8::MAX;
+/// The bag reports a voltage-derived percent every 30 s that jitters by a point;
+/// only log a change of at least this much.
+const BATTERY_LOG_STEP: u8 = 2;
+/// At or below this percent the log line is a warning.
+const BATTERY_LOW_PCT: u8 = 20;
+
+#[derive(Debug, PartialEq, Eq)]
+enum BatteryLog {
+    Info,
+    Warn,
+}
+
+/// Whether a battery reading should be logged, given the last logged one.
+fn battery_log_level(prev: Option<u8>, percent: u8) -> Option<BatteryLog> {
+    let moved = prev.is_none_or(|p| p.abs_diff(percent) >= BATTERY_LOG_STEP);
+    if !moved {
+        return None;
+    }
+    Some(if percent <= BATTERY_LOW_PCT { BatteryLog::Warn } else { BatteryLog::Info })
+}
+
 #[cfg(test)]
 mod battery_tests {
-    use super::parse_battery;
+    use super::{battery_log_level, parse_battery, BatteryLog};
+
+    #[test]
+    fn logs_first_reading_and_steps_of_two() {
+        assert_eq!(battery_log_level(None, 90), Some(BatteryLog::Info));
+        assert_eq!(battery_log_level(Some(90), 89), None, "1-point jitter is not logged");
+        assert_eq!(battery_log_level(Some(90), 91), None);
+        assert_eq!(battery_log_level(Some(90), 88), Some(BatteryLog::Info));
+        assert_eq!(battery_log_level(Some(40), 100), Some(BatteryLog::Info), "fresh cell after a swap");
+    }
+
+    #[test]
+    fn warns_when_low() {
+        assert_eq!(battery_log_level(None, 20), Some(BatteryLog::Warn));
+        assert_eq!(battery_log_level(Some(22), 20), Some(BatteryLog::Warn));
+        assert_eq!(battery_log_level(Some(20), 19), None);
+        assert_eq!(battery_log_level(Some(12), 5), Some(BatteryLog::Warn));
+    }
 
     #[test]
     fn parses_one_byte_percent_only() {
