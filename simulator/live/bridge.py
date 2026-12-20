@@ -1242,7 +1242,7 @@ def make_app(hub):
         return web.json_response(res)
 
     async def lab_state_route(req):
-        # The LED lab's shared settings (lab_state.py): GET [?since=N], PUT|POST {key, value} or {set: {...}}.
+        # The LED lab's shared settings (lab_state.py): GET [?since=N], PUT|POST {key, value}, {set: {...}} or {patch: {...}} (merge patch).
         st = hub.lab_state
         if st is None:
             return web.json_response({"error": "lab state is off"}, status=404)
@@ -1259,8 +1259,9 @@ def make_app(hub):
             body = await req.json()
             if not isinstance(body, dict):
                 raise ValueError("body must be an object")
-            items = body["set"] if "set" in body else {body["key"]: body.get("value")}
-            version, changed = await asyncio.to_thread(st.apply, items, str(body.get("who", req.remote))[:20])
+            merge = "patch" in body
+            items = body["patch"] if merge else body["set"] if "set" in body else {body["key"]: body.get("value")}
+            version, changed = await asyncio.to_thread(st.apply, items, str(body.get("who", req.remote))[:20], merge)
         except (ValueError, KeyError, TypeError) as e:  # LabStateError is a ValueError
             log.warning("lab state: refused a write from %s: %s", req.remote, e)
             return web.json_response({"ok": False, "error": f"bad request: {e!r}"[:300]}, status=400)
