@@ -83,21 +83,31 @@ try {
     await sleep(1600);
     return since(t0).filter((f) => f.t <= t0 + 1600);
   };
-  // the continuity check below is about the rise and its one timing segment on the wire: the other layers (the impact flash, echoes, festive echoes, sparks, the heat ring,
+  // the continuity check below is about the rise and its timing segment on the wire: the other layers (the impact flash, echoes, festive echoes, sparks, the heat ring,
   // the strong colour) are switched off for it. Today's lab defaults are the game's (7.12: they are ON); the check was written when the lab's were off.
+  // #rise opens the whole-punch tab since the tabs were regrouped (93d5e45), and Punch v2 is the default punch since 8.12 (84cd597): its flash and climbing
+  // ring replace the rise column. The check is of the rise, so the punch tab draws the older punch with only its rise layer.
   await page.evaluate(() => { const put = (k, v) => { const s = window.lab.store.get(`swlab:p:${k}`) || {}; window.lab.store.set(`swlab:p:${k}`, { ...s, ...v }); window.lab.applyRemote([`swlab:p:${k}`]); };
-    put('flash', { flashOn: 0, echoOn: 0, festiveOn: 0, strongOn: 0 }); put('rise', { sparkOn: 0, strongOn: 0 }); put('fight', { x_heat_on: 0 }); });
+    put('flash', { flashOn: 0, echoOn: 0, festiveOn: 0, strongOn: 0 }); put('rise', { sparkOn: 0, strongOn: 0 }); put('fight', { x_heat_on: 0 });
+    put('punch', { v2: 0, dance: 0, flash: 0, ring: 0, tier: 0 }); });
   await sleep(300);
   const caps = {};
   for (const s of ['proto', 'current']) for (const p of [30, 95]) caps[`${s}-${p}`] = await capture(s, p);
   check(caps['proto-95'].some((f) => lit(f) > 120) && caps['proto-30'].every((f) => lit(f) < 80), 'the lab punch reaches the strip (95 rises above LED 120, 30 stays low)');
-  // continuity: every proto frame is at most two solid runs (the rise from LED 0, the one timing segment), each LED of a run
-  // within one duty level of the run's first LED, and no other lit LED (no comets, echoes or fragments)
+  // continuity: every lit run of a proto frame is solid (each LED within one duty level of the run's first LED: no comets, soft heads or
+  // dithered fragments). The 6.12 proto drew one column, so the check then allowed only the rise plus ONE segment. Since e20e1be the lab
+  // draws the game's rise: the strip is the per-LED max of the 5 columns (meta.fold 'max'), each column's punch bag_distance x 80 ms late
+  // (fight_fx.rs), so the timing segment shows as up to 5 solid dashes (the game's own picture on one strip), plus the two target dots
+  // at LEDs 0-1, which add to the rise while the segment is up. Those two LEDs are left out of the solid-run test.
+  const COLS = 5;
   const pipe = new StripPipe({ bri: (await status()).wled.bus_bri ?? 37 });
   const runOk = (f) => {
     const lv = pipe.levels(f.rgb), on = (i) => (lv[i * 3] | lv[i * 3 + 1] | lv[i * 3 + 2]) > 0, runs = [];
-    for (let i = 0; i < 180; i++) if (on(i) && (i === 0 || !on(i - 1))) runs.push(i);
-    if (runs.length > 2 || (runs.length === 2 && runs[0] !== 0)) return false;
+    for (let i = 2; i < 180; i++) if (on(i) && (i === 2 || !on(i - 1))) runs.push(i);
+    if (runs.length > 1 + COLS) return false;
+    // the rise (not the segment's blue-green, b > r) is ONE run from LED 0: a rise drained in blocks, one per column, is the 6.12 break
+    const rise = runs.filter((r0) => !(lv[r0 * 3 + 2] > lv[r0 * 3]));
+    if (rise.length > 1 || (rise.length === 1 && rise[0] !== 2)) return false;
     for (const r0 of runs) for (let i = r0; i < 180 && on(i); i++) for (let c = 0; c < 3; c++) if (Math.abs(lv[i * 3 + c] - lv[r0 * 3 + c]) > 1) return false;
     return true;
   };
@@ -107,7 +117,7 @@ try {
   for (const p of [30, 95]) {
     const fs = caps[`proto-${p}`].filter((f) => lit(f) > 0);
     { const bad = fs.find((f) => !runOk(f)); if (bad) { const lv = pipe.levels(bad.rgb); const on = []; for (let i = 0; i < 180; i++) if ((lv[i * 3] | lv[i * 3 + 1] | lv[i * 3 + 2]) > 0) on.push(`${i}:${lv[i * 3]},${lv[i * 3 + 1]},${lv[i * 3 + 2]}`); console.log(`proto ${p}: first frame that is not solid runs: ${on.length} lit LEDs`, on.join(' '), 'rgb 160..170:', Array.from(bad.rgb.slice(160 * 3, 171 * 3)).join(',')); } }
-    check(fs.length > 5 && fs.every(runOk), `proto rise ${p}: every wire frame is one solid rise from LED 0 plus at most one solid segment (${fs.length} lit frames)`);
+    check(fs.length > 5 && fs.every(runOk), `proto rise ${p}: every lit run of every wire frame is solid (the rise from LED 0, the segment's dashes) (${fs.length} lit frames)`);
     const cur = caps[`current-${p}`].filter((f) => lit(f) > 0);
     results.push(`info current rise ${p}: ${cur.filter(runOk).length}/${cur.length} wire frames pass the same check`);
   }
