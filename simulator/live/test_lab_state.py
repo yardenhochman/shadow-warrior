@@ -68,6 +68,11 @@ class Store(unittest.TestCase):
         s.apply({"swlab:x": 1})
         self.assertEqual(s.apply({"swlab:x": True})[1], ["swlab:x"], "1 -> true is a change although 1 == True")
         self.assertEqual(s.apply({"swlab:x": 1.0})[1], ["swlab:x"])
+        s.apply({"swlab:p:fx": {"v": 1}})
+        self.assertEqual(s.apply({"swlab:p:fx": {"v": True}}, merge=True)[1], ["swlab:p:fx"], "1 -> true inside an object is a change too")
+        self.assertIs(s.read()["state"]["swlab:p:fx"]["v"], True)
+        self.assertEqual(s.apply({"swlab:p:fx": {"v": False}})[1], ["swlab:p:fx"])
+        self.assertEqual(s.apply({"swlab:p:fx": {"v": 0}})[1], ["swlab:p:fx"], "false -> 0 inside an object (whole-value write)")
 
     def test_validation(self):
         s = lab_state.LabState(self.path)

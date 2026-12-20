@@ -59,7 +59,7 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
       const cur = mem.has(k) ? mem.get(k) : null;
       sent[k] = cur;
       const p = base.has(k) ? diff(base.get(k), cur) : cur;   // no known server value (edited offline since load): the whole value, merged
-      if (!(isObj(p) && !Object.keys(p).length)) patch[k] = p;
+      if (!(base.has(k) && isObj(p) && !Object.keys(p).length)) patch[k] = p;   // a new key's {} is a value to create, not an empty diff
     }
     return { patch, sent };
   };
@@ -105,7 +105,7 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
     const changed = [];
     for (const k of new Set([...mem.keys(), ...Object.keys(state), ...base.keys()])) {
       const v = state[k];
-      if (dirty.has(k) || timers.has(k)) {
+      if (dirty.has(k)) {   // not timers: a key flushed early (poll) whose debounce still runs has nothing unsent and follows the server
         const cur = mem.has(k) ? mem.get(k) : undefined;
         const mine = base.has(k) ? diff(base.get(k), cur) : cur === undefined ? null : cur;
         const next = merge(v, mine);

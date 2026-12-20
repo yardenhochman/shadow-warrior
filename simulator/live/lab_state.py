@@ -39,6 +39,10 @@ class LabStateError(ValueError):
     pass
 
 
+def _canon(v):
+    return json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
 def _size(v):
     return len(json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode())
 
@@ -96,7 +100,7 @@ class LabState:
                     if k in new:
                         del new[k]
                         changed.append(k)
-                elif new.get(k, _MISSING) != v or type(new.get(k)) is not type(v):
+                elif k not in new or _canon(new[k]) != _canon(v):  # type-aware at every depth: {'v': 1} -> {'v': True} is a change
                     new[k] = v
                     changed.append(k)
             if not changed:
@@ -124,9 +128,6 @@ class LabState:
         except OSError as e:
             log.error("lab state: writing %s failed (%s); the change is refused and the state stays at version %d", self.path, e, self.version)
             raise
-
-
-_MISSING = object()
 
 
 def merge_patch(target, patch):
