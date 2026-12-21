@@ -11,7 +11,7 @@
 //    --commit starts the bridge WITHOUT --no-picks-commit (only to prove the guard refuses).
 // A bug this still misses: a test that POSTs picks without calling assertPicksSafe (check by grep: test/picks_safety_check.mjs).
 import { spawn, spawnSync } from 'child_process';
-import { mkdtempSync, rmSync, mkdirSync, copyFileSync, existsSync, realpathSync, statSync, readdirSync, linkSync } from 'fs';
+import { mkdtempSync, rmSync, mkdirSync, copyFileSync, existsSync, realpathSync, statSync, readdirSync, linkSync, writeFileSync } from 'fs';
 import { tmpdir, homedir } from 'os';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -57,7 +57,13 @@ export function makeScratchCopy(srcRoot) {
   const files = spawnSync('git', ['-C', srcRoot, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 << 20 }).stdout.split('\0').filter(Boolean);
   for (const f of files) { const s = join(srcRoot, f); if (!existsSync(s) || statSync(s).size > 20e6) continue; mkdirSync(dirname(join(dir, f)), { recursive: true }); copyFileSync(s, join(dir, f)); }
   const g = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'scratch', GIT_AUTHOR_EMAIL: 's@s', GIT_COMMITTER_NAME: 'scratch', GIT_COMMITTER_EMAIL: 's@s' } });
-  g('init', '-q'); g('add', '-A'); g('commit', '-q', '-m', 'scratch copy');
+  g('init', '-q');
+  // the source's history, read only (git alternates): tests that compare with an older build read it (`git archive <sha>`, `git show <sha>:...`:
+  // dance_ring_level, punch_v2_off_identical, verify_9dec_* ...); without it they failed in every scratch copy. Commits here still go to the copy's own objects.
+  const objs = spawnSync('git', ['-C', srcRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).stdout.trim();
+  if (objs && existsSync(join(objs, 'objects'))) writeFileSync(join(dir, '.git', 'objects', 'info', 'alternates'), `${join(objs, 'objects')}\n`);
+  else console.log(`scratch copy: no git history of ${srcRoot} (${objs || 'not a git checkout'}); tests that read older commits will fail`);
+  g('add', '-A'); g('commit', '-q', '-m', 'scratch copy');
   // the audio is gitignored (music/*.mp3, untracked), so the copy above lacks it and the music tests (fight_beat_reach_e2e,
   // rehearsal_e2e) skip: hard-link the files in after the commit (a symlink is not served: the bridge's static route has
   // follow_symlinks=False). Read only for the tests; nothing writes into music/. Not linkable (other disk): the test skips, as before.
