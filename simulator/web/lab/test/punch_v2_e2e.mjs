@@ -64,7 +64,7 @@ await page.evaluate(() => { for (const b of document.querySelectorAll('#params .
 await sleep(300);
 const cards = await page.evaluate(() => [...document.querySelectorAll('#params section.pcard')].map((c) => c.querySelector('h4, .ctitle, header')?.textContent?.trim() || c.id));
 const nCtl = await page.evaluate(() => document.querySelectorAll('#params section.pcard input[type=range], #params section.pcard .sw, #params section.pcard [role=switch], #params section.pcard .stepper').length);
-check(cards.length === 8, `8 groups in their own cards: ${cards.join(' | ')}`);
+check(cards.length === 9, `9 groups in their own cards (the dance height after the ring is the 9th since dcf7306): ${cards.join(' | ')}`);
 check(nCtl >= 27, `every one of the 27 v2 values has a control (${nCtl} sliders / switches found)`);
 const labels = await page.evaluate(() => [...document.querySelectorAll('#params section.pcard .prow, #params section.pcard .slider, #params section.pcard .srow')].map((e) => e.textContent.slice(0, 40)));
 if (SHOTS) await page.screenshot({ path: join(SHOTS, 'v2-controls-1280x900.png') });

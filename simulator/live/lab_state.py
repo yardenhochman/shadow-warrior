@@ -7,7 +7,13 @@ in each browser's localStorage and drifted apart (6.12: Yarden's SHOUT values we
     GET  /lab/state?since=N      -> {"version": N, "unchanged": true} when nothing changed since N, else the same as the full read
     PUT|POST /lab/state          {"key": "swlab:p:shout", "value": {...}}   (value null deletes the key)
                                  or {"set": {key: value-or-null, ...}} for several keys at once (the first-run upload from localStorage)
+                                 or {"patch": {key: merge-patch-or-null, ...}}: each value is a JSON merge patch (RFC 7386) on the stored one
                                  -> {"ok": true, "version": N, "changed": [keys]}; a write that changes nothing keeps the version
+
+`set` and `{key, value}` replace a key's whole value. `patch` is what the lab's store sends (store.js, board card 1022): only the params
+this device changed, a param removed as null, so two devices tuning different params of one effect (swlab:p:<effect>) both keep their
+change instead of the later whole-object write dropping the other's. Objects merge per key, recursively (swlab:sceneov {scene: {key}});
+a non-object patch value (number, string, array) replaces; null deletes (the key itself at the top level).
 
 The version only grows when a value really changes, so a page that polls ?since= never sees its own echo as news. Writes are validated
 (key `swlab:` + <= 120 chars of [A-Za-z0-9:_.-], value <= 64 KiB of JSON, <= 400 keys, file <= 1 MiB), applied to a copy, written atomically
@@ -31,6 +37,10 @@ MAX_TOTAL = 1024 * 1024
 
 class LabStateError(ValueError):
     pass
+
+
+def _canon(v):
+    return json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _size(v):
@@ -68,8 +78,9 @@ class LabState:
                 return {"version": self.version, "unchanged": True}
             return {"version": self.version, "state": dict(self.state)}
 
-    def apply(self, items, who="?"):
-        """items: {key: value-or-None}. Returns (version, changed keys). Raises LabStateError (bad input) or OSError (not written)."""
+    def apply(self, items, who="?", merge=False):
+        """items: {key: value-or-None}, or with merge {key: merge-patch-or-None}. Returns (version, changed keys).
+        Raises LabStateError (bad input) or OSError (not written)."""
         if not isinstance(items, dict) or not items:
             raise LabStateError("nothing to set")
         for k, v in items.items():
@@ -81,11 +92,15 @@ class LabState:
             new = dict(self.state)
             changed = []
             for k, v in items.items():
+                if merge and v is not None:
+                    v = merge_patch(new.get(k), v)
+                    if _size(v) > MAX_VALUE:
+                        raise LabStateError(f"value of {k} is over {MAX_VALUE} bytes")
                 if v is None:
                     if k in new:
                         del new[k]
                         changed.append(k)
-                elif new.get(k, _MISSING) != v or type(new.get(k)) is not type(v):
+                elif k not in new or _canon(new[k]) != _canon(v):  # type-aware at every depth: {'v': 1} -> {'v': True} is a change
                     new[k] = v
                     changed.append(k)
             if not changed:
@@ -115,4 +130,15 @@ class LabState:
             raise
 
 
-_MISSING = object()
+def merge_patch(target, patch):
+    """RFC 7386 JSON merge patch: an object patch merges into an object target key by key (null deletes, recursively); anything else
+    replaces. Returns a new value; neither argument is changed."""
+    if not isinstance(patch, dict):
+        return patch
+    out = dict(target) if isinstance(target, dict) else {}
+    for k, v in patch.items():
+        if v is None:
+            out.pop(k, None)
+        else:
+            out[k] = merge_patch(out.get(k), v)
+    return out

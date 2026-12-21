@@ -186,8 +186,11 @@ try {
   check(/\[force\] FIGHT: no renewal/.test(elog.join('')), 'the engine log notes the lapsed force lease');
   const s2a = (await engineState()).arena; await sleep(1500); const s2b = (await engineState()).arena;
   check(s2b.timeInStateSec !== s2a.timeInStateSec || s2b.currentState !== s2a.currentState, `the game runs on after the lease ended (${s2a.currentState} ${s2a.timeInStateSec.toFixed(1)} s -> ${s2b.currentState} ${s2b.timeInStateSec.toFixed(1)} s)`);
-  await r1.click('#musicPlay'); // resume, so the strip is busy while remotes come and go
-  check(await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused; }, 3000), 'r1 resume -> engine plays again');
+  // resume, so the strip is busy while remotes come and go. The button toggles, and the forced FIGHT above may have started the game's fight
+  // track (the arena owns the music, a80fccf): click only while the engine is not playing, else the click pauses it.
+  const m0 = (await engineState()).music;
+  if (!(m0.playing && !m0.paused)) await r1.click('#musicPlay');
+  check(await until(async () => { const s = await engineState(); return s.music.playing && !s.music.paused; }, 3000), `r1 resume -> engine plays again (${m0.playing && !m0.paused ? 'already playing the fight track' : 'clicked Play'})`);
 
   // ---- 2b. the Shout pad on a remote shouts through the ENGINE (Yarden 4.12: the remote's pad made no sound
   // and its readout was the pad's own dBFS): the engine plays the voice, its detector hears it, the SHOUT bar

@@ -70,6 +70,7 @@ const NOT_RUN = {
   music_candidates: 'a review-round tool: needs open candidate tracks (music/candidates.tsv has none since the rounds ended 5.12) and a bridge on a copy of the music dir',
   music_review: 'a review-round tool: needs the pre-review segments.json with 10 flagged rows (git show c3ae41c:music/segments.json) on a bridge started with SW_MUSIC_DIR',
   lab_vs_game_verify: 'report tool: run below against an EMPTY scratch store, see the row "lab_vs_game_verify (empty store)"',
+  verify_9dec_wire: 'takes the dump dir that verify_9dec_frames.mjs writes with VERIFY_DUMP=<dir> (README "Independent verification of the 9.12 changes")',
 };
 const SLOW = { rehearsal_e2e: 900, rehearsal_edge_e2e: 900, cooldown_music_e2e: 900, cooldown_light_e2e: 600, music_loudness: 900, songend_e2e: 600 };
 const E2E = readdirSync(HERE).filter((f) => /\.mjs$/.test(f)).map((f) => f.replace(/\.mjs$/, ''))

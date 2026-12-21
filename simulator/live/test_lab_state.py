@@ -44,11 +44,35 @@ class Store(unittest.TestCase):
         self.assertEqual(again.read(since=1)["state"], {"swlab:p:shout": {"a": 1}})
         self.assertFalse(self.path.with_name(self.path.name + ".tmp").exists())
 
+    def test_merge_patch_keeps_other_params(self):
+        # board card 1022: two devices patch different params of one effect; nested objects merge too; null deletes
+        s = lab_state.LabState(self.path)
+        s.apply({"swlab:p:shout": {"whiten": 0.37, "rampAt": 0.9, "flick": 1}, "swlab:sceneov": {"storm": {"bg": 1}}})
+        self.assertEqual(s.apply({"swlab:p:shout": {"whiten": 0.5}}, merge=True), (2, ["swlab:p:shout"]))
+        self.assertEqual(s.apply({"swlab:p:shout": {"rampAt": 0.7, "flick": None}}, merge=True), (3, ["swlab:p:shout"]))
+        self.assertEqual(s.read()["state"]["swlab:p:shout"], {"whiten": 0.5, "rampAt": 0.7})
+        self.assertEqual(s.apply({"swlab:p:shout": {"whiten": 0.5, "gone": None}}, merge=True), (3, []), "a patch that changes nothing keeps the version")
+        s.apply({"swlab:sceneov": {"storm": {"fg": 2}, "inferno": {"bg": 3}}}, merge=True)
+        self.assertEqual(s.read()["state"]["swlab:sceneov"], {"storm": {"bg": 1, "fg": 2}, "inferno": {"bg": 3}})
+        s.apply({"swlab:new": {"a": 1, "b": None}, "swlab:list": [1, 2]}, merge=True)  # a missing key: created, nulls dropped
+        s.apply({"swlab:list": [3]}, merge=True)  # a non-object replaces
+        self.assertEqual((s.read()["state"]["swlab:new"], s.read()["state"]["swlab:list"]), ({"a": 1}, [3]))
+        s.apply({"swlab:new": None}, merge=True)
+        self.assertNotIn("swlab:new", s.read()["state"])
+        with self.assertRaises(lab_state.LabStateError):  # the merged value is size-checked too
+            s.apply({"swlab:p:shout": {f"k{i}": "x" * 1000 for i in range(70)}}, merge=True)
+        self.assertEqual(lab_state.LabState(self.path).read(), s.read(), "survives a restart")
+
     def test_type_change_counts(self):
         s = lab_state.LabState(self.path)
         s.apply({"swlab:x": 1})
         self.assertEqual(s.apply({"swlab:x": True})[1], ["swlab:x"], "1 -> true is a change although 1 == True")
         self.assertEqual(s.apply({"swlab:x": 1.0})[1], ["swlab:x"])
+        s.apply({"swlab:p:fx": {"v": 1}})
+        self.assertEqual(s.apply({"swlab:p:fx": {"v": True}}, merge=True)[1], ["swlab:p:fx"], "1 -> true inside an object is a change too")
+        self.assertIs(s.read()["state"]["swlab:p:fx"]["v"], True)
+        self.assertEqual(s.apply({"swlab:p:fx": {"v": False}})[1], ["swlab:p:fx"])
+        self.assertEqual(s.apply({"swlab:p:fx": {"v": 0}})[1], ["swlab:p:fx"], "false -> 0 inside an object (whole-value write)")
 
     def test_validation(self):
         s = lab_state.LabState(self.path)
@@ -123,6 +147,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["changed"], ["swlab:scene"])
         self.assertNotIn("swlab:scene", (await j("GET", self.url))[1]["state"])
         self.assertEqual(json.loads(self.path.read_text())["version"], 3)
+        st, body = await j("PUT", self.url, json={"patch": {"swlab:p:shout": {"y": 2}}, "who": "phone"})
+        self.assertEqual((st, body["changed"]), (200, ["swlab:p:shout"]))
+        st, body = await j("PUT", self.url, json={"patch": {"swlab:p:shout": {"x": None}}, "who": "pc"})
+        self.assertEqual((await j("GET", self.url))[1]["state"]["swlab:p:shout"], {"y": 2}, "patches merge per param; null removes one")
 
     async def test_bad_requests(self):
         async def status(method, **kw):
@@ -132,6 +160,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await status("PUT", json={"value": 1}), 400)
         self.assertEqual(await status("PUT", data="not json"), 400)
         self.assertEqual(await status("PUT", json=[1]), 400)
+        self.assertEqual(await status("PUT", json={"patch": {"nope": {"a": 1}}}), 400)
+        self.assertEqual(await status("PUT", json={"patch": [1]}), 400)
         self.assertEqual(await status("GET", params={"since": "abc"}), 400)
         self.assertEqual(await status("DELETE"), 405)
         self.assertEqual(self.hub.lab_state.read()["version"], 0)
