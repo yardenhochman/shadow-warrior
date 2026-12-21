@@ -133,6 +133,8 @@ try {
     check(!x.initResult.online, 'offline start: init could not reach the server');
     const y = await device('y3');
     putParam(y, K, 'b', 20); await y.flush();
+    check(same(JSON.parse(y.ls.getItem('swlab_base') || '{}')[K], { a: 1, b: 20 }) && !y.ls.getItem('swlab_dirty'),
+      `after an online send the persisted base is the value just sent and nothing stays dirty (${y.ls.getItem('swlab_base')})`);
     putParam(x, K, 'a', 10);                                         // edit while offline
     x.nt.down = false;
     await settle(x, y);

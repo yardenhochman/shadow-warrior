@@ -125,12 +125,14 @@ override changed on the other device is applied live (panels rebuilt, the runnin
 side and view are shared too but only take effect when a page opens. First run: an empty server is seeded from the browsers that open the lab (as merge patches, so two seeding at once keep both).
 Server unreachable: the lab runs from localStorage, an orange line under the header says so, and edits made meanwhile are sent when it is back (only the
 params edited here are sent, merged over the server's current value: the browser keeps the last server value it saw in `swlab_base`, so a param
-another device changed meanwhile stays, also when the page opened offline or reopened with an unsent edit; a browser with no `swlab_base` merges its
-whole cached value of each edited key, card 1260). The bridge refuses NaN / Infinity and values nested over 32 deep (HTTP 400). Two devices editing different params of the same effect at once both keep their change (card 1022): a write
+another device changed meanwhile stays, also when the page opened offline or reopened with an unsent edit; a browser with no `swlab_base`, or a server whose
+state was wiped, gets the whole cached value of each edited key, card 1260). Tabs of one browser share the cache: a tab never overwrites another
+tab's unsent edit or its base, and the next page that opens sends it. The bridge refuses NaN / Infinity and values nested over 32 deep (HTTP 400). Two devices editing different params of the same effect at once both keep their change (card 1022): a write
 is a JSON merge patch (`{patch}`) of only the params changed on this device, a removed param sent as null, and a remote change that arrives while a
 send is pending merges under the local edit. The same param changed on both: the later write wins.
 Tests: `node simulator/web/lab/test/store_e2e.mjs [shots-dir]` (own bridge, two browser contexts), `node simulator/web/lab/test/store_merge_e2e.mjs`
-(own bridge, two stores changing one effect concurrently; no browser), `uv run simulator/live/test_lab_state.py` for the server.
+(own bridge, two stores changing one effect concurrently; no browser), `store_merge_edges_e2e.mjs`, `store_merge_verify_e2e.mjs` and
+`store_offline_base_e2e.mjs` (offline starts, tabs, quota, wiped server), `uv run simulator/live/test_lab_state.py` (and `_edges`, `_limits`) for the server.
 
 Saving the file applies it within a second (polled, re-imported), with no wasm build or service restart. A new stage needs a row in `STAGES` (`lab.js`)
 and, for its current side, a case in `current.js`.
