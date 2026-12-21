@@ -16,11 +16,13 @@ change instead of the later whole-object write dropping the other's. Objects mer
 a non-object patch value (number, string, array) replaces; null deletes (the key itself at the top level).
 
 The version only grows when a value really changes, so a page that polls ?since= never sees its own echo as news. Writes are validated
-(key `swlab:` + <= 120 chars of [A-Za-z0-9:_.-], value <= 64 KiB of JSON, <= 400 keys, file <= 1 MiB), applied to a copy, written atomically
+(key `swlab:` + <= 120 chars of [A-Za-z0-9:_.-], value <= 64 KiB of JSON nested <= 32 deep with finite numbers only, <= 400 keys,
+file <= 1 MiB), applied to a copy, written atomically
 (tmp + rename) and only then become the live state; a failed write is logged and refused, nothing changes.
 """
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -33,6 +35,7 @@ KEY_RE = re.compile(r"^swlab:[A-Za-z0-9:_.\-]{1,120}$")
 MAX_VALUE = 64 * 1024
 MAX_KEYS = 400
 MAX_TOTAL = 1024 * 1024
+MAX_DEPTH = 32  # objects / arrays nested in one value; the lab's deepest is swlab:sceneov {scene: {key: value}}
 
 
 class LabStateError(ValueError):
@@ -41,6 +44,20 @@ class LabStateError(ValueError):
 
 def _canon(v):
     return json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _check(k, v):
+    """Refuse what a browser's JSON.parse cannot read back (NaN, Infinity: Python's json writes them as bare words) and nesting deeper than
+    MAX_DEPTH (json.dumps / merge_patch would hit RecursionError, an HTTP 500). Iterative, so a 50000-deep value is refused, not a crash."""
+    stack = [(v, 0)]
+    while stack:
+        x, d = stack.pop()
+        if isinstance(x, float) and not math.isfinite(x):
+            raise LabStateError(f"value of {k} holds {x}, which is not JSON")
+        if isinstance(x, (dict, list)):
+            if d >= MAX_DEPTH:
+                raise LabStateError(f"value of {k} is nested deeper than {MAX_DEPTH}")
+            stack.extend((y, d + 1) for y in (x.values() if isinstance(x, dict) else x))
 
 
 def _size(v):
@@ -86,14 +103,17 @@ class LabState:
         for k, v in items.items():
             if not isinstance(k, str) or not KEY_RE.match(k):
                 raise LabStateError(f"bad key {str(k)[:60]!r}: keys are swlab:<name> (letters, digits, : _ . -)")
-            if v is not None and _size(v) > MAX_VALUE:
-                raise LabStateError(f"value of {k} is over {MAX_VALUE} bytes")
+            if v is not None:
+                _check(k, v)
+                if _size(v) > MAX_VALUE:
+                    raise LabStateError(f"value of {k} is over {MAX_VALUE} bytes")
         with self.lock:
             new = dict(self.state)
             changed = []
             for k, v in items.items():
                 if merge and v is not None:
                     v = merge_patch(new.get(k), v)
+                    _check(k, v)
                     if _size(v) > MAX_VALUE:
                         raise LabStateError(f"value of {k} is over {MAX_VALUE} bytes")
                 if v is None:

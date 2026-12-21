@@ -60,10 +60,12 @@ export function makeScratchCopy(srcRoot) {
   g('init', '-q');
   // the source's history, read only (git alternates): tests that compare with an older build read it (`git archive <sha>`, `git show <sha>:...`:
   // dance_ring_level, punch_v2_off_identical, verify_9dec_* ...); without it they failed in every scratch copy. Commits here still go to the copy's own objects.
+  // The alternates are set AFTER the copy's own commit (card 1260): git does not write an object it already finds through alternates, so
+  // a file whose blob the source held only as an unreachable object was borrowed, and `git prune --expire=now` there broke the copy.
+  g('add', '-A'); g('commit', '-q', '-m', 'scratch copy');
   const objs = spawnSync('git', ['-C', srcRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).stdout.trim();
   if (objs && existsSync(join(objs, 'objects'))) writeFileSync(join(dir, '.git', 'objects', 'info', 'alternates'), `${join(objs, 'objects')}\n`);
   else console.log(`scratch copy: no git history of ${srcRoot} (${objs || 'not a git checkout'}); tests that read older commits will fail`);
-  g('add', '-A'); g('commit', '-q', '-m', 'scratch copy');
   // the audio is gitignored (music/*.mp3, untracked), so the copy above lacks it and the music tests (fight_beat_reach_e2e,
   // rehearsal_e2e) skip: hard-link the files in after the commit (a symlink is not served: the bridge's static route has
   // follow_symlinks=False). Read only for the tests; nothing writes into music/. Not linkable (other disk): the test skips, as before.

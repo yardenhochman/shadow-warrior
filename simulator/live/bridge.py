@@ -1262,8 +1262,8 @@ def make_app(hub):
             merge = "patch" in body
             items = body["patch"] if merge else body["set"] if "set" in body else {body["key"]: body.get("value")}
             version, changed = await asyncio.to_thread(st.apply, items, str(body.get("who", req.remote))[:20], merge)
-        except (ValueError, KeyError, TypeError) as e:  # LabStateError is a ValueError
-            log.warning("lab state: refused a write from %s: %s", req.remote, e)
+        except (ValueError, KeyError, TypeError, RecursionError) as e:  # LabStateError is a ValueError; RecursionError: a body nested too deep to parse
+            log.warning("lab state: refused a write from %s: %s", req.remote, repr(e)[:200])
             return web.json_response({"ok": False, "error": f"bad request: {e!r}"[:300]}, status=400)
         except OSError as e:
             return web.json_response({"ok": False, "error": f"could not save: {e}"}, status=500)

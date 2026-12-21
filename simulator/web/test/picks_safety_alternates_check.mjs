@@ -5,8 +5,8 @@
 //   - the source is a linked worktree (objects live in the main repo's common dir), has a space in its path, or itself borrows through alternates
 //   - the source gc-ing / repacking after the copy was made keeps the copy readable (reachable objects only)
 //   - the copy's own log is still the single "scratch copy" commit
-//   - XFAIL (hazard, not a bug in a normal run): a file whose blob exists in the source only as an UNREACHABLE loose object is not written
-//     into the copy (git skips objects it finds through alternates), so `git prune --expire=now` in the source breaks the copy
+//   - a file whose blob exists in the source only as an UNREACHABLE loose object: the copy's own commit holds it (alternates are set after
+//     that commit), so `git prune --expire=now` in the source does not break the copy (was an XFAIL hazard, card 1260)
 // Run: node simulator/web/test/picks_safety_alternates_check.mjs
 // A bug this still misses: the real checkout's size and layout (tests run against throw-away repos, the checkout is not copied here).
 import { spawnSync } from 'child_process';
@@ -95,8 +95,7 @@ try {
   const CD = copyOf(D);
   git(D, 'prune', '--expire=now');
   const fsck = git(CD, 'fsck', '--connectivity-only');
-  xfail(fsck.status === 0 && git(CD, 'show', 'HEAD:wip.txt').status === 0,
-    'git does not write into the copy an object it finds through the alternates; if that object is unreachable in the source, `git prune --expire=now` (or `gc --prune=now`) there breaks the copy mid-run (default `gc --auto` keeps unreachable objects 2 weeks, so only an explicit prune does it)',
+  check(fsck.status === 0 && git(CD, 'show', 'HEAD:wip.txt').status === 0,   // was XFAIL (card 1260): the copy's commit borrowed that blob from the source
     `the copy survives a prune of the source's unreachable objects (fsck ${fsck.status}: ${(fsck.stderr || '').split('\n')[0]})`);
 } catch (e) {
   problems.push(`exception: ${e.stack || e}`); console.log(`exception: ${e.stack || e}`);

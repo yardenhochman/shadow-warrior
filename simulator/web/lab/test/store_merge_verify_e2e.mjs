@@ -4,7 +4,8 @@
 // startScratchBridge: own state dir, loopback WLED, never 8091 / 19400 / ~/.local/state/sw-bridge) on a port in 18911-18999.
 //
 //   - first-run seeding by two devices at once, and a scalar replaced by {} (defects found 21.12, fixed in store.js the same day)
-//   - an offline start, an unsent edit and another device's change meanwhile (XFAIL: the base is not persisted)
+//   - an offline start, an unsent edit and another device's change meanwhile (the base is persisted in swlab_base, card 1260), also a page
+//     reopened online with an edit left unsent, and a corrupt swlab_base
 //   - the pagehide keepalive send: a patch of only what changed, repeated pagehide (bfcache), nothing dirty / offline sends nothing
 //   - a lost answer: the retried patch must not undo what another device changed in between
 //   - a send of the value already on the server sends nothing and keeps the version
@@ -137,8 +138,37 @@ try {
     await settle(x, y);
     const s = await sv(K);
     check(s.a === 10 && converged([x, y], K), `offline start: the edit arrives and the devices converge (${J(s)})`);
-    xfail(s.b === 20, 'store.js keeps no base for a store that never reached the server (and does not persist it): the dirty key is sent as the WHOLE cached object, so a param another device changed meanwhile (b 2 -> 20) is reverted to the stale cache; README promises "made before the page reached the server once, they merge into its value"',
+    check(s.b === 20,   // was XFAIL (card 1260): no persisted base, the dirty key went out as the WHOLE cached object and reverted b
       `offline start + edit of a, other device changed b: b keeps the other device's value (${J(s)})`);
+  }
+
+  // ---- 3b. the page closed while offline with an unsent edit; it reopens ONLINE (init, not poll, sends it) after another device's change
+  {
+    const K = 'swlab:p:offreopen';
+    await put({ set: { [K]: { a: 1, b: 2, c: 3 } } });
+    const ls = fakeLs();
+    const x1 = await device('x3b-first', { ls });                    // reached the server once: base {a:1, b:2, c:3}
+    x1.nt.down = true; putParam(x1, K, 'a', 10); putParam(x1, K, 'c', undefined); await x1.flush();   // send failed: dirty in its localStorage
+    const y = await device('y3b');
+    putParam(y, K, 'b', 20); await y.flush();
+    const x = await device('x3b', { ls });                           // the same browser, a new page, the server reachable again
+    await settle(x, y);
+    const s = await sv(K);
+    check(same(s, { a: 10, b: 20 }) && converged([x, y], K),
+      `reopened online with an offline edit (a 10, c removed): only the edit is sent, the other device's b stays (${J(s)}; x ${J(x.get(K))})`);
+  }
+
+  // ---- 3c. a stale or corrupt persisted base is not trusted blindly
+  {
+    const K = 'swlab:p:offcorrupt';
+    await put({ set: { [K]: { a: 1, b: 2 } } });
+    const ls = fakeLs();
+    await device('x3c-first', { ls });
+    ls.setItem('swlab_base', '{not json');                            // corrupt: a whole-value send, as before card 1260 (no crash)
+    const x = await device('x3c', { ls, down: true });
+    putParam(x, K, 'a', 5); x.nt.down = false;
+    await settle(x);
+    check(same(await sv(K), { a: 5, b: 2 }) && same(x.get(K), { a: 5, b: 2 }), `a corrupt swlab_base: the store still starts and syncs (${J(await sv(K))})`);
   }
 
   // ---- 4. pagehide: the keepalive send
@@ -274,6 +304,20 @@ try {
       `removing params named constructor / toString / valueOf / hasOwnProperty reaches the server (${J(s)})`);
     putParam(x, K, 'valueOf', 7); putParam(x, K, 'toString', { a: 1 }); await x.flush(); await settle(x, y);
     check(((await sv(K)) || {}).valueOf !== Object.prototype.valueOf, 'setting params with such names does not throw');
+  }
+
+  // ---- 10b. a param named __proto__ (card 1260: an assignment out['__proto__'] = v sets the prototype, the param was dropped)
+  {
+    const K = 'swlab:p:protokey';
+    await put({ set: { [K]: { keep: 1 } } });
+    const x = await device('x10b'), y = await device('y10b');
+    const o = x.get(K); Object.defineProperty(o, '__proto__', { value: 5, enumerable: true, writable: true, configurable: true }); x.set(K, o);
+    await x.flush(); await settle(x, y);
+    const raw = await (await fetch(URL)).text();
+    check(/"__proto__": ?5/.test(raw) && Object.hasOwn(y.get(K), '__proto__') && y.get(K).__proto__ === 5,
+      `setting a param named __proto__ reaches the server and the other device (${raw.slice(0, 160)})`);
+    const o2 = y.get(K); delete o2.__proto__; y.set(K, o2); await y.flush(); await settle(x, y);
+    check(same(await sv(K), { keep: 1 }) && !Object.hasOwn(x.get(K), '__proto__'), `removing the __proto__ param reaches the server and the other device (${J(await sv(K))})`);
   }
 
   // ---- 11. seeding when the server already holds the key by the time the seeding patch lands, a cached value with nested nulls / arrays

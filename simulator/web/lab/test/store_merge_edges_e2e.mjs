@@ -77,7 +77,9 @@ try {
     await pc.flush();                                   // fails: bridge is down
     check(!pc.online, 'edge1: pc notices the bridge is down');
     check(await startBridge(), 'edge1: bridge restarted on the same port and state dir');
-    check(same(await sv(K), { a: 1, b: 2, c: 3 }), `edge1: the restart kept the stored state (${J(await sv(K))})`);
+    // a is 1, or already 10 when pc's own 2 s poller reconnected first (a race with this read, not a defect): b and c show the restart kept the file
+    const r1 = await sv(K);
+    check(r1 && r1.b === 2 && r1.c === 3 && [1, 10].includes(r1.a), `edge1: the restart kept the stored state (${J(r1)})`);
     putParam(phone, K, 'b', 20);                         // phone talks to the restarted bridge first
     await phone.flush();
     await settle(pc, phone);
