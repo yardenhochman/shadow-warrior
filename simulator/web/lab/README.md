@@ -127,7 +127,9 @@ Server unreachable: the lab runs from localStorage, an orange line under the hea
 params edited here are sent, merged over the server's current value: the browser keeps the last server value it saw in `swlab_base`, so a param
 another device changed meanwhile stays, also when the page opened offline or reopened with an unsent edit; a browser with no `swlab_base`, or a server whose
 state was wiped, gets the whole cached value of each edited key, card 1260). Tabs of one browser share the cache: a tab never overwrites another
-tab's unsent edit or its base, and the next page that opens sends it. The bridge refuses NaN / Infinity and values nested over 32 deep (HTTP 400). Two devices editing different params of the same effect at once both keep their change (card 1022): a write
+tab's unsent edit or its base: a tab that edits a key another tab left unsent merges that edit under its own and sends both, and the
+next page that opens sends what is still listed. A cached value the browser cannot store (quota) is dropped together with its stored base, so that
+key sends its whole value. The bridge refuses NaN / Infinity and values nested over 32 deep (HTTP 400). Two devices editing different params of the same effect at once both keep their change (card 1022): a write
 is a JSON merge patch (`{patch}`) of only the params changed on this device, a removed param sent as null, and a remote change that arrives while a
 send is pending merges under the local edit. The same param changed on both: the later write wins.
 Tests: `node simulator/web/lab/test/store_e2e.mjs [shots-dir]` (own bridge, two browser contexts), `node simulator/web/lab/test/store_merge_e2e.mjs`

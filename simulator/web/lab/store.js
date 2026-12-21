@@ -30,11 +30,23 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
   const timers = new Map();   // key -> debounce timer
   let version = null, online = false, polling = null, flushing = false, dirty = new Set();
   const baseTouched = new Set();   // keys whose base changed here since the last saveBase
+  const cacheLost = new Set();     // keys whose cached value could not be written (quota): removed, and their stored base with it
 
   const api = { onRemote: () => {}, onStatus: () => {} };
 
   const lsGet = (k) => { try { const s = ls.getItem(k); return s == null ? undefined : JSON.parse(s); } catch { return undefined; } };
-  const lsSet = (k, v) => { try { if (v === undefined || v === null) ls.removeItem(k); else ls.setItem(k, JSON.stringify(v)); } catch { /* not kept */ } };
+  /** A failed write (quota) removes the key's cached value and, through saveBase, its stored base: an older cached value under a newer
+   *  base would send diff(newer base, older cache) and revert another device's param (card 1260). The key then has neither, like a new one. */
+  const lsSet = (k, v) => {
+    try {
+      if (v === undefined || v === null) ls.removeItem(k); else ls.setItem(k, JSON.stringify(v));
+      if (cacheLost.delete(k)) baseTouched.add(k);   // kept again: its base goes back to swlab_base with it
+    } catch (e) {
+      if (!cacheLost.has(k)) log(`keeping ${k} in this browser failed (${e.message}); its cached value and stored server value are dropped`);
+      try { ls.removeItem(k); } catch { log(`the stale cached value of ${k} could not be removed either`); }
+      cacheLost.add(k); baseTouched.add(k);
+    }
+  };
   const lsKeys = () => { const out = []; try { for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k?.startsWith(PREFIX)) out.push(k); } } catch { /* none */ } return out; };
   /** The dirty keys in localStorage: every tab of this browser shares them, so a tab only adds its own and removes the ones it `cleared`
    *  (sent): a page closed with an unsent edit keeps it listed for the next page, even while another tab of the browser keeps running. */
@@ -52,7 +64,7 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
     const foreign = lsDirty();
     let stored = {};
     try { const b = JSON.parse(ls.getItem(BASE) || '{}'); if (isObj(b)) for (const [k, v] of Object.entries(b)) if (k.startsWith(PREFIX) && v !== null) put(stored, k, v); } catch { /* unreadable: rewritten from this tab's */ }
-    for (const k of baseTouched) { if (foreign.has(k) && !dirty.has(k)) continue; if (base.has(k)) put(stored, k, base.get(k)); else delete stored[k]; }
+    for (const k of baseTouched) { if (cacheLost.has(k)) { delete stored[k]; continue; } if (foreign.has(k) && !dirty.has(k)) continue; if (base.has(k)) put(stored, k, base.get(k)); else delete stored[k]; }
     baseTouched.clear();
     try { ls.setItem(BASE, JSON.stringify(stored)); } catch (e) { log(`keeping the server values in this browser failed (${e.message}); an offline edit will send whole values`); try { ls.removeItem(BASE); } catch { try { ls.setItem(BASE, '{}'); } catch { log('the stale server values could not be removed either'); } } }
   };
@@ -219,12 +231,29 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
   };
 
   api.get = (k) => { const v = mem.get(k); return v === undefined ? null : clone(v); };
+  /** The unsent edit another tab of this browser left in the cached value of `k` (its cached value differs from this tab's `before`):
+   *  the change from the base stored with it, or null (none, or no stored base to tell it by). */
+  const foreignEdit = (k, before) => {
+    const cached = lsGet(k);
+    if (cached === undefined || before === undefined || same(cached, before)) return null;
+    let sb;
+    try { const b = JSON.parse(ls.getItem(BASE) || '{}'); if (isObj(b) && Object.hasOwn(b, k)) sb = b[k]; } catch { /* none */ }
+    if (sb === undefined || sb === null) return null;
+    const p = diff(sb, cached);
+    return isObj(p) && !Object.keys(p).length ? null : p;
+  };
   api.set = (k, v) => {
-    if (v === undefined || v === null) mem.delete(k); else mem.set(k, clone(v));
-    lsSet(k, v);
-    // the first edit of a key since its last send: its base goes to localStorage with it, so a later page (or this one reopened)
-    // diffs the cached value from the server value it was made on, even if another tab wrote a newer base meanwhile
-    if (!dirty.has(k)) { baseTouched.add(k); dirty.add(k); saveBase(); }
+    const before = mem.has(k) ? mem.get(k) : undefined;
+    let next = v === undefined || v === null ? undefined : clone(v);
+    // another tab's unsent edit of this key (that tab closed, or is offline): merged under this edit, so this write of the shared cached
+    // value keeps it and this tab's send carries it (card 1260); the same param changed here wins
+    const theirs = foreignEdit(k, before);
+    if (theirs) { next = merge(merge(before, theirs), diff(before, next)); setTimeout(() => api.onRemote([k]), 0); }
+    if (next === undefined) mem.delete(k); else mem.set(k, next);
+    lsSet(k, next);
+    // every edit writes this tab's base with the cached value: the two belong together, so a later page (or this one reopened) diffs the
+    // cached value from the server value it was made on, even if another tab wrote a newer base meanwhile (card 1260)
+    baseTouched.add(k); dirty.add(k); saveBase();
     saveDirty();
     clearTimeout(timers.get(k));
     timers.set(k, setTimeout(() => { timers.delete(k); flush(); }, DEBOUNCE_MS));
