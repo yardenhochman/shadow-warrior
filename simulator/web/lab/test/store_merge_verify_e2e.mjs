@@ -276,6 +276,33 @@ try {
     check(((await sv(K)) || {}).valueOf !== Object.prototype.valueOf, 'setting params with such names does not throw');
   }
 
+  // ---- 11. seeding when the server already holds the key by the time the seeding patch lands, a cached value with nested nulls / arrays
+  {
+    // the server must be EMPTY for seeding: a second scratch bridge (own state dir), the URL swapped back afterwards
+    const bridge2 = await startScratchBridge({ port: await freePort() }), url1 = URL;
+    URL = `${bridge2.url}lab/state`;
+    try {
+    const K = 'swlab:p:seedlate', KN = 'swlab:p:seednull', KR = 'swlab:v:seedarr';
+    const ls = fakeLs();
+    ls.setItem(K, J({ a: 1, shared: 'A' })); ls.setItem(KN, J({ x: null, y: 2, deep: { n: null, m: 1 } })); ls.setItem(KR, J([1, null, 2]));
+    let release; const gate = new Promise((r) => { release = r; }); let gotGet = null; const gotGetP = new Promise((r) => { gotGet = r; });
+    const fetchFn = async (u, o = {}) => { const m = o.method || 'GET'; if (m === 'PUT') await gate; const r = await fetch(u, o); if (m === 'GET') gotGet(); return r; };
+    const a = createStore({ url: URL, ls, who: 'seedlate', fetchFn, log: (msg) => console.log(`    seedlate: ${msg}`) });
+    const initP = a.init(); await gotGetP;                    // A has seen the EMPTY server and holds its seeding PUT
+    await put({ set: { [K]: { b: 2, shared: 'B' } } });       // another device wrote the same key meanwhile
+    release(); await initP;
+    check(same(await sv(K), { a: 1, b: 2, shared: 'A' }), `a late seeding patch merges into what the server already holds (${J(await sv(K))})`);
+    check(same(await sv(KN), { y: 2, deep: { m: 1 } }) && same(await sv(KR), [1, null, 2]), `nested nulls are dropped by the patch, an array keeps its null (${J(await sv(KN))} / ${J(await sv(KR))})`);
+    putParam(a, K, 'a', 3);                                   // edit before the first poll: base still holds the local seeded value
+    await a.flush();
+    check(same(await sv(K), { a: 3, b: 2, shared: 'A' }), `an edit right after seeding keeps the other device's param (${J(await sv(K))})`);
+    await a.poll();
+    check(same(a.get(K), { a: 3, b: 2, shared: 'A' }) && same(a.get(KN), await sv(KN)), `the next poll brings memory to the server's merged value (${J(a.get(K))} / ${J(a.get(KN))})`);
+    putParam(a, KN, 'y', undefined); await a.flush();         // base after the poll is the server's value: this removal diffs from it
+    check(same(await sv(KN), { deep: { m: 1 } }), `removing a param after seeding diffs from the server's value (${J(await sv(KN))})`);
+    } finally { URL = url1; await bridge2.stop().catch(() => {}); }
+  }
+
   exitCode = problems.length ? 1 : 0;
 } catch (e) {
   console.log(`exception: ${e.stack || e}`);
