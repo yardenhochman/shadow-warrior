@@ -39,8 +39,8 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
     if (b === undefined || b === null) return null;
     if (!isObj(a) || !isObj(b)) return clone(b);
     const out = {};
-    for (const k of Object.keys(a)) if (!(k in b)) out[k] = null;
-    for (const [k, v] of Object.entries(b)) if (!(k in a)) out[k] = clone(v); else if (!same(a[k], v)) out[k] = diff(a[k], v);
+    for (const k of Object.keys(a)) if (!Object.hasOwn(b, k)) out[k] = null;   // own keys only: a param named `constructor` is a param
+    for (const [k, v] of Object.entries(b)) if (!Object.hasOwn(a, k)) out[k] = clone(v); else if (!same(a[k], v)) out[k] = diff(a[k], v);
     return out;
   };
   /** `patch` applied to `t` (RFC 7386, the bridge's lab_state.merge_patch); undefined = deleted. Neither argument is changed. */
@@ -59,7 +59,8 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
       const cur = mem.has(k) ? mem.get(k) : null;
       sent[k] = cur;
       const p = base.has(k) ? diff(base.get(k), cur) : cur;   // no known server value (edited offline since load): the whole value, merged
-      if (!(base.has(k) && isObj(p) && !Object.keys(p).length)) patch[k] = p;   // a new key's {} is a value to create, not an empty diff
+      // nothing to send only when an object stays the same object; a new key's {} or a scalar / array turned into {} is a change
+      if (!(base.has(k) && isObj(base.get(k)) && isObj(p) && !Object.keys(p).length)) patch[k] = p;
     }
     return { patch, sent };
   };
@@ -78,7 +79,6 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
       return await r.json();
     } finally { clearTimeout(t); }
   }
-  const put = (items) => call('', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set: items, who }) });
   const putPatch = (patch) => call('', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ patch, who }) });
 
   /** Send every dirty key as a merge patch from `base`. A failure keeps them dirty for the next try. */
@@ -160,7 +160,8 @@ export function createStore({ url = '/lab/state', ls = globalThis.localStorage, 
     let seeded = 0;
     if (!have.length && mem.size) {
       // first run: the server holds nothing, so whichever device opens first seeds it
-      try { const items = Object.fromEntries(mem); await put(items); for (const [k, v] of mem) setBase(k, v); seeded = mem.size; log(`seeded the server with ${seeded} keys from this browser's localStorage (${who})`); dirty.clear(); saveDirty(); }
+      // as a merge patch, not {set}: two devices seeding at the same moment keep both devices' params of one effect
+      try { const items = Object.fromEntries(mem); await putPatch(items); for (const [k, v] of mem) setBase(k, v); seeded = mem.size; log(`seeded the server with ${seeded} keys from this browser's localStorage (${who})`); dirty.clear(); saveDirty(); }
       catch (e) { setOnline(false, e.message); log(`seeding the server failed (${e.message}); will retry`); for (const k of mem.keys()) dirty.add(k); saveDirty(); }
     } else {
       // keys edited here while the server was unreachable win over its older values; everything else follows the server

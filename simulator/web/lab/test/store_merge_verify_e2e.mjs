@@ -3,14 +3,14 @@
 // fetch wrapper that can fail, lose the answer of a request, or hold requests back. The bridge is a SCRATCH COPY (picks_safety.mjs
 // startScratchBridge: own state dir, loopback WLED, never 8091 / 19400 / ~/.local/state/sw-bridge) on a port in 18911-18999.
 //
-//   - first-run seeding by two devices at once, and a scalar replaced by {} (both marked XFAIL below: real defects, see the messages)
+//   - first-run seeding by two devices at once, and a scalar replaced by {} (defects found 21.12, fixed in store.js the same day)
 //   - an offline start, an unsent edit and another device's change meanwhile (XFAIL: the base is not persisted)
 //   - the pagehide keepalive send: a patch of only what changed, repeated pagehide (bfcache), nothing dirty / offline sends nothing
 //   - a lost answer: the retried patch must not undo what another device changed in between
 //   - a send of the value already on the server sends nothing and keeps the version
 //   - an old page's whole-value {set} while this store has a pending edit
 //   - array values with nulls, type changes of the whole key, three devices x seeded random storms (own params must all survive)
-//   - param names that are Object.prototype members (XFAIL: latent, the lab has no such param)
+//   - param names that are Object.prototype members (latent defect found 21.12, fixed the same day)
 // A case marked XFAIL documents a defect: it passes while the defect exists and turns the run RED ("XPASS") when it is fixed, so the marker
 // gets removed with the fix. Run:
 //   node simulator/web/lab/test/store_merge_verify_e2e.mjs      (no PLAYWRIGHT_CORE / CHROMIUM needed)
@@ -104,7 +104,7 @@ try {
     await settle(a, b);
     const s = await sv(K);
     check(same(await sv(KA), { z: 1 }) && converged([a, b], KA), 'seeding: a key only one device had is kept');
-    xfail(s && s.a === 1 && s.b === 2, 'first-run seeding sends {set} (whole value): the device whose PUT lands second silently replaces the other\'s params of the same effect, then both adopt it',
+    check(s && s.a === 1 && s.b === 2,   // was XFAIL: seeding sent {set} (whole value), the second PUT replaced the first's params
       `two devices seeding an empty server at the same moment keep both devices' params of one effect (server ${J(s)}, A ${J(a.get(K))}, B ${J(b.get(K))})`);
     check(converged([a, b], K) && same(a.get(K), s), 'seeding: both devices end on the same value (whatever it is)');
   }
@@ -117,8 +117,7 @@ try {
     x.set(KS, {}); x.set(KA, {}); putParam(x, KO, 'p', {}); putParam(x, KO, 'q', {});
     await x.flush(); await settle(x, y);
     check(same(await sv(KO), { p: {}, q: {} }), `a nested scalar / array replaced by {} reaches the server (${J(await sv(KO))})`);
-    xfail(same(await sv(KS), {}) && same(await sv(KA), {}),
-      'store.js pending(): `isObj(p) && !Object.keys(p).length` skips the patch for ANY empty diff, but diff(scalar-or-array, {}) is {} = a real change (scalar -> empty object); the send is skipped, the key is marked clean and the next poll silently reverts the local edit',
+    check(same(await sv(KS), {}) && same(await sv(KA), {}),   // was XFAIL: pending() skipped every empty diff, also scalar/array -> {}
       `a TOP-LEVEL scalar / array value replaced by {} reaches the server (scalar key ${J(await sv(KS))}, array key ${J(await sv(KA))}; x holds ${J(x.get(KS))} / ${J(x.get(KA))}, y ${J(y.get(KS))} / ${J(y.get(KA))})`);
     check(converged([x, y], KS) && converged([x, y], KA), 'both devices agree on those two keys (the revert is at least consistent)');
   }
@@ -271,7 +270,7 @@ try {
     for (const n of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) putParam(x, K, n, undefined);
     await x.flush(); await settle(x, y);
     const s = await sv(K);
-    xfail(same(s, { keep: 1 }), 'store.js diff() tests membership with `k in b` / `k in a` (prototype chain included): a param named like an Object.prototype member (constructor, toString, valueOf ...) is never sent as removed; latent, no lab param has such a name',
+    check(same(s, { keep: 1 }),   // was XFAIL: diff() tested membership with `in` (prototype chain included)
       `removing params named constructor / toString / valueOf / hasOwnProperty reaches the server (${J(s)})`);
     putParam(x, K, 'valueOf', 7); putParam(x, K, 'toString', { a: 1 }); await x.flush(); await settle(x, y);
     check(((await sv(K)) || {}).valueOf !== Object.prototype.valueOf, 'setting params with such names does not throw');

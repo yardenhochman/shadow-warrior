@@ -122,9 +122,9 @@ view, game, scene overrides, player) is kept by the bridge in `~/.local/state/sw
 so the phone and the PC show the same ones. `store.js` loads them before the UI is built, writes a change to the bridge ~300 ms after the last edit of
 that key (and to localStorage, which is only this browser's cache), and polls `?since=<version>` every 2 s: a param, input, game, player or scene
 override changed on the other device is applied live (panels rebuilt, the running sim is not reset; never while a finger is down); stage, scene, song,
-side and view are shared too but only take effect when a page opens. First run: an empty server is seeded from the first browser that opens the lab.
+side and view are shared too but only take effect when a page opens. First run: an empty server is seeded from the browsers that open the lab (as merge patches, so two seeding at once keep both).
 Server unreachable: the lab runs from localStorage, an orange line under the header says so, and edits made meanwhile are sent when it is back (they win
-over the server's older value; made before the page reached the server once, they merge into its value). Two devices editing different params of the same effect at once both keep their change (card 1022): a write
+over the server's older value; made before the page reached the server once, the whole cached value of each edited key is merged into the server's, so a param another device changed meanwhile goes back to this device's cached value: the base is not kept across loads, see the card on lab store offline starts). Two devices editing different params of the same effect at once both keep their change (card 1022): a write
 is a JSON merge patch (`{patch}`) of only the params changed on this device, a removed param sent as null, and a remote change that arrives while a
 send is pending merges under the local edit. The same param changed on both: the later write wins.
 Tests: `node simulator/web/lab/test/store_e2e.mjs [shots-dir]` (own bridge, two browser contexts), `node simulator/web/lab/test/store_merge_e2e.mjs`
