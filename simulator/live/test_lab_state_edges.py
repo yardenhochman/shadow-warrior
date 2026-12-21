@@ -310,26 +310,67 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((st, body["changed"]), (200, [K]))
         self.assertNotIn(K, self.hub.lab_state.read()["state"])
 
-    @unittest.expectedFailure  # DEFECT (pre-existing, same for {set}; the lab cannot send NaN): the bridge stores NaN and serves invalid JSON
     async def test_patch_with_nan_is_refused_or_stored_as_valid_json(self):
         # json.loads accepts the literal NaN, which a browser's JSON.parse then cannot read back from GET /lab/state for ANY device.
-        # JSON.stringify(NaN) is null in the lab, so the lab cannot send it; this guards the shape of whatever the route does.
-        async with self.http.put(self.url, data='{"patch": {"swlab:p:fx": {"a": NaN}}}', headers={"content-type": "application/json"}) as r:
-            st = r.status
-        async with self.http.get(self.url) as r:
-            txt = await r.text()
-        self.assertTrue(st == 400 or "NaN" not in txt, f"PUT {st}; GET now serves {txt[:120]!r}: every browser's res.json() would throw")
+        # JSON.stringify(NaN) is null in the lab, so the lab cannot send it; this guards the shape of whatever the route does (card 1260).
+        for body in ('{"patch": {"swlab:p:fx": {"a": NaN}}}', '{"set": {"swlab:p:fx": {"a": Infinity}}}', '{"key": "swlab:p:fx", "value": -Infinity}',
+                     '{"patch": {"swlab:p:fx": {"deep": [1, {"x": NaN}]}}}'):
+            async with self.http.put(self.url, data=body, headers={"content-type": "application/json"}) as r:
+                st = r.status
+            async with self.http.get(self.url) as r:
+                txt = await r.text()
+            self.assertEqual(st, 400, f"{body}: PUT {st}")
+            json.loads(txt, parse_constant=lambda c: self.fail(f"{body}: GET serves {c}: {txt[:120]!r}"))
+        self.assertEqual(self.hub.lab_state.read()["version"], 0)
 
-    @unittest.expectedFailure  # DEFECT (pre-existing, same for {set}): RecursionError in _size/merge_patch is not caught by the route -> HTTP 500
     async def test_very_deep_patch_is_a_400_not_a_500(self):
-        deep = "1"
-        for _ in range(3000):
-            deep = '{"n":' + deep + "}"
-        async with self.http.put(self.url, data='{"patch": {"swlab:p:fx": ' + deep + "}}", headers={"content-type": "application/json"}) as r:
-            st = r.status
-        self.assertEqual(self.hub.lab_state.read()["version"], 0, "nothing stored either way")
-        self.assertIn(st, (400, 413), f"HTTP {st}: a RecursionError is not a bad-request answer (the same happens for {{set}}: pre-existing)")
+        for depth in (3000, 200, 65):
+            deep = "1"
+            for _ in range(depth):
+                deep = '{"n":' + deep + "}"
+            for body in ('{"patch": {"swlab:p:fx": ' + deep + "}}", '{"set": {"swlab:p:fx": ' + deep + "}}", '{"key": "swlab:p:fx", "value": ' + deep + "}"):
+                async with self.http.put(self.url, data=body, headers={"content-type": "application/json"}) as r:
+                    st = r.status
+                self.assertEqual(self.hub.lab_state.read()["version"], 0, f"depth {depth}: nothing stored")
+                self.assertEqual(st, 400, f"depth {depth} {body[:12]}: HTTP {st}")
+        # a merge that only becomes too deep on top of the stored value is refused too, and a normal depth still works
+        st, _ = await self.j("PUT", json={"set": {K: {"a": {"b": 1}}}})
+        self.assertEqual(st, 200)
+        deep = 1
+        for _ in range(lab_state.MAX_DEPTH):
+            deep = {"n": deep}
+        st, _ = await self.j("PUT", json={"patch": {K: deep}})
+        self.assertEqual(st, 200, "MAX_DEPTH nested objects are fine")
+        st, _ = await self.j("PUT", json={"patch": {K: {"n": deep}}})
+        self.assertEqual(st, 400, "one level more is refused")
 
+
+class NonJsonValues(unittest.TestCase):
+    """LabState.apply itself (not only the route) never stores what JSON cannot carry (card 1260)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.s = lab_state.LabState(Path(self.dir.name) / "lab-state.json")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_nan_and_infinity_refused(self):
+        for v in (float("nan"), float("inf"), {"a": [float("-inf")]}):
+            for merge in (False, True):
+                with self.assertRaises(lab_state.LabStateError, msg=f"{v} merge={merge}"):
+                    self.s.apply({K: v}, merge=merge)
+        self.assertEqual(self.s.read()["version"], 0)
+        self.assertFalse(self.s.path.exists())
+
+    def test_too_deep_refused_without_recursion(self):
+        deep = 1
+        for _ in range(50000):
+            deep = {"n": deep}
+        for merge in (False, True):
+            with self.assertRaises(lab_state.LabStateError):
+                self.s.apply({K: deep}, merge=merge)
+        self.assertEqual(self.s.read()["version"], 0)
 
 if __name__ == "__main__":
     unittest.main()
