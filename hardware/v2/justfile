@@ -2,7 +2,7 @@
 
 # Regenerate and validate everything
 [parallel]
-check: boards boxes test
+check: boards boxes test bom
 
 boards:
     uv run station.py
@@ -10,6 +10,10 @@ boards:
 
 boxes:
     uv run boxes.py
+
+# Bill of materials, e.g. `just bom --stations 2 --leds 6`
+bom *args:
+    uv run bom.py {{args}}
 
 test:
     uv run test_perf.py
