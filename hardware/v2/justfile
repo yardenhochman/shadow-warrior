@@ -1,0 +1,19 @@
+# v2 hardware: perfboards, schematics and boxes. Everything in out/ is generated.
+
+# Regenerate and validate everything
+[parallel]
+check: boards boxes test
+
+boards:
+    uv run station.py
+    uv run led_controller.py
+
+boxes:
+    uv run boxes.py
+
+test:
+    uv run test_perf.py
+
+# Open the drawings in Chrome (macOS)
+view:
+    open -a "Google Chrome" out/*.svg

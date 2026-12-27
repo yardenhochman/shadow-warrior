@@ -1,0 +1,275 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1404 1090" width="1404" height="1090" font-family="Helvetica,Arial,sans-serif"><rect width="100%" height="100%" fill="#f8fafc"/><text x="30.0" y="38.0" font-size="21" fill="#1f2937" text-anchor="start" font-weight="bold">v2 sensor station: schematic</text><text x="30.0" y="60.0" font-size="12" fill="#6b7280" text-anchor="start">Same net name = same wire. Drawn from the same data as the perfboard. Unused module pins are not shown.</text><rect x="30" y="92.0" width="660" height="328" rx="8" fill="#fff" stroke="#cbd5e1"/>
+<text x="44.0" y="114.0" font-size="14" fill="#0f766e" text-anchor="start" font-weight="bold">Controller</text>
+<rect x="154" y="160.0" width="190" height="230" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="154.0" y="144.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">U1</text>
+<text x="182.0" y="144.0" font-size="10.5" fill="#6b7280" text-anchor="start">Waveshare ESP32-S3-POE-ETH</text>
+<polyline points="154.0,179.0 134.0,179.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="183.0" font-size="11" fill="#1f2937" text-anchor="start">IO38</text>
+<polygon points="134,179.0 127,170.0 74.8,170.0 74.8,188.0 127,188.0" fill="#1e3a8a" fill-opacity=".12" stroke="#1e3a8a"/><text x="101.4" y="183.0" font-size="11" fill="#1e3a8a" text-anchor="middle" font-weight="bold">BCLK_S</text>
+<polyline points="154.0,203.0 134.0,203.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="207.0" font-size="11" fill="#1f2937" text-anchor="start">IO39</text>
+<polygon points="134,203.0 127,194.0 89.2,194.0 89.2,212.0 127,212.0" fill="#0e7490" fill-opacity=".12" stroke="#0e7490"/><text x="108.6" y="207.0" font-size="11" fill="#0e7490" text-anchor="middle" font-weight="bold">WS_S</text>
+<polyline points="154.0,227.0 134.0,227.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="231.0" font-size="11" fill="#1f2937" text-anchor="start">IO40</text>
+<polygon points="134,227.0 127,218.0 89.2,218.0 89.2,236.0 127,236.0" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/><text x="108.6" y="231.0" font-size="11" fill="#7c3aed" text-anchor="middle" font-weight="bold">DIN0</text>
+<polyline points="154.0,251.0 134.0,251.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="255.0" font-size="11" fill="#1f2937" text-anchor="start">IO41</text>
+<polygon points="134,251.0 127,242.0 89.2,242.0 89.2,260.0 127,260.0" fill="#c026d3" fill-opacity=".12" stroke="#c026d3"/><text x="108.6" y="255.0" font-size="11" fill="#c026d3" text-anchor="middle" font-weight="bold">DIN1</text>
+<polyline points="154.0,275.0 134.0,275.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="279.0" font-size="11" fill="#1f2937" text-anchor="start">IO47</text>
+<polygon points="134,275.0 127,266.0 96.4,266.0 96.4,284.0 127,284.0" fill="#9333ea" fill-opacity=".12" stroke="#9333ea"/><text x="112.2" y="279.0" font-size="11" fill="#9333ea" text-anchor="middle" font-weight="bold">SDA</text>
+<polyline points="154.0,299.0 134.0,299.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="303.0" font-size="11" fill="#1f2937" text-anchor="start">IO48</text>
+<polygon points="134,299.0 127,290.0 96.4,290.0 96.4,308.0 127,308.0" fill="#4f46e5" fill-opacity=".12" stroke="#4f46e5"/><text x="112.2" y="303.0" font-size="11" fill="#4f46e5" text-anchor="middle" font-weight="bold">SCL</text>
+<polyline points="154.0,323.0 134.0,323.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="161.0" y="327.0" font-size="11" fill="#1f2937" text-anchor="start">GND</text>
+<polygon points="134,323.0 127,314.0 96.4,314.0 96.4,332.0 127,332.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="112.2" y="327.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="344.0,179.0 364.0,179.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="183.0" font-size="11" fill="#1f2937" text-anchor="end">IO1</text>
+<polygon points="364,179.0 371,170.0 401.6,170.0 401.6,188.0 371,188.0" fill="#be185d" fill-opacity=".12" stroke="#be185d"/><text x="385.8" y="183.0" font-size="11" fill="#be185d" text-anchor="middle" font-weight="bold">PIR</text>
+<polyline points="344.0,203.0 364.0,203.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="207.0" font-size="11" fill="#1f2937" text-anchor="end">IO2</text>
+<polygon points="364,203.0 371,194.0 423.2,194.0 423.2,212.0 371,212.0" fill="#a16207" fill-opacity=".12" stroke="#a16207"/><text x="396.6" y="207.0" font-size="11" fill="#a16207" text-anchor="middle" font-weight="bold">R1_OUT</text>
+<polyline points="344.0,227.0 364.0,227.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="231.0" font-size="11" fill="#1f2937" text-anchor="end">IO15</text>
+<polygon points="364,227.0 371,218.0 416.0,218.0 416.0,236.0 371,236.0" fill="#0f766e" fill-opacity=".12" stroke="#0f766e"/><text x="393.0" y="231.0" font-size="11" fill="#0f766e" text-anchor="middle" font-weight="bold">R2_TX</text>
+<polyline points="344.0,251.0 364.0,251.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="255.0" font-size="11" fill="#1f2937" text-anchor="end">IO18</text>
+<polygon points="364,251.0 371,242.0 416.0,242.0 416.0,260.0 371,260.0" fill="#65a30d" fill-opacity=".12" stroke="#65a30d"/><text x="393.0" y="255.0" font-size="11" fill="#65a30d" text-anchor="middle" font-weight="bold">R1_RX</text>
+<polyline points="344.0,275.0 364.0,275.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="279.0" font-size="11" fill="#1f2937" text-anchor="end">IO16</text>
+<polygon points="364,275.0 371,266.0 416.0,266.0 416.0,284.0 371,284.0" fill="#14b8a6" fill-opacity=".12" stroke="#14b8a6"/><text x="393.0" y="279.0" font-size="11" fill="#14b8a6" text-anchor="middle" font-weight="bold">R2_RX</text>
+<polyline points="344.0,299.0 364.0,299.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="303.0" font-size="11" fill="#1f2937" text-anchor="end">GND</text>
+<polygon points="364,299.0 371,290.0 401.6,290.0 401.6,308.0 371,308.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="385.8" y="303.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="344.0,323.0 364.0,323.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="327.0" font-size="11" fill="#1f2937" text-anchor="end">IO17</text>
+<polygon points="364,323.0 371,314.0 416.0,314.0 416.0,332.0 371,332.0" fill="#15803d" fill-opacity=".12" stroke="#15803d"/><text x="393.0" y="327.0" font-size="11" fill="#15803d" text-anchor="middle" font-weight="bold">R1_TX</text>
+<polyline points="344.0,347.0 364.0,347.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="351.0" font-size="11" fill="#1f2937" text-anchor="end">3V3</text>
+<polygon points="364,347.0 371,338.0 401.6,338.0 401.6,356.0 371,356.0" fill="#991b1b" fill-opacity=".12" stroke="#991b1b"/><text x="385.8" y="351.0" font-size="11" fill="#991b1b" text-anchor="middle" font-weight="bold">3V3</text>
+<polyline points="344.0,371.0 364.0,371.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="337.0" y="375.0" font-size="11" fill="#1f2937" text-anchor="end">VBUS</text>
+<polygon points="364,371.0 371,362.0 394.4,362.0 394.4,380.0 371,380.0" fill="#ea580c" fill-opacity=".12" stroke="#ea580c"/><text x="382.2" y="375.0" font-size="11" fill="#ea580c" text-anchor="middle" font-weight="bold">5V</text>
+<rect x="714" y="92.0" width="660" height="468" rx="8" fill="#fff" stroke="#cbd5e1"/>
+<text x="728.0" y="114.0" font-size="14" fill="#0f766e" text-anchor="start" font-weight="bold">Microphones (pair 1 = mics 1+2, pair 2 = mics 3+4)</text>
+<rect x="728" y="160.0" width="96" height="158" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="728.0" y="144.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J1</text>
+<text x="756.0" y="144.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 6-pin: mic 1 (left slot of DIN0)</text>
+<polyline points="824.0,179.0 844.0,179.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="183.0" font-size="11" fill="#1f2937" text-anchor="end">1 3V</text>
+<polygon points="844,179.0 851,170.0 888.8,170.0 888.8,188.0 851,188.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="869.4" y="183.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polyline points="824.0,203.0 844.0,203.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="207.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="844,203.0 851,194.0 881.6,194.0 881.6,212.0 851,212.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="865.8" y="207.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="824.0,227.0 844.0,227.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="231.0" font-size="11" fill="#1f2937" text-anchor="end">3 SCK</text>
+<polygon points="844,227.0 851,218.0 888.8,218.0 888.8,236.0 851,236.0" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/><text x="869.4" y="231.0" font-size="11" fill="#2563eb" text-anchor="middle" font-weight="bold">BCLK</text>
+<polyline points="824.0,251.0 844.0,251.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="255.0" font-size="11" fill="#1f2937" text-anchor="end">4 WS</text>
+<polygon points="844,251.0 851,242.0 874.4,242.0 874.4,260.0 851,260.0" fill="#06b6d4" fill-opacity=".12" stroke="#06b6d4"/><text x="862.2" y="255.0" font-size="11" fill="#06b6d4" text-anchor="middle" font-weight="bold">WS</text>
+<polyline points="824.0,275.0 844.0,275.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="279.0" font-size="11" fill="#1f2937" text-anchor="end">5 SD</text>
+<polygon points="844,275.0 851,266.0 888.8,266.0 888.8,284.0 851,284.0" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/><text x="869.4" y="279.0" font-size="11" fill="#7c3aed" text-anchor="middle" font-weight="bold">DIN0</text>
+<polyline points="824.0,299.0 844.0,299.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="303.0" font-size="11" fill="#1f2937" text-anchor="end">6 L/R</text>
+<polygon points="844,299.0 851,290.0 881.6,290.0 881.6,308.0 851,308.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="865.8" y="303.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="951" y="160.0" width="96" height="158" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="951.0" y="144.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J2</text>
+<text x="979.0" y="144.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 6-pin: mic 2 (right slot of DIN0)</text>
+<polyline points="1047.0,179.0 1067.0,179.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="183.0" font-size="11" fill="#1f2937" text-anchor="end">1 3V</text>
+<polygon points="1067,179.0 1074,170.0 1111.8,170.0 1111.8,188.0 1074,188.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="1092.4" y="183.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polyline points="1047.0,203.0 1067.0,203.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="207.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="1067,203.0 1074,194.0 1104.6,194.0 1104.6,212.0 1074,212.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="1088.8" y="207.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="1047.0,227.0 1067.0,227.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="231.0" font-size="11" fill="#1f2937" text-anchor="end">3 SCK</text>
+<polygon points="1067,227.0 1074,218.0 1111.8,218.0 1111.8,236.0 1074,236.0" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/><text x="1092.4" y="231.0" font-size="11" fill="#2563eb" text-anchor="middle" font-weight="bold">BCLK</text>
+<polyline points="1047.0,251.0 1067.0,251.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="255.0" font-size="11" fill="#1f2937" text-anchor="end">4 WS</text>
+<polygon points="1067,251.0 1074,242.0 1097.4,242.0 1097.4,260.0 1074,260.0" fill="#06b6d4" fill-opacity=".12" stroke="#06b6d4"/><text x="1085.2" y="255.0" font-size="11" fill="#06b6d4" text-anchor="middle" font-weight="bold">WS</text>
+<polyline points="1047.0,275.0 1067.0,275.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="279.0" font-size="11" fill="#1f2937" text-anchor="end">5 SD</text>
+<polygon points="1067,275.0 1074,266.0 1111.8,266.0 1111.8,284.0 1074,284.0" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/><text x="1092.4" y="279.0" font-size="11" fill="#7c3aed" text-anchor="middle" font-weight="bold">DIN0</text>
+<polyline points="1047.0,299.0 1067.0,299.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="303.0" font-size="11" fill="#1f2937" text-anchor="end">6 L/R</text>
+<polygon points="1067,299.0 1074,290.0 1111.8,290.0 1111.8,308.0 1074,308.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="1092.4" y="303.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<rect x="728" y="372.0" width="96" height="158" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="728.0" y="356.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J3</text>
+<text x="756.0" y="356.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 6-pin: mic 3 (left slot of DIN1)</text>
+<polyline points="824.0,391.0 844.0,391.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="395.0" font-size="11" fill="#1f2937" text-anchor="end">1 3V</text>
+<polygon points="844,391.0 851,382.0 888.8,382.0 888.8,400.0 851,400.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="869.4" y="395.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polyline points="824.0,415.0 844.0,415.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="419.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="844,415.0 851,406.0 881.6,406.0 881.6,424.0 851,424.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="865.8" y="419.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="824.0,439.0 844.0,439.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="443.0" font-size="11" fill="#1f2937" text-anchor="end">3 SCK</text>
+<polygon points="844,439.0 851,430.0 888.8,430.0 888.8,448.0 851,448.0" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/><text x="869.4" y="443.0" font-size="11" fill="#2563eb" text-anchor="middle" font-weight="bold">BCLK</text>
+<polyline points="824.0,463.0 844.0,463.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="467.0" font-size="11" fill="#1f2937" text-anchor="end">4 WS</text>
+<polygon points="844,463.0 851,454.0 874.4,454.0 874.4,472.0 851,472.0" fill="#06b6d4" fill-opacity=".12" stroke="#06b6d4"/><text x="862.2" y="467.0" font-size="11" fill="#06b6d4" text-anchor="middle" font-weight="bold">WS</text>
+<polyline points="824.0,487.0 844.0,487.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="491.0" font-size="11" fill="#1f2937" text-anchor="end">5 SD</text>
+<polygon points="844,487.0 851,478.0 888.8,478.0 888.8,496.0 851,496.0" fill="#c026d3" fill-opacity=".12" stroke="#c026d3"/><text x="869.4" y="491.0" font-size="11" fill="#c026d3" text-anchor="middle" font-weight="bold">DIN1</text>
+<polyline points="824.0,511.0 844.0,511.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="817.0" y="515.0" font-size="11" fill="#1f2937" text-anchor="end">6 L/R</text>
+<polygon points="844,511.0 851,502.0 881.6,502.0 881.6,520.0 851,520.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="865.8" y="515.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="951" y="372.0" width="96" height="158" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="951.0" y="356.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J4</text>
+<text x="979.0" y="356.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 6-pin: mic 4 (right slot of DIN1)</text>
+<polyline points="1047.0,391.0 1067.0,391.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="395.0" font-size="11" fill="#1f2937" text-anchor="end">1 3V</text>
+<polygon points="1067,391.0 1074,382.0 1111.8,382.0 1111.8,400.0 1074,400.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="1092.4" y="395.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polyline points="1047.0,415.0 1067.0,415.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="419.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="1067,415.0 1074,406.0 1104.6,406.0 1104.6,424.0 1074,424.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="1088.8" y="419.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="1047.0,439.0 1067.0,439.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="443.0" font-size="11" fill="#1f2937" text-anchor="end">3 SCK</text>
+<polygon points="1067,439.0 1074,430.0 1111.8,430.0 1111.8,448.0 1074,448.0" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/><text x="1092.4" y="443.0" font-size="11" fill="#2563eb" text-anchor="middle" font-weight="bold">BCLK</text>
+<polyline points="1047.0,463.0 1067.0,463.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="467.0" font-size="11" fill="#1f2937" text-anchor="end">4 WS</text>
+<polygon points="1067,463.0 1074,454.0 1097.4,454.0 1097.4,472.0 1074,472.0" fill="#06b6d4" fill-opacity=".12" stroke="#06b6d4"/><text x="1085.2" y="467.0" font-size="11" fill="#06b6d4" text-anchor="middle" font-weight="bold">WS</text>
+<polyline points="1047.0,487.0 1067.0,487.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="491.0" font-size="11" fill="#1f2937" text-anchor="end">5 SD</text>
+<polygon points="1067,487.0 1074,478.0 1111.8,478.0 1111.8,496.0 1074,496.0" fill="#c026d3" fill-opacity=".12" stroke="#c026d3"/><text x="1092.4" y="491.0" font-size="11" fill="#c026d3" text-anchor="middle" font-weight="bold">DIN1</text>
+<polyline points="1047.0,511.0 1067.0,511.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1040.0" y="515.0" font-size="11" fill="#1f2937" text-anchor="end">6 L/R</text>
+<polygon points="1067,511.0 1074,502.0 1111.8,502.0 1111.8,520.0 1074,520.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="1092.4" y="515.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<rect x="30" y="440.0" width="660" height="204" rx="8" fill="#fff" stroke="#cbd5e1"/>
+<text x="44.0" y="462.0" font-size="14" fill="#0f766e" text-anchor="start" font-weight="bold">Clock series and data pull-downs</text>
+<polygon points="139,520.0 132,511.0 79.8,511.0 79.8,529.0 132,529.0" fill="#1e3a8a" fill-opacity=".12" stroke="#1e3a8a"/><text x="106.4" y="524.0" font-size="11" fill="#1e3a8a" text-anchor="middle" font-weight="bold">BCLK_S</text>
+<polygon points="239,520.0 246,511.0 283.8,511.0 283.8,529.0 246,529.0" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/><text x="264.4" y="524.0" font-size="11" fill="#2563eb" text-anchor="middle" font-weight="bold">BCLK</text>
+<polyline points="139.0,520.0 169.0,520.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="209.0,520.0 239.0,520.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<rect x="169" y="512.0" width="40" height="16" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="189.0" y="496.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">R1  33 ohm 1/4 W</text>
+<polygon points="451,520.0 444,511.0 406.2,511.0 406.2,529.0 444,529.0" fill="#0e7490" fill-opacity=".12" stroke="#0e7490"/><text x="425.6" y="524.0" font-size="11" fill="#0e7490" text-anchor="middle" font-weight="bold">WS_S</text>
+<polygon points="551,520.0 558,511.0 581.4,511.0 581.4,529.0 558,529.0" fill="#06b6d4" fill-opacity=".12" stroke="#06b6d4"/><text x="569.2" y="524.0" font-size="11" fill="#06b6d4" text-anchor="middle" font-weight="bold">WS</text>
+<polyline points="451.0,520.0 481.0,520.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="521.0,520.0 551.0,520.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<rect x="481" y="512.0" width="40" height="16" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="501.0" y="496.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">R2  33 ohm 1/4 W</text>
+<polygon points="139,600.0 132,591.0 94.2,591.0 94.2,609.0 132,609.0" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/><text x="113.6" y="604.0" font-size="11" fill="#7c3aed" text-anchor="middle" font-weight="bold">DIN0</text>
+<polygon points="239,600.0 246,591.0 276.6,591.0 276.6,609.0 246,609.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="260.8" y="604.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="139.0,600.0 169.0,600.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="209.0,600.0 239.0,600.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<rect x="169" y="592.0" width="40" height="16" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="189.0" y="576.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">R4  100k 1/8 W (short body)</text>
+<polygon points="451,600.0 444,591.0 406.2,591.0 406.2,609.0 444,609.0" fill="#c026d3" fill-opacity=".12" stroke="#c026d3"/><text x="425.6" y="604.0" font-size="11" fill="#c026d3" text-anchor="middle" font-weight="bold">DIN1</text>
+<polygon points="551,600.0 558,591.0 588.6,591.0 588.6,609.0 558,609.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="572.8" y="604.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="451.0,600.0 481.0,600.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="521.0,600.0 551.0,600.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<rect x="481" y="592.0" width="40" height="16" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="501.0" y="576.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">R5  100k 1/8 W (short body)</text>
+<rect x="714" y="580.0" width="660" height="204" rx="8" fill="#fff" stroke="#cbd5e1"/>
+<text x="728.0" y="602.0" font-size="14" fill="#0f766e" text-anchor="start" font-weight="bold">Filtered mic supply</text>
+<polygon points="823,660.0 816,651.0 785.4,651.0 785.4,669.0 816,669.0" fill="#991b1b" fill-opacity=".12" stroke="#991b1b"/><text x="801.2" y="664.0" font-size="11" fill="#991b1b" text-anchor="middle" font-weight="bold">3V3</text>
+<polygon points="923,660.0 930,651.0 967.8,651.0 967.8,669.0 930,669.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="948.4" y="664.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polyline points="823.0,660.0 853.0,660.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="893.0,660.0 923.0,660.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<rect x="853" y="652.0" width="40" height="16" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="873.0" y="636.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">R3  47 ohm 1/4 W</text>
+<polygon points="1135,660.0 1128,651.0 1090.2,651.0 1090.2,669.0 1128,669.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="1109.6" y="664.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polygon points="1235,660.0 1242,651.0 1272.6,651.0 1272.6,669.0 1242,669.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="1256.8" y="664.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="1135.0,660.0 1165.0,660.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="1205.0,660.0 1235.0,660.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="1180.0,647.0 1180.0,673.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="1190.0,647.0 1190.0,673.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="1165.0,660.0 1180.0,660.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="1190.0,660.0 1205.0,660.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1169.0" y="654.0" font-size="14" fill="#b91c1c" text-anchor="middle" font-weight="bold">+</text>
+<text x="1185.0" y="636.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">C1  10 uF &gt;= 6.3 V</text>
+<polygon points="823,740.0 816,731.0 778.2,731.0 778.2,749.0 816,749.0" fill="#ef4444" fill-opacity=".12" stroke="#ef4444"/><text x="797.6" y="744.0" font-size="11" fill="#ef4444" text-anchor="middle" font-weight="bold">VMIC</text>
+<polygon points="923,740.0 930,731.0 960.6,731.0 960.6,749.0 930,749.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="944.8" y="744.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="823.0,740.0 853.0,740.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="893.0,740.0 923.0,740.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="868.0,727.0 868.0,753.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="878.0,727.0 878.0,753.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="853.0,740.0 868.0,740.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="878.0,740.0 893.0,740.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="873.0" y="716.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">C2  100 nF</text>
+<rect x="30" y="664.0" width="660" height="396" rx="8" fill="#fff" stroke="#cbd5e1"/>
+<text x="44.0" y="686.0" font-size="14" fill="#0f766e" text-anchor="start" font-weight="bold">Radars and optional sensors</text>
+<rect x="44" y="732.0" width="96" height="134" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="44.0" y="716.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J5</text>
+<text x="72.0" y="716.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 5-pin: LD2410</text>
+<polyline points="140.0,751.0 160.0,751.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="755.0" font-size="11" fill="#1f2937" text-anchor="end">1 5V</text>
+<polygon points="160,751.0 167,742.0 190.4,742.0 190.4,760.0 167,760.0" fill="#ea580c" fill-opacity=".12" stroke="#ea580c"/><text x="178.2" y="755.0" font-size="11" fill="#ea580c" text-anchor="middle" font-weight="bold">5V</text>
+<polyline points="140.0,775.0 160.0,775.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="779.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="160,775.0 167,766.0 197.6,766.0 197.6,784.0 167,784.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="181.8" y="779.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="140.0,799.0 160.0,799.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="803.0" font-size="11" fill="#1f2937" text-anchor="end">3 TX</text>
+<polygon points="160,799.0 167,790.0 212.0,790.0 212.0,808.0 167,808.0" fill="#15803d" fill-opacity=".12" stroke="#15803d"/><text x="189.0" y="803.0" font-size="11" fill="#15803d" text-anchor="middle" font-weight="bold">R1_TX</text>
+<polyline points="140.0,823.0 160.0,823.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="827.0" font-size="11" fill="#1f2937" text-anchor="end">4 RX</text>
+<polygon points="160,823.0 167,814.0 212.0,814.0 212.0,832.0 167,832.0" fill="#65a30d" fill-opacity=".12" stroke="#65a30d"/><text x="189.0" y="827.0" font-size="11" fill="#65a30d" text-anchor="middle" font-weight="bold">R1_RX</text>
+<polyline points="140.0,847.0 160.0,847.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="851.0" font-size="11" fill="#1f2937" text-anchor="end">5 OUT</text>
+<polygon points="160,847.0 167,838.0 219.2,838.0 219.2,856.0 167,856.0" fill="#a16207" fill-opacity=".12" stroke="#a16207"/><text x="192.6" y="851.0" font-size="11" fill="#a16207" text-anchor="middle" font-weight="bold">R1_OUT</text>
+<rect x="267" y="732.0" width="96" height="110" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="267.0" y="716.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J6</text>
+<text x="295.0" y="716.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 4-pin: LD2450 (optional)</text>
+<polyline points="363.0,751.0 383.0,751.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="755.0" font-size="11" fill="#1f2937" text-anchor="end">1 5V</text>
+<polygon points="383,751.0 390,742.0 413.4,742.0 413.4,760.0 390,760.0" fill="#ea580c" fill-opacity=".12" stroke="#ea580c"/><text x="401.2" y="755.0" font-size="11" fill="#ea580c" text-anchor="middle" font-weight="bold">5V</text>
+<polyline points="363.0,775.0 383.0,775.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="779.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="383,775.0 390,766.0 420.6,766.0 420.6,784.0 390,784.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="404.8" y="779.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="363.0,799.0 383.0,799.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="803.0" font-size="11" fill="#1f2937" text-anchor="end">3 TX</text>
+<polygon points="383,799.0 390,790.0 435.0,790.0 435.0,808.0 390,808.0" fill="#0f766e" fill-opacity=".12" stroke="#0f766e"/><text x="412.0" y="803.0" font-size="11" fill="#0f766e" text-anchor="middle" font-weight="bold">R2_TX</text>
+<polyline points="363.0,823.0 383.0,823.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="827.0" font-size="11" fill="#1f2937" text-anchor="end">4 RX</text>
+<polygon points="383,823.0 390,814.0 435.0,814.0 435.0,832.0 390,832.0" fill="#14b8a6" fill-opacity=".12" stroke="#14b8a6"/><text x="412.0" y="827.0" font-size="11" fill="#14b8a6" text-anchor="middle" font-weight="bold">R2_RX</text>
+<rect x="44" y="920.0" width="96" height="86" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="44.0" y="904.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J7</text>
+<text x="72.0" y="904.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 3-pin: PIR (optional)</text>
+<polyline points="140.0,939.0 160.0,939.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="943.0" font-size="11" fill="#1f2937" text-anchor="end">1 5V</text>
+<polygon points="160,939.0 167,930.0 190.4,930.0 190.4,948.0 167,948.0" fill="#ea580c" fill-opacity=".12" stroke="#ea580c"/><text x="178.2" y="943.0" font-size="11" fill="#ea580c" text-anchor="middle" font-weight="bold">5V</text>
+<polyline points="140.0,963.0 160.0,963.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="967.0" font-size="11" fill="#1f2937" text-anchor="end">2 OUT</text>
+<polygon points="160,963.0 167,954.0 197.6,954.0 197.6,972.0 167,972.0" fill="#be185d" fill-opacity=".12" stroke="#be185d"/><text x="181.8" y="967.0" font-size="11" fill="#be185d" text-anchor="middle" font-weight="bold">PIR</text>
+<polyline points="140.0,987.0 160.0,987.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="133.0" y="991.0" font-size="11" fill="#1f2937" text-anchor="end">3 GND</text>
+<polygon points="160,987.0 167,978.0 197.6,978.0 197.6,996.0 167,996.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="181.8" y="991.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="267" y="920.0" width="96" height="110" rx="4" fill="#f8fafc" stroke="#1f2937" stroke-width="1.6"/>
+<text x="267.0" y="904.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold">J8</text>
+<text x="295.0" y="904.0" font-size="10.5" fill="#6b7280" text-anchor="start">JST-XH 4-pin: light sensor (optional)</text>
+<polyline points="363.0,939.0 383.0,939.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="943.0" font-size="11" fill="#1f2937" text-anchor="end">1 3V3</text>
+<polygon points="383,939.0 390,930.0 420.6,930.0 420.6,948.0 390,948.0" fill="#991b1b" fill-opacity=".12" stroke="#991b1b"/><text x="404.8" y="943.0" font-size="11" fill="#991b1b" text-anchor="middle" font-weight="bold">3V3</text>
+<polyline points="363.0,963.0 383.0,963.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="967.0" font-size="11" fill="#1f2937" text-anchor="end">2 GND</text>
+<polygon points="383,963.0 390,954.0 420.6,954.0 420.6,972.0 390,972.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="404.8" y="967.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="363.0,987.0 383.0,987.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="991.0" font-size="11" fill="#1f2937" text-anchor="end">3 SDA</text>
+<polygon points="383,987.0 390,978.0 420.6,978.0 420.6,996.0 390,996.0" fill="#9333ea" fill-opacity=".12" stroke="#9333ea"/><text x="404.8" y="991.0" font-size="11" fill="#9333ea" text-anchor="middle" font-weight="bold">SDA</text>
+<polyline points="363.0,1011.0 383.0,1011.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="356.0" y="1015.0" font-size="11" fill="#1f2937" text-anchor="end">4 SCL</text>
+<polygon points="383,1011.0 390,1002.0 420.6,1002.0 420.6,1020.0 390,1020.0" fill="#4f46e5" fill-opacity=".12" stroke="#4f46e5"/><text x="404.8" y="1015.0" font-size="11" fill="#4f46e5" text-anchor="middle" font-weight="bold">SCL</text>
+<rect x="714" y="804.0" width="660" height="124" rx="8" fill="#fff" stroke="#cbd5e1"/>
+<text x="728.0" y="826.0" font-size="14" fill="#0f766e" text-anchor="start" font-weight="bold">5 V bulk</text>
+<polygon points="823,884.0 816,875.0 792.6,875.0 792.6,893.0 816,893.0" fill="#ea580c" fill-opacity=".12" stroke="#ea580c"/><text x="804.8" y="888.0" font-size="11" fill="#ea580c" text-anchor="middle" font-weight="bold">5V</text>
+<polygon points="923,884.0 930,875.0 960.6,875.0 960.6,893.0 930,893.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="944.8" y="888.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="823.0,884.0 853.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="893.0,884.0 923.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="868.0,871.0 868.0,897.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="878.0,871.0 878.0,897.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="853.0,884.0 868.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="878.0,884.0 893.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="857.0" y="878.0" font-size="14" fill="#b91c1c" text-anchor="middle" font-weight="bold">+</text>
+<text x="873.0" y="860.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">C3  470 uF &gt;= 10 V, 8 mm can</text>
+<polygon points="1135,884.0 1128,875.0 1104.6,875.0 1104.6,893.0 1128,893.0" fill="#ea580c" fill-opacity=".12" stroke="#ea580c"/><text x="1116.8" y="888.0" font-size="11" fill="#ea580c" text-anchor="middle" font-weight="bold">5V</text>
+<polygon points="1235,884.0 1242,875.0 1272.6,875.0 1272.6,893.0 1242,893.0" fill="#374151" fill-opacity=".12" stroke="#374151"/><text x="1256.8" y="888.0" font-size="11" fill="#374151" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="1135.0,884.0 1165.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="1205.0,884.0 1235.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="1180.0,871.0 1180.0,897.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="1190.0,871.0 1190.0,897.0" fill="none" stroke="#1f2937" stroke-width="2.6"/>
+<polyline points="1165.0,884.0 1180.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<polyline points="1190.0,884.0 1205.0,884.0" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1185.0" y="860.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold">C4  100 nF</text></svg>

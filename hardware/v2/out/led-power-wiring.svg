@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1250 700" width="1250" height="700" font-family="Helvetica,Arial,sans-serif"><rect width="100%" height="100%" fill="#fff"/><text x="30.0" y="38.0" font-size="21" fill="#1f2937" text-anchor="start" font-weight="bold">v2 LED controller: power wiring inside the box</text><text x="30.0" y="60.0" font-size="12" fill="#6b7280" text-anchor="start">Strip current runs through the fuse block and thick wire, never through the perfboard.</text><rect x="300" y="90" width="620" height="500" rx="14" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="7 5"/>
+<text x="316.0" y="580.0" font-size="13" fill="#6b7280" text-anchor="start" font-weight="bold">LED controller box</text>
+<rect x="30" y="130" width="190" height="90" rx="6" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="125.0" y="152.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">Harness A</text>
+<text x="125.0" y="170.0" font-size="11" fill="#6b7280" text-anchor="middle">PSU with screw terminals</text>
+<text x="125.0" y="185.0" font-size="11" fill="#6b7280" text-anchor="middle">through cable gland</text>
+<text x="125.0" y="200.0" font-size="11" fill="#6b7280" text-anchor="middle">16 AWG, ferrules</text>
+<rect x="30" y="270" width="190" height="90" rx="6" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="125.0" y="292.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">Harness B</text>
+<text x="125.0" y="310.0" font-size="11" fill="#6b7280" text-anchor="middle">PSU with barrel plug</text>
+<text x="125.0" y="325.0" font-size="11" fill="#6b7280" text-anchor="middle">panel jack 5.5 x 2.5, &gt;= 8 A</text>
+<text x="125.0" y="340.0" font-size="11" fill="#6b7280" text-anchor="middle">centre = plus</text>
+<rect x="330" y="190" width="130" height="110" rx="6" fill="#dcfce7" stroke="#1f2937" stroke-width="1.6"/>
+<text x="395.0" y="212.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">INPUT</text>
+<text x="395.0" y="230.0" font-size="11" fill="#6b7280" text-anchor="middle">inline 5.08 mm pair,</text>
+<text x="395.0" y="245.0" font-size="11" fill="#6b7280" text-anchor="middle">3-pin: V+ GND GND</text>
+<text x="395.0" y="260.0" font-size="11" fill="#6b7280" text-anchor="middle">only ONE harness</text>
+<text x="395.0" y="275.0" font-size="11" fill="#6b7280" text-anchor="middle">fits at a time</text>
+<polyline points="220.0,175.0 275.0,175.0 275.0,225.0 330.0,225.0" fill="none" stroke="#dc2626" stroke-width="5"/>
+<polyline points="220.0,315.0 275.0,315.0 275.0,265.0 330.0,265.0" fill="none" stroke="#dc2626" stroke-width="5" stroke-dasharray="9 6"/>
+<rect x="520" y="130" width="150" height="200" rx="6" fill="#fef9c3" stroke="#1f2937" stroke-width="1.6"/>
+<text x="595.0" y="152.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">FUSE BLOCK</text>
+<text x="595.0" y="170.0" font-size="11" fill="#6b7280" text-anchor="middle">blade fuses</text>
+<rect x="545" y="191" width="100" height="28" rx="4" fill="#fff" stroke="#1f2937"/><text x="595.0" y="210.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold">F1  5 A</text>
+<rect x="545" y="236" width="100" height="28" rx="4" fill="#fff" stroke="#1f2937"/><text x="595.0" y="255.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold">F2  5 A</text>
+<rect x="545" y="281" width="100" height="28" rx="4" fill="#fff" stroke="#1f2937"/><text x="595.0" y="300.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold">F3  1 A</text>
+<polyline points="460.0,225.0 520.0,225.0" fill="none" stroke="#dc2626" stroke-width="5"/>
+<rect x="330" y="400" width="340" height="50" rx="6" fill="#e5e7eb" stroke="#1f2937" stroke-width="1.6"/>
+<text x="500.0" y="422.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">GND BUS (screw bus bar, 16 AWG from input)</text>
+<polyline points="395.0,300.0 395.0,400.0" fill="none" stroke="#374151" stroke-width="5"/>
+<rect x="720" y="360" width="170" height="130" rx="6" fill="#ccfbf1" stroke="#1f2937" stroke-width="1.6"/>
+<text x="805.0" y="382.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">PERFBOARD</text>
+<text x="805.0" y="400.0" font-size="11" fill="#6b7280" text-anchor="middle">WT32-ETH01 + 74AHCT125</text>
+<text x="805.0" y="415.0" font-size="11" fill="#6b7280" text-anchor="middle">J1 5V in, J2 data</text>
+<text x="805.0" y="430.0" font-size="11" fill="#6b7280" text-anchor="middle">under 1 A</text>
+<polyline points="670.0,295.0 760.0,295.0 760.0,360.0" fill="none" stroke="#dc2626" stroke-width="3"/>
+<polyline points="670.0,435.0 720.0,435.0" fill="none" stroke="#374151" stroke-width="3"/>
+<rect x="1010" y="110" width="210" height="90" rx="6" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1115.0" y="132.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">STRIP END (LED 180)</text>
+<text x="1115.0" y="150.0" font-size="11" fill="#6b7280" text-anchor="middle">V+ and GND</text>
+<text x="1115.0" y="165.0" font-size="11" fill="#6b7280" text-anchor="middle">about 3 m, 18 AWG</text>
+<rect x="1010" y="260" width="210" height="120" rx="6" fill="#fff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1115.0" y="282.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold">STRIP START (LED 1)</text>
+<text x="1115.0" y="300.0" font-size="11" fill="#6b7280" text-anchor="middle">V+ and GND, 18 AWG</text>
+<text x="1115.0" y="315.0" font-size="11" fill="#6b7280" text-anchor="middle">1000 uF &gt;= 10 V across them</text>
+<text x="1115.0" y="330.0" font-size="11" fill="#6b7280" text-anchor="middle">data + GND, keep under 0.5 m</text>
+<polyline points="670.0,205.0 960.0,205.0 960.0,140.0 1010.0,140.0" fill="none" stroke="#dc2626" stroke-width="4"/>
+<polyline points="670.0,250.0 940.0,250.0 940.0,285.0 1010.0,285.0" fill="none" stroke="#dc2626" stroke-width="4"/>
+<polyline points="640.0,450.0 640.0,530.0 985.0,530.0 985.0,175.0 1010.0,175.0" fill="none" stroke="#374151" stroke-width="4"/>
+<polyline points="600.0,450.0 600.0,550.0 1000.0,550.0 1000.0,320.0 1010.0,320.0" fill="none" stroke="#374151" stroke-width="4"/>
+<polyline points="890.0,420.0 965.0,420.0 965.0,355.0 1010.0,355.0" fill="none" stroke="#15803d" stroke-width="3"/>
+<polyline points="1115.0,200.0 1115.0,260.0" fill="none" stroke="#94a3b8" stroke-width="8"/>
+<text x="1128.0" y="235.0" font-size="11" fill="#6b7280" text-anchor="start">180 LEDs, 5 V</text>
+<text x="30.0" y="625.0" font-size="12.5" fill="#1f2937" text-anchor="start">Red = 5 V, grey = GND, green = data. The PSU is 5 V only: a 12 V or 19 V barrel plug would destroy the strip. Label the box.</text>
+<text x="30.0" y="646.0" font-size="12.5" fill="#1f2937" text-anchor="start">WLED current limit 5000 mA with the 7 A supply (80 % load: about 5 A strip + controller). Both strip feeds must be connected.</text>
+<text x="30.0" y="667.0" font-size="12.5" fill="#1f2937" text-anchor="start">Mains side of an open-frame PSU stays in its own closed, earthed enclosure, outside this box.</text></svg>
