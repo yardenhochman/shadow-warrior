@@ -88,7 +88,7 @@ IO2, IO12 and IO15 also work as WLED outputs but are boot straps. A 74AHCT125 at
 
 ## Gledopto GL-C-616WL setup
 
-From the [maker's manual](https://gledopto.com/616wl-manual-en.pdf). 127 x 50 x 23 mm, IP20, so it needs a box outdoors.
+From the [maker's manual](https://gledopto.com/616wl-manual-en.pdf). Used in its own case (127 x 50 x 23 mm), no extra box. The case is IP20: keep it and the PSU away from rain and dust.
 
 - Data: IO16, 5 V level-shifted. Second output IO2 unused. Ethernet type "Gledopto Series with Ethernet" (preset).
 - Power: PSU to the screw terminals (15 A). Its barrel socket is 5.5 x 2.1 mm.
