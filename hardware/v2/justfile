@@ -11,7 +11,7 @@ boards:
 boxes:
     uv run boxes.py
 
-# Bill of materials, e.g. `just bom --stations 6 --leds 10`
+# Bill of materials, e.g. `just bom --stations 6 --premade 10`
 bom *args:
     uv run bom.py {{args}}
 

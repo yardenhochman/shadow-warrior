@@ -82,10 +82,22 @@ IO2, IO12 and IO15 also work as WLED outputs but are boot straps. A 74AHCT125 at
 
 ## Build plan
 
-- Now, on perfboard: 2 stations, 1 to 2 LED controllers.
+- Now, on perfboard: 2 stations.
 - Next: station PCB, 4 to 6 more stations.
-- LED controllers, 5 to 10 more: own PCB or pre-made Ethernet WLED controllers. Not decided; compare one pre-made unit with ours first.
-  Candidate: Gledopto GL-C-616WL (5-24 V, Ethernet, 15 A total). WLED 0.15.4 has an Ethernet entry for Gledopto boards.
+- LED controllers: pre-made Gledopto GL-C-616WL, 5 ordered 2026-12-28. No LED PCB. The WT32-ETH01 design above is the fallback if they fail the checks.
+
+## Gledopto GL-C-616WL setup
+
+From the [maker's manual](https://gledopto.com/616wl-manual-en.pdf). 127 x 50 x 23 mm, IP20, so it needs a box outdoors.
+
+- Data: IO16, 5 V level-shifted. Second output IO2 unused. Ethernet type "Gledopto Series with Ethernet" (preset).
+- Power: PSU to the screw terminals (15 A). Its barrel socket is 5.5 x 2.1 mm.
+- Strip start on output 1 (V+, IO16, GND). Far-end feed on output 2's V+ and GND, so the relay switches both ends. Outputs take 22-12 AWG, strip 10 mm.
+- Fuse: replace the fitted 20 A mini blade (type 297) with 7.5 A. The manual asks for 1.3 to 1.5 times the operating current. This also protects
+  the 18 AWG feeds, so no separate fuse block. The supplied 5 A spare suits a WLED limit of 3500 mA or less.
+- WLED: limit 5000 mA, 180 LEDs, relay IO18 inverted (preset). Turn off AudioReactive (built-in mic) and the fallback access point.
+- Relay cuts strip power when WLED is off: check that the first frames after OFF are not lost.
+- Never power it from a PC's USB port.
 
 ## Checks
 
@@ -98,8 +110,9 @@ Before ordering a PCB, on the bench:
 2. Four-channel capture for 10 min; offset between the two I2S ports constant across reboots.
 3. Direction error at 12 angles, 1 to 3 m.
 4. PoE: 5 V stays above 4.7 V with both radars running.
-5. LED: 30 min at the 5 A limit. No connector or fuse too hot to hold, less than 0.1 V lost across the input connector, strip ends within 0.3 V of each other.
+5. LED: 30 min at the 5 A limit. No connector or fuse too hot to hold, strip ends within 0.3 V of each other.
 6. LED: 20 cold power cycles with the real PSU, Ethernet up every time.
+7. Gledopto: reported WLED version matches the pinned 0.15.4 or effect names still resolve; 1 h of 30 fps UDP realtime without gaps; OFF to realtime with the relay.
 
 ## Open
 
