@@ -93,8 +93,9 @@ From the [maker's manual](https://gledopto.com/616wl-manual-en.pdf). Used in its
 - Data: IO16, 5 V level-shifted. Second output IO2 unused. Ethernet type "Gledopto Series with Ethernet" (preset).
 - Power: PSU to the screw terminals (15 A). Its barrel socket is 5.5 x 2.1 mm.
 - Strip start on output 1 (V+, IO16, GND). Far-end feed on output 2's V+ and GND, so the relay switches both ends. Outputs take 22-12 AWG, strip 10 mm.
-- Fuse: replace the fitted 20 A mini blade (type 297) with 7.5 A. The manual asks for 1.3 to 1.5 times the operating current. This also protects
-  the 18 AWG feeds, so no separate fuse block. The supplied 5 A spare suits a WLED limit of 3500 mA or less.
+- Fuse: the fitted 20 A mini blade (type 297) is acceptable with the 7 A supply, whose own overload cut-out acts first. Optional: 7.5 A for tighter
+  protection. Required with a supply above 10 A, because the 20 A fuse does not protect 18 AWG wire.
+- Strip capacitor: optional, add 1000 uF at the strip start only if there is flicker.
 - WLED: limit 5000 mA, 180 LEDs, relay IO18 inverted (preset). Turn off AudioReactive (built-in mic) and the fallback access point.
 - Relay cuts strip power when WLED is off: check that the first frames after OFF are not lost.
 - Never power it from a PC's USB port.

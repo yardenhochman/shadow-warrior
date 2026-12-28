@@ -98,8 +98,8 @@ LED = [
 GLEDOPTO = [
     ("Modules", "Gledopto GL-C-616WL", "Ethernet WLED controller; 5 ordered 2026-12-28", 1, "pc", "", ALL),
     ("Power", "5 V PSU, 7 A", "screw terminals; or 5 V barrel, centre plus", 1, "pc", "", ALL),
-    ("Power", "Mini blade fuse 7.5 A (type 297)", "replaces the 20 A fuse it ships with", 1, "pc", "", ALL),
-    ("Power", "Electrolytic 1000 uF", ">= 10 V, at the strip start", 1, "pc", "", ALL),
+    ("Power", "Mini blade fuse 7.5 A (type 297)", "tighter than the 20 A fuse it ships with; needed with a PSU above 10 A", 1, "pc", "", OPT),
+    ("Power", "Electrolytic 1000 uF", ">= 10 V, at the strip start; only if it flickers", 1, "pc", "", OPT),
     ("Cables", "Wire 16 AWG, red + black", "PSU to controller", 0.5, "m pair", "", ALL),
     ("Cables", "Wire 18 AWG, red + black", "strip feeds: far end about 4 m, near end 0.5 m", 5, "m pair", "", ALL),
     ("Cables", "Wire 22 AWG, single", "strip data, 0.5 m or less", 0.5, "m", "", ALL),

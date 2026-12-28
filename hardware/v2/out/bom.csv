@@ -36,8 +36,8 @@ Clear disc 13 mm,"1.5 mm acrylic, light sensor window",2,pc,yes
 Thread adapter to 3/8 inch-16,only if the stand is 1/4 inch or 5/8 inch-27,2,pc,yes
 Gledopto GL-C-616WL,Ethernet WLED controller; 5 ordered 2026-12-28,5,pc,
 "5 V PSU, 7 A","screw terminals; or 5 V barrel, centre plus",5,pc,
-Mini blade fuse 7.5 A (type 297),replaces the 20 A fuse it ships with,5,pc,
-Electrolytic 1000 uF,">= 10 V, at the strip start",5,pc,
+Mini blade fuse 7.5 A (type 297),tighter than the 20 A fuse it ships with; needed with a PSU above 10 A,5,pc,yes
+Electrolytic 1000 uF,">= 10 V, at the strip start; only if it flickers",5,pc,yes
 "Wire 16 AWG, red + black",PSU to controller,2.5,m pair,
 "Wire 18 AWG, red + black","strip feeds: far end about 4 m, near end 0.5 m",25,m pair,
 "Wire 22 AWG, single","strip data, 0.5 m or less",2.5,m,
