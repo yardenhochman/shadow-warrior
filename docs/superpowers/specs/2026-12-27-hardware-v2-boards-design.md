@@ -80,6 +80,13 @@ IO2, IO12 and IO15 also work as WLED outputs but are boot straps. A 74AHCT125 at
 
 **Box.** About 201 x 109 x 52 mm, strap ears for the column. PSU stays outside; an open-frame supply needs its own closed, earthed enclosure.
 
+## Build plan
+
+- Now, on perfboard: 2 stations, 1 to 2 LED controllers.
+- Next: station PCB, 4 to 6 more stations.
+- LED controllers, 5 to 10 more: own PCB or pre-made Ethernet WLED controllers. Not decided; compare one pre-made unit with ours first.
+  Candidate: Gledopto GL-C-616WL (5-24 V, Ethernet, 15 A total). WLED 0.15.4 has an Ethernet entry for Gledopto boards.
+
 ## Checks
 
 `just check` in `hardware/v2` regenerates everything and fails on: a hole with two nets, bare wire on a foreign pad, a split net, overlapping parts,

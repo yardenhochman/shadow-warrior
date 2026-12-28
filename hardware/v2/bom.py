@@ -5,7 +5,7 @@
 # ///
 """Bill of materials for the v2 build. Writes out/bom.md and out/bom.csv.
 
-    uv run bom.py [--stations 1] [--leds 6]      # default: 1 station, 5 LED controllers + 1 spare
+    uv run bom.py [--stations 2] [--leds 2]      # default: the first perfboard build
 
 Every part on the perfboards must be claimed by exactly one line (by reference), so a layout change that is not
 reflected here fails.
@@ -119,8 +119,8 @@ def num(x):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stations", type=int, default=1)
-    ap.add_argument("--leds", type=int, default=6)
+    ap.add_argument("--stations", type=int, default=2)
+    ap.add_argument("--leds", type=int, default=2)
     a = ap.parse_args()
     verify(STATION, station.PARTS, "station")
     verify(LED, led_controller.PARTS, "led")
